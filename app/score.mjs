@@ -1,4 +1,5 @@
-export const types={1:'eighth',2:'quarter',3:'quarter',4:'half',6:'half',8:'whole'};
+import {kinds as types,check,restFill,time} from './model.mjs';
+export {types,check};
 export const tone=(p,d=2,r=false)=>({p,d,r,a:0,art:'',dyn:'',finger:''});
 export function study(bass=false,blank=false,size=8){
  return Array.from({length:size},(_,i)=>Array.from({length:4},(_,j)=>{
@@ -9,18 +10,13 @@ export function study(bass=false,blank=false,size=8){
 }
 export const midi=n=>12*(1+Math.floor(n.p/7))+[0,2,4,5,7,9,11][n.p%7]+n.a;
 export const name=n=>n.r?'休符':['ド','レ','ミ','ファ','ソ','ラ','シ'][n.p%7]+['♭','','♯'][n.a+1]+Math.floor(n.p/7);
-export function check(bars){
- return bars.length>0&&bars.length<=512&&bars.every(b=>b.reduce((s,n)=>s+n.d,0)===8&&b.every(n=>
- Number.isInteger(n.p)&&n.p>=7&&n.p<=56&&[-1,0,1].includes(n.a)&&Object.hasOwn(types,n.d)&&
- ['','staccato','tenuto','accent','trill','fermata'].includes(n.art)&&['','p','mp','mf','f','ff','pp'].includes(n.dyn)&&/^[0-7]?$/.test(n.finger)));
-}
 export function resize(bar,i,d){
+ if(bar[i].tri)throw Error('連符内の音価は固定です');
  if(!Object.hasOwn(types,d))throw Error('音価が不正です');
  let diff=d-bar[i].d,j=i+1;
- while(diff>0&&bar[j]?.r)diff-=bar[j++].d;
+ while(diff>0&&bar[j]?.r&&!bar[j].tri)diff-=bar[j++].d;
  if(diff>0)throw Error('後ろの休符が足りません。残す音符は自動で消しません。');
- const r=[];
- for(const len of [8,6,4,3,2,1])if(-diff>=len){r.push(tone(bar[i].p,len,true));diff+=len}
+ const r=restFill(-diff,bar[i].p);
  bar.splice(i+1,j-i-1,...r);bar[i].d=d;
 }
 export function rect(a,b){
@@ -29,24 +25,36 @@ export function rect(a,b){
 }
 export const valid=b=>b&&[b.x,b.y,b.w,b.h].every(Number.isFinite)&&b.x>=0&&b.y>=0&&b.w>=.01&&b.h>=.01&&b.x+b.w<1.00001&&b.y+b.h<1.00001;
 export const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const pitch=(p,a=0)=>'<pitch><step>'+'CDEFGAB'[p%7]+'</step><alter>'+a+'</alter><octave>'+Math.floor(p/7)+'</octave></pitch>';
+const orn={trill:'trill-mark',turn:'turn',mordent:'mordent'};
+const dir=s=>'<direction><direction-type>'+s+'</direction-type></direction>';
 export function xml(c){
- if(!check(c.bars))throw Error('記譜内容を確認してください');
- let s='<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0"><movement-title>'+esc(c.title)+'</movement-title><part-list><score-part id="P1"><part-name>'+esc(c.part)+'</part-name></score-part></part-list><part id="P1">';
+ if(!check(c.bars,c.meters))throw Error('記譜内容を確認してください');
+ let s='<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0"><movement-title>'+esc(c.title)+'</movement-title><part-list><score-part id="P1"><part-name>'+esc(c.part)+'</part-name></score-part></part-list><part id="P1">',prev,clef,meter;
  c.bars.forEach((bar,i)=>{
+ const m=c.meters?.[i]||'4/4',f=c.clefs?.[i]??c.bass;
  s+='<measure number="'+(i+1)+'">';
- if(!i)s+='<attributes><divisions>2</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>'+(c.bass?'F':'G')+'</sign><line>'+(c.bass?4:2)+'</line></clef></attributes>';
- for(const n of bar){
- if(n.dyn)s+='<direction><direction-type><dynamics><'+n.dyn+'/></dynamics></direction-type></direction>';
- s+='<note>'+(n.r?'<rest/>':'<pitch><step>'+'CDEFGAB'[n.p%7]+'</step><alter>'+n.a+'</alter><octave>'+Math.floor(n.p/7)+'</octave></pitch>')+'<duration>'+n.d+'</duration><type>'+types[n.d]+'</type>'+([3,6].includes(n.d)?'<dot/>':'');
- if((n.art||n.finger)&&!n.r){
- s+='<notations>';
- if(n.art==='trill')s+='<ornaments><trill-mark/></ornaments>';
- else if(n.art==='fermata')s+='<fermata/>';
- else if(n.art)s+='<articulations><'+n.art+'/></articulations>';
- if(n.finger)s+='<technical><fingering>'+n.finger+'</fingering></technical>';
- s+='</notations>';
+ if(!i||m!==meter||clef!==f){
+ s+='<attributes>'+(!i?'<divisions>12</divisions><key><fifths>0</fifths></key>':'');
+ if(!i||m!==meter)s+='<time><beats>'+m[0]+'</beats><beat-type>'+m[2]+'</beat-type></time>';
+ if(!i||clef!==f)s+='<clef><sign>'+(f?'F':'G')+'</sign><line>'+(f?4:2)+'</line></clef>';
+ s+='</attributes>';meter=m;clef=f
  }
- s+='</note>';
+ for(const n of bar){
+ if(n.dyn)s+=dir('<dynamics><'+n.dyn+'/></dynamics>');
+ if(n.wedge)s+=dir('<wedge type="'+n.wedge+'"/>');
+ if(n.grace)s+='<note><grace slash="yes"/>'+pitch(n.p+n.grace)+'<type>eighth</type></note>';
+ const ties=tag=>(prev?.tie?'<'+tag+' type="stop"/>':'')+(n.tie?'<'+tag+' type="start"/>':'');
+ s+='<note>'+(n.r?'<rest/>':pitch(n.p,n.a))+'<duration>'+Math.round(time(n)*6)+'</duration>'+ties('tie')+'<type>'+types[n.d]+'</type>'+([3,6].includes(n.d)?'<dot/>':'');
+ if(n.tri)s+='<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>';
+ let marks=ties('tied')+(n.slur?'<slur type="'+n.slur+'"/>':'');
+ if(n.tri&&n.tri!==2)marks+='<tuplet type="'+(n.tri===1?'start':'stop')+'"/>';
+ if(n.art==='fermata')marks+='<fermata/>';
+ else if(orn[n.art])marks+='<ornaments><'+orn[n.art]+'/></ornaments>';
+ else if(n.art)marks+='<articulations><'+n.art+'/></articulations>';
+ if(n.finger||n.bow)marks+='<technical>'+(n.bow?'<'+n.bow+'/>':'')+(n.finger?'<fingering>'+n.finger+'</fingering>':'')+'</technical>';
+ s+=(marks?'<notations>'+marks+'</notations>':'')+'</note>';prev=n;
+ if(n.wedge)s+=dir('<wedge type="stop"/>');
  }
  s+='</measure>';
  });
@@ -55,27 +63,44 @@ export function xml(c){
 export function parse(text){
  if(/<!ENTITY|<!\[|\0/i.test(text))throw Error('特殊な XML は扱えません');
  const doc=new DOMParser().parseFromString(text,'application/xml');
- const v=(e,k)=>e.querySelector(k)?.textContent.trim(),bad=doc.querySelector('parsererror,chord,backup,forward,grace,tie,tied,transpose,repeat,ending,unpitched,multiple-rest,cue,octave-shift,measure-repeat,tuplet,time-modification,slur,lyric,wedge,pedal,glissando,clef-octave-change');
+ const v=(e,k)=>e.querySelector(k)?.textContent.trim(),bad=doc.querySelector('parsererror,chord,backup,forward,transpose,repeat,ending,unpitched,multiple-rest,cue,octave-shift,measure-repeat,lyric,pedal,glissando,clef-octave-change');
  if(bad||doc.documentElement.tagName!=='score-partwise'||doc.querySelectorAll('part').length!==1)throw Error('未対応の記号または形式です '+(bad?.tagName||''));
- let div=0,meter='',dyn='';const clef=v(doc,'clef sign'),bass=clef==='F';
- if(!['G','F'].includes(clef)||doc.querySelectorAll('clef').length!==1||+v(doc,'clef line')!==(bass?4:2))throw Error('固定のト音またはヘ音に対応しています');
+ let div=0,meter='',dyn='',wedge='',grace,clef;
+ const meters=[],clefs=[];
  const bars=Array.from(doc.querySelectorAll('part > measure'),m=>{
- const b=[];
+ const b=[];let triplet=0;
  for(const x of m.children){
  if(v(x,'divisions'))div=+v(x,'divisions');
  if(v(x,'beats'))meter=v(x,'beats')+'/'+v(x,'beat-type');
  if(+v(x,'fifths'))throw Error('調号非対応');
- if(x.tagName==='direction')dyn=x.querySelector('dynamics')?.firstElementChild?.tagName||'';
+ if(v(x,'clef sign')){
+ const sign=v(x,'clef sign');clef=sign==='F';
+ if(b.length||!['G','F'].includes(sign)||+v(x,'clef line')!==(clef?4:2))throw Error('小節頭のト音・ヘ音に対応しています');
+ }
+ if(x.tagName==='direction'){
+ if(x.querySelector('dynamics'))dyn=x.querySelector('dynamics').firstElementChild?.tagName||'';
+ const w=x.querySelector('wedge')?.getAttribute('type');if(w&&w!=='stop')wedge=w
+ }
  if(x.tagName!=='note')continue;
  const r=!!x.querySelector('rest'),deg='CDEFGAB'.indexOf(v(x,'step'));
- if(meter!=='4/4'||(!r&&deg<0))throw Error('音高または拍子が対象外です');
- const n=tone(r?(bass?21:33):7*Number(v(x,'octave'))+deg,2*Number(v(x,'duration'))/div,r);
- n.a=Number(v(x,'alter')||0);n.dyn=dyn;dyn='';
- n.art=x.querySelector('fermata')?'fermata':x.querySelector('trill-mark')?'trill':x.querySelector('articulations')?.firstElementChild?.tagName||'';
+ if(clef===undefined||(!r&&deg<0))throw Error('音部記号・音高を確認してください');
+ const p=r?(clef?21:33):7*Number(v(x,'octave'))+deg;
+ if(x.querySelector('grace')){if(grace!=null||+v(x,'alter'))throw Error('装飾音が対象外です');grace=p;continue}
+ let d=2*Number(v(x,'duration'))/div;
+ const tri=x.querySelector('time-modification');
+ if(tri){if(+v(tri,'actual-notes')!==3||+v(tri,'normal-notes')!==2)throw Error('3連符以外は未対応です');d*=1.5}
+ const n=tone(p,d,r);
+ if(tri){n.tri=++triplet;if(triplet===3)triplet=0}
+ n.a=Number(v(x,'alter')||0);n.dyn=dyn;dyn='';n.wedge=wedge;wedge='';
+ if(grace!=null){n.grace=grace-p;if(!n.grace)throw Error('同音の装飾音は対象外です');grace=null}
+ n.art=x.querySelector('fermata')?'fermata':x.querySelector('trill-mark')?'trill':x.querySelector('turn,mordent')?.tagName||x.querySelector('articulations')?.firstElementChild?.tagName||'';
+ n.bow=x.querySelector('up-bow,down-bow')?.tagName||'';
+ n.tie=!!x.querySelector('tie[type="start"],tied[type="start"]');
+ n.slur=x.querySelector('slur')?.getAttribute('type')||'';
  n.finger=v(x,'fingering')||'';b.push(n);
  }
- return b;
+ meters.push(meter);clefs.push(clef);return b;
  });
- if(!check(bars))throw Error('未対応の音価・記号または小節長です');
- return {bars,bass,title:v(doc,'movement-title'),part:v(doc,'part-name')};
+ if(grace!=null||!check(bars,meters))throw Error('未対応の音価・記号または小節長です');
+ return {bars,bass:clefs[0],clefs,meters,title:v(doc,'movement-title'),part:v(doc,'part-name')};
 }

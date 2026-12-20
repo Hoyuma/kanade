@@ -1,1 +1,19 @@
-{"name":"kanade-studio","version":"0.1.0","type":"module","private":true,"engines":{"node":">=22.13"},"scripts":{"build":"node tools/build.mjs","test":"node --test tests/*.mjs","start":"node tools/serve.mjs"},"dependencies":{"pdfjs-dist":"5.6.205"}}
+{
+  "name": "kanade-studio",
+  "version": "0.2.0",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "test": "node --test tests/*.mjs",
+    "start": "node tools/serve.mjs",
+    "build:mobile": "node tools/mobile.mjs",
+    "start:yui": "python tools/yui.py"
+  },
+  "dependencies": {
+    "pdfjs-dist": "5.6.205"
+  }
+}

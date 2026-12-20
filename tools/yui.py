@@ -1,0 +1,174 @@
+"""Optional loopback host. Uses the installed Yui Python package, never the chat session."""
+import base64
+import io
+import json
+import os
+from pathlib import Path
+import re
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from xml.etree import ElementTree as ET
+
+HOST = "127.0.0.1:5180"
+ROOT = Path(__file__).resolve().parents[1] / "dist"
+LOCK = threading.Lock()
+LIMIT = 96 << 20
+TYPES = {"css":"text/css","html":"text/html","mjs":"text/javascript","txt":"text/plain",
+         "ttf":"font/ttf","bcmap":"application/octet-stream","pfb":"application/octet-stream",
+         "webmanifest":"application/manifest+json","svg":"image/svg+xml"}
+
+def regions(folder):
+    pages = json.loads((folder / "mapping.json").read_text())
+    coords = json.loads((folder / "source/map.json").read_text())
+    out = {}
+    for i, item in enumerate(coords):
+        page = pages[item["page"]-1]
+        w, h = page["pixels"]
+        a,b,c,d = item["box"]
+        x,y = max(0,a/w),max(0,b/h)
+        width,height = min(c/w,1)-x,min(d/h,1)-y
+        if width >= .01 and height >= .01:
+            out[str(i)] = dict(page=page["page"],x=x,y=y,w=width,h=height)
+    return out
+
+def transcribe(service, work, raw, pages):
+    from qwen_local_harness.scores import upload, signature, pipeline, music
+    data = {"pages": pages}
+    if raw.startswith(b"%PDF-"):
+        data["binary"] = bytearray(raw)
+    else:
+        music.require(len(raw) <= 18 << 20)
+        mime = "png" if raw.startswith(b"\x89PNG") else "jpeg"
+        data["url"] = "data:image/"+mime+";base64,"+base64.b64encode(raw).decode()
+    kind, original, selected = upload(data)
+    fingerprint = signature(kind,selected)
+    fingerprint.update(original)
+    state = dict(kind=kind,pages=selected,choices={},fingerprint=fingerprint.hexdigest(),
+                 attempt=1,history=[],holds=[],rejected=[],pending=[],tried=0,metadata={},
+                 header_done=False,survey_rev=None,completed_pages=0,span=[],page=[],measures=0,
+                 target=[],calls=0,checked=[],unchecked=0,vision="",mapped=False,reason="",
+                 best=None,initial=None,opened=None,elapsed=0)
+    folder = work / "1"
+    folder.mkdir()
+    (folder / "input").write_bytes(original)
+    pipe = pipeline.Pipeline(service, folder, state, state.update, threading.Event(), threading.RLock())
+    # prepare includes OMR, rendering, structural checks and the vision audit.
+    # work("start") additionally launches a desktop editor, which Kanade doesn't need.
+    pipe.prepare()
+    pipe.check()
+    xml = (folder / state["best"] / "score.musicxml").read_text(encoding="utf-8-sig")
+    notes = [f"第{item['index']+1}小節　{item['reason']}" for item in state["holds"][:40]]
+    return dict(xml=xml, boxes=regions(folder) if state["mapped"] else {},
+                report=[state["vision"],state["reason"],*notes])
+
+def picture(text):
+    from PIL import Image
+    with Image.open(io.BytesIO(base64.b64decode(text,validate=True)),formats=["PNG"]) as im:
+        if im.width*im.height>2500000:
+            raise ValueError
+        return im.convert("L")
+
+def inspect_score(service, data, op):
+    from qwen_local_harness.scores import music, review
+    root = music.parse(data["xml"].encode())
+    bars = music.inspect(root)
+    music.require(len(root.findall("part"))==1 and len(bars)<=512)
+    i = data["at"]
+    music.require(type(i) is int and 0 <= i < len(bars))
+    until = time.monotonic()+300
+    def check():
+        left=until-time.monotonic()
+        music.require(left>0,"精査が時間切れになりました")
+        return left
+    if op=="correct":
+        index, candidate=review.correction(data["text"],bars,"r0")
+        music.require(i==index,"指定された小節と指示が一致しません")
+    else:
+        pair=(i,picture(data["source"]),picture(data["render"]))
+        changes,error=review.infer(service,[pair],bars,"r0",check)
+        if error:
+            raise music.Problem(error)
+        if not changes:
+            return dict(report=["修正候補はありません。原譜も確認してください。"])
+        index,candidate=changes[0]
+        music.require(index==i)
+    revised = music.apply(root,bars,i,candidate)
+    return dict(report=[f"{candidate['before']} → {candidate['after']}　{candidate['evidence']}"],
+                xml=ET.tostring(revised,encoding="unicode"))
+
+def execute(op, raw, pages):
+    from qwen_local_harness.service import Service
+    from qwen_local_harness import runtime
+    with tempfile.TemporaryDirectory(prefix="kanade-") as tmp:
+        class Sources:
+            home=Path(tmp).resolve()
+            def config(self):
+                path=os.environ.get("KANADE_RUNTIME")
+                return (runtime.load(path) if path else None),None
+        if any((p / ".git").exists() for p in Sources.home.parents):
+            raise ValueError
+        service=Service(Sources(),5180)
+        if op=="transcribe":
+            return transcribe(service,Sources.home,raw,pages)
+        return inspect_score(service,json.loads(raw),op)
+
+def allowed(headers):
+    return (headers.get("Host")==HOST and headers.get("Origin")=="http://"+HOST
+            and headers.get("X-Kanade")=="1" and not headers.get("Transfer-Encoding"))
+
+class Host(BaseHTTPRequestHandler):
+    def log_message(self,*args):
+        pass
+
+    def send(self,status,data,kind="application/json"):
+        if isinstance(data,dict):
+            data=json.dumps(data,ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Type",kind)
+        self.send_header("Content-Length",str(len(data)))
+        self.send_header("Cache-Control","no-store")
+        self.send_header("X-Content-Type-Options","nosniff")
+        self.send_header("Content-Security-Policy","frame-ancestors 'none'")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        name="index.html" if self.path=="/" else self.path[1:]
+        path=ROOT/name
+        if (self.headers.get("Host")!=HOST or
+            not re.fullmatch(r"(?:(?:cmaps|standard_fonts)/)?[-a-zA-Z0-9_.]+",name)
+            or path.suffix[1:] not in TYPES or not path.is_file() or not path.resolve().is_relative_to(ROOT)):
+            return self.send(404,{})
+        self.send(200,path.read_bytes(),TYPES[path.suffix[1:]])
+
+    def do_POST(self):
+        op=self.path.removeprefix("/yui/")
+        if not allowed(self.headers) or op not in ("transcribe","correct","inspect"):
+            return self.send(403,{})
+        if not LOCK.acquire(False):
+            return self.send(409,dict(error="結は別の楽譜を処理中です"))
+        try:
+            size=int(self.headers.get("Content-Length","0"))
+            if not 0<size<=(LIMIT if op=="transcribe" else 12<<20):
+                return self.send(413,dict(error="容量が範囲外です"))
+            self.connection.settimeout(30)
+            raw=self.rfile.read(size)
+            if len(raw)!=size:
+                raise ValueError
+            result=execute(op,raw,self.headers.get("X-Pages",""))
+        except ImportError:
+            return self.send(503,dict(error="結を導入した Python 環境で奏を起動してください"))
+        except Exception as err:
+            message=str(err) if type(err).__name__=="Problem" else "結の実行環境・入力形式・互換性を確認してください"
+            return self.send(422,dict(error=message))
+        finally:
+            LOCK.release()
+        self.send(200,result)
+
+if __name__=="__main__":
+    if not (ROOT/"index.html").exists():
+        raise SystemExit("npm run build を先に実行してください")
+    print("http://"+HOST+"/")
+    ThreadingHTTPServer(("127.0.0.1",5180),Host).serve_forever()
