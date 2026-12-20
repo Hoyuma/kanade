@@ -185,7 +185,7 @@ function barArt(bar, g, anchors, o = {}) {
       const end = r.stemEnd ?? (ny + (r.up ? -3.4 : 3.4) * sp);
       s += line(sx, ny, sx, end, f(.13 * sp));
       if (!inGroup.has(n.id) && n.dur <= .5) {
-        const flags = n.dur <= .25 ? 2 : 1;
+        const flags = n.dur <= .0625 ? 4 : n.dur <= .125 ? 3 : n.dur <= .25 ? 2 : 1;
         for (let k = 0; k < flags; k++) {
           const fy = end + (r.up ? 1 : -1) * k * .8 * sp, d = r.up ? 1 : -1;
           s += `<path d="M${f(sx)} ${f(fy)}q${f(.9 * sp)} ${f(d * .9 * sp)} ${f(.8 * sp)} ${f(d * 2.4 * sp)}" fill="none" stroke="currentColor" stroke-width="${f(.2 * sp)}"/>`;
@@ -261,4 +261,5 @@ function pitchName(n) {
   const mark = acc === 'sharp' || acc === 'key-sharp' ? '♯' : acc === 'flat' ? '♭' : acc === 'natural' ? '♮' : '';
   return { ja: NAMES[i] + mark, en: LETTERS[i] + (mark === '♮' ? '' : mark) + oct };
 }
-const DUR_LABEL = { .25: '16分', .5: '8分', .75: '付点8分', 1: '4分', 1.5: '付点4分', 2: '2分', 3: '付点2分', 4: '全' };
+const DUR_LABEL = { .0625: '64分', .09375: '付点64分', .125: '32分', .1875: '付点32分', .25: '16分', .5: '8分', .75: '付点8分', 1: '4分', 1.5: '付点4分', 2: '2分', 3: '付点2分', 4: '全', 6: '付点全' };
+function prefixWidth(withTime) { return withTime ? 100 : 74; }

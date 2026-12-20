@@ -52,8 +52,19 @@ const s = {
   edit: buildEdit(ORIG), ink: baseInk(), sets: { self: true, tutti: true },
   sel: 'm17n0', reviews: { m6: 'open', m17: 'open', m24: 'open' }, revFilter: 'open',
   range: { a: 16, b: 18 }, pick: 0, bpm: 76, target: 96, playing: false, cursor: 16, beat: 0, metro: true, count: true,
-  tool: 'pencil', stamp: '2', undo: [], redo: [], sheet: false, panel: null, palette: '', scrollTo: 17, toast: ''
+  tool: 'pencil', stamp: '2', undo: [], redo: [], sheet: false, panel: null, palette: '', palCat: '', scrollTo: 17, toast: '',
+  prefixTime: true, drawer: false, drawerYui: -1, leftTab: 'review', batchOpen: false,
+  // 結への小節ごとの依頼（校訂の「依頼」にたまり、まとめて送る）
+  yuiReq: {
+    11: { kinds: ['リズム'], text: '2 拍目の 8 分音符が 1 つ抜けている。原譜どおり 8 分 4 つに組み直してほしい。' },
+    24: { kinds: ['音価', '奏法記号'], text: '最後の音は原譜では二分音符。上に小さくテヌートがあるかもしれないので確認して再現してほしい。' }
+  },
+  jobs: [
+    { score: '朝の庭', what: '打ち込み · 全 4 ページ', state: 'クラウド受付済み · PC 起動待ち', cls: 'cloud' },
+    { score: '練習曲 第 3 番', what: '打ち込み · 全 2 ページ', state: '完了 12/19 · 要確認 5', cls: 'done' }
+  ]
 };
+const YUI_KINDS = ['音高', 'リズム', '音価', '臨時記号', '奏法記号', '強弱', 'スラー・タイ', '装飾音', '運指・弓', '連符', '繰り返し', '文字'];
 
 function applyPreset() {
   const h = location.hash.slice(1);
@@ -69,10 +80,38 @@ function applyPreset() {
     'sp-one': { mode: 'practice', layout: 'reflow', per: 1, layer: 'orig', sel: null, cursor: 17, range: { a: 17, b: 18 }, scrollTo: 17 },
     'sp-correct': { mode: 'correct', layout: 'reflow', per: 1, layer: 'overlay', sel: 'm17n0', sheet: true, scrollTo: 17 },
     'sp-review': { mode: 'correct', layout: 'reflow', per: 2, layer: 'overlay', sel: null, panel: 'review', scrollTo: 5 },
-    'shelf': { mode: 'shelf' }
+    'shelf': { drawer: true, drawerYui: 0 },
+    'sp-shelf': { mode: 'practice', layout: 'reflow', per: 2, layer: 'orig', sel: null, drawer: true, scrollTo: 17 },
+    'pc-yui': { mode: 'correct', layout: 'page', layer: 'overlay', sel: 'm17n0', leftTab: 'yui', scrollTo: 17 },
+    'pc-batch': { mode: 'correct', layout: 'page', layer: 'overlay', sel: 'm17n0', leftTab: 'yui', batchOpen: true, scrollTo: 17 },
+    'pc-palette': { mode: 'correct', layout: 'page', layer: 'overlay', sel: 'm17n0', scrollTo: 17, openPal: 'アーティキュレーション' },
+    'pc-reflow': { mode: 'practice', layout: 'reflow', per: 3, layer: 'orig', sel: null, cursor: 17, range: { a: 16, b: 19 }, scrollTo: 16 }
   };
   const isPhone = phone();
+  Object.assign(s, { drawer: false, drawerYui: -1, batchOpen: false, leftTab: 'review', panel: null, sheet: false });
   Object.assign(s, isPhone ? { mode: 'practice', layout: 'reflow', layer: 'orig', sel: null } : {}, P[h] || {});
+  if (s.openPal) { const c = s.openPal; delete s.openPal; setTimeout(() => openPalette(c), 0); }
+}
+
+// ---------- 音高（MuseScore と同じく ↑↓ は半音、Alt+Shift+↑↓ は全音階、J は異名同音） ----------
+const SEMI = [0, 1, 3, 5, 7, 8, 10];                     // E F G A B C D（step 0 = E4）
+const mod7 = x => ((x % 7) + 7) % 7;
+const natOf = st => SEMI[mod7(st)] + 12 * Math.floor(st / 7);
+const keyOff = st => mod7(st) === 1 ? 1 : 0;              // ト長調：ファは ♯
+const accOff = n => n.acc === 'sharp' ? 1 : n.acc === 'flat' ? -1 : n.acc === 'natural' ? 0 : keyOff(n.step);
+const accFor = (st, off) => off === keyOff(st) ? null : off === 0 ? 'natural' : off === 1 ? 'sharp' : 'flat';
+function semitone(n, d) {
+  const midi = natOf(n.step) + accOff(n) + d;
+  const best = [n.step, n.step + d].map(st => ({ st, off: midi - natOf(st) }))
+    .filter(c => Math.abs(c.off) <= 1)
+    .sort((a, b) => ((a.off !== keyOff(a.st)) - (b.off !== keyOff(b.st))) || (b.off * d - a.off * d))[0];
+  n.step = best.st; n.acc = accFor(best.st, best.off); n.rest = false;
+}
+function respell(n) {
+  const midi = natOf(n.step) + accOff(n);
+  const alt = [n.step + 1, n.step - 1].map(st => ({ st, off: midi - natOf(st) })).find(c => Math.abs(c.off) <= 1);
+  if (!alt) return false;
+  n.step = alt.st; n.acc = accFor(alt.st, alt.off); return true;
 }
 
 // ---------- 計算 ----------
@@ -96,7 +135,9 @@ const reviewItems = () => {
   return items.sort((a, b) => a.m - b.m);
 };
 const focusBar = () => (s.mode === 'correct' && s.sel && findNote(s.sel)?.bar.n) || s.cursor;
+const reqCount = () => Object.keys(s.yuiReq).length;
 const openItems = () => reviewItems().filter(r => r.state === 'open');
+const preW = () => s.prefix ? (s.prefixTime ? 100 : 74) : 0;
 const perLine = () => s.per || (phone() ? (innerWidth > innerHeight ? 4 : 2) : tablet() ? 3 : 4);
 
 function snapshot() { return JSON.stringify({ edit: s.edit, ink: s.ink, reviews: s.reviews }); }
@@ -180,14 +221,14 @@ function pageSvg(page, layer) {
 
 // 小節で組む：原譜の小節を切り抜き、1 行に N 小節並べる。行頭の音部記号と調号は楽譜層から補う
 function lineSvg(bars, layer, idx) {
-  const key = `line-${idx}-${layer}`, H = BOXH * SP, PRE = s.prefix ? 74 : 0;
+  const key = `line-${idx}-${layer}`, H = BOXH * SP, PRE = preW();
   let x = PRE, body = '', under = '', over = '', hits = '', notes = '';
   const list = [];
   const showOrig = layer === 'orig' || layer === 'overlay';
   const totalW = PRE + bars.reduce((a, m) => a + LAY.regions[m].w, 0) + 6;
   if (!showOrig) body += `<rect width="${f(totalW)}" height="${H}" fill="#fffefb"/>`;
   if (s.prefix) {
-    body += `<g class="${showOrig ? 'aux' : 'edit-full'}">${staffLines(2, PRE, ABOVE * SP, SP)}${prefixArt(4, ABOVE * SP, SP, false)}</g>`;
+    body += `<g class="${showOrig ? 'aux' : 'edit-full'}">${staffLines(2, PRE, ABOVE * SP, SP)}${prefixArt(4, ABOVE * SP, SP, s.prefixTime)}</g>`;
   }
   bars.forEach((m, i) => {
     const r = LAY.regions[m], top = ABOVE * SP, g = { x, w: r.w, top, sp: SP };
@@ -222,7 +263,7 @@ function scoreView() {
   const cw = (cv?.clientWidth || innerWidth) - (phone() ? 18 : 54) - 16;   // 16 は縦スクロールバーの分
   const ch = cv?.clientHeight || innerHeight;
   const cap = Math.min((phone() ? 2.6 : 1.7) * s.zoom, ch * .92 / (BOXH * SP)), widths = {};
-  for (let m = 1; m <= NBARS; m += n) widths[m] = (s.prefix ? 74 : 0) + 6 +
+  for (let m = 1; m <= NBARS; m += n) widths[m] = preW() + 6 +
     Array.from({ length: Math.min(n, NBARS - m + 1) }, (_, i) => LAY.regions[m + i].w).reduce((a, c) => a + c, 0);
   const fits = Object.values(widths).map(w => Math.min(cap, cw / w)).sort((a, b) => a - b);
   const mid = fits[Math.floor(fits.length / 2)];
@@ -244,13 +285,14 @@ function topbar() {
   const sel = s.sel && findNote(s.sel);
   const where = s.mode === 'practice' ? `第 ${s.cursor} 小節` : sel ? `第 ${sel.bar.n} 小節` : 'p.1–2';
   return `<header class="top">
-    ${btn('mode:shelf', `<b class="brand">奏</b>`, 'brand-btn', '棚へ')}
-    <div class="title">${s.mode === 'shelf' ? '<strong>棚</strong><span>楽譜 4 件 · この PC</span>' : `<strong>風の小径</strong><span>Violin I · ${where}</span>`}</div>
-    ${s.mode === 'shelf' ? '<div class="grow"></div>' : seg(MODES, s.mode, 'mode', 'modes')}
+    ${btn('drawer', `<b class="brand">奏</b>`, 'brand-btn' + (s.drawer ? ' on' : ''), '棚を開く', `aria-expanded="${s.drawer}"`)}
+    <div class="title"><strong>風の小径</strong><span>Violin I · ${where}</span></div>
+    ${seg(MODES, s.mode, 'mode', 'modes')}
     <div class="status">
       ${btn('panel:review', icon('yui', 16) + `<span>要確認 ${open}</span>`, 'chip ' + (open ? 'warn' : ''), 'Yui と奏の検査で見つかった要確認箇所')}
+      ${reqCount() ? btn('batch', icon('yui', 16) + `<span>結へ依頼 ${reqCount()}</span>`, 'chip yui', '小節ごとの依頼をまとめて結に送る') : ''}
       <span class="chip ok" title="自宅 PC の保管庫に保存済み">${icon('pc', 16)}<span>PC 保存済み</span></span>
-      ${btn('palette', icon('search', 16) + '<span>コマンド</span><kbd>Ctrl K</kbd>', 'chip cmd', 'すべての操作を検索')}
+      ${btn('palette', icon('search', 16) + '<span>コマンド</span><kbd>Ctrl Shift K</kbd>', 'chip cmd', 'すべての操作を検索（Ctrl+Shift+K）')}
     </div>
   </header>`;
 }
@@ -267,7 +309,7 @@ function viewbar() {
     ${seg([['orig', '原譜'], ['overlay', '重ねる'], ['edit', '編集譜'], ['stack', '上下']], s.layer, 'layer')}
     ${s.layer === 'overlay' ? `<input type="range" min="0.2" max="1" step="0.05" value="${s.opacity}" data-input="opacity" aria-label="編集譜の濃さ" class="op">` : ''}
     ${btn('toggle:showInk', icon('ink', 16) + '書き込み', 'tog ' + (s.showInk ? 'on' : ''), '書き込みの表示', `aria-pressed="${s.showInk}"`)}
-    ${s.layout === 'reflow' ? btn('toggle:prefix', '行頭を補う', 'tog ' + (s.prefix ? 'on' : ''), '各行の頭に音部記号と調号を楽譜層から補って描く', `aria-pressed="${s.prefix}"`) : ''}
+    ${s.layout === 'reflow' ? `<span class="tog-group">${btn('toggle:prefix', '行頭を補う', 'tog ' + (s.prefix ? 'on' : ''), '各行の頭に音部記号と調号を楽譜層から補って描く', `aria-pressed="${s.prefix}"`)}${s.prefix ? btn('toggle:prefixTime', '拍子も', 'tog sub ' + (s.prefixTime ? 'on' : ''), '行頭に拍子記号も補う', `aria-pressed="${s.prefixTime}"`) : ''}</span>` : ''}
     <span class="grow"></span>
     ${btn('zoom:-', icon('minus', 16), 'icon', '縮小')}<span class="zoom">${Math.round(s.zoom * 100)}%</span>${btn('zoom:+', icon('plus', 16), 'icon', '拡大')}
   </div>`;
@@ -283,14 +325,16 @@ function reviewList(compact) {
       <span class="rv-body"><b>${r.kind}</b><small>${r.text}</small>
       <em>${r.src}${r.conf ? ` · 信頼度 ${r.conf.toFixed(2)}` : ''}${r.state !== 'open' ? ' · ' + st[r.state] : ''}</em></span></button>`).join('')
       : '<p class="empty">未確認の箇所はありません。</p>'}
-    ${compact ? '' : `<p class="hint"><kbd>J</kbd> <kbd>K</kbd> で前後の要確認へ。採否は右の音の欄で選ぶ。</p>`}
+    ${compact ? '' : `<p class="hint"><kbd>[</kbd> <kbd>]</kbd> で前後の要確認へ。採否は右の音の欄で選ぶ。直しきれない箇所は「結への依頼」に小節ごとに書いてまとめて送る。</p>`}
   </div>`;
 }
 
 function leftPanel() {
   if (s.mode === 'correct') {
     const issues = beatIssues().length;
-    return `<aside class="left">${reviewList()}
+    const tabs = seg([['review', `確認リスト <b class="n">${openItems().length}</b>`], ['yui', `結への依頼 <b class="n">${reqCount()}</b>`]], s.leftTab, 'ltab', 'tabs');
+    if (s.leftTab === 'yui') return `<aside class="left">${tabs}${yuiQueue()}</aside>`;
+    return `<aside class="left">${tabs}${reviewList()}
       <div class="card">
         <h3>検査</h3>
         <div class="kv"><span>拍数</span><b class="${issues ? 'bad' : 'good'}">${issues ? issues + ' 小節が不一致' : '全 40 小節一致'}</b></div>
@@ -352,8 +396,8 @@ function noteEditor(compact) {
   const t = total(bar), missing = ORIG[m - 1].notes.length - bar.notes.length;
   const r = LAY.regions[m];
   const loupe = `<svg class="loupe" viewBox="${f(r.x - 6)} ${f(r.y)} ${f(r.w + 12)} ${BOXH * SP}" style="--edit-op:.85"><use href="#orig-${r.page}"/>${editNotes(m, { x: r.x, w: r.w, top: r.top, sp: SP }, false)}</svg>`;
-  const durs = [[.25, '16分', '3'], [.5, '8分', '4'], [1, '4分', '5'], [2, '2分', '6'], [4, '全', '7']];
-  const base = [.25, .5, 1, 2, 4].find(d => Math.abs(n.dur - d) < 1e-6 || Math.abs(n.dur - d * 1.5) < 1e-6);
+  const durs = [[.0625, '64分', '1'], [.125, '32分', '2'], [.25, '16分', '3'], [.5, '8分', '4'], [1, '4分', '5'], [2, '2分', '6'], [4, '全', '7']];
+  const base = [.0625, .125, .25, .5, 1, 2, 4].find(d => Math.abs(n.dur - d) < 1e-6 || Math.abs(n.dur - d * 1.5) < 1e-6);
   const dotted = Math.abs(n.dur - base * 1.5) < 1e-6 && n.dur !== base;
   return `<div class="inspector ${compact ? 'compact' : ''}">
     <div class="ins-head">
@@ -364,13 +408,14 @@ function noteEditor(compact) {
     ${rv && rv.state === 'open' ? `<div class="decide"><div><b>${rv.kind}</b><small>${rv.text}</small></div>
       <div class="decide-btns">${btn('rev:accepted', icon('check', 16) + '原譜に合わせる', 'primary')}${btn('rev:held', '保留', 'ghost')}${btn('rev:kept', 'このまま', 'ghost')}</div></div>` : ''}
     <div class="grid">
-      <div class="field"><label>音高</label><div class="btns">${btn('pitch:-1', icon('down'), 'big', '下げる（↓）')}${btn('pitch:1', icon('up'), 'big', '上げる（↑）')}${compact ? '' : btn('oct:-1', '8va↓', '', 'オクターブ下（Ctrl+↓）') + btn('oct:1', '8va↑', '', 'オクターブ上（Ctrl+↑）')}</div></div>
-      <div class="field"><label>臨時記号</label><div class="btns">${[['flat', '♭'], ['natural', '♮'], ['sharp', '♯'], ['none', 'なし']].map(([k, g]) => btn('acc:' + k, g, 'glyph ' + ((n.acc || 'none') === k ? 'on' : ''), k)).join('')}</div></div>
+      <div class="field"><label>音高</label><div class="btns">${btn('semi:-1', icon('down'), 'big', '半音下げる（↓）')}${btn('semi:1', icon('up'), 'big', '半音上げる（↑）')}${btn('respell', '異名', '', '異名同音に書き換える（J）')}${compact ? '' : btn('oct:-1', '8va↓', '', 'オクターブ下（Ctrl+↓）') + btn('oct:1', '8va↑', '', 'オクターブ上（Ctrl+↑）')}</div></div>
+      <div class="field"><label>臨時記号</label><div class="btns">${[['flat', '♭', '-'], ['natural', '♮', '='], ['sharp', '♯', '+'], ['none', 'なし', '']].map(([k, g, key]) => btn('acc:' + k, g, 'glyph ' + ((n.acc || 'none') === k ? 'on' : ''), key ? `${k}（${key}）` : '臨時記号なし')).join('')}</div></div>
       <div class="field wide"><label>音価</label><div class="btns">${durs.map(([d, l, key]) => btn('dur:' + d, `${l}<kbd>${key}</kbd>`, base === d ? 'on' : '', `${l}（${key}）`)).join('')}${btn('dot', '付点<kbd>.</kbd>', dotted ? 'on' : '', '付点（.）')}${btn('rest', '休符<kbd>0</kbd>', n.rest ? 'on' : '', '休符（0）')}</div></div>
-      ${compact ? '' : `<div class="field wide"><label>つながり</label><div class="btns">${btn('toast:タイ（+）はモックでは表示のみ', 'タイ<kbd>+</kbd>')}${btn('toast:スラー（S）はモックでは表示のみ', 'スラー<kbd>S</kbd>')}${btn('toast:連符（Ctrl+3）はモックでは表示のみ', '3連<kbd>Ctrl 3</kbd>')}</div></div>
-      <div class="field wide"><label>奏法</label><div class="btns">${[['accent', '&gt;'], ['tenuto', '–'], ['staccato', '·'], ['downbow', '⊓'], ['upbow', 'V']].map(([k, g]) => btn('art:' + k, g, 'glyph ' + ((n.art || []).includes(k) ? 'on' : ''), k)).join('')}</div></div>
-      <div class="field wide"><label>強弱</label><div class="btns">${['p', 'mp', 'mf', 'f'].map(d => btn('dyn:' + d, `<i>${d}</i>`, 'dyn ' + (bar.dyn === d ? 'on' : ''))).join('')}</div></div>`}
+      ${compact ? '' : `<div class="field wide"><label>つながり</label><div class="btns">${btn('toast:タイ（T）はモックでは表示のみ', 'タイ<kbd>T</kbd>')}${btn('toast:スラー（S）はモックでは表示のみ', 'スラー<kbd>S</kbd>')}${btn('toast:連符（Ctrl+2〜9）はモックでは表示のみ', '3連<kbd>Ctrl 3</kbd>')}${btn('toast:向きの反転（X）はモックでは表示のみ', '反転<kbd>X</kbd>')}${btn('palette:装飾', 'ほか…', '', 'コマンドから記号を探す')}</div></div>
+      <div class="field wide"><label>奏法</label><div class="btns">${[['accent', '&gt;', 'アクセント（Shift+V）'], ['tenuto', '–', 'テヌート（Shift+N）'], ['staccato', '·', 'スタッカート（Shift+S）'], ['downbow', '⊓', 'ダウンボウ'], ['upbow', 'V', 'アップボウ']].map(([k, g, tt]) => btn('art:' + k, g, 'glyph ' + ((n.art || []).includes(k) ? 'on' : ''), tt)).join('')}</div></div>
+      <div class="field wide"><label>強弱</label><div class="btns">${['pp', 'p', 'mp', 'mf', 'f', 'ff'].map(d => btn('dyn:' + d, `<i>${d}</i>`, 'dyn ' + (bar.dyn === d ? 'on' : ''))).join('')}</div></div>`}
     </div>
+    ${reqEditor(m, compact)}
     <div class="ins-foot">
       ${btn('nav:-1', icon('left', 16) + '前の音', 'ghost')}
       <span class="beats ${Math.abs(t - 4) > 1e-6 ? 'bad' : ''}">${t} / 4 拍</span>
@@ -378,6 +423,95 @@ function noteEditor(compact) {
     </div>
     ${compact ? '' : '<p class="hint">細かい浄書（位置・間隔・改段）は MuseScore で開いて行う。奏は音楽の内容と原譜との一致を直す。</p>'}
   </div>`;
+}
+
+// ---------- 結への依頼（小節ごとに書いてためる → 校訂のメニューからまとめて送る） ----------
+function draftFor(m) {
+  const rv = reviewItems().find(r => r.m === m);
+  const r = LAY.regions[m];
+  return { kinds: rv ? [rv.kind] : [], text: rv ? `${rv.text}。原譜どおりに再現してほしい。` : `原譜 p.${r.page} の第 ${m} 小節を、記号まで含めて原譜どおりに再現してほしい。` };
+}
+function cropSvg(m, cls = 'crop') {
+  const r = LAY.regions[m];
+  return `<svg class="${cls}" viewBox="${f(r.x - 4)} ${f(r.y)} ${f(r.w + 8)} ${BOXH * SP}"><use href="#orig-${r.page}"/></svg>`;
+}
+function reqEditor(m, compact) {
+  const q = s.yuiReq[m];
+  if (!q) return `<div class="req add">${btn('req:add:' + m, icon('yui', 16) + `第 ${m} 小節を結に依頼する`, 'ghost wide')}
+    ${compact ? '' : '<p class="hint">自分で直すより結に任せたい細かな再現（装飾音、連符の組み方、記号の位置など）を小節ごとに書いてためる。</p>'}</div>`;
+  return `<div class="req">
+    <div class="req-head">${icon('yui', 16)}<b>結への依頼 · 第 ${m} 小節</b>${btn('req:del:' + m, icon('close', 14), 'icon sm', '依頼から外す')}</div>
+    <div class="kinds">${YUI_KINDS.map(k => btn(`req:kind:${m}:${k}`, k, 'kind ' + (q.kinds.includes(k) ? 'on' : ''), '', `aria-pressed="${q.kinds.includes(k)}"`)).join('')}</div>
+    <textarea data-req="${m}" rows="${compact ? 2 : 3}" aria-label="第 ${m} 小節への依頼文">${q.text}</textarea>
+    <p class="hint">送るときに原譜の版・ページ・小節の枠と、いまの編集譜の小節を添える。結の結果は通常の提案として確認リストに戻る。</p>
+  </div>`;
+}
+function yuiQueue() {
+  const ms = Object.keys(s.yuiReq).map(Number).sort((a, b) => a - b);
+  return `<div class="yq">
+    <div class="panel-head"><h3>結への依頼</h3>${btn('req:add:' + focusBar(), icon('plus', 14) + `第 ${focusBar()} 小節`, 'ghost small', '選んでいる小節を依頼に加える')}</div>
+    ${ms.length ? ms.map(m => `<button type="button" class="yq-item" data-act="goto::${m}">${cropSvg(m)}<span class="yq-body"><b>第 ${m} 小節</b><em>${s.yuiReq[m].kinds.join('・') || '種類なし'}</em><small>${s.yuiReq[m].text}</small></span></button>`).join('')
+      : '<p class="empty">依頼はまだありません。音の欄の「結に依頼する」から小節ごとに加える。</p>'}
+    ${ms.length ? btn('batch', icon('yui', 16) + `${ms.length} 小節をまとめて結に送る…`, 'primary wide') : ''}
+    <p class="hint">送る前に一覧で文面を見直せる。送った依頼は棚の「結への依頼」で進み具合を見る。</p>
+  </div>`;
+}
+function batchDialog() {
+  if (!s.batchOpen) return '';
+  const ms = Object.keys(s.yuiReq).map(Number).sort((a, b) => a - b);
+  const dirty = s.undo.length > 0;
+  return `<div class="scrim" data-act="batch"></div><section class="batch" role="dialog" aria-label="結への一括依頼">
+    <div class="batch-head"><div><strong>結にまとめて依頼</strong><small>風の小径 · Violin I · ${ms.length} 小節</small></div>${btn('batch', icon('close'), 'icon', '閉じる')}</div>
+    <div class="batch-body">
+      <div class="batch-list">${ms.map(m => `<div class="bi">${cropSvg(m, 'crop big')}<div class="bi-body"><div class="bi-head"><b>第 ${m} 小節</b><span>原譜 p.${LAY.regions[m].page}</span>${btn('req:del:' + m, '外す', 'ghost small')}</div>
+        <div class="kinds">${YUI_KINDS.map(k => btn(`req:kind:${m}:${k}`, k, 'kind ' + (s.yuiReq[m].kinds.includes(k) ? 'on' : ''))).join('')}</div>
+        <textarea data-req="${m}" rows="2" aria-label="第 ${m} 小節への依頼文">${s.yuiReq[m].text}</textarea></div></div>`).join('')}</div>
+      <aside class="batch-side">
+        <h3>全体への一言</h3>
+        <textarea data-input="batchnote" rows="3" placeholder="例: 弓の記号は原譜の位置を優先。運指は消さない。"></textarea>
+        <h3>対象の版</h3>
+        <div class="kv"><span>原譜</span><b>v1 · PDF 2 ページ</b></div>
+        <div class="kv"><span>編集譜</span><b class="${dirty ? 'warn-t' : ''}">${dirty ? 'r12（未保存の変更は含まない）' : 'r12 · PC 保存済み'}</b></div>
+        <h3>結の返し方</h3>
+        <div class="kv"><span>結果</span><b>提案として確認リストへ</b></div>
+        <div class="kv"><span>手修正した音</span><b>上書きしない</b></div>
+        <h3>届け方</h3>
+        <div class="kv"><span>この端末</span><b>${phone() ? 'スマホ → クラウド受付 → PC が取得' : 'PC から直接'}</b></div>
+        ${btn('batch:send', icon('yui', 16) + `${ms.length} 小節を送る`, 'primary wide')}
+        <p class="hint">送るのは依頼文と小節の位置だけ。原譜画像は PC の保管庫から結が読む。</p>
+      </aside>
+    </div></section>`;
+}
+
+// ---------- 棚（奏を押すと開く横の欄） ----------
+const SCORES = [
+  { t: '風の小径', sub: 'Violin I · 12/20 合奏', tags: () => ['編集譜あり', '要確認 ' + openItems().length, 'この端末に保存'], cur: true },
+  { t: '朝の庭', sub: 'Violin I · 1/18 本番', tags: () => ['原譜のみ', '結で打ち込み中'] },
+  { t: '架空の舞曲', sub: 'Trombone 1', tags: () => ['編集譜あり', 'ローカル限定'] },
+  { t: '練習曲 第 3 番', sub: 'Violin', tags: () => ['編集譜あり', '要確認 5'] }
+];
+function drawer() {
+  if (!s.drawer) return '';
+  const yuiMenu = i => s.drawerYui !== i ? '' : `<div class="dr-yui">
+    ${btn('toast:原譜全体を結に渡し、MusicXML と小節の枠を作ってもらう（モックでは表示のみ）', '<b>打ち込み</b><small>原譜 → 編集譜と小節の枠</small>')}
+    ${btn('toast:選んだページだけ認識し直す。手修正した枠と音は上書きしない（モックでは表示のみ）', '<b>ページを読み直す</b><small>枠と音の再認識。手修正は残す</small>')}
+    ${btn('toast:原譜と編集譜を突き合わせ、違いを確認リストに出してもらう（モックでは表示のみ）', '<b>校正</b><small>原譜と照合して要確認を出す</small>')}
+    ${SCORES[i].cur ? btn('batch', `<b>校訂の依頼を送る</b><small>小節ごとの依頼 ${reqCount()} 件</small>`) : ''}
+  </div>`;
+  return `<div class="scrim" data-act="drawer"></div><aside class="drawer" aria-label="棚">
+    <div class="dr-head">${btn('drawer', '<b class="brand">奏</b>', 'brand-btn on', '棚を閉じる')}<div class="title"><strong>棚</strong><span>この PC · 楽譜 ${SCORES.length} 件</span></div>${btn('drawer', icon('close'), 'icon', '閉じる')}</div>
+    <div class="dr-search">${icon('search', 16)}<input placeholder="曲名・パートで探す" aria-label="棚を探す"></div>
+    <div class="dr-actions">${btn('toast:PDF・画像を取り込む。受領原本は変えずに版として保管する（取り込み画面は案 01 を継続）', icon('plus', 16) + '取り込む', 'primary')}</div>
+    <div class="dr-list">${SCORES.map((sc, i) => `<div class="dr-item ${sc.cur ? 'cur' : ''}">
+      <button type="button" class="dr-open" data-act="${sc.cur ? 'drawer' : 'toast:この版では「風の小径」だけ開けます'}">
+        <svg viewBox="0 0 120 64" class="dr-thumb"><svg viewBox="60 260 880 470" width="120" height="64" preserveAspectRatio="xMidYMin slice"><use href="#orig-1"/></svg></svg>
+        <span class="dr-body"><strong>${sc.t}</strong><small>${sc.sub}</small><span class="tags">${sc.tags().map(x => `<em>${x}</em>`).join('')}</span></span></button>
+      ${btn('dyui:' + i, icon('yui', 16) + '<span>結へ</span>', 'dr-yui-btn ' + (s.drawerYui === i ? 'on' : ''), '結に渡す', `aria-expanded="${s.drawerYui === i}"`)}
+      ${yuiMenu(i)}</div>`).join('')}</div>
+    <h4>結への依頼</h4>
+    <div class="jobs">${s.jobs.map(j => `<div class="job ${j.cls}"><span class="dot"></span><div><b>${j.score}</b><small>${j.what}</small><em>${j.state}</em></div></div>`).join('')}</div>
+    <p class="hint">結は PC に保存済みの版を読む。スマホからの依頼はクラウドで受け付け、PC が起動したときに取得する。同期と持ち出しは <a href="../index.html#shelf">案 01</a> の画面を継続。</p>
+  </aside>`;
 }
 
 function rightPanel() {
@@ -406,32 +540,16 @@ function transport() {
 }
 
 function bottomNav() {
-  const items = [['shelf', icon('shelf', 22), '棚'], ['practice', icon('music', 22), '練習'], ['correct', icon('correct', 22), '校訂'], ['ink', icon('ink', 22), '書く']];
-  return `<nav class="bottom">${items.map(([k, ic, t]) => btn('mode:' + k, ic + `<span>${t}</span>`, s.mode === k ? 'on' : '')).join('')}</nav>`;
+  const items = [['drawer', icon('shelf', 22), '棚'], ['practice', icon('music', 22), '練習'], ['correct', icon('correct', 22), '校訂'], ['ink', icon('ink', 22), '書く']];
+  return `<nav class="bottom">${items.map(([k, ic, t]) => btn(k === 'drawer' ? 'drawer' : 'mode:' + k, ic + `<span>${t}</span>`, (k === 'drawer' ? s.drawer : s.mode === k) ? 'on' : '')).join('')}</nav>`;
 }
 
 function sheet() {
   if (!phone()) return s.panel === 'review' && s.mode !== 'correct' ? `<div class="pop">${reviewList(true)}${btn('closepanel', '閉じる', 'ghost')}</div>` : '';
-  if (s.panel === 'review') return `<div class="sheet">${reviewList(true)}${btn('closepanel', '閉じる', 'ghost wide')}</div>`;
+  if (s.panel === 'review') return `<div class="sheet">${seg([['review', `確認リスト ${openItems().length}`], ['yui', `結への依頼 ${reqCount()}`]], s.leftTab, 'ltab', 'tabs')}${s.leftTab === 'yui' ? yuiQueue() : reviewList(true)}${btn('closepanel', '閉じる', 'ghost wide')}</div>`;
   if (s.mode === 'correct' && s.sheet && s.sel) return `<div class="sheet">${noteEditor(true)}</div>`;
   if (s.mode === 'ink') return `<div class="sheet slim">${inkTools(true)}</div>`;
   return '';
-}
-
-function shelfView() {
-  const rows = [
-    ['風の小径', 'Violin I · 12/20 合奏', ['編集譜あり', '要確認 ' + openItems().length, 'この端末に保存'], 'warn'],
-    ['朝の庭', 'Violin I · 1/18 本番', ['原譜のみ', 'Yui 処理待ち（PC 起動待ち）'], ''],
-    ['架空の舞曲', 'Trombone 1', ['編集譜あり', 'ローカル限定'], ''],
-    ['練習曲 第 3 番', 'Violin', ['原譜のみ', '同期なし'], '']
-  ];
-  return `<div class="shelf">
-    <div class="shelf-head"><h2>最近の楽譜</h2>${btn('toast:取り込み・Yui 依頼・持ち出しの流れは案 01 の画面を継続して使う（この版では作り直していない）', icon('plus', 16) + '取り込む', 'primary')}</div>
-    <div class="cards">${rows.map(([t, sub, tags, cls], i) => `<button type="button" class="song ${cls}" data-act="${i === 0 ? 'mode:correct' : 'toast:この版では「風の小径」だけ開けます'}">
-      <svg viewBox="0 0 300 120" class="thumb"><svg viewBox="60 260 880 260" width="300" height="120" preserveAspectRatio="xMidYMin slice"><use href="#orig-1"/></svg></svg>
-      <strong>${t}</strong><small>${sub}</small><span class="tags">${tags.map(x => `<em>${x}</em>`).join('')}</span></button>`).join('')}</div>
-    <p class="hint">取り込み、Yui への依頼、同期と持ち出しの画面は <a href="../index.html#shelf">案 01</a> を引き継ぐ。案 02 は楽譜を開いた後の画面を作り直した。</p>
-  </div>`;
 }
 
 // ---------- 全体 ----------
@@ -442,10 +560,10 @@ function render() {
   app.className = `app m-${s.mode} ${phone() ? 'is-phone' : tablet() ? 'is-tablet' : 'is-pc'}${land() ? ' land' : ''}`;
   app.innerHTML = `${topbar()}${viewbar()}
     <main>${phone() ? '' : leftPanel()}<section class="canvas" tabindex="-1"></section>${phone() ? '' : rightPanel()}</main>
-    ${transport()}${sheet()}${phone() && !land() ? bottomNav() : ''}<div class="toast" role="status"></div>`;
+    ${transport()}${sheet()}${phone() && !land() ? bottomNav() : ''}${drawer()}${batchDialog()}<div class="toast" role="status"></div>`;
   paintToast();
   const canvas = app.querySelector('.canvas');
-  canvas.innerHTML = s.mode === 'shelf' ? shelfView() : scoreView();   // 幅が決まってから組む
+  canvas.innerHTML = scoreView();   // 幅が決まってから組む
   if (s.scrollTo) {
     const el = canvas.querySelector(`.hit-bar[data-bar="${s.scrollTo}"]`);
     s.scrollTo = null;
@@ -516,6 +634,27 @@ function act(a, ev) {
       const nx = openItems().find(r => r.m > m) || openItems()[0]; if (nx && v !== 'held') selectNote(nx.note, true); else s.sel = s.edit[m - 1].notes[0].id;
       break;
     }
+    case 'drawer': s.drawer = !s.drawer; if (!s.drawer) s.drawerYui = -1; break;
+    case 'dyui': s.drawerYui = s.drawerYui === +v ? -1 : +v; break;
+    case 'ltab': s.leftTab = v; break;
+    case 'batch':
+      if (v === 'send') {
+        const n = reqCount();
+        s.jobs.unshift({ score: '風の小径', what: `校訂依頼 · ${n} 小節（${Object.keys(s.yuiReq).join('・')}）`, state: phone() ? 'クラウド受付済み · PC 取得待ち' : 'PC で受付 · 結が処理中', cls: 'wait' });
+        s.yuiReq = {}; s.batchOpen = false; toast(`${n} 小節の依頼を結に送りました。結果は提案として確認リストに戻ります`);
+      } else { s.batchOpen = !s.batchOpen; s.drawer = false; }
+      break;
+    case 'req': {
+      const m = +w;
+      if (v === 'add') { if (!s.yuiReq[m]) s.yuiReq[m] = draftFor(m); s.mode = 'correct'; if (!phone()) s.leftTab = 'yui'; }
+      if (v === 'del') delete s.yuiReq[m];
+      if (v === 'kind') { const k = a.split(':')[3], q = s.yuiReq[m]; q.kinds = q.kinds.includes(k) ? q.kinds.filter(x => x !== k) : [...q.kinds, k]; }
+      if (v === 'add' && !s.batchOpen) toast(`第 ${m} 小節を結への依頼に加えました`);
+      break;
+    }
+    case 'semi': editSel(n => semitone(n, +v)); return;
+    case 'respell': editSel(n => { if (!respell(n)) toast('この音は書き換えられません'); }); return;
+    case 'diat': editSel(n => { n.step = Math.max(-6, Math.min(14, n.step + +v)); n.rest = false; }); return;
     case 'pitch': editSel(n => { n.step = Math.max(-6, Math.min(14, n.step + +v)); n.rest = false; }); return;
     case 'oct': editSel(n => { n.step += 7 * +v; }); return;
     case 'acc': editSel(n => { n.acc = v === 'none' ? null : v; }); return;
@@ -536,7 +675,7 @@ function act(a, ev) {
     case 'tool': s.tool = v; break;
     case 'stamp': s.stamp = v; break;
     case 'set': s.sets[v] = !s.sets[v]; break;
-    case 'palette': openPalette(); return;
+    case 'palette': openPalette(v || ''); return;
     case 'toast': toast(a.slice(6)); return;
   }
   render();
@@ -565,27 +704,51 @@ document.addEventListener('input', e => {
     s.opacity = +e.target.value;
     document.querySelectorAll('.score-svg').forEach(el => el.style.setProperty('--edit-op', s.opacity));
   }
-  if (e.target.id === 'pal-q') { s.palette = e.target.value; paintPalette(); }
+  if (e.target.id === 'pal-q') { s.palette = e.target.value; palIdx = 0; paintPalette(); }
+  if (e.target.dataset.req) { const q = s.yuiReq[+e.target.dataset.req]; if (q) q.text = e.target.value; }
 });
 
+// キーは MuseScore 4 の既定に合わせる。奏だけの操作は MuseScore で空いているキーに置く
+// （[ ] 要確認の移動、Alt+Shift+1〜3 モード、Ctrl+Shift+K コマンド）
+const DUR_KEYS = { '1': .0625, '2': .125, '3': .25, '4': .5, '5': 1, '6': 2, '7': 4 };
+const shown = t2 => toast(`${t2}：モックでは表示のみ`);
 document.addEventListener('keydown', e => {
   const pal = document.getElementById('palette');
   if (pal.open) return;
-  if (e.target.matches?.('input')) return;
-  const ctrl = e.ctrlKey || e.metaKey;
-  const map = { '3': .25, '4': .5, '5': 1, '6': 2, '7': 4 };
-  if (ctrl && e.key.toLowerCase() === 'k') { e.preventDefault(); openPalette(); return; }
-  if (ctrl && e.key.toLowerCase() === 'z') { e.preventDefault(); act(e.shiftKey ? 'redo' : 'undo'); return; }
-  if (e.key === ' ') { e.preventDefault(); act('play'); return; }
-  if (e.key === 'j' || e.key === 'J') { gotoReview(1); render(); return; }
-  if (e.key === 'k' || e.key === 'K') { gotoReview(-1); render(); return; }
+  if (e.target.matches?.('input, textarea')) return;
+  const ctrl = e.ctrlKey || e.metaKey, k = e.key;
+  if ((ctrl && e.shiftKey && k.toLowerCase() === 'k') || (ctrl && k === 'F9')) { e.preventDefault(); openPalette(); return; }
+  if (ctrl && k.toLowerCase() === 'z') { e.preventDefault(); act(e.shiftKey ? 'redo' : 'undo'); return; }
+  if (e.altKey && e.shiftKey && /^Digit[123]$/.test(e.code)) { e.preventDefault(); act('mode:' + ['practice', 'correct', 'ink'][+e.code.slice(5) - 1]); return; }
+  if (k === 'Escape') { if (s.batchOpen) s.batchOpen = false; else if (s.drawer) s.drawer = false; else s.sel = null; render(); return; }
+  if (k === ' ') { e.preventDefault(); act('play'); return; }
+  if (k === ']') { gotoReview(1); render(); return; }
+  if (k === '[') { gotoReview(-1); render(); return; }
   if (s.mode !== 'correct' || !s.sel) return;
-  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); act((ctrl ? 'oct:' : 'pitch:') + (e.key === 'ArrowUp' ? 1 : -1)); }
-  else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); moveSel(e.key === 'ArrowLeft' ? -1 : 1); render(); }
-  else if (map[e.key]) act('dur:' + map[e.key]);
-  else if (e.key === '.') act('dot');
-  else if (e.key === '0') act('rest');
-  else if (e.key === 'Escape') { s.sel = null; render(); }
+  if (k === 'ArrowUp' || k === 'ArrowDown') {
+    e.preventDefault(); const d = k === 'ArrowUp' ? 1 : -1;
+    act(ctrl ? 'oct:' + d : e.altKey && e.shiftKey ? 'diat:' + d : 'semi:' + d); return;
+  }
+  if (k === 'ArrowLeft' || k === 'ArrowRight') { e.preventDefault(); moveSel(k === 'ArrowLeft' ? -1 : 1); render(); return; }
+  if (ctrl && e.altKey && /^Digit[1-4]$/.test(e.code)) { e.preventDefault(); shown(`声部 ${e.code.slice(5)}`); return; }
+  if (ctrl && /^Digit[2-9]$/.test(e.code)) { e.preventDefault(); shown(`${e.code.slice(5)} 連符`); return; }
+  if (ctrl || e.altKey) return;
+  if (DUR_KEYS[k]) act('dur:' + DUR_KEYS[k]);
+  else if (k === '8' || k === '9') toast(`${k === '8' ? '倍全音符' : 'ロンガ'}は 4/4 の小節に入りません`);
+  else if (k === '.') act('dot');
+  else if (k === '0') act('rest');
+  else if (k === '-') act('acc:flat');
+  else if (k === '=') act('acc:natural');
+  else if (k === '+') act('acc:sharp');
+  else if (k === 'j' || k === 'J') act('respell');
+  else if (k === 'S') act('art:staccato');
+  else if (k === 'V') act('art:accent');
+  else if (k === 'N') act('art:tenuto');
+  else if (k === 'O') shown('マルカート');
+  else if (k === 't') shown('タイ');
+  else if (k === 's') shown('スラー');
+  else if (k === 'x') shown('向きの反転');
+  else if (k === '/') shown('短前打音');
 });
 
 // ---------- 書き込み（ペン・マウスで描き、指はスクロール） ----------
@@ -662,47 +825,51 @@ function inkArtFor(st, g) {
   const out = inkArt(st.m, g); s.ink = tmp; s.sets = sets; return out;
 }
 
-// ---------- コマンド（MuseScore の操作名で探せる） ----------
-const COMMANDS = [
-  ['練習モード', 'Alt+1', '表示', () => act('mode:practice')], ['校訂モード', 'Alt+2', '表示', () => act('mode:correct')], ['書き込みモード', 'Alt+3', '表示', () => act('mode:ink')],
-  ['原譜どおりに配置', '', '表示', () => act('layout:page')], ['小節で組む（1 行の小節数）', '', '表示', () => act('layout:reflow')],
-  ['原譜だけ表示', '', '層', () => act('layer:orig')], ['原譜と編集譜を重ねる', '', '層', () => act('layer:overlay')], ['編集譜だけ表示', '', '層', () => act('layer:edit')], ['原譜と編集譜を上下に並べる', '', '層', () => act('layer:stack')],
-  ['次の要確認へ', 'J', '校訂', () => { gotoReview(1); render(); }], ['前の要確認へ', 'K', '校訂', () => { gotoReview(-1); render(); }],
-  ['原譜に合わせる（提案を採用）', '', '校訂', () => act('rev:accepted')],
-  ['音符入力モード', 'N', '入力', null], ['音高を上げる / 下げる', '↑ ↓', '入力', null], ['オクターブ上げる / 下げる', 'Ctrl+↑ ↓', '入力', null],
-  ['16分 / 8分 / 4分 / 2分 / 全音符', '3 4 5 6 7', '入力', null], ['付点', '.', '入力', () => act('dot')], ['休符', '0', '入力', () => act('rest')],
-  ['シャープ / フラット / ナチュラル', '↑↓ と臨時記号欄', '入力', null], ['タイ', '+', '入力', null], ['スラー', 'S', '入力', null], ['3 連符', 'Ctrl+3', '入力', null],
-  ['和音の音を追加', 'Alt+1〜9', '入力（K05）', null], ['声部 1〜4', 'Ctrl+Alt+1〜4', '入力（K05）', null], ['リピッチ', 'Ctrl+Shift+I', '入力（K05）', null],
-  ['コピー / 貼り付け', 'Ctrl+C / V', '編集', null], ['小節の挿入 / 削除', 'Ins / Ctrl+Del', '編集（K05）', null], ['移調', '', '編集（K05）', null],
-  ['取り消し', 'Ctrl+Z', '編集', () => act('undo')], ['やり直し', 'Ctrl+Shift+Z', '編集', () => act('redo')],
-  ['再生 / 停止', 'Space', '再生', () => act('play')], ['反復範囲を選ぶ', '', '練習', () => act('pick')], ['テンポ段階', '', '練習', () => act('mode:practice')], ['メトロノーム', '', '練習', () => act('toggle:metro')], ['録音', '', '練習', null],
-  ['ペン / 蛍光 / 消しゴム', '', '書き込み', () => act('mode:ink')], ['書き込みの組を切り替え', '', '書き込み', () => act('mode:ink')],
-  ['MuseScore で開く（浄書・パート譜・印刷）', '', '外部', null], ['MusicXML を書き出す', '', '外部', null], ['書き込み付き PDF を書き出す', '', '外部', null],
-  ['Yui に打ち込み・校正を依頼', '', '外部', null], ['綴で演奏会ノートを開く', '', '外部', null]
-];
-function openPalette() {
-  const d = document.getElementById('palette'); s.palette = '';
-  d.innerHTML = `<div class="pal"><div class="pal-in">${icon('search')}<input id="pal-q" placeholder="操作を探す（例: スラー、移調、重ねる）" autocomplete="off"></div><div class="pal-list"></div>
-    <p class="hint">MuseScore と同じキー割り当てを基本にする。（K05）は後の段階で入れる。外部は奏の外の道具に渡す操作。</p></div>`;
+// ---------- コマンド（MuseScore のパレットとキーを名前・英語名・キーで探せる。一覧は commands.js） ----------
+const STAGE = { '': ['', '奏で直せる'], K05: ['k', '後の段階'], K04: ['k', '後の段階'], K07: ['k', '後の段階'], K08: ['k', '後の段階'], K10: ['k', '後の段階'], MS: ['ms', 'MuseScore で'], '自動': ['auto', '原譜から自動'] };
+let palHits = [], palIdx = 0;
+function openPalette(cat = '') {
+  const d = document.getElementById('palette'); s.palette = ''; s.palCat = CMD_CATS.includes(cat) ? cat : ''; palIdx = 0;
+  d.innerHTML = `<div class="pal"><div class="pal-in">${icon('search')}<input id="pal-q" placeholder="操作や記号を探す（例: 3連、スタッカート、ニ長調、D.S.、pizz.、tuplet）" autocomplete="off"><kbd>Esc</kbd></div>
+    <div class="pal-cats">${['', ...CMD_CATS].map(c => `<button type="button" data-cat="${c}">${c || 'すべて'}</button>`).join('')}</div>
+    <div class="pal-list"></div>
+    <div class="pal-foot"><span><i class="st"></i>奏で直せる</span><span><i class="st k">K05</i>後の段階</span><span><i class="st ms">MS</i>MuseScore で行う</span><span><i class="st auto">自動</i>原譜から決まる</span><span class="grow"></span><span>${COMMANDS.length} 件 · MuseScore 4 の既定パレットとキー</span></div></div>`;
   d.showModal(); paintPalette(); d.querySelector('input').focus();
 }
 function paintPalette() {
-  const d = document.getElementById('palette'), q = s.palette.trim();
-  const list = COMMANDS.filter(c => !q || (c[0] + c[2] + c[1]).includes(q));
-  d.querySelector('.pal-list').innerHTML = list.map((c, i) => `<button type="button" class="pal-item ${i === 0 ? 'first' : ''}" data-cmd="${COMMANDS.indexOf(c)}"><span>${c[0]}</span><em>${c[2]}</em>${c[1] ? `<kbd>${c[1]}</kbd>` : ''}</button>`).join('') || '<p class="empty">見つかりません</p>';
+  const d = document.getElementById('palette'), q = s.palette.trim().toLowerCase();
+  d.querySelectorAll('[data-cat]').forEach(b => b.classList.toggle('on', b.dataset.cat === s.palCat));
+  d.querySelector('[data-cat].on')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  palHits = COMMANDS.filter(c => (!s.palCat || c.cat === s.palCat) &&
+    (!q || q.split(/\s+/).every(w => (c.name + ' ' + c.en + ' ' + c.cat + ' ' + c.key + ' ' + c.glyph).toLowerCase().includes(w))));
+  palIdx = Math.min(palIdx, Math.max(0, palHits.length - 1));
+  let last = '', html = '';
+  palHits.forEach((c, i) => {
+    if (c.cat !== last) { html += `<h5>${c.cat}</h5>`; last = c.cat; }
+    const [cls, tip] = STAGE[c.stage] || ['k', c.stage];
+    html += `<button type="button" class="pal-item ${i === palIdx ? 'first' : ''}" data-hit="${i}">
+      <span class="g">${c.glyph}</span><span class="nm">${c.name}</span>
+      ${c.stage ? `<i class="st ${cls}" title="${tip}">${c.stage}</i>` : ''}${c.key ? `<kbd>${c.key}</kbd>` : ''}</button>`;
+  });
+  d.querySelector('.pal-list').innerHTML = html || '<p class="empty">見つかりません。英語名（staccato、tuplet など）でも探せます。</p>';
+  d.querySelector('.pal-item.first')?.scrollIntoView({ block: 'nearest' });
+}
+function runCommand(c) {
+  document.getElementById('palette').close();
+  if (c.run) { c.run(); return; }
+  const why = { MS: 'MuseScore で開いて行う', '自動': '原譜の段組みから自動で決まる（編集譜は原譜と同じ段で組む）' }[c.stage] || `${c.stage || 'K05'} で入れる予定`;
+  toast(`${c.name}：${why}`);
 }
 document.getElementById('palette').addEventListener('click', e => {
   const d = e.currentTarget;
   if (e.target === d) { d.close(); return; }
-  const it = e.target.closest('[data-cmd]'); if (!it) return;
-  const c = COMMANDS[+it.dataset.cmd]; d.close();
-  if (c[3]) c[3](); else toast(`${c[0]}：モックでは表示のみ`);
+  const cat = e.target.closest('[data-cat]');
+  if (cat) { s.palCat = cat.dataset.cat; palIdx = 0; paintPalette(); d.querySelector('input').focus(); return; }
+  const it = e.target.closest('[data-hit]'); if (it) runCommand(palHits[+it.dataset.hit]);
 });
 document.getElementById('palette').addEventListener('keydown', e => {
-  if (e.key === 'Enter') { const it = e.currentTarget.querySelector('.pal-item'); if (it) it.click(); }
-});
-document.addEventListener('keydown', e => {
-  if (e.altKey && ['1', '2', '3'].includes(e.key)) { e.preventDefault(); act('mode:' + ['practice', 'correct', 'ink'][+e.key - 1]); }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); palIdx = Math.max(0, Math.min(palHits.length - 1, palIdx + (e.key === 'ArrowDown' ? 1 : -1))); paintPalette(); }
+  if (e.key === 'Enter' && palHits[palIdx]) { e.preventDefault(); runCommand(palHits[palIdx]); }
 });
 
 let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(render, 120); });

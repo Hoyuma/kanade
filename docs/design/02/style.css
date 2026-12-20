@@ -263,3 +263,102 @@ nav.bottom button.on { color: var(--accent); font-weight: 700; }
 .is-phone.land .title span { display: none; }
 .is-phone.land .viewbar { padding: 4px 10px; }
 .is-phone.land .sheet { bottom: 0; max-height: 62dvh; }
+
+/* ---- 案 02 改訂：棚の横欄、結への依頼、コマンドの拡充 ---- */
+.brand-btn.on { background: var(--accent); }
+.tog-group { display: inline-flex; gap: 2px; }
+.tog.sub { padding: 4px 8px; font-size: 12px; }
+.chip.yui { color: var(--edit); border-color: #cfc6f5; background: var(--accent-soft); font-weight: 600; }
+.seg.tabs { display: flex; width: 100%; }
+.seg.tabs button { flex: 1; justify-content: center; }
+.seg.tabs .n { font-size: 11px; background: #e2ded5; border-radius: 99px; padding: 0 6px; font-weight: 700; }
+.seg.tabs button.on .n { background: var(--accent-soft); color: var(--accent); }
+.ghost.wide, .primary.wide { width: 100%; justify-content: center; }
+
+/* 結への依頼 */
+.req { border: 1px solid #d8d0f6; background: #f8f6ff; border-radius: 10px; padding: 10px; margin: 10px 0; }
+.req.add { border-style: dashed; background: transparent; }
+.req-head { display: flex; align-items: center; gap: 6px; color: var(--edit); margin-bottom: 6px; }
+.req-head b { flex: 1; }
+.kinds { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.kind { border: 1px solid var(--line); background: #fff; border-radius: 99px; padding: 1px 9px; font-size: 12px; color: var(--sub); }
+.kind.on { border-color: var(--edit); background: var(--edit); color: #fff; }
+.req textarea, .bi textarea, .batch-side textarea { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: 13px/1.5 var(--font); resize: vertical; background: #fff; }
+.yq-item { width: 100%; display: grid; grid-template-columns: 92px 1fr; gap: 8px; border: 1px solid var(--line); background: #fff; border-radius: 9px; padding: 6px; margin-bottom: 6px; text-align: left; }
+.yq-item:hover { border-color: #cfc6f5; }
+.crop { width: 100%; height: auto; background: #faf6ec; border-radius: 5px; }
+.crop.big { width: 220px; flex: none; }
+.yq-body { display: flex; flex-direction: column; min-width: 0; }
+.yq-body em { font-style: normal; color: var(--edit); font-size: 11px; font-weight: 600; }
+.yq-body small { color: var(--sub); font-size: 11px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* 一括依頼 */
+.scrim { position: fixed; inset: 0; background: rgba(30,25,15,.28); z-index: 19; }
+.batch { position: fixed; z-index: 20; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(980px, 96vw); max-height: 88dvh; display: flex; flex-direction: column; background: var(--panel); border-radius: 14px; box-shadow: 0 20px 60px rgba(0,0,0,.3); overflow: hidden; }
+.batch-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.batch-head strong { display: block; font-size: 16px; }
+.batch-head small { color: var(--sub); }
+.batch-body { display: grid; grid-template-columns: 1fr 280px; min-height: 0; overflow: hidden; }
+.batch-list { overflow: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; }
+.bi { display: flex; gap: 12px; border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 10px; }
+.bi-body { flex: 1; min-width: 0; }
+.bi-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.bi-head span { color: var(--sub); font-size: 12px; flex: 1; }
+.batch-side { border-left: 1px solid var(--line); padding: 12px 14px; overflow: auto; }
+.batch-side h3 { margin: 12px 0 6px; }
+.batch-side h3:first-child { margin-top: 0; }
+.batch-side .primary { margin-top: 14px; }
+
+/* 棚の横欄 */
+.drawer { position: fixed; z-index: 20; left: 0; top: 0; bottom: 0; width: 380px; max-width: 92vw; background: var(--panel); box-shadow: 8px 0 30px rgba(0,0,0,.18); display: flex; flex-direction: column; padding: 10px 14px 14px; overflow: auto; }
+.dr-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.dr-head .title { flex: 1; }
+.dr-search { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: #fff; border-radius: 9px; padding: 6px 10px; }
+.dr-search input { border: 0; outline: 0; flex: 1; font: 13px var(--font); background: transparent; }
+.dr-actions { display: flex; gap: 8px; margin: 10px 0; }
+.dr-list { display: flex; flex-direction: column; gap: 8px; }
+.dr-item { border: 1px solid var(--line); background: #fff; border-radius: 11px; display: grid; grid-template-columns: 1fr auto; overflow: hidden; }
+.dr-item.cur { border-color: #c9c2f2; box-shadow: 0 0 0 2px var(--accent-soft); }
+.dr-open { display: flex; gap: 10px; border: 0; background: transparent; text-align: left; padding: 8px; min-width: 0; }
+.dr-thumb { width: 84px; height: auto; border-radius: 5px; background: #f7f2e7; flex: none; }
+.dr-body { display: flex; flex-direction: column; min-width: 0; }
+.dr-body small { color: var(--sub); }
+.dr-yui-btn { border: 0; border-left: 1px solid var(--line); background: transparent; color: var(--edit); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 0 12px; font-size: 11px; font-weight: 600; }
+.dr-yui-btn.on { background: var(--accent-soft); }
+.dr-yui { grid-column: 1 / -1; border-top: 1px solid var(--line); background: #f8f6ff; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px; }
+.dr-yui button { border: 1px solid #d8d0f6; background: #fff; border-radius: 8px; padding: 6px 8px; text-align: left; display: flex; flex-direction: column; }
+.dr-yui button small { color: var(--sub); font-size: 11px; }
+.drawer h4 { margin: 16px 0 6px; font-size: 12px; color: var(--sub); }
+.jobs { display: flex; flex-direction: column; gap: 6px; }
+.job { display: flex; gap: 8px; align-items: flex-start; border: 1px solid var(--line); background: #fff; border-radius: 9px; padding: 7px 10px; }
+.job .dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; background: var(--faint); flex: none; }
+.job.wait .dot { background: var(--edit); } .job.cloud .dot { background: var(--review); } .job.done .dot { background: var(--good); }
+.job div { display: flex; flex-direction: column; }
+.job small { color: var(--sub); } .job em { font-style: normal; font-size: 11px; color: var(--sub); }
+
+/* コマンド */
+dialog#palette { width: min(780px, 96vw); }
+.pal-in kbd { flex: none; }
+.pal-cats { display: flex; gap: 4px; overflow-x: auto; padding: 8px 2px; scrollbar-width: thin; }
+.pal-cats button { flex: none; border: 1px solid var(--line); background: #fff; border-radius: 99px; padding: 2px 10px; font-size: 12px; color: var(--sub); white-space: nowrap; }
+.pal-cats button.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+.pal-list { max-height: 56vh; }
+.pal-list h5 { margin: 10px 8px 2px; font-size: 11px; color: var(--faint); font-weight: 600; }
+.pal-item .g { width: 64px; flex: none; text-align: center; font: 16px/1 "Segoe UI Symbol", "Bravura Text", Georgia, serif; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pal-item .nm { flex: 1; min-width: 0; }
+.st { font-style: normal; font-size: 10px; font-weight: 700; border-radius: 4px; padding: 1px 5px; }
+.st.k { background: #efece5; color: var(--sub); }
+.st.ms { background: #e4effa; color: #2a63c9; }
+.st.auto { background: #eef5f0; color: var(--good); }
+.pal-foot .st:not(.k):not(.ms):not(.auto) { display: inline-block; width: 10px; height: 10px; padding: 0; border-radius: 3px; background: var(--accent-soft); border: 1px solid #c9c2f2; vertical-align: -1px; }
+.pal-foot { display: flex; gap: 12px; align-items: center; border-top: 1px solid var(--line); padding: 8px 6px 0; margin-top: 6px; color: var(--sub); font-size: 11px; flex-wrap: wrap; }
+.pal-foot span { display: inline-flex; gap: 4px; align-items: center; }
+
+.is-phone .batch { width: 100vw; max-height: 92dvh; top: auto; bottom: 0; transform: translateX(-50%); border-radius: 16px 16px 0 0; }
+.is-phone .batch-body { grid-template-columns: 1fr; overflow: auto; }
+.is-phone .batch-list { overflow: visible; }
+.is-phone .bi { flex-direction: column; }
+.is-phone .crop.big { width: 62%; align-self: center; }
+.is-phone .batch-side { border-left: 0; border-top: 1px solid var(--line); }
+.is-phone .chip.yui span { display: none; }
+.is-tablet .chip.yui span { display: none; }

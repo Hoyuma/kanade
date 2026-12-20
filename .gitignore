@@ -24,9 +24,10 @@
 !/docs/design/02/style.css
 !/docs/design/02/score.js
 !/docs/design/02/app.js
-!/docs/design/02/PC-0[1-6].png
+!/docs/design/02/commands.js
+!/docs/design/02/PC-0[1-9].png
 !/docs/design/02/TAB-0[1-2].png
-!/docs/design/02/SP-0[1-5].png
+!/docs/design/02/SP-0[1-6].png
 !/tests/
 !/tests/*.mjs
 !/tools/
