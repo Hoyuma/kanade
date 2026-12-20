@@ -1,0 +1,17 @@
+*
+!/.gitignore
+!/app/
+!/app/*.mjs
+!/app/*.html
+!/app/*.css
+!/app/NOTO-LICENSE.txt
+!/docs/
+!/docs/*.md
+!/tests/
+!/tests/*.mjs
+!/tools/
+!/tools/*.py
+!/tools/*.mjs
+!/README.md
+!/AGENTS.md
+!/package.json
