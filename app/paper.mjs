@@ -1,0 +1,94 @@
+import {rect,valid} from './score.mjs';
+let doc,img,cache,queue=Promise.resolve(),epoch=0;
+export function drop(){epoch++;doc?.destroy().catch(()=>{});img?.close();doc=img=cache=null}
+export async function openFile(file){
+ if(!file||file.size>96*1024*1024)throw Error('PDF・画像は96 MiB以内です');
+ if(file.type==='application/pdf'||/\.pdf$/i.test(file.name)){
+ const lib=await import('./pdf.min.mjs');
+ lib.GlobalWorkerOptions.workerSrc=new URL('./pdf.worker.min.mjs',import.meta.url).href;
+ const next=await lib.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false,enableXfa:false,useWasm:false,useWorkerFetch:false,
+ standardFontDataUrl:new URL('./standard_fonts/',import.meta.url).href,
+ cMapUrl:new URL('./cmaps/',import.meta.url).href,cMapPacked:true,maxImageSize:25000000}).promise;
+ drop();doc=next;
+ }else{
+ const next=await createImageBitmap(file);
+ if(next.width*next.height>25000000){next.close();throw Error('画像は2500万画素以内です')}
+ drop();img=next;
+ }
+}
+function load(page){
+ const id=epoch;
+ const job=queue.then(async()=>{
+ if(id!==epoch)throw Error('中断');
+ if(img)return img;
+ if(cache?.page===page)return cache.canvas;
+ const p=await doc.getPage(page),v=p.getViewport({scale:1});
+ const viewport=p.getViewport({scale:Math.min(3,2450/Math.max(v.width,v.height))});
+ const canvas=document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
+ await p.render({canvasContext:canvas.getContext('2d'),viewport}).promise;
+ if(epoch!==id)throw Error('中断');
+ cache={page,canvas};return canvas;
+ });
+ queue=job.catch(()=>{});return job;
+}
+export async function crop(canvas,b){
+ const src=await load(b.page);if(!canvas.isConnected)return;
+ const w=src.width*b.w,h=src.height*b.h,k=Math.min(2,1400/w,660/h);
+ canvas.width=Math.ceil(w*k);canvas.height=Math.ceil(h*k);
+ canvas.getContext('2d').drawImage(src,b.x*src.width,b.y*src.height,w,h,0,0,canvas.width,canvas.height);
+}
+export function map(dialog,i,boxes,commit){
+ let b=boxes[i]?{...boxes[i]}:{x:.08,y:.2,w:.4,h:.18},p=b.page||boxes[i-1]?.page||1,drag,rev=0;
+ const pages=doc?.numPages||1;
+ dialog.innerHTML='<form method="dialog" class="row between"><strong>第 '+(i+1)+' 小節の範囲を調整</strong><button>閉じる</button></form><p>内側で移動、四隅で大きさを調整。外側からドラッグすると描き直せます。</p><div class="row"><button id="prevP">前のページ</button><span id="page"></span><button id="nextP">次のページ</button><button id="pad">余白を広げる</button><button id="shrink">狭める</button></div><div class="zone"><div class="map"><canvas></canvas><div class="box"><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div></div></div><div class="row between"><span id="status"></span><button class="prime" id="bind">この範囲を保存</button></div>';
+ const get=s=>dialog.querySelector(s),frame=get('.map'),area=get('.box'),canvas=get('canvas');
+ dialog.showModal();
+ function paint(){
+ Object.assign(area.style,{left:b.x*100+'%',top:b.y*100+'%',width:b.w*100+'%',height:b.h*100+'%'});
+ get('#bind').disabled=!valid(b);get('#status').textContent='幅 '+Math.round(b.w*100)+'%　高さ '+Math.round(b.h*100)+'%';
+ }
+ async function show(){
+ const t=++rev;get('#page').textContent=p+' / '+pages;get('#prevP').disabled=p<=1;get('#nextP').disabled=p>=pages;
+ get('#bind').disabled=true;frame.hidden=true;
+ try{
+ const src=await load(p);if(t!==rev||!dialog.open)return;
+ canvas.width=Math.min(src.width,1600,Math.round(2000*src.width/src.height));canvas.height=Math.round(canvas.width*src.height/src.width);
+ canvas.getContext('2d').drawImage(src,0,0,canvas.width,canvas.height);
+ frame.style.width='min(100%, '+(56*src.width/src.height)+'dvh)';frame.hidden=false;paint();
+ }catch{get('#status').textContent='ページを表示できません。'}
+ }
+ get('#prevP').onclick=()=>{p--;show()};get('#nextP').onclick=()=>{p++;show()};
+ function pad(d){if(frame.hidden||b.w+2*d<.02||b.h+2*d<.02)return;b=rect({x:b.x-d,y:b.y-d},{x:b.x+b.w+d,y:b.y+b.h+d});paint()}
+ get('#pad').onclick=()=>pad(.012);get('#shrink').onclick=()=>pad(-.012);
+ const point=e=>{const r=canvas.getBoundingClientRect();return {x:(e.clientX-r.left)/r.width,y:(e.clientY-r.top)/r.height}};
+ frame.onpointerdown=e=>{if(!e.isPrimary)return;drag={pos:point(e),base:{...b},h:e.target.dataset.h||(e.target===area?'move':'new')};frame.setPointerCapture(e.pointerId)};
+ frame.onpointermove=e=>{
+ if(!drag||!e.isPrimary)return;
+ const {pos,base:r,h}=drag,t=point(e);
+ if(h==='move')b={...r,x:Math.min(1-r.w,Math.max(0,r.x+t.x-pos.x)),y:Math.min(1-r.h,Math.max(0,r.y+t.y-pos.y))};
+ else b=rect(h==='new'?pos:{x:h.includes('w')?r.x+r.w:r.x,y:h.includes('n')?r.y+r.h:r.y},t);
+ paint()
+ };
+ frame.onpointerup=()=>{drag=null};frame.onpointercancel=()=>{if(drag)b=drag.base;drag=null;paint()};
+ get('#bind').onclick=()=>{if(!frame.hidden&&valid(b)){dialog.close();commit({...b,page:p})}};
+ show();
+}
+
+// A single synthetic page for trying the crop editor without choosing a file.
+export function sampleBox(i){
+ return {x:(16+i%2*346)/720,y:(40+Math.floor(i/2)*170)/740,w:342/720,h:158/740,page:1};
+}
+export async function sample(staves){
+ const id=epoch;
+ const page='<svg xmlns="http://www.w3.org/2000/svg" width="2160" height="2220" viewBox="0 0 720 740">'+
+ '<rect width="720" height="740" fill="#faf4e9"/><text x="360" y="27" text-anchor="middle" font-family="serif" font-size="17">K A N A D E　 /　 Étude</text>'+
+ staves.map((s,i)=>{
+ const x=27+i%2*346,y=48+Math.floor(i/2)*170;
+ return '<text x="'+x+'" y="'+(y+13)+'" font-size="12">'+(i+1)+'</text>'+s.replace('<svg ','<svg x="'+x+'" y="'+y+'" width="320" height="139" ');
+ }).join('')+'</svg>';
+ const a=new Image();a.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(page);
+ await a.decode();if(id!==epoch)return false;
+ const canvas=document.createElement('canvas');canvas.width=a.naturalWidth;canvas.height=a.naturalHeight;
+ canvas.getContext('2d').drawImage(a,0,0);
+ cache={page:1,canvas};return true;
+}
