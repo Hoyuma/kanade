@@ -119,7 +119,8 @@ export function showReview(root,result,source,start=0,full=false){
  const holds=coverage.local;
  const issues=rows.flatMap(({rest},k)=>rest||holds.has(k)?[k]:[]);
  const box=add(root,'div',null,'result-review');
- add(box,'strong','認識結果　'+rows.length+' 小節'+(issues.length?' ・ 要確認 '+issues.length+' 件':''));
+ const count=rows.reduce((n,{m})=>n+m.querySelectorAll(':scope > note > pitch, :scope > note > unpitched').length,0);
+ add(box,'strong','認識結果　'+rows.length+' 小節 ・ '+count+' 音'+(issues.length?' ・ 要確認 '+issues.length+' 件':''));
  if(full){
    const all=add(box,'details');
    add(all,'summary',coverage.summary+' ・ 理由と範囲を見る');

@@ -85,8 +85,28 @@ time.sleep(8)
         self.assertTrue(any(e.get("count") == 1 for e in events))
         print("PDF - MusicXML", len(data["xml"]), "characters", len(data["boxes"]), "regions", len(data["holds"]), "holds")
         assert not any("png" in key.lower() for key in data)
+        self.assert_score(data)
         if os.environ.get("KANADE_COMPARE"):
             self.compare(original,data)
+
+    def assert_score(self, data):
+        # Generated solo exercise. Compare by measure, with normalized durations.
+        from qwen_local_harness.scores import music
+        def events(text):
+            return [[(e["pitch"], e["duration"]) for e in b["events"]]
+                    for b in music.inspect(music.parse(text.encode()))]
+        expected = events(generated())
+        self.assertEqual(len(expected), 8)
+        self.assertEqual(sum(map(len, expected)), 32)
+        self.assertEqual(events(data["xml"]), expected)
+        self.assertEqual(set(data["boxes"]), set(map(str, range(8))))
+        for i in range(1, 8):
+            prev, cur = (data["boxes"][str(k)] for k in (i-1, i))
+            if prev["page"] == cur["page"] and abs(prev["staffTop"]-cur["staffTop"]) < cur["staffSpace"]:
+                self.assertLessEqual(prev["x"]+prev["w"], cur["x"]+1e-6)
+        audit = data["assessment"]
+        self.assertTrue(audit["mapped"])
+        self.assertEqual([r[:2] for r in audit["intervals"]], [[i, 1] for i in range(8)])
 
     def compare(self, original, data):
         import pypdfium2 as pdf
