@@ -33,7 +33,8 @@ export function xml(c){
  let s='<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0"><movement-title>'+esc(c.title)+'</movement-title><part-list><score-part id="P1"><part-name>'+esc(c.part)+'</part-name></score-part></part-list><part id="P1">',prev,clef,meter;
  c.bars.forEach((bar,i)=>{
  const m=c.meters?.[i]||'4/4',f=c.clefs?.[i]??c.bass;
- s+='<measure number="'+(i+1)+'">';
+ const measure=c.measures?.[i];
+ s+='<measure number="'+esc(measure?.number??i+1)+'"'+(measure?' id="'+esc(measure.id)+'"':'')+'>';
  if(!i||m!==meter||clef!==f){
  s+='<attributes>'+(!i?'<divisions>12</divisions><key><fifths>0</fifths></key>':'');
  if(!i||m!==meter)s+='<time><beats>'+m[0]+'</beats><beat-type>'+m[2]+'</beat-type></time>';
@@ -45,7 +46,7 @@ export function xml(c){
  if(n.wedge)s+=dir('<wedge type="'+n.wedge+'"/>');
  if(n.grace)s+='<note><grace slash="yes"/>'+pitch(n.p+n.grace)+'<type>eighth</type></note>';
  const ties=tag=>(prev?.tie?'<'+tag+' type="stop"/>':'')+(n.tie?'<'+tag+' type="start"/>':'');
- s+='<note>'+(n.r?'<rest/>':pitch(n.p,n.a))+'<duration>'+Math.round(time(n)*6)+'</duration>'+ties('tie')+'<type>'+types[n.d]+'</type>'+([3,6].includes(n.d)?'<dot/>':'');
+ s+='<note'+(n.id?' id="'+esc(n.id)+'"':'')+'>'+(n.r?'<rest/>':pitch(n.p,n.a))+'<duration>'+Math.round(time(n)*6)+'</duration>'+ties('tie')+'<type>'+types[n.d]+'</type>'+([3,6].includes(n.d)?'<dot/>':'');
  if(n.tri)s+='<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>';
  let marks=ties('tied')+(n.slur?'<slur type="'+n.slur+'"/>':'');
  if(n.tri&&n.tri!==2)marks+='<tuplet type="'+(n.tri===1?'start':'stop')+'"/>';
@@ -66,8 +67,14 @@ export function parse(text){
  const v=(e,k)=>e.querySelector(k)?.textContent.trim(),bad=doc.querySelector('parsererror,chord,backup,forward,transpose,repeat,ending,unpitched,multiple-rest,cue,octave-shift,measure-repeat,lyric,pedal,glissando,clef-octave-change');
  if(bad||doc.documentElement.tagName!=='score-partwise'||doc.querySelectorAll('part').length!==1)throw Error('未対応の記号または形式です '+(bad?.tagName||''));
  let div=0,meter='',dyn='',wedge='',grace,clef;
- const meters=[],clefs=[];
+ const meters=[],clefs=[],numbers=[],measureIds=[],ids=new Set(['P1']);
+ const readId=el=>{
+ const id=el.getAttribute('id');
+ if(!id||!/^[a-zA-Z_][a-zA-Z0-9_-]{0,127}$/.test(id)||ids.has(id))return;
+ ids.add(id);return id
+ };
  const bars=Array.from(doc.querySelectorAll('part > measure'),m=>{
+ numbers.push(m.getAttribute('number')??String(numbers.length+1));measureIds.push(readId(m));
  const b=[];let triplet=0;
  for(const x of m.children){
  if(v(x,'divisions'))div=+v(x,'divisions');
@@ -89,7 +96,7 @@ export function parse(text){
  let d=2*Number(v(x,'duration'))/div;
  const tri=x.querySelector('time-modification');
  if(tri){if(+v(tri,'actual-notes')!==3||+v(tri,'normal-notes')!==2)throw Error('3連符以外は未対応です');d*=1.5}
- const n=tone(p,d,r);
+ const n=tone(p,d,r);n.id=readId(x);
  if(tri){n.tri=++triplet;if(triplet===3)triplet=0}
  n.a=Number(v(x,'alter')||0);n.dyn=dyn;dyn='';n.wedge=wedge;wedge='';
  if(grace!=null){n.grace=grace-p;if(!n.grace)throw Error('同音の装飾音は対象外です');grace=null}
@@ -102,5 +109,5 @@ export function parse(text){
  meters.push(meter);clefs.push(clef);return b;
  });
  if(grace!=null||!check(bars,meters))throw Error('未対応の音価・記号または小節長です');
- return {bars,bass:clefs[0],clefs,meters,title:v(doc,'movement-title'),part:v(doc,'part-name')};
+ return {bars,bass:clefs[0],clefs,meters,numbers,measureIds,title:v(doc,'movement-title'),part:v(doc,'part-name')};
 }

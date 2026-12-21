@@ -1,3 +1,4 @@
+import {notePoint,inRow} from './alignment.mjs';
 import paths from './glyphs.mjs';
 import {name,esc} from './score.mjs';
 import {spans} from './model.mjs';
@@ -22,11 +23,17 @@ export function layout(c,ids,cols){
  const prefix=(clef?36:0)+(meter?23:0),b=c.bars[i],base=f?18:30;
  const width=Math.max(182,b.length*(b.some(n=>n.grace)?58:b.some(n=>n.a)?38:30)+16);
  const left=x+prefix,step=width/b.length;
- const bar={x,left,i,w:width+prefix,width,clef,f,meter,step,base};
+ const bar={x,left,i,id:c.measures?.[i].id,w:width+prefix,width,clef,f,meter,step,base};
  bars.push(bar);
  b.forEach((n,j)=>{
- const level=n.r?4:n.p-base;
- notes.push({x:left+step*(j+.54),y:line-level*5,level,n,i,j,step,k:baseIndex+notes.length,bar});
+ const point=notePoint(b,j,f),level=8-2*point.v;
+ const [nx,ny]=inRow(bar,line,point);
+ notes.push({x:nx,y:ny,level,n,i,j,step,k:baseIndex+notes.length,bar,estimated:point.estimated});
+ });
+ const row=notes.slice(-b.length);
+ row.forEach((p,j)=>{
+ p.hitStart=j?(p.x+row[j-1].x)/2:left;
+ p.hitEnd=j<row.length-1?(p.x+row[j+1].x)/2:left+width;
  });
  x+=bar.w;
  });
@@ -35,7 +42,7 @@ export function layout(c,ids,cols){
 export function locate(g,x,y){
  const b=g.bars.find(b=>x>=b.x&&x<=b.x+b.w);
  if(!b)return null;
- return {at:b.i,x:(x-b.x)/b.w,musicX:(x-b.left)/b.width,y:y-g.line,j:Math.min(Math.max(0,Math.floor((x-b.left)/b.step)),Math.round(b.width/b.step)-1),
+ return {at:b.i,x:(x-b.x)/b.w,musicX:(x-b.left)/b.width,y:y-g.line,j:g.notes.find(n=>n.i===b.i&&x<=n.hitEnd)?.j??0,
  p:Math.max(7,Math.min(56,b.base+Math.round((g.line-y)/5)))}
 }
 function note(pos,line,prev,active,beam){
@@ -118,6 +125,6 @@ export function system(c,g,at,j,source=false){
  const lift=type==='tie'?8:13;
  s+='<path d="M'+x+' '+y+'q'+(z-x)/2+' '+lift+' '+(z-x)+' 0q'+(x-z)/2+' '+(lift+3.6)+' '+(x-z)+' 0"/>'
  }
- if(!source)for(const p of notes)s+='<rect class="hit" data-do="select:'+p.i+':'+p.j+'" role="button" tabindex="0" aria-label="'+(p.i+1)+'小節目 '+(p.j+1)+'音目 '+name(p.n)+'" x="'+(p.x-p.step*.54)+'" y="23" width="'+p.step+'" height="'+(h-23)+'" fill="transparent"/>';
+ if(!source)for(const p of notes)s+='<rect class="hit" data-do="select:'+p.i+':'+p.j+'" role="button" tabindex="0" aria-label="'+(p.i+1)+'小節目 '+(p.j+1)+'音目 '+name(p.n)+'" x="'+p.hitStart+'" y="23" width="'+(p.hitEnd-p.hitStart)+'" height="'+(h-23)+'" fill="transparent"/>';
  return s+'<g class="marks"></g></svg>'
 }

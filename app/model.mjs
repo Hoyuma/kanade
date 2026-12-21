@@ -34,7 +34,7 @@ export function changeMeter(c,i,m){
  if(left>0)throw Error('小節末尾の休符が足りません。音符は削除しません。');
  b.splice(keep,b.length-keep,...restFill(-left))
  }
- c.meters[i]=m
+ if(c.measures)c.measures[i].meter=m;else c.meters[i]=m
 }
 export function spans(bars){
  const pairs=[],list=bars.flat();

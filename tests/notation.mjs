@@ -4,7 +4,8 @@ import {study,xml,resize,tone} from '../app/score.mjs';
 import {check,spans,addTriplet,changeMeter,sum,setSlur,advance,groups} from '../app/model.mjs';
 import {pos,trace} from '../app/ink.mjs';
 import {layout,system,locate} from '../app/system.mjs';
-import {portable,unpack} from '../app/transfer.mjs';
+import {createScore,annotation} from '../app/document.mjs';
+import {portable,unpack,attachSource} from '../app/transfer.mjs';
 import {board,palette,strip} from '../app/ui.mjs';
 const fixture=()=>({title:'test',part:'vn',genre:'test',concert:'sample',bass:false,bars:study(),meters:Array(8).fill('4/4'),clefs:Array(8).fill(false),boxes:{},notes:[]});
 test('systems share one uninterrupted staff',()=>{
@@ -66,15 +67,18 @@ test('no notation menus or per-measure cards',()=>{
  assert.equal(board(c,u,0,0,0,'edit',false).list.length,2);
 });
 test('portable file excludes original by default and clones notes',async()=>{
- const c=fixture();c.file={name:'secret-name',size:20};c.notes=[{at:1,j:0,bpm:90,points:[{at:1,x:.6,y:-20}]}];
- const packet=portable(c);assert.ok(!(await packet.text()).includes('secret-name'));
+ const c=await attachSource(createScore(fixture()),new File(['content'],'secret-name'));c.notes=annotation(c,{at:1,j:0,bpm:90,points:[{at:1,x:.6,y:-20}]});
+ const packet=await portable(c);assert.ok(!(await packet.text()).includes('secret-name'));
  const {x,file}=await unpack(packet);assert.ok(x.id);assert.deepEqual(x.notes,c.notes);assert.equal(file,undefined)
 });
 test('optional original is a single separate file',async()=>{
- const c=fixture(),f=new File(['content'],'synthetic.png',{type:'image/png'});
- const {file}=await unpack(portable(c,f));assert.equal(await file.text(),'content');
- await assert.rejects(unpack(portable(c,f).slice(0,-1)))
+ const f=new File(['content'],'synthetic.png',{type:'image/png'});
+ const c=await attachSource(createScore(fixture()),f),packet=await portable(c,f);
+ const {file}=await unpack(packet);assert.equal(await file.text(),'content');
+ await assert.rejects(unpack(packet.slice(0,-1)))
 });
 test('reject malformed import',async()=>{
- const c=fixture();c.bars[0][0].dyn='<img>';await assert.rejects(unpack(portable(c)));
+ const c=createScore(fixture()),packet=await portable(c);
+ await assert.rejects(unpack(new Blob([(await packet.text()).replace('mf','<>')])));
+ c.bars[0][0].dyn='<img>';await assert.rejects(portable(c));
 });

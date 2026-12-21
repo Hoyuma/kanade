@@ -1,0 +1,224 @@
+import {check, valid, xml} from './score.mjs';
+import {meters} from './model.mjs';
+import {region, rowPoint, splitStroke} from './alignment.mjs';
+
+export const schemaVersion=2;
+export const uid=kind=>kind+'-'+crypto.randomUUID();
+const identifier=s=>typeof s==='string' && /^[a-zA-Z0-9_-]{1,128}$/.test(s);
+const xmlId=s=>identifier(s) && /^[a-zA-Z_]/.test(s) && s!=='P1';
+const bool=x=>typeof x==='boolean';
+const short=s=>typeof s==='string' && s.length<1024 && !/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(s);
+const unit=x=>Number.isFinite(x) && x>=0 && x<=1;
+const point=p=>unit(p.u) && Number.isFinite(p.v) && Math.abs(p.v)<=60;
+function requireValid(ok) {
+  if (!ok) throw Error('楽譜の形式または参照先を確認してください。');
+}
+
+export async function digest(blob) {
+  const bytes=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());
+  return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+}
+
+// Read-only array views for the existing renderer. Only measures are serialized.
+export function hydrate(c) {
+  for (const [key,field] of [['bars','events'],['meters','meter'],['clefs','clef']]) {
+    Object.defineProperty(c,key,{configurable:true,enumerable:false,get(){return this.measures.map(m=>m[field])}});
+  }
+  return c;
+}
+
+function validRegion(r,i) {
+  return valid(r) && r.order===i && Number.isSafeInteger(r.page) && r.page>0 &&
+    ['manual','yui','legacy','sample'].includes(r.origin) && bool(r.manual) &&
+    Number.isFinite(r.staffSpace) && r.staffSpace>0 && Number.isFinite(r.staffTop) &&
+    r.staffTop>=r.y && r.staffTop+4*r.staffSpace<=r.y+r.h+1e-8;
+}
+
+export function validate(c) {
+  requireValid(c.schemaVersion===schemaVersion && identifier(c.id) && c.localOnly===true &&
+    [c.title,c.part,c.genre,c.concert].every(short) && bool(c.bass) &&
+    Array.isArray(c.measures) && c.measures.length<=512 && Array.isArray(c.notes) &&
+    (!c.ref || (check(c.ref) && c.ref.length<=8)));
+  requireValid(c.sourceId===null || identifier(c.sourceId));
+  requireValid(c.sourceHash===null || (c.sourceId && typeof c.sourceHash==='string' && /^[a-f0-9]{64}$/.test(c.sourceHash)));
+  requireValid(!c.file || (c.sourceHash && short(c.file.name) && Number.isSafeInteger(c.file.size) &&
+    c.file.size>0 && c.file.size<=96*1024*1024 && !c.ref));
+  const used=new Set(), targets=new Map();
+  function unique(id) {
+    requireValid(xmlId(id) && !used.has(id));
+    used.add(id);
+  }
+  for (const m of c.measures) {
+    unique(m.id);
+    requireValid(short(m.number) && bool(m.clef) && typeof m.meter==='string' && Object.hasOwn(meters,m.meter) &&
+      Array.isArray(m.events) && Array.isArray(m.regions) && Array.isArray(m.candidates) &&
+      (c.sourceId || !(m.regions.length || m.candidates.length)) &&
+      m.regions.every(validRegion) && m.candidates.every((r,i)=>validRegion(r,i) && !r.manual));
+    if (m.sampleIndex!=null) requireValid(Number.isInteger(m.sampleIndex) && c.ref?.[m.sampleIndex]);
+    const notes=new Set();
+    targets.set(m.id,notes);
+    let last=-1;
+    for (const n of m.events) {
+      unique(n.id);
+      requireValid((n.manual==null || bool(n.manual)) && (n.u==null || unit(n.u)));
+      if (n.u!=null) { requireValid(n.u>last); last=n.u; }
+      notes.add(n.id);
+    }
+  }
+  requireValid(check(c.bars,c.meters));
+  for (const a of c.notes) {
+    unique(a.id);
+    requireValid(targets.has(a.measureId) && (a.noteId==null || targets.get(a.measureId).has(a.noteId)) &&
+      (a.needsTarget==null || bool(a.needsTarget)) && [0,1,2,3].includes(a.color) &&
+      Number.isInteger(a.bpm) && a.bpm>=36 && a.bpm<=192 && ['source','edit'].includes(a.layer) &&
+      (a.thick==null || bool(a.thick)) &&
+      (a.points ? Array.isArray(a.points) && a.points.length && a.points.every(point) :
+        short(a.text) && a.text.length<=500 && point(a)));
+  }
+  return c;
+}
+
+export function record(c) {
+  validate(c);
+  return {...c,musicxml:xml(c)};
+}
+
+export function readRecord(value) {
+  const {musicxml,...data}=value;
+  const c=validate(hydrate(data));
+  requireValid(typeof musicxml==='string' && musicxml===xml(c));
+  return c;
+}
+
+export function newMeasure(events,number,meter,clef,id=uid('m')) {
+  return {id,number:String(number),events:events.map(n=>({...n,id:n.id??uid('n')})),
+    meter,clef,regions:[],candidates:[]};
+}
+
+export function createScore(x) {
+  const {id=crypto.randomUUID(),title,part,genre,concert,bass,ref=null}=x;
+  const c=hydrate({schemaVersion,id,title,part,genre,concert,bass,ref,localOnly:true,
+    sourceId:ref?uid('s'):null,sourceHash:null,file:null,notes:[],
+    measures:x.bars.map((b,i)=>{
+      const m=newMeasure(b,x.numbers?.[i]??i+1,x.meters?.[i]??'4/4',x.clefs?.[i]??bass,x.measureIds?.[i]);
+      if (ref?.[i]) m.sampleIndex=i;
+      return m;
+    })});
+  return validate(c);
+}
+
+export function insertMeasure(c,index,events) {
+  requireValid(Number.isInteger(index) && index>=0 && index<=c.measures.length && c.measures.length<512);
+  const prev=c.measures[Math.max(0,index-1)];
+  const m=newMeasure(events.map(n=>({...n,id:uid('n')})),c.measures.length+1,prev.meter,prev.clef);
+  c.measures.splice(index,0,m);
+  try { validate(c); } catch (e) { c.measures.splice(index,1); throw e; }
+  return m;
+}
+
+// Printed numbers are labels. Repetitions are a playback-only list of IDs.
+export function playOrder(c,ids) {
+  const bars=new Map(c.measures.map(m=>[m.id,m]));
+  return ids.map(id=>{
+    requireValid(bars.has(id));
+    return bars.get(id);
+  });
+}
+
+// Consecutive empty bars with the very same confirmed crop share a long rest.
+function writingTarget(measures,at) {
+  const m=measures[at];
+  if (!m.regions.length || !m.events.every(n=>n.r)) return m;
+  const same=other=>other.events.every(n=>n.r) && other.regions.length===m.regions.length &&
+    m.regions.every((r,k)=>['page','x','y','w','h'].every(key=>other.regions[k][key]===r[key]));
+  while (at>0 && same(measures[at-1])) at--;
+  return measures[at];
+}
+
+export function annotation(c,m) {
+  const bar=writingTarget(c.measures,m.at);
+  const style={layer:m.layer??'edit',bpm:m.bpm,color:m.color??0,thick:m.thick??false};
+  if (m.points) {
+    const points=m.points.map(p=>({at:p.at,...rowPoint(p)}));
+    const parts=splitStroke(c.measures,points);
+    return parts.map(a=>{
+      const at=c.measures.findIndex(b=>b.id===a.measureId);
+      return {...a,...style,measureId:writingTarget(c.measures,at).id,id:uid('a')};
+    });
+  }
+  const target=bar.events[m.j];
+  return [{...style,id:uid('a'),measureId:bar.id,...(target?{noteId:target.id}:{needsTarget:true}),
+    ...rowPoint({x:m.x??.12,y:m.y??-68,musicX:m.musicX}),text:m.text}];
+}
+
+export function resolveMark(c,m) {
+  const at=c.measures.findIndex(b=>b.id===m.measureId);
+  return {at,j:c.measures[at]?.events.findIndex(n=>n.id===m.noteId)??-1};
+}
+
+// Run after an edit, never as an automatic repair of an untrusted backup.
+export function finishEdit(c,before,manual=true) {
+  const previous=new Map(before.measures.flatMap(m=>m.events.map(n=>[n.id,n])));
+  const targets=new Map();
+  for (const m of c.measures) {
+    const ids=new Set();
+    for (const n of m.events) {
+      if (previous.get(n.id)?.r===false && n.r) n.id=uid('n');
+      n.id??=uid('n');
+      if (manual && JSON.stringify(previous.get(n.id))!==JSON.stringify(n)) n.manual=true;
+      ids.add(n.id);
+    }
+    targets.set(m.id,ids);
+  }
+  for (const a of c.notes) {
+    if (a.noteId && !targets.get(a.measureId)?.has(a.noteId)) {
+      delete a.noteId;
+      a.needsTarget=true;
+    }
+  }
+  validate(c);
+}
+
+export async function migrate(value,file) {
+  if (value.schemaVersion===schemaVersion) return validate(hydrate(structuredClone(value)));
+  requireValid(value.schemaVersion===undefined && identifier(value.id) && Array.isArray(value.notes) &&
+    value.boxes && !Array.isArray(value.boxes) && typeof value.boxes==='object' &&
+    check(value.bars,value.meters) && (!value.meters || value.bars.length===value.meters.length) &&
+    (!value.clefs || value.bars.length===value.clefs.length));
+  const x=structuredClone(value);
+  // A retry after an aborted transaction produces the same identities.
+  x.measureIds=x.bars.map((b,i)=>{
+    // 0.2 did not record which pitches were corrected by hand.
+    b.forEach((n,j)=>{
+      n.id='n-'+x.id+'-'+i+'-'+j;
+      if (!n.r) n.manual=true;
+    });
+    return 'm-'+x.id+'-'+i;
+  });
+  const c=createScore(x);
+  if (file || x.ref || Object.keys(x.boxes).length || x.notes.some(m=>m.layer==='source')) c.sourceId='s-'+x.id;
+  if (x.file && !file) throw Error('旧データの原譜が見つかりません。');
+  if (file) {
+    requireValid(!x.file || x.file.size===file.size);
+    c.sourceHash=await digest(file);
+    c.file={name:file.name,size:file.size};
+  }
+  for (const [k,b] of Object.entries(x.boxes)) {
+    requireValid(/^\d+$/.test(k) && c.measures[k] && valid(b));
+    c.measures[k].regions=[{...region(b,'legacy'),manual:true}];
+  }
+  for (const m of x.notes) {
+    requireValid(Number.isInteger(m.at) && c.measures[m.at] && Number.isInteger(m.j) && m.j>=0);
+    if (m.points) requireValid(Array.isArray(m.points) && m.points.length);
+    for (const p of m.points??[m]) {
+      requireValid(Number.isInteger(p.at) && c.measures[p.at] &&
+        (m.points || p.x!=null || p.y!=null ? unit(p.x) && Number.isFinite(p.y) && Math.abs(p.y)<500 : true) &&
+        (p.musicX==null || Number.isFinite(p.musicX) && Math.abs(p.musicX)<=1));
+    }
+    for (const a of annotation(c,m)) {
+      a.id='a-'+x.id+'-'+c.notes.length;
+      c.notes.push(a);
+    }
+  }
+  return validate(c);
+}

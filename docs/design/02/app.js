@@ -538,7 +538,15 @@ function shelfView() {
       ${btn('toast:PDF・画像を取り込む。受領原本は変えずに版として保管する（取り込み画面は案 01 を継続）', icon('plus', 16) + '取り込む', 'primary')}</div>
     <div class="shelf-body">
       <div class="shelf-grid">${list.map(([sc, i]) => scoreItem(sc, i, 'card')).join('')}</div>
-      <aside class="shelf-side"><h3>結への依頼</h3>${jobsList()}
+      <aside class="shelf-side">
+        ${location.search === '?k01' ? `<h3>持ち出し・復元の操作見本</h3>
+          <p class="hint">風の小径 · 第 17 小節　原譜なしの持ち出しを別の曲として開きました。</p>
+          ${btn('toast:元の原譜と一致しました。枠を再表示します', '同じ PDF を選ぶ', 'ghost')}
+          ${btn('toast:原譜が一致しません。元の PDF・画像を選んでください。', '別の PDF を選ぶ', 'ghost')}
+          ${btn('toast:編集譜と書き込みを SVG に保存する操作です。見本では保存しません', '書き込み付き SVG', 'ghost')}
+          <p class="hint">「弓を返す」の対象音が削除されました。メモは小節に残ります。</p>
+          ${btn('retarget', '音を再指定', 'ghost')}` : ''}
+        <h3>結への依頼</h3>${jobsList()}
         <h3>演奏会</h3><div class="kv"><span>1/18 本番</span><b>2 曲 · この端末に保存</b></div><div class="kv"><span>2/22 合奏</span><b>2 曲</b></div>
         <p class="hint">同期と持ち出しは <a href="../index.html#shelf">案 01</a> の画面を継続。結は PC に保存済みの版を読む。</p></aside>
     </div></div>`;
@@ -709,6 +717,11 @@ function act(a, ev) {
     case 'stamp': s.stamp = v; break;
     case 'set': s.sets[v] = !s.sets[v]; break;
     case 'palette': openPalette(v || ''); return;
+    case 'retarget': {
+      const n = prompt('メモを付ける音の番号（1〜4）');
+      if (n !== null) toast(/^[1-4]$/.test(n) ? '第17小節の' + n + '音目に付け直しました' : '音の番号を確認してください');
+      return;
+    }
     case 'toast': toast(a.slice(6)); return;
   }
   render();

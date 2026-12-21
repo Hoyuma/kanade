@@ -1,47 +1,113 @@
-import {check,valid} from './score.mjs';
+import {digest,hydrate,migrate,record,readRecord,resolveMark,uid,validate} from './document.mjs';
+import {drawMarks} from './ink.mjs';
+import {esc} from './score.mjs';
 import {layout,system} from './system.mjs';
 import * as paper from './paper.mjs';
 export const local=()=>location.origin==='http://127.0.0.1:5180';
 export function download(blob,file){
  const a=document.createElement('a');a.download=file;a.href=URL.createObjectURL(blob);a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
 }
-export function portable(c,file){
- const data=JSON.stringify({schema:1,score:{...c,file:file?{name:file.name,size:file.size,type:file.type}:null}});
- const json=new TextEncoder().encode(data);
- if(json.length>16*1024*1024)throw Error('メモと譜面が16 MiBを超えています');
- return new Blob([String(json.length).padStart(10,'0'),json,...(file?[file]:[])],{type:'application/octet-stream'})
+const limit=16*1024*1024;
+const invalid=()=>Error('持ち出しデータの形式・原譜を確認してください');
+
+export async function attachSource(c,file) {
+  if (!file?.size || file.size>96*1024*1024) throw invalid();
+  const hash=await digest(file);
+  if (c.sourceHash && c.sourceHash!==hash)
+    throw Error('原譜が一致しません。元の PDF・画像を選んでください。');
+  if (!c.sourceHash && c.sourceId && !c.ref)
+    throw Error('旧版に照合用の情報がありません。原譜付きの持ち出しを読み込んでください。');
+  const next=hydrate(structuredClone(c));
+  if (next.ref) {
+    next.ref=null;
+    for (const m of next.measures) {
+      delete m.sampleIndex;
+      m.regions=[];m.candidates=[];
+    }
+  }
+  next.sourceId=c.sourceHash?c.sourceId:uid('s');
+  next.sourceHash=hash;
+  next.file={name:file.name,size:file.size};
+  return validate(next);
 }
-function safe(x){
- const point=p=>Number.isInteger(p.at)&&!!x.bars[p.at]&&Number.isFinite(p.x)&&p.x>=0&&p.x<=1&&(p.musicX==null||Number.isFinite(p.musicX)&&Math.abs(p.musicX)<=1)&&Number.isFinite(p.y)&&Math.abs(p.y)<500;
- return [x.title,x.part,x.genre,x.concert].every(s=>typeof s==='string'&&s.length<1024)&&
- Array.isArray(x.meters)&&Array.isArray(x.clefs)&&check(x.bars,x.meters)&&x.bars.length===x.meters.length&&
- x.clefs.length===x.bars.length&&x.clefs.every(f=>typeof f==='boolean')&&typeof x.bass==='boolean'&&
- (!x.ref||check(x.ref)&&x.ref.length<=8)&&Object.entries(x.boxes).every(([k,b])=>/^\d+$/.test(k)&&!!x.bars[k]&&valid(b)&&Number.isInteger(b.page)&&b.page>0)&&
- x.notes.every(m=>Number.isInteger(m.at)&&x.bars[m.at]&&Number.isInteger(m.j)&&m.j>=0&&Number.isInteger(m.bpm)&&m.bpm>=36&&m.bpm<=192&&
- [undefined,'source','edit'].includes(m.layer)&&[0,1,2,3].includes(m.color??0)&&
- (m.points?Array.isArray(m.points)&&m.points.length&&m.points.every(point):typeof m.text==='string'&&m.text.length<=500&&(m.x==null&&m.y==null||point(m))))
+
+export async function portable(c,file) {
+  if (file && (file.size!==c.file?.size || await digest(file)!==c.sourceHash)) throw invalid();
+  const score={...record(c),file:file?{name:file.name,size:file.size,type:file.type}:null};
+  const checksum=await digest(new Blob([JSON.stringify(score)]));
+  const json=new TextEncoder().encode(JSON.stringify({schema:2,score,checksum}));
+  if (json.length>limit) throw Error('メモと譜面が16 MiBを超えています');
+  return new Blob([String(json.length).padStart(10,'0'),json,...(file?[file]:[])],{type:'application/octet-stream'});
 }
-export async function unpack(blob){
- const size=Number(await blob.slice(0,10).text());
- if(!Number.isInteger(size)||size<1||size>16*1024*1024||blob.size>112*1024*1024+10)throw Error('容量が範囲外です');
- const {score:x,schema}=JSON.parse(await blob.slice(10,10+size).text());
- if(schema!==1||!safe(x)||!Array.isArray(x.notes)||!x.boxes||Array.isArray(x.boxes))throw Error('持ち出しデータの形式を確認してください');
- let file;
- if(x.file){
- if(typeof x.file.name!=='string'||x.file.size!==blob.size-10-size||x.file.size>96*1024*1024)throw Error('原譜の容量を確認してください');
- file=new File([blob.slice(10+size)],x.file.name,{type:x.file.type||''})
- }
- x.id=crypto.randomUUID();return {x,file}
+
+export async function unpack(blob) {
+  const header=await blob.slice(0,10).text(),size=Number(header);
+  if (!/^\d{10}$/.test(header) || size<1 || size>limit || blob.size<10+size || blob.size>112*1024*1024+10)
+    throw invalid();
+  const {score,schema,checksum}=JSON.parse(await blob.slice(10,10+size).text());
+  if (![1,2].includes(schema) || !score || (schema===1 && score.schemaVersion!==undefined)) throw invalid();
+  let file;
+  if (score.file) {
+    const {name,size:length,type}=score.file;
+    if (typeof name!=='string' || length!==blob.size-10-size || length>96*1024*1024 || length<=0)
+      throw invalid();
+    file=new File([blob.slice(10+size)],name,{type:type||''});
+  } else if (blob.size!==10+size) throw invalid();
+  let x;
+  if (schema===2) {
+    if (checksum!==await digest(new Blob([JSON.stringify(score)]))) throw invalid();
+    x=readRecord(score);
+    if (file && await digest(file)!==x.sourceHash) throw invalid();
+  } else {
+    x=await migrate(score,file);
+  }
+  // Importing a copy must never overwrite the existing song.
+  x.id=crypto.randomUUID();
+  return {x,file};
 }
+
+// Standalone SVG with editable text and vector paths, without the source file.
+export function annotatedSvg(c) {
+  let content='',width=0,height=40;
+  for (let i=0;i<c.measures.length;i+=4) {
+    const ids=c.measures.slice(i,i+4).map((_,k)=>i+k);
+    const g=layout(c,ids,4);
+    const marks=drawMarks(c,g,'edit','select');
+    const score=system(c,g,-1,-1,true).replace('<svg ',`<svg y="${height}" width="${g.w}" height="${g.h}" `)
+      .replace('<g class="marks"></g>',()=>marks);
+    content+=score;
+    width=Math.max(width,g.w);
+    height+=g.h;
+  }
+  // The inline label may be abbreviated at the right margin. Include all text
+  // below the score as selectable, wrapped SVG text.
+  for (const a of c.notes) {
+    if (a.text==null) continue;
+    const {at}=resolveMark(c,a);
+    const label='第 '+(at+1)+' 小節　'+a.text;
+    for (const line of label.split(/\r?\n/)) {
+      const chars=Array.from(line),limit=Math.floor((width-20)/16);
+      do {
+        height+=22;
+        content+=`<text x="10" y="${height}" font-size="14" xml:space="preserve">${esc(chars.splice(0,limit).join(''))}</text>`;
+      } while (chars.length);
+    }
+  }
+  height+=14;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="100%" height="100%" fill="white"/><text x="8" y="25">${esc(c.title)} · ${esc(c.part)}</text>${content}</svg>`;
+}
+
 async function png(c,i,source){
  const canvas=document.createElement('canvas');
- if(source&&c.boxes[i]){
+ const m=c.measures[i];
+ if(source&&m.regions.length){
+ if(!c.file&&!c.ref)throw Error('元の原譜を選んでください');
  canvas.hidden=true;document.body.append(canvas);
- try{await paper.crop(canvas,c.boxes[i])}finally{canvas.remove()}
+ try{await paper.crop(canvas,m.regions[0])}finally{canvas.remove()}
  }else{
- if(source&&!c.ref?.[i])throw Error('対象小節の原譜範囲を先に指定してください');
+ if(source&&!c.ref?.[m.sampleIndex])throw Error('対象小節の原譜範囲を先に指定してください');
  const s=source?{bars:c.ref,clefs:c.ref.map(()=>c.bass),meters:c.ref.map(()=>'4/4')}:c;
- const g=layout(s,[i],1),svg=system(s,g,-1,-1,true).replace('<svg ','<svg xmlns="http://www.w3.org/2000/svg" width="'+g.w*3+'" height="'+g.h*3+'" ');
+ const g=layout(s,[source?m.sampleIndex:i],1),svg=system(s,g,-1,-1,true).replace('<svg ','<svg xmlns="http://www.w3.org/2000/svg" width="'+g.w*3+'" height="'+g.h*3+'" ');
  const a=new Image();a.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);await a.decode();
  canvas.width=a.naturalWidth;canvas.height=a.naturalHeight;
  const ctx=canvas.getContext('2d');ctx.fillStyle='white';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(a,0,0)

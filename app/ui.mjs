@@ -1,3 +1,4 @@
+import {fragments} from './alignment.mjs';
 import {esc,name} from './score.mjs';
 import {sum,groups,dynamics} from './model.mjs';
 import {system,layout} from './system.mjs';
@@ -21,14 +22,14 @@ export function strip(c,u,at,j,ready){
  return '<div class="command">'+controls+'</div><div class="command second">'+b('palette','☷ パレット',u.palette)+
  tabs('mode',[['pen','ペン'],['text','文字'],['erase','消しゴム']],u.mode)+
  (['pen','text'].includes(u.mode)?'<i></i>'+colors.map((color,i)=>b('color:'+i,'<span class="swatch" style="background:'+color+'"></span>',i===u.color,['赤','青','緑','黒'][i])).join('')+(u.mode==='pen'?b('thick','太線',u.thick):''):'')+
- '<span class="guide">'+(u.from?'スラーの終点を選択':modeName[u.mode])+'</span><span class="push"></span>'+b('map:'+at,ready&&(c.file||c.ref?.[at])?'範囲を調整':'原譜を追加',false,'第'+(at+1)+'小節の範囲を調整')+b('yui','結に依頼',false,'結に依頼','prime')+'</div>'
+ '<span class="guide">'+(u.from?'スラーの終点を選択':modeName[u.mode])+'</span><span class="push"></span>'+b('map:'+at,ready&&(c.file||c.ref?.[c.measures[at].sampleIndex])?'範囲を調整':'原譜を追加',false,'第'+(at+1)+'小節の範囲を調整')+b('yui','結に依頼',false,'結に依頼','prime')+'</div>'
 }
 export function palette(c,u,at,j){
  const n=c.bars[at][j];
  const grid=(key,list,now,cls='')=>'<div class="cells '+cls+'">'+list.map(([v,s,t])=>b(key+':'+v,s,v===now,t||'')).join('')+'</div>';
  const group=(label,body,open=true)=>'<details '+(open?'open':'')+'><summary>'+label+'</summary>'+body+'</details>';
  const beat=+(1+sum(c.bars[at].slice(0,j))/2).toFixed(2);
- return '<aside class="palette"><div class="focus"><small>第'+(at+1)+'小節　'+beat+'拍目</small><div class="row between"><strong>'+name(n)+'</strong>'+b('pitch:-1','低く')+b('pitch:1','高く')+'</div></div>'+
+ return '<aside class="palette"><div class="focus"><small>第'+(at+1)+'小節　'+beat+'拍目'+(c.sourceHash&&n.u==null?'　横位置は推定':'')+'</small><div class="row between"><strong>'+name(n)+'</strong>'+b('pitch:-1','低く')+b('pitch:1','高く')+'</div></div>'+
  group('強弱記号',grid('dyn',dynamics.slice(1).map(t=>[t,t]),n.dyn,'dynamics')+grid('wedge',[['crescendo','＜','クレッシェンド'],['diminuendo','＞','ディミヌエンド']],n.wedge,'wide'))+
  group('アーティキュレーション',grid('art',[['staccato','•','スタッカート'],['tenuto','–','テヌート'],['accent','>','アクセント'],['strong-accent','∧','マルカート'],['staccatissimo','▾','スタッカティッシモ'],['fermata','𝄐','フェルマータ']],n.art,'sym'))+
  group('装飾音・装飾記号',grid('grace',[[1,'上の前打音'],[-1,'下の前打音']],n.grace,'wide')+grid('art',[['trill','tr','トリル'],['turn','∽','ターン'],['mordent','⌁','モルデント']],n.art,'sym'))+
@@ -36,22 +37,32 @@ export function palette(c,u,at,j){
  group('拍子・音部記号',grid('meter',['2/4','3/4','4/4','6/8'].map(t=>[t,t]),c.meters[at])+grid('clef',[[0,'ト音'],[1,'ヘ音']],+c.clefs[at],'wide')+'<small>選択小節のみ変更</small>')+'</aside>'
 }
 export function board(c,u,at,j,start,view,ready){
- const list=[],staves=groups(start,c.bars.length,u.cols,u.rows);
+ const list=[],cuts=[],staves=groups(start,c.bars.length,u.cols,u.rows);
  function row(ids,source){
- const layer=source?'source':'edit',raw=source&&(!!c.file||ids.some(i=>c.boxes[i]||!c.ref?.[i]));
- const sheet=source&&!raw?{bars:c.ref,meters:c.ref.map(()=>'4/4'),clefs:c.ref.map(()=>c.bass)}:c;
+ const layer=source?'source':'edit',raw=source&&(!!c.file||ids.some(i=>c.measures[i].regions.length||!c.ref?.[c.measures[i].sampleIndex]));
+ const sheet=source&&!raw?{measures:c.measures,bars:c.measures.map(m=>c.ref[m.sampleIndex]??m.events),meters:c.measures.map(()=>'4/4'),clefs:c.measures.map(()=>c.bass)}:c;
  const g=layout(sheet,ids,u.cols);
  let svg=system(sheet,g,at,j,source);
  if(raw){
- const pieces=g.bars.map(({i,x,w})=>'<div style="left:'+x/g.w*100+'%;width:'+w/g.w*100+'%">'+
- (ready&&(c.boxes[i]||c.ref?.[i])?'<canvas data-cut="'+i+'"></canvas>':b('map:'+i,(i+1)+' ・範囲を指定'))+'</div>').join('');
+ const pieces=g.bars.map(({i,left,width})=>{
+ const m=c.measures[i];
+ if(!ready||(!m.regions.length&&m.sampleIndex==null))
+   return '<div style="left:'+left/g.w*100+'%;width:'+width/g.w*100+'%">'+b('map:'+i,(i+1)+' ・範囲を指定')+'</div>';
+ const parts=m.regions.length?fragments(m.regions):[{start:0,end:1}];
+ return parts.map(({region:r,start,end})=>{
+ const cut=cuts.push({region:r,index:m.sampleIndex})-1;
+ const top=g.line-40-(r?(r.staffTop-r.y)*10/r.staffSpace:50);
+ const height=r?r.h*10/r.staffSpace:140;
+ return '<div style="left:'+(left+start*width)/g.w*100+'%;width:'+width*(end-start)/g.w*100+'%;top:'+top/g.h*100+'%;height:'+height/g.h*100+'%"><canvas data-cut="'+cut+'"></canvas></div>';
+ }).join('')
+ }).join('');
  svg='<div class="slices">'+pieces+'</div><svg class="system overlay" viewBox="0 0 '+g.w+' '+g.h+'"><g class="marks"></g></svg>';
  }
  list.push({g,layer});
  return '<div class="line '+layer+(raw?' raw':'')+'" style="max-width:'+Math.round(g.w*1.65)+'px;min-width:'+Math.round(g.w*.64)+'px">'+(view==='both'?'<span class="rowtag">'+(source?'原譜':'編集譜')+'</span>':'')+svg+'</div>'
  }
  const html=staves.map(ids=>'<div class="pair">'+(view!=='edit'?row(ids,true):'')+(view!=='source'?row(ids,false):'')+'</div>').join('');
- return {html,list}
+ return {html,list,cuts}
 }
 export function steppers(u){
  const counter=(key,label,val)=>'<span class="counter">'+b('size:'+key+':-1','−',false,label+'を減らす')+'<strong>'+val+label+'</strong>'+b('size:'+key+':1','＋',false,label+'を増やす')+'</span>';

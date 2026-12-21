@@ -1,6 +1,6 @@
 import {rect,valid} from './score.mjs';
 let doc,img,cache,queue=Promise.resolve(),epoch=0;
-export function drop(){epoch++;doc?.destroy().catch(()=>{});img?.close();doc=img=cache=null}
+export function drop(){epoch++;doc?.loadingTask.destroy().catch(()=>{});img?.close();doc=img=cache=null}
 export async function openFile(file){
  if(!file||file.size>96*1024*1024)throw Error('PDF・画像は96 MiB以内です');
  if(file.type==='application/pdf'||/\.pdf$/i.test(file.name)){
