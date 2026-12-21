@@ -1,5 +1,5 @@
 import {applyProposal,matchMissingIds,preservedRecognition} from './proposal.mjs';
-import {validate,hydrate} from './document.mjs';
+import {validate,hydrate,readRecord} from './document.mjs';
 import {ensure,jobBase} from './jobs.mjs';
 import {name} from './score.mjs';
 
@@ -8,6 +8,60 @@ export const openReview=m=>m.review?.decision==='new'||m.review?.decision==='hel
 const attr=m=>[m.fifths??0,m.chromatic??0,m.pickup??null,m.rehearsal||'',!!m.repeatStart,m.repeatEnd||0];
 const symbols=n=>[n.d,n.r,n.tri||0,n.art,n.dyn,n.finger,n.bow||'',n.slur||'',!!n.tie,n.wedge||'',n.grace||0,n.tremolo||0,!!n.courtesy];
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+
+// Compare the returned pitch to the request first. Comparing only to today's
+// score would offer to undo unrelated edits that the musician made later.
+export async function pitchChoices(c,row,p,readRequest){
+ const {spec}=row;
+ const fail=message=>{throw Error(message)};
+ if(row.state!=='done'||spec.op!=='batch'||spec.song!==c.id||
+    c.sourceId&&(c.sourceId!==spec.version||c.sourceHash!==spec.hash))
+   fail('依頼と原譜が異なります。元の曲で開いてください。');
+ const {sourceId,sourceHash}=c,snapshot=JSON.stringify(c.measures);
+ const base=await jobBase(c);
+ let before=c;
+ if(base!==spec.base){
+   const e=await readRequest();
+   if(!e?.score||e.deleted||e.id!==spec.revision||e.version!==spec.version||e.hash!==spec.hash||
+      e.song!==spec.song||e.score.id!==c.id||await jobBase(e.score)!==spec.base)
+     fail('依頼時の編集譜を確認できません。保存と同期を確認してください。');
+   before=readRecord(e.score);
+ }
+ const choices=[];
+ for(const t of spec.targets){
+   if(!t.kinds.some(k=>k==='音高'||k==='臨時記号'))continue;
+   const old=before.measures[t.index],i=c.measures.findIndex(m=>m.id===t.measure);
+   const measure=c.measures[i],incoming=p.bars[t.index];
+   if(!measure||old?.id!==t.measure||p.measureIds[t.index]!==t.measure||!incoming||
+       incoming.length!==old.events.length||p.meters[t.index]!==old.meter||p.clefs[t.index]!==old.clef)
+     fail('第 '+(t.index+1)+' 小節の対応を確認できません。小節と拍子を確認してください。');
+   const changes=[];
+   for(const [k,n] of old.events.entries()){
+     const y=incoming[k];
+     if(n.id!==y.id||n.r!==y.r||n.d!==y.d||(n.tri||0)!==(y.tri||0)||n.chord?.length||y.chord?.length)
+       fail('第 '+(t.index+1)+' 小節の音符やリズムが依頼時と異なります。');
+     if(!n.r&&(n.p!==y.p||n.a!==y.a))changes.push(y);
+   }
+   if(!changes.length)continue;
+   if(changes.length>1)fail('一つの小節に複数の変更があります。変更する音を指定し直してください。');
+   const y=changes[0],j=measure.events.findIndex(n=>n.id===y.id),n=measure.events[j];
+   if(!n||n.r||n.chord?.length)fail('対象の音符が削除されたか、休符・和音に変わっています。');
+   if(n.p===y.p&&n.a===y.a)continue;
+   if(openReview(measure))fail('第 '+(i+1)+' 小節は確認中です。確認リストで採否を決めてください。');
+   const changed=base!==spec.base;
+   const label='第 '+(i+1)+' 小節　'+(j+1)+' 番目（休符を含む）　現在 '+name(n)+' → 結 '+name(y);
+   const apply=()=>{
+     if(c.id!==spec.song||c.sourceId!==sourceId||c.sourceHash!==sourceHash||
+        JSON.stringify(c.measures)!==snapshot)fail('比較中に譜面が変わりました。結果を開き直してください。');
+     const next=hydrate(structuredClone(c)),target=next.measures[i].events[j];
+     target.p=y.p;target.a=y.a;target.manual=true;
+     return validate(next);
+   };
+   apply();
+   choices.push({label,index:i,event:j,changed,apply});
+ }
+ return choices;
+}
 function review(m,spec,changes=[]){
  if(openReview(m))throw Error('前回の要確認・保留があります。先に採否を決めてください。');
  m.review={decision:'new',job:spec.id,version:spec.version,revision:spec.revision,changes};

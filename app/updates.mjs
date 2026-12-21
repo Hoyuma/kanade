@@ -96,7 +96,16 @@ export function updateControls(parent,guard){
      msg.textContent='配信版を確認中…';
      await registration.update();
      if(registration.waiting)waiting();
-     msg.textContent=available?'更新できます。':registration.installing?'更新を取得中です。準備ができるとボタンが変わります。':'配信版は最新です。';
+     let message='配信版を確認できません。通信を確認してください。';
+     if(!available&&!registration.installing){
+       const response=await fetch('./version.json',{cache:'no-store',credentials:'omit'});
+       const {version}=response.ok?await response.json():{};
+       if(/^\d+\.\d+\.\d+$/.test(version)){
+         message=version===document.querySelector('meta[name="kanade-version"]').content?
+           '配信版は最新です。':'配信版は '+version+' です。開いている奏をすべて閉じてから、もう一度確認してください。';
+       }
+     }
+     msg.textContent=available?'更新できます。':registration.installing?'更新を取得中です。準備ができるとボタンが変わります。':message;
    }catch(error){
      msg.textContent=desktop()?'配布情報の取得またはファイルの照合に失敗しました。通信を確認し、再度更新を確認してください。':
        error instanceof TypeError?'通信を確認し、もう一度お試しください。':error.message;
