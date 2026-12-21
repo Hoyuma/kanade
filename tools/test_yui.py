@@ -3,9 +3,33 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from yui import HOST, allowed, regions, inspect_score
+from yui import HOST, allowed, regions, inspect_score, clean_recognition
 
 class BoundaryTests(unittest.TestCase):
+    def test_keep_layout_capabilities_without_user_metadata(self):
+        value = clean_recognition("""<score-partwise><identification><encoding>
+            <encoder>Synthetic</encoder>
+            <supports element="print" attribute="new-system" type="yes" value="yes"/>
+            <supports element="print" attribute="new-page" type="no" hidden="Synthetic">Synthetic</supports>
+        </encoding></identification></score-partwise>""")
+        self.assertNotIn("Synthetic", value)
+        self.assertIn('attribute="new-system"', value)
+        self.assertIn('attribute="new-page"', value)
+
+    def test_remove_workstation_metadata(self):
+        xml = r"""<score-partwise>
+          <identification>
+            <creator>Composer</creator>
+            <source>C:\Users\Synthetic\Temp\book.png</source>
+            <miscellaneous><miscellaneous-field>file:///tmp/score</miscellaneous-field></miscellaneous>
+            <encoding><encoder>PC account</encoder></encoding>
+          </identification>
+          <part-list/>
+        </score-partwise>"""
+        clean = clean_recognition(xml)
+        self.assertNotRegex(clean, "Synthetic|source|miscellaneous|encoding|PC account")
+        self.assertIn("Composer", clean)
+
     def test_origin(self):
         headers={"Host":HOST,"Origin":"http://"+HOST,"X-Kanade":"1"}
         self.assertTrue(allowed(headers))

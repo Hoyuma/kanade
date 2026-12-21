@@ -1,0 +1,347 @@
+import {isMusic} from './asset.mjs';
+import {desktop,signedIn,onLogout,post} from './sync.mjs';
+import {io,transferKey} from './storage.mjs';
+import {draftKey,index as editionList,fetchEdition} from './editions.mjs';
+import {esc,parse} from './score.mjs';
+import {uid,digest} from './document.mjs';
+import {download} from './transfer.mjs';
+import {staff} from './staff.mjs';
+import {firstReadable,indexMusic} from './exchange.mjs';
+import {topics,jobName,jobBase,ensure,requestSpec,resultData,checkHead,retarget} from './jobs.mjs';
+import {jobApi,listen,listening,retryRemote,receivingStatus} from './job-client.mjs';
+import {prepareReview,openReview} from './rehearsal.mjs';
+import {draftsFor,batchEditors} from './job-drafts.mjs';
+
+const by=id=>document.getElementById(id);
+const statuses=new Map(),watchers=new Map();
+onLogout(()=>{for(const t of watchers.values())clearTimeout(t);watchers.clear();statuses.clear()});
+export const jobLabel=x=>statuses.get(x.id)||'結へ';
+const description=row=>{
+ const progress=row.total?' ・ '+row.count+' / '+row.total+(row.spec.op==='batch'?' 小節':' ページ'):'';
+ const name=!row.remote&&desktop()&&row.state==='waiting'?'PC 受付済み・未着手':jobName[row.state];
+ return [name+progress,row.stage,row.span,row.reason].filter(Boolean).join('　');
+};
+const range=spec=>spec.op==='transcribe'?'打ち込み ・ '+(spec.pages?spec.pages+' ページ':'全ページ'):
+ '校訂 ・ 第 '+spec.targets.map(t=>t.index+1).join('、')+' 小節';
+
+export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt,batch=false,redraw}){
+ const remote=!desktop();
+ const {state,save:saveValue}=await draftsFor(db,x);
+ const version=originals.list(x).find(m=>x.sourceId?m.version===x.sourceId:isMusic(m.kind));
+ const grant=async(force=false)=>{
+   if(!remote&&!force)return;
+   const original=await io(db,(s,f,t)=>t.get(transferKey(version)));
+   const draft=await io(db,(s,f,t)=>t.get(draftKey(version)));
+   if(!original?.allowed||remote&&!draft?.grant||!signedIn())throw Error('「保存と同期」でログインし、原本と編集の同期を許可してください。');
+ };
+ batch=!!(batch&&version&&!state.pending);
+ if(batch){
+   dialog('結にまとめて依頼','<strong>'+esc(x.title)+'</strong> ・ '+esc(x.part)+
+     '<p role="status" id="jobMessage"></p><div id="pendingJobs"></div><div id="jobList"></div>'+
+     '<section id="jobForm" class="batch-layout"><div id="drafts"></div><aside><h3>依頼内容の確認</h3>'+
+     '<p>'+esc(version.kind.toUpperCase())+' ・ 原本 '+esc(version.hash.slice(0,10))+'…</p>'+
+     '<p>'+(remote?'クラウド経由で自宅 PC に送ります。原本と編集の同期が必要です。':'この PC だけで実行します。')+'</p>'+
+     '<p class="hint">現在の編集譜と指示を使います。定型の音高修正以外は確定した枠と画像対応モデルが必要です。切り抜き画像は保存・送信しません。</p>'+
+     '<label>全体への一言<textarea id="context" maxlength="240" rows="3" placeholder="例　特に臨時記号を確認">'+esc(state.context)+'</textarea></label>'+
+     '<button id="sendBatch" class="prime"></button><p class="hint">下書きはこの端末に自動保存します。送信前にもう一度確認します。</p></aside></section>');
+   by('modal').className='batch-dialog';
+ }else dialog('結に依頼','<strong>'+esc(x.title)+'</strong> ・ '+esc(x.part)+
+   '<p class="hint">'+(remote?'送信先はクラウド経由で自宅 PC の結です。同期済みの原本と編集版、対象と指示を使います。画像の切り抜きは送りません。':
+   'この PC の保管庫から直接、結へ渡します。遠隔依頼の受信は下から別に開始できます。')+'</p>'+
+   '<div class="row"><button id="refreshJobs">依頼を更新</button><button data-do="sync">保存と同期</button>'+
+   (!remote?'<button id="listenJobs"></button>':'')+'</div>'+
+   (!remote?'<p class="hint">受信中はこのタブで認証を更新し、スマホの依頼を取得します。原本と編集版を PC に保存して結を実行し、結果の XML・位置・指摘を返します。ログアウトやタブ終了で受信を停止します。</p>':'')+
+   '<div id="recognized"></div>'+(!remote?'<p id="receivingStatus" role="status"></p>':'')+
+   '<p role="status" id="jobMessage"></p><div id="pendingJobs"></div><div id="jobList"></div>'+
+   (version?'<section id="jobForm">'+(x.file?'<h3>原譜から打ち込み</h3><div class="row"><input id="requestPages" aria-label="対象ページ" placeholder="全ページ または 2-4"><button id="sendScore">打ち込みを依頼</button></div>':'')+
+   '<h3>第 '+(index+1)+' 小節の校訂</h3><div class="row" id="topics">'+topics.map((t,i)=>'<label><input type="checkbox" value="'+i+'" '+(!i?'checked':'')+'>'+t+'</label>').join('')+'</div>'+
+   '<p class="hint">定型の音高修正は「1音目はファ♯」。その他の相談は確定した枠と画像対応モデルが必要です。音高以外は指摘として返ります。</p>'+
+   '<div class="row"><input id="targetText" maxlength="240" aria-label="依頼文" placeholder="1音目はファ♯"><button id="addTarget">下書きに追加</button></div>'+
+   '<div id="drafts"></div><label class="field">全体への一言<input id="context" maxlength="240" value="'+esc(state.context)+'"></label><button class="prime" id="sendBatch">まとめて依頼</button></section>':
+   '<p>この譜面には登録済みの原本がありません。PDF・画像または MusicXML を取り込んでください。</p>')+
+   '<p><button id="manualJob">手元の XML・依頼文のコピー</button></p>');
+ const msg=by('jobMessage'),list=by('jobList'),pending=by('pendingJobs');
+ const active=()=>msg.isConnected&&by('modal').open;
+ const modal=by('modal');
+ const closed=()=>{
+   if(active())return;
+   modal.removeEventListener('close',closed);redraw();
+ };
+ modal.addEventListener('close',closed);
+ const saveDraft=()=>saveValue().catch(e=>msg.textContent=e.message);
+ if(by('context'))by('context').oninput=e=>{state.context=e.target.value;saveDraft()};
+ let busy=false;
+ const action=(el,fn)=>{
+   if(el)el.onclick=async()=>{
+     if(busy)return;
+     busy=true;el.disabled=true;msg.textContent='確認中…';
+     try{await fn();if(msg.textContent==='確認中…')msg.textContent=''}
+     catch(e){msg.textContent=e.message}
+     finally{busy=false;el.disabled=false}
+   };
+ };
+ const button=(parent,text,fn)=>{
+   const el=document.createElement('button');el.textContent=text;parent.append(el);action(el,fn);
+ };
+ // The generated MusicXML is a separate, immutable asset. Never replace the
+ // user's K05/K08 reference file with the editable single-voice projection.
+ const archiveKey=hash=>['job-xml',x.id,hash];
+ const ref=x.measures.find(m=>m.recognition)?.recognition;
+ if(ref&&by('recognized'))button(by('recognized'),'採用した認識原文を保存',async()=>{
+   let blob=await io(db,(s,f)=>f.get(archiveKey(ref.hash)));
+   if(!blob){
+     if(remote&&!ref.remote)throw Error('この結果は依頼元の PC にあります。');
+     if(!remote){
+       try{
+         const saved=await (await post('/vault/recognition',JSON.stringify({song:x.id,hash:ref.hash}))).blob();
+         if(await digest(saved)===ref.hash)blob=saved;
+       }catch{} // Older vaults may have only the original Yui task.
+     }
+     if(!blob){
+       await grant();
+       const body={id:ref.id,attempt:ref.attempt,remote:ref.remote};
+       const data=resultData(await jobApi(remote,'result',body,ref.id));
+       blob=new Blob([data.xml]);
+     }
+     ensure(await digest(blob)===ref.hash);
+     await io(db,(s,f)=>f.put(blob,archiveKey(ref.hash)));
+   }
+   ensure(await digest(blob)===ref.hash);
+   download(blob,x.title+'-recognition.musicxml');
+ });
+ const targetName=item=>{
+   const at=x.measures.findIndex(m=>m.id===item.measure);
+   return at<0?'小節がありません':at===item.index?'第 '+(at+1)+' 小節':'第 '+(item.index+1)+' → '+(at+1)+' 小節';
+ };
+ function drafts(){
+   if(!by('drafts')||!active())return;
+   const target=by('drafts');target.replaceChildren();
+   if(batch){
+     const send=by('sendBatch');
+     const count=()=>{
+       send.disabled=!state.targets.length;
+       send.textContent=state.targets.length+' 小節を結に送る';
+     };
+     batchEditors(target,x,state,()=>{count();saveDraft()});
+     count();return;
+   }
+   state.targets.forEach((item,i)=>button(target,targetName(item)+' ・ '+item.kinds.join('、')+'　'+item.text+'　×',async()=>{
+     state.targets.splice(i,1);await saveValue(state);drafts();
+   }));
+ }
+ // Only follow requests that this tab has already opened. Recheck the grant
+ // before polling. Never fetch the result or import it in the background.
+ function watch(rows){
+   const key=version.version;
+   clearTimeout(watchers.get(key));watchers.delete(key);
+   if(rows[0])statuses.set(x.id,'結 ・ '+jobName[rows[0].state]);
+   const pending=rows.filter(r=>['running','waiting'].includes(r.state));
+   if(!pending.length)return;
+   const timer=setTimeout(async()=>{
+     try{
+       await grant();
+       const latest=await jobApi(remote,'list',{version:key},key);
+       if(watchers.get(key)!==timer)return;
+       const done=latest.filter(r=>pending.some(p=>r.spec.id===p.spec.id&&p.attempt===r.attempt)&&['done','failed'].includes(r.state));
+       if(done.length)notice('結 ・ '+x.title+'　'+jobName[done[0].state]);
+       watch(latest);
+     }catch{if(watchers.get(key)===timer)watchers.delete(key)}
+   },15000);
+   watchers.set(key,timer);
+ }
+ async function refresh(){
+   if(!version)return;
+   await grant();
+   const rows=await jobApi(remote,'list',{version:version.version},version.version);
+   watch(rows);
+   if(!active())return;
+   list.replaceChildren();
+   list.dataset.running=String(rows.some(r=>r.state==='waiting'||r.state==='running'));
+   msg.textContent=rows.length?'最新の状態です':'この版への依頼はありません。';
+   for(const row of rows){
+     const {spec,attempt}=row;
+     const body={id:spec.id,attempt,remote:!!row.remote};
+     const section=document.createElement('section');section.className='panel';list.append(section);
+     const line=document.createElement('p');
+     line.textContent=range(spec)+'　'+description(row);section.append(line);
+     const run=async op=>{
+       await grant();
+       await jobApi(remote,op,body,spec.id);
+       await refresh();
+     };
+     if(!remote&&row.remote){
+       section.append('遠隔依頼 ・ 取消はスマホから');
+       if(row.state==='failed')button(section,'PC から再試行',async()=>{
+         await grant(true);
+         if(!listening()&&!confirm('再試行し、このタブでスマホからの遠隔依頼を受信しますか？'))return;
+         await retryRemote(row);
+         if(!active())return;
+         if(!listening())listen(true,notice,db);
+         if(by('listenJobs'))by('listenJobs').textContent='遠隔受信を停止';
+         msg.textContent='再試行を受け付けました。このタブで遠隔受信を続けます。';
+       });
+       if(row.state!=='done')continue;
+     }
+     const current=async()=>{
+       if(!remote&&!row.remote)return;
+       if(!remote){
+         const original=await io(db,(s,f,t)=>t.get(transferKey(version)));
+         if(!original?.allowed||!signedIn())throw Error('「保存と同期」でログインし、同期を許可してください。');
+         const tasks=await jobApi(true,'list',{},version.version);
+         ensure(tasks.some(r=>r.spec.id===spec.id&&r.attempt===attempt&&r.state==='done'));
+       }else await grant();
+       await checkHead(spec,await editionList(version),r=>fetchEdition(version,r));
+     };
+     if(['waiting','running'].includes(row.state))button(section,'取り消す',()=>run('cancel'));
+     if(row.state==='failed')button(section,'再試行',()=>run('retry'));
+     if(remote&&row.state==='done')button(section,'クラウドの結果を削除',async()=>{
+       if(confirm('クラウドの結果 XML・位置・指摘を削除しますか？ PC 保管庫と採用済みの端末内の原文、依頼履歴は残ります。'))await run('discard');
+     });
+     if(row.state==='done')button(section,row.remote?'クラウドの状態と結果を確認':'結果を確認',async()=>{
+       await grant();
+       const result=resultData(await jobApi(remote,'result',body,spec.id));
+       if(!active())return;
+       const report=document.createElement('p');report.style.whiteSpace='pre-wrap';
+       report.textContent=result.report.join('\n')+(result.skipped.length?'\n除外ページ '+result.skipped.join('、'):'');
+       section.append(report);
+       button(section,'結果の XML を保存',()=>download(new Blob([result.xml]),x.title+'-yui.musicxml'));
+       await current();
+       if(result.xml.length>4194304)throw Error('奏の編集可能サイズを超えています。XML を保存してください。');
+       let parsed;
+       try{parsed=parse(result.xml)}
+       catch(error){
+         if(spec.op!=='transcribe')throw error;
+         const projected=firstReadable(indexMusic(result.xml));
+         ensure(projected.parts.length===1);
+         section.append('最初に読める単旋律を表示します。'+projected.summary+'。他声部と未対応記号は結果の XML を保存して確認してください。');
+         parsed=projected.music;
+       }
+       const next=await prepareReview(x,row,parsed,result);
+       if(!active())return;
+       const i=spec.targets[0]?.index||0;
+       const full=spec.op==='transcribe';
+       const candidate=full?next:parsed;
+       const pane=document.createElement('div');pane.className='compare';
+       pane.innerHTML='<div>現在'+staff(x.bars[i],x.clefs[i],i,-1,true)+'</div><div>候補'+staff(candidate.bars[i],candidate.clefs[i],i,-1,true)+'</div>';
+       section.append(pane);
+       section.append(full?'全 '+next.measures.length+' 小節で編集譜を置き換えます。手修正済みの音と枠は保持します。採用時に認識原文をこの端末に保存します。':'まだ音符は変更されません。確認リストから採否を決めてください。');
+       if(full){
+         const kept=next.measures.flatMap((m,j)=>x.measures.some(n=>n.id===m.id&&JSON.stringify(n)===JSON.stringify(m))?[j+1]:[]);
+         if(kept.length)section.append(' 変更しない小節　'+kept.join('、'));
+       }
+       button(section,full?'全小節を採用':'確認リストに追加',async()=>{
+         await current();
+         if(full){
+           const blob=new Blob([result.xml]),hash=await digest(blob);
+           await io(db,(s,f)=>f.put(blob,archiveKey(hash)));
+           ensure(hash===await digest(await io(db,(s,f)=>f.get(archiveKey(hash)))));
+           for(const m of next.measures)delete m.recognition;
+           next.measures[0].recognition={id:spec.id,attempt,remote:remote||!!row.remote,hash};
+         }
+         ensure(await jobBase(x)===spec.base&&active());
+         adopt(next,Math.max(0,next.measures.findIndex(openReview)));
+       });
+     });
+   }
+ }
+ function showPending(){
+   pending.replaceChildren();
+   if(active()&&by('jobForm'))by('jobForm').hidden=!!state.pending;
+   if(!state.pending)return;
+   pending.textContent='端末に保存・送信待ち　'+range(state.pending)+'　';
+   button(pending,'同じ依頼を再送',submit);
+   button(pending,'送信待ちを解除',async()=>{
+     if(!confirm('送信済みの場合は「依頼を更新」から別途取り消してください。送信待ちを解除しますか？'))return;
+     delete state.pending;await saveValue(state);showPending();
+   });
+ }
+ async function submit(){
+   const p=state.pending;
+   const base=await jobBase(x);
+   if(base!==p.base){
+     const targets=retarget(x,p.targets);
+     const changed={...p,base,targets};
+     delete changed.revision;
+     if(!confirm('保存後に編集がありました。現在の編集版と以下の対象で送り直しますか？\n'+range(changed)+'\n'+targets.map(t=>targetName(t)+'　'+t.text).join('\n')))return;
+     await grant();
+     if(p.revision){
+       const rows=await jobApi(remote,'list',{version:p.version},p.version);
+       if(rows.some(r=>r.spec.id===p.id))throw Error('変更前の依頼は受付済みです。「送信待ちを解除」し、必要ならその依頼を取り消してください。');
+     }
+     state.pending=changed;await saveValue(state);showPending();return submit();
+   }
+   await grant();
+   if(!p.revision){
+     const {revision,m}=await originals.prepare(x,remote,{forJob:true});
+     ensure(m.version===p.version&&await jobBase(revision.score)===p.base);
+     p.revision=revision.id;await saveValue(state);
+   }
+   const spec=requestSpec(p);
+   await grant();
+   const row=await jobApi(remote,'submit',remote?spec:{id:spec.id,spec},spec.id);
+   ensure(row.spec.id===spec.id);
+   delete state.pending;
+   if(spec.op==='batch'){state.targets=[];state.context=''}
+   await saveValue(state);
+   statuses.set(x.id,'結 ・ '+jobName[row.state]);
+   if(!active())return;
+   showPending();drafts();
+   if(spec.op==='batch')by('context').value='';
+   if(batch)by('jobForm').hidden=true;
+   await refresh();
+   msg.textContent=remote?'クラウド受付済み。閉じて構いません。':'PC で受け付けました。画面を閉じても処理を続けます。';
+ }
+ async function send(op){
+   const full=op==='transcribe';
+   if(!full&&x.bars.some(b=>b.some(n=>n.chord?.length)))throw Error('小節ごとの依頼は単旋律に対応しています。');
+   const pages=full?by('requestPages').value.trim():'';
+   if(!full&&!state.targets.length)throw Error('対象の小節を追加してください。');
+   if(!full&&state.targets.some(t=>!t.text.trim()||!t.kinds.length))throw Error('すべての小節に種類と依頼文を入力してください。');
+   state.context=by('context').value;
+   const spec=requestSpec({id:uid('job'),song:x.id,version:version.version,hash:version.hash,revision:'pending',
+     base:await jobBase(x),op,pages,targets:full?[]:retarget(x,state.targets),context:full?'':state.context});
+   if(!confirm(range(spec)+'\n'+(remote?'クラウド経由で自宅 PC へ送信':'この PC だけで実行')+'\n'+
+     (full?'選んだ原譜を渡します。':'編集譜と依頼文、画像相談は対象小節の原譜を使います。')+'\n依頼しますか？'))return;
+   delete spec.revision;state.pending=spec;
+   await saveValue(state);
+   showPending();
+   await submit();
+ }
+ action(by('addTarget'),async()=>{
+   const kinds=Array.from(document.querySelectorAll('#topics input:checked'),i=>topics[+i.value]);
+   const text=by('targetText').value.trim();
+   if(!kinds.length||!text)throw Error('種類と依頼文を入力してください。');
+   const targets=state.targets.filter(t=>t.measure!==x.measures[index].id);
+   if(targets.length>=32)throw Error('一括依頼は 32 小節までです。');
+   state.targets=[...targets,{index,measure:x.measures[index].id,kinds,text}];
+   state.context=by('context').value;
+   await saveValue(state);drafts();
+ });
+ action(by('sendBatch'),()=>send('batch'));
+ action(by('sendScore'),()=>send('transcribe'));
+ action(by('manualJob'),legacy);
+ action(by('refreshJobs'),refresh);
+ if(!remote&&!batch){
+   const button=by('listenJobs');
+   const update=()=>button.textContent=listening()?'遠隔受信を停止':'遠隔依頼を受信';
+   action(button,async()=>{
+     if(!listening()&&!signedIn())throw Error('「保存と同期」からログインしてください。');
+     listen(!listening(),notice,db);update();
+     msg.textContent=listening()?'15 秒ごとに受信します。PC のこのタブを開いておいてください。':'受信を止めました。';
+   });
+   update();
+ }
+ drafts();showPending();
+ if(!remote&&!batch)by('receivingStatus').textContent=receivingStatus;
+ if(!batch&&version&&(!remote||signedIn()))await refresh().catch(e=>msg.textContent=e.message);
+ if(!active())return;
+ const stop=setInterval(()=>{
+   if(!active()){clearInterval(stop);return}
+   if(!remote&&!batch){
+     by('receivingStatus').textContent=receivingStatus;
+     by('listenJobs').textContent=listening()?'遠隔受信を停止':'遠隔依頼を受信';
+   }
+   if(!busy&&!list.querySelector('.compare')&&list.dataset.running==='true')
+     refresh().catch(e=>msg.textContent=e.message);
+ },5000);
+}

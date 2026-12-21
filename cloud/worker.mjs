@@ -1,3 +1,5 @@
+import {setup,editions} from './editions.mjs';
+import {jobs} from './jobs.mjs';
 import {identity} from './auth.mjs';
 import {asset,chunkSize,hex,manifest} from '../app/asset.mjs';
 
@@ -8,7 +10,7 @@ async function route(request,env){
  if(request.method!=='POST')return fail(405);
  if(new URL(request.url).pathname==='/api/config')return json({apiKey:env.FIREBASE_WEB_API_KEY});
  let device;
- try{device=await identity(request,env)}catch{return fail(403)}
+ try{device=await identity(request,env)}catch(error){return fail(error.status||401)}
  const {owner,id,role}=device;
  const req=new Request(request);
  req.headers.delete('authorization');
@@ -22,7 +24,9 @@ export class Library {
  constructor(ctx,env){
    this.bucket=env.ORIGINALS;
    this.prefix=ctx.id.toString()+'/';
+   this.storage=ctx.storage;
    this.sql=ctx.storage.sql;
+   setup(this.sql);
    this.sql.exec('CREATE TABLE IF NOT EXISTS revoked (device TEXT PRIMARY KEY)');
    this.sql.exec(`CREATE TABLE IF NOT EXISTS uploads (
      version TEXT PRIMARY KEY, song TEXT NOT NULL, metadata TEXT NOT NULL,
@@ -33,10 +37,16 @@ export class Library {
  async fetch(req){
    const device=req.headers.get('x-device'),pc=req.headers.get('x-role')==='pc';
    const denied=()=>this.one('SELECT 1 FROM revoked WHERE device=?',device);
-   if(denied())return fail(403);
+   const revoked=()=>Response.json({code:'DEVICE_REVOKED'},{status:403,headers});
+   if(denied())return revoked();
    const path=/^\/api\/([a-z]+)(?:\/([\w-]{1,128})(?:\/(\d{1,2}))?)?$/.exec(new URL(req.url).pathname);
    if(!path)return fail(404);
    const [,op,version,num]=path;
+   if(['shelf','editions','publish','edition','confirm'].includes(op)||op.startsWith('job')){
+     const reply=op.startsWith('job')?await jobs({req,pc,device,denied,op,version,sql:this.sql,bucket:this.bucket,prefix:this.prefix}):
+       await editions(this,req,pc,denied,op,version);
+     return denied()?revoked():reply;
+   }
    if(op==='revoke'&&pc&&/^[a-f0-9]{64}$/.test(version)){
      this.sql.exec('INSERT OR IGNORE INTO revoked VALUES (?)',version);
      return json({revoked:version});
@@ -50,7 +60,8 @@ export class Library {
      if(length<1||length>32768)return fail(413);
      let m;
      try{m=manifest(await req.json())}catch{return fail(400)}
-     if(m.version!==version||denied())return fail(403);
+     if(denied())return revoked();
+     if(m.version!==version)return fail(409);
      const value=JSON.stringify(m);
      this.sql.exec('INSERT OR IGNORE INTO uploads(version,song,metadata) VALUES (?,?,?)',version,m.song,value);
      const row=this.one('SELECT * FROM uploads WHERE version=?',version);
@@ -70,7 +81,7 @@ export class Library {
      if(length!==size(i))return fail(413);
      const bytes=await req.arrayBuffer();
      if(hex(await crypto.subtle.digest('SHA-256',bytes))!==m.chunks[i])return fail(422);
-     if(denied())return fail(403);
+     if(denied())return revoked();
      await this.bucket.put(key(i),bytes,{sha256:m.chunks[i]});
      this.sql.exec('INSERT OR IGNORE INTO parts VALUES (?,?)',version,i);
      return json({received:i});
@@ -89,18 +100,18 @@ export class Library {
      }
      await digest.close();
      if(hex(await digest.digest)!==m.hash)return fail(422);
-     if(denied())return fail(403);
+     if(denied())return revoked();
      this.sql.exec('UPDATE uploads SET accepted=1 WHERE version=?',version);
    }else if(!row.accepted)return fail(404);
    if(op==='get'&&m.chunks[i]){
      const part=await this.bucket.get(key(i));
-     if(denied())return fail(403);
+     if(denied())return revoked();
      return part?new Response(part.body,{headers}):fail(503);
    }
    if(op==='ack'){
      if(!pc)return fail(403);
      if(length!==64||await req.text()!==m.hash)return fail(409);
-     if(denied())return fail(403);
+     if(denied())return revoked();
      this.sql.exec('UPDATE uploads SET saved=1 WHERE version=?',version);
    }else if(op!=='finish')return fail(404);
    return json({...asset(m),saved:!!this.one('SELECT saved FROM uploads WHERE version=?',version).saved});

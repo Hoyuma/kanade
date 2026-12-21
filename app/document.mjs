@@ -29,7 +29,8 @@ export function hydrate(c) {
 
 function validRegion(r,i) {
   return valid(r) && r.order===i && Number.isSafeInteger(r.page) && r.page>0 &&
-    ['manual','yui','legacy','sample'].includes(r.origin) && bool(r.manual) &&
+    ['manual','yui','legacy','sample','scan'].includes(r.origin) && bool(r.manual) &&
+    (r.pageRatio==null||Number.isFinite(r.pageRatio)&&r.pageRatio>0&&r.pageRatio<=100) &&
     Number.isFinite(r.staffSpace) && r.staffSpace>0 && Number.isFinite(r.staffTop) &&
     r.staffTop>=r.y && r.staffTop+4*r.staffSpace<=r.y+r.h+1e-8;
 }
@@ -50,6 +51,23 @@ export function validate(c) {
   }
   for (const m of c.measures) {
     unique(m.id);
+    if(m.recognition!=null){
+      const {id,attempt,hash,remote}=m.recognition;
+      requireValid(identifier(id)&&Number.isSafeInteger(attempt)&&attempt>0&&bool(remote)&&/^[a-f0-9]{64}$/.test(hash));
+    }
+    if(m.review!=null){
+      const {job,version,revision,decision,changes}=m.review;
+      const pitch=v=>Array.isArray(v)&&v.length===2&&Number.isInteger(v[0])&&v[0]>=7&&v[0]<=56&&[-2,-1,0,1,2].includes(v[1]);
+      requireValid([job,version,revision].every(identifier)&&['new','held','accepted','kept'].includes(decision)&&
+        Array.isArray(changes)&&changes.length<=1&&changes.every(k=>xmlId(k?.id)&&pitch(k.from)&&pitch(k.to)));
+    }
+    if(m.xmlLink!=null){
+      const {hash,lane,summary,returned,ids}=m.xmlLink;
+      requireValid(typeof hash==='string'&&/^[0-9a-f]{64}$/.test(hash)&&short(lane)&&short(summary)&&
+        bool(returned)&&Array.isArray(ids)&&ids.length<=512&&ids.every(row=>Array.isArray(row)&&row.length<=145&&row.every(xmlId)));
+    }
+    if(m.returnHash!=null)requireValid(typeof m.returnHash==='string'&&/^[0-9a-f]{64}$/.test(m.returnHash));
+    if(m.returnIds!=null)requireValid(typeof m.returnIds==='string'&&/^[0-9a-f]{64}$/.test(m.returnIds)&&short(m.returnLane));
     requireValid(short(m.number) && bool(m.clef) && typeof m.meter==='string' && Object.hasOwn(meters,m.meter) &&
       Array.isArray(m.events) && Array.isArray(m.regions) && Array.isArray(m.candidates) &&
       (c.sourceId || !(m.regions.length || m.candidates.length)) &&
@@ -60,20 +78,26 @@ export function validate(c) {
     let last=-1;
     for (const n of m.events) {
       unique(n.id);
+      for(const tone of n.chord??[])unique(tone.id);
       requireValid((n.manual==null || bool(n.manual)) && (n.u==null || unit(n.u)));
       if (n.u!=null) { requireValid(n.u>last); last=n.u; }
       notes.add(n.id);
     }
   }
-  requireValid(check(c.bars,c.meters));
+  requireValid(check(c.bars,c.meters,c.measures));
   for (const a of c.notes) {
     unique(a.id);
-    requireValid(targets.has(a.measureId) && (a.noteId==null || targets.get(a.measureId).has(a.noteId)) &&
+    const page=a.page!=null;
+    const location=page?Number.isSafeInteger(a.page)&&a.page>0&&c.sourceId&&a.sourceId===c.sourceId&&a.measureId==null&&a.noteId==null&&!a.needsTarget:
+      targets.has(a.measureId)&&(a.noteId==null||targets.get(a.measureId).has(a.noteId));
+    const position=p=>point(p)&&(!page||unit(p.v));
+    requireValid(location && (a.group==null || ['self','ensemble','lesson'].includes(a.group)) &&
+      (a.tool==null||['pen','marker','pencil'].includes(a.tool)) &&
       (a.needsTarget==null || bool(a.needsTarget)) && [0,1,2,3].includes(a.color) &&
       Number.isInteger(a.bpm) && a.bpm>=36 && a.bpm<=192 && ['source','edit'].includes(a.layer) &&
       (a.thick==null || bool(a.thick)) &&
-      (a.points ? Array.isArray(a.points) && a.points.length && a.points.every(point) :
-        short(a.text) && a.text.length<=500 && point(a)));
+      (a.points ? Array.isArray(a.points) && a.points.length && a.points.every(position) :
+        short(a.text) && a.text.length<=500 && position(a)));
   }
   return c;
 }
@@ -92,7 +116,8 @@ export function readRecord(value) {
 }
 
 export function newMeasure(events,number,meter,clef,id=uid('m')) {
-  return {id,number:String(number),events:events.map(n=>({...n,id:n.id??uid('n')})),
+  return {id,number:String(number),events:events.map(n=>({...n,id:n.id??uid('n'),
+    ...(n.chord?{chord:n.chord.map(t=>({...t,id:t.id??uid('n')}))}:{})})),
     meter,clef,regions:[],candidates:[]};
 }
 
@@ -102,6 +127,7 @@ export function createScore(x) {
     sourceId:ref?uid('s'):null,sourceHash:null,file:null,notes:[],
     measures:x.bars.map((b,i)=>{
       const m=newMeasure(b,x.numbers?.[i]??i+1,x.meters?.[i]??'4/4',x.clefs?.[i]??bass,x.measureIds?.[i]);
+      if(x.attributes?.[i])Object.assign(m,x.attributes[i]);
       if (ref?.[i]) m.sampleIndex=i;
       return m;
     })});
@@ -112,6 +138,9 @@ export function insertMeasure(c,index,events) {
   requireValid(Number.isInteger(index) && index>=0 && index<=c.measures.length && c.measures.length<512);
   const prev=c.measures[Math.max(0,index-1)];
   const m=newMeasure(events.map(n=>({...n,id:uid('n')})),c.measures.length+1,prev.meter,prev.clef);
+  if(prev.fifths)m.fifths=prev.fifths;
+  if(prev.chromatic)m.chromatic=prev.chromatic;
+  if(prev.diatonic!=null)m.diatonic=prev.diatonic;
   c.measures.splice(index,0,m);
   try { validate(c); } catch (e) { c.measures.splice(index,1); throw e; }
   return m;
@@ -139,6 +168,8 @@ function writingTarget(measures,at) {
 export function annotation(c,m) {
   const bar=writingTarget(c.measures,m.at);
   const style={layer:m.layer??'edit',bpm:m.bpm,color:m.color??0,thick:m.thick??false};
+  if(m.group)style.group=m.group;
+  if(m.tool)style.tool=m.tool;
   if (m.points) {
     const points=m.points.map(p=>({at:p.at,...rowPoint(p)}));
     const parts=splitStroke(c.measures,points);
@@ -166,6 +197,7 @@ export function finishEdit(c,before,manual=true) {
     for (const n of m.events) {
       if (previous.get(n.id)?.r===false && n.r) n.id=uid('n');
       n.id??=uid('n');
+      for(const tone of n.chord??[])tone.id??=uid('n');
       if (manual && JSON.stringify(previous.get(n.id))!==JSON.stringify(n)) n.manual=true;
       ids.add(n.id);
     }

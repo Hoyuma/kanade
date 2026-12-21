@@ -1,10 +1,10 @@
-import {asset,chunkSize,hex,identify,kinds,same} from './asset.mjs';
+import {isMusic,asset,chunkSize,hex,identify,kinds,same} from './asset.mjs';
 import {digest,uid} from './document.mjs';
 
 export const desktop=()=>location.origin==='http://127.0.0.1:5178';
 export async function original(x,file){
  const kind=await identify(file);
- const xml=kind==='musicxml';
+ const xml=isMusic(kind);
  const hash=await digest(file);
  if(!xml&&hash!==x.sourceHash)throw Error('原譜が一致しません');
  return asset({song:x.id,version:xml?uid('xml'):x.sourceId,title:x.title,part:x.part,kind,size:file.size,hash});
@@ -19,9 +19,21 @@ export function label(m){
  const local=pc?'原本 PC 保存済み':desktop()?'PC 保存待ち':'端末に保存';
  return local+(m.allowed?'・送信待ち':'・限定');
 }
-async function post(path,body,headers={}){
+export async function post(path,body,headers={}){
  const res=await fetch(path,{method:'POST',body,headers:{'X-Kanade':'1',...headers},redirect:'error',credentials:'omit',cache:'no-store'});
- if(!res.ok)throw Error(res.status===403?'本人確認・端末の許可を確認してください。':res.status===409?'版または転送内容が一致しません。':'接続先・容量を確認し、再試行してください。');
+ if(!res.ok){
+   const revoked=res.status===403&&(await res.json().catch(()=>null))?.code==='DEVICE_REVOKED';
+   if(res.status===500&&path.startsWith('/vault/')&&await res.text()==='EDITION_DAMAGED')
+     throw Object.assign(Error('PC の編集版が破損しているか、読み取れません。外部アプリを閉じて複製先を接続し、再試行してください。直らない場合は世代別バックアップを確認してください。'),{status:500});
+   const messages={
+     401:'本人確認が必要です。ログインを確認してください。',
+     403:revoked?'この端末の登録は失効しました。':'この操作に必要な端末の許可を確認してください。',
+     409:'版または転送内容が一致しません。',
+     425:'原本の受付が完了していません。原本を再送してから再試行してください。',
+     507:'PC のバックアップ先の接続・空き容量を確認し、保存を再試行してください。'
+   };
+   throw Object.assign(Error(messages[res.status]||'接続先・容量を確認し、再試行してください。'),{status:res.status,revoked});
+ }
  return res;
 }
 export async function savePC(m,file){
@@ -34,16 +46,26 @@ export async function savePC(m,file){
 }
 export const localList=async()=> (await post('/vault/list')).json();
 
-let token='';
+// One in-memory sign-in per tab. Never write refresh credentials to disk or the vault.
+let session,attempt=0;
+const listeners=new Set();
+export function onLogout(fn){listeners.add(fn);return ()=>listeners.delete(fn)}
 function device(){
  let secret=localStorage.getItem('kanade-device');
  if(!secret){secret=hex(crypto.getRandomValues(new Uint8Array(32)));localStorage.setItem('kanade-device',secret)}
  return secret;
 }
 export const fingerprint=()=>digest(new Blob([device()]));
-export const signedIn=()=>!!token;
-export function logout(){token=''}
+export const signedIn=()=>!!session;
+export function logout(){
+ attempt++;session=undefined;
+ for(const notify of listeners)notify();
+}
+const expired=()=>Error('ログインして再試行してください。');
+const expiry=seconds=>Date.now()+1000*(Math.min(3600,Number(seconds)||3600)-60);
 export async function login(email,password){
+ logout();
+ const generation=attempt;
  const {apiKey}=await (await post('/api/config')).json();
  if(!apiKey)throw Error('Firebase 未設定です');
  const res=await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key='+encodeURIComponent(apiKey),{
@@ -51,11 +73,49 @@ export async function login(email,password){
    headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password,returnSecureToken:true})
  });
  if(!res.ok)throw Error('ログインできませんでした');
- token=(await res.json()).idToken;
+ const {idToken,refreshToken,expiresIn}=await res.json();
+ if(attempt!==generation||!idToken)throw expired();
+ session={apiKey,idToken,refreshToken,until:expiry(expiresIn)};
 }
-async function cloud(path,body){
- if(!token)throw Error('ログインして再試行してください。');
- return post('/api/'+path,body,{Authorization:'Bearer '+token,'X-Device':device()});
+async function renew(current){
+ if(!current.refreshToken){logout();throw expired()}
+ const res=await fetch('https://securetoken.googleapis.com/v1/token?key='+encodeURIComponent(current.apiKey),{
+   method:'POST',redirect:'error',credentials:'omit',referrerPolicy:'no-referrer',cache:'no-store',
+   body:new URLSearchParams({grant_type:'refresh_token',refresh_token:current.refreshToken})
+ });
+ if(!res.ok){
+   const reason=(await res.json().catch(()=>null))?.error?.message;
+   if(session===current&&['TOKEN_EXPIRED','USER_DISABLED','USER_NOT_FOUND','INVALID_REFRESH_TOKEN','INVALID_GRANT'].includes(reason))logout();
+   throw signedIn()?Error('認証の更新を再試行してください。'):expired();
+ }
+ const {id_token,refresh_token,expires_in}=await res.json();
+ if(session!==current||!id_token||!refresh_token)throw expired();
+ Object.assign(current,{idToken:id_token,refreshToken:refresh_token,until:expiry(expires_in)});
+}
+async function refresh(current){
+ current.refreshing??=renew(current).finally(()=>{delete current.refreshing});
+ await current.refreshing;
+ if(current!==session)throw expired();
+}
+export async function cloud(path,body){
+ const current=session;
+ if(!current)throw expired();
+ if(Date.now()>=current.until)await refresh(current);
+ for(let attempt=0;attempt<=1;attempt++){
+   if(session!==current)throw expired();
+   const token=current.idToken;
+   try{
+     const response=await post('/api/'+path,body,{Authorization:'Bearer '+token,'X-Device':device()});
+     if(current!==session)throw expired();
+     return response;
+   }catch(error){
+     if(session!==current)throw expired();
+     if(error.revoked)logout();
+     if(error.status!==401||attempt)throw error;
+     // Another request may have refreshed the same session in the meantime.
+     if(current.idToken===token)await refresh(current);
+   }
+ }
 }
 export const cloudList=async()=> (await cloud('list')).json();
 export async function acknowledge(m,send=cloud){

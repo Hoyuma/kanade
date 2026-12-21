@@ -1,7 +1,7 @@
 // Build a separate self-hosted, static client under mobile/. No loopback API.
 import {mkdirSync,cpSync,writeFileSync,readFileSync,readdirSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import './build.mjs';
+import {output} from './build.mjs';
 const dir='mobile/';
 mkdirSync(dir,{recursive:true});
 const app=readdirSync('app').filter(s=>/\.(css|mjs|html|txt)$/.test(s));
@@ -9,7 +9,7 @@ app.push('catalog.mjs');
 const icon=size=>`kanade-${size}.png`;
 app.push(...[32,180,192,512].map(icon));
 const assets=[...app,'pdf.min.mjs','pdf.worker.min.mjs','PDFJS-LICENSE.txt','standard_fonts','cmaps'];
-for(const file of assets)cpSync('dist/'+file,dir+file,{recursive:true});
+for(const file of assets)cpSync(output+'/'+file,dir+file,{recursive:true});
 const icons=[192,512].map(size=>({src:icon(size),sizes:`${size}x${size}`,type:'image/png'}));
 writeFileSync(dir+'app.webmanifest',JSON.stringify({name:'奏 - kanade -',short_name:'奏',lang:'ja',display:'standalone',scope:'./',start_url:'./',theme_color:'#fbfaf7',background_color:'#fbfaf7',icons}));
 writeFileSync(dir+'index.html',readFileSync('app/index.html','utf8').replace('</head>',`
@@ -37,7 +37,7 @@ try {
 }catch{badge.textContent='オフライン未準備。HTTPS 接続と容量を確認してください'}
 `);
 const paths=[...app,'offline.mjs','pdf.min.mjs','pdf.worker.min.mjs','app.webmanifest',
- ...['standard_fonts','cmaps'].flatMap(dir=>readdirSync('dist/'+dir).filter(f=>/\.(bcmap|ttf|pfb)$/.test(f)).map(f=>dir+'/'+f))];
+ ...['standard_fonts','cmaps'].flatMap(dir=>readdirSync(output+'/'+dir).filter(f=>/\.(bcmap|ttf|pfb)$/.test(f)).map(f=>dir+'/'+f))];
 // Cloudflare redirects index.html to the directory. A cached redirected
 // response cannot be used for a navigation with redirect mode "manual".
 const entries=paths.map(p=>p==='index.html'?'./':p);

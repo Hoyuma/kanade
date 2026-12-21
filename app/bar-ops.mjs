@@ -1,0 +1,81 @@
+import {insertMeasure,newMeasure} from './document.mjs';
+import {meters,ticks,restFill} from './model.mjs';
+
+// Operations are called inside the same transaction as ordinary note edits.
+// Never guess new coordinates for annotations when a measured area is split.
+function unbound(c,m){
+ if(m.sampleIndex!=null||m.regions.length||m.candidates.length||m.review||c.notes.some(a=>a.measureId===m.id))
+   throw Error('枠・書き込み・見本・校正履歴のある小節は分割・結合・削除できません');
+}
+function label(c){
+ const used=new Set(c.measures.map(m=>m.number));
+ let n=c.measures.length+1;
+ while(used.has(String(n)))n++;
+ return String(n);
+}
+function moveSource(a,b){
+ for(const k of ['xmlLink','returnHash','returnLane','returnIds','recognition']){
+   if(a[k]!=null){b[k]=a[k];delete a[k]}
+ }
+}
+export function insertEmpty(c,i){
+ const neighbor=c.measures[Math.max(0,i-1)],number=label(c);
+ const m=insertMeasure(c,i,restFill(meters[neighbor.meter],30,neighbor.meter));
+ m.number=number;
+ if(!i)moveSource(neighbor,m);
+}
+export function removeMeasure(c,i){
+ if(c.measures.length===1)throw Error('最後の小節は残してください');
+ const m=c.measures[i];
+ unbound(c,m);
+ c.measures.splice(i,1);
+ if(!i)moveSource(m,c.measures[0]);
+}
+export function splitMeasure(c,i,j){
+ const m=c.measures[i];
+ unbound(c,m);
+ if(j<=0||!m.events[j]||m.events[j].tri>1||c.measures.length>=512)throw Error('2 音目以降、連符の途中以外を選んでください（上限 512 小節）');
+ const tail=newMeasure(m.events.splice(j),label(c),m.meter,m.clef);
+ for(const k of ['fifths','chromatic','diatonic'])if(m[k]!=null)tail[k]=m[k];
+ for(const k of ['repeatEnd','endingStop','endingType','endDynamics'])if(m[k]!=null){tail[k]=m[k];delete m[k]}
+ for(const part of [m,tail]){
+   part.pickup=part.events.reduce((v,n)=>v+ticks(n),0);
+   part.implicit=true;
+   for(const n of part.events)delete n.u;
+ }
+ c.measures.splice(i+1,0,tail);
+}
+export function joinMeasures(c,i){
+ const a=c.measures[i],b=c.measures[i+1];
+ if(!b)throw Error('後ろに小節がありません');
+ unbound(c,a);unbound(c,b);
+ if(a.repeatEnd||a.endingStop!=null||a.endDynamics?.length||b.repeatStart||b.endingStart!=null||b.rehearsal||a.clef!==b.clef||a.meter!==b.meter||a.diatonic!==b.diatonic||
+   (a.chromatic||0)!==(b.chromatic||0)||(a.fifths||0)!==(b.fifths||0))throw Error('途中の記号や拍子・調号の変更を確認してください');
+ const total=a.events.concat(b.events).reduce((v,n)=>v+ticks(n),0);
+ if(total>meters[a.meter]*6)throw Error('合わせた長さが拍子を超えています');
+ a.events.push(...b.events);
+ for(const n of a.events)delete n.u;
+ a.pickup=total<meters[a.meter]*6?total:null;
+ if(!a.pickup)delete a.implicit;
+ for(const k of ['repeatEnd','endingStop','endingType','endDynamics'])if(b[k]!=null)a[k]=b[k];
+ c.measures.splice(i+1,1);
+}
+
+export function copyRange(c,first,end){
+ if(!Number.isInteger(first)||!Number.isInteger(end)||first<0||end<=first||end>c.measures.length)
+   throw Error('小節の範囲を確認してください');
+ return {song:c.id,events:c.measures.slice(first,end).map(m=>m.events.map(({id,u,manual,...n})=>{
+   if(n.chord)n.chord=n.chord.map(({p,a})=>({p,a}));
+   return structuredClone(n);
+ }))};
+}
+export function pasteRange(c,i,clip){
+ if(!clip||clip.song!==c.id)throw Error('同じ楽譜の小節をコピーしてください');
+ if(i+clip.events.length>c.measures.length)throw Error('残りの小節が足りません');
+ for(const [k,events] of clip.events.entries()){
+   const m=c.measures[i+k];
+   if(m.review||c.notes.some(a=>a.measureId===m.id&&a.noteId))throw Error('音に付いたメモ・校正履歴がある小節は貼り付け先にできません');
+   if(m.events.reduce((v,n)=>v+ticks(n),0)!==events.reduce((v,n)=>v+ticks(n),0))throw Error('貼り付け先と小節長が違います');
+ }
+ for(const [k,events] of clip.events.entries())c.measures[i+k].events=structuredClone(events);
+}

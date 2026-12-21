@@ -1,0 +1,7 @@
+{
+  "productName": "奏",
+  "version": "0.3.0",
+  "identifier": "app.kanade.desktop",
+  "app": { "windows": [] },
+  "bundle": { "active": false, "icon": ["icon.ico", "../app/kanade-32.png"] }
+}

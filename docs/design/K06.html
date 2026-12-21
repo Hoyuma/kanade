@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>奏　結への依頼と校訂の操作見本</title>
+<style>
+body{font:15px/1.6 system-ui;color:#27232c;background:#f8f6f1;margin:auto;max-width:720px;padding:1rem}
+section,article{background:white;border:1px solid #ded6cd;border-radius:14px;padding:16px;margin:.8rem 0}
+h1,h2{font:600 1.2rem serif}button,select,input{font:inherit;color:inherit;background:white;border-radius:8px;border:1px solid #ddd4ca;padding:.55em;margin:.15em;min-height:44px;box-sizing:border-box;max-width:100%}
+button{cursor:pointer}button.primary{background:#5542b5;color:white}small{color:#786c61}strong{color:#5542b5}
+[hidden]{display:none}svg{width:100%;max-height:150px}button:disabled{opacity:.5}
+.desk{display:grid;grid-template-columns:1fr 1.1fr;gap:1rem}
+.desk article{min-width:0}
+.desk button[aria-pressed=true]{background:#ede9ff;border-color:#b5aaec;color:#5542b5}
+textarea{display:block;width:100%;padding:.6rem;box-sizing:border-box;border:1px solid #ddd4ca;border-radius:8px;font:inherit;margin:.6rem 0}
+#draft{background:#f8f6ff}
+@media(max-width:600px){.desk{grid-template-columns:minmax(0,1fr);gap:0}}
+</style>
+<header>奏　｜　春の小径　　<small>合成譜を使った見本・保存や通信なし</small></header>
+<section>
+<h1>結に依頼</h1>
+<select id="entry" aria-label="処理先"><option>スマホから自宅 PC へ</option><option>この PC の結へ</option></select>
+<p id="scope">クラウド経由で、許可した原本と編集版を使います。</p>
+<small>PC の遠隔受信中はこのタブで認証を更新します。ログアウト・タブ終了で停止します。</small>
+<div class="desk">
+<article>
+<button id="checkTab" aria-pressed="true">確認リスト</button>
+<button id="jobTab" aria-pressed="false">結への依頼 <b id="count">0</b></button>
+<p id="checks">候補枠・再指定待ちなし</p>
+<div id="queue" hidden>
+<p id="empty">小節ごとの依頼をここにためます。</p>
+<div id="ready" hidden>
+<button id="select">第 2 小節　<strong id="type">音高</strong><br><span id="label">1音目はファ♯</span></button>
+<button class="primary" id="confirm">1 小節をまとめて結に送る…</button>
+</div>
+</div>
+</article>
+<article>
+<h2>第 2 小節の校訂</h2>
+<svg viewBox="0 0 300 94" role="img" aria-label="第2小節の編集譜">
+<path d="M10 30h280M10 39h280M10 48h280M10 57h280M10 66h280M10 30v36M290 30v36" stroke="#333"/>
+<ellipse cx="62" cy="48" rx="7" ry="5" fill="#5542b5"/><ellipse cx="130" cy="44" rx="7" ry="5"/><ellipse cx="196" cy="57" rx="7" ry="5"/><ellipse cx="254" cy="52" rx="7" ry="5"/>
+</svg>
+<button id="add">＋ 第 2 小節を結に依頼する</button>
+<div id="item" hidden>
+<label><input type="checkbox" checked disabled>音高</label>
+<label><input type="checkbox" id="accidental">臨時記号</label>
+<textarea id="text" aria-label="依頼文">1音目はファ♯</textarea>
+<button id="remove">外す</button>
+</div>
+</article>
+</div>
+<article id="draft" hidden>
+<h2>結にまとめて依頼</h2>
+第 2 小節 ・ 編集譜
+<textarea id="final" aria-label="第 2 小節への依頼文">1音目はファ♯</textarea>
+<label>全体への一言<textarea placeholder="例　特に臨時記号を確認"></textarea></label>
+<button id="return">戻る</button><button class="primary" id="send">1 小節を結に送る</button>
+</article>
+<p id="status" role="status"></p>
+<button hidden id="next">見本を進める</button>
+<button id="stop" hidden>取り消す</button>
+<details><summary>圏外で保存した依頼・PC 中断時の操作</summary>
+<article>
+<p>端末に保存・送信待ち　校訂対象が第 2 → 3 小節へ移動しました。</p>
+<button id="retry">現在の編集版で再送</button>
+<p>遠隔依頼 ・ PC の実行が中断しました。原本から再試行できます。</p>
+<button id="restart">PC から再試行</button>
+<p id="retryState" role="status"></p>
+</article>
+</details>
+</section>
+<section hidden id="review">
+<h2>校訂　｜　第 2 小節 ・ 確認リスト</h2>
+<svg viewBox="0 0 300 94" role="img" aria-label="第2小節の1音目">
+<path d="M10 30h280M10 39h280M10 48h280M10 57h280M10 66h280M10 30v36M290 30v36" stroke="#333"/>
+<g fill="#5542b5"><ellipse id="head" cx="62" cy="48" rx="7" ry="5"/><text id="sharp" x="40" y="66" font-size="24"></text></g>
+<ellipse cx="130" cy="44" rx="7" ry="5"/><ellipse cx="196" cy="57" rx="7" ry="5"/><ellipse cx="254" cy="52" rx="7" ry="5"/>
+</svg>
+<p>結　シ4 → ファ♯4　<strong id="choice">要確認</strong></p>
+<button class="primary" id="accept">採用</button><button id="hold">保留</button><button id="keep">このまま</button><button id="undo">↶ 取り消し</button>
+<p><button id="range">前後を聴く</button><span id="pin"></span></p>
+<details><summary>反復範囲とテンポ段階</summary>
+<article>
+<strong>第 1〜3 小節</strong> ・ 合計 4 回
+<p>今のテンポ　♩ <output id="tempo">76</output>　目標 100　刻み 4</p>
+<button id="slower">一段戻す</button><button id="faster">次の速さ</button>
+<p><label><input type="checkbox">反復</label>
+<label><input type="checkbox">拍音</label>
+<label><input type="checkbox" checked>最初に 1 小節カウント</label></p>
+<button class="primary" id="save">この範囲を保存</button>
+<p id="saved">実装では、この端末の曲ごとに保存します。</p>
+</article>
+</details>
+</section>
+<section>
+<h2>打ち込みを採用した曲</h2>
+<p>編集譜と認識原文を分けて PC の編集版とバックアップにも保存します。再認識で原譜の位置・番号が一意に対応した手修正と確認履歴を残します。</p>
+<button id="result">採用した認識原文を保存</button>
+<button id="discard">クラウドの結果を削除</button>
+<p id="resultState" role="status"></p>
+</section>
+<button onclick="location.reload()">最初に戻る</button>
+<script>
+const $=id=>document.getElementById(id);
+$('retry').onclick=()=>$('retryState').textContent='第 3 小節で再送 ・ 受付済み';
+$('restart').onclick=()=>$('retryState').textContent='PC 受付済み・未着手';
+$('result').onclick=()=>$('resultState').textContent='採用時の原文をこの端末から取得できます。';
+$('discard').onclick=()=>$('resultState').textContent='削除の確認を表示します。PC 保管庫と端末の原文は残ります。';
+$('entry').onchange=()=>{$('scope').textContent=$('entry').selectedIndex?'PC 保管庫に直接保存して実行します。':'クラウド経由で、許可した原本と編集版を使います。'};
+function tab(requests){
+ $('checks').hidden=requests;$('queue').hidden=!requests;
+ $('jobTab').setAttribute('aria-pressed',requests);$('checkTab').setAttribute('aria-pressed',!requests);
+}
+function include(added){
+ $('item').hidden=$('ready').hidden=!added;$('add').hidden=$('empty').hidden=added;
+ $('count').textContent=added?'1':'0';$('draft').hidden=true;tab(true);
+}
+$('jobTab').onclick=()=>tab(true);$('checkTab').onclick=()=>tab(false);
+$('add').onclick=()=>include(true);$('remove').onclick=()=>include(false);
+$('text').oninput=$('final').oninput=e=>{
+ $('text').value=$('final').value=$('label').textContent=e.target.value;
+ $('send').disabled=!e.target.value.trim();
+};
+$('accidental').onchange=e=>$('type').textContent=e.target.checked?'音高・臨時記号':'音高';
+$('select').onclick=()=>$('text').focus();
+$('confirm').onclick=()=>{$('draft').hidden=false;$('final').focus()};
+$('return').onclick=()=>$('draft').hidden=true;
+let states=[];
+function advance(){
+ $('status').textContent=states.shift();
+ $('next').hidden=$('stop').hidden=$('review').hidden===false||!states.length;
+ $('review').hidden=!!states.length;
+}
+$('send').onclick=()=>{
+ states=['PC 保存済み','結で処理中','完了・要確認'];
+ if(!$('entry').selectedIndex)states.unshift('端末に保存・送信待ち','クラウド受付済み・自宅 PC 待ち');
+ $('entry').disabled=$('add').disabled=$('send').disabled=true;include(false);advance();
+};
+$('next').onclick=advance;
+$('stop').onclick=()=>{$('status').textContent='取消済み';$('next').hidden=$('stop').hidden=true};
+for(const [id,label] of Object.entries({accept:'採用済み',hold:'保留',keep:'現状を維持',undo:'要確認'})){
+ $(id).onclick=()=>{$('head').setAttribute('cy',id==='accept'?61.5:48);$('sharp').textContent=id==='accept'?'♯':'';$('choice').textContent=label};
+}
+$('range').onclick=()=>$('pin').textContent='第 1〜3 小節を固定 ・ 見本では音を出しません';
+$('faster').onclick=()=>$('tempo').value=Math.min(100,+$('tempo').value+4);
+$('slower').onclick=()=>$('tempo').value=Math.max(36,+$('tempo').value-4);
+$('save').onclick=()=>$('saved').textContent='見本　｜　第 1〜3 小節　♩ '+$('tempo').value+' / 100　4 回';
+</script>
+</html>

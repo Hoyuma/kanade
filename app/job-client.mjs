@@ -1,0 +1,130 @@
+import {post,cloud,desktop,signedIn,onLogout,cloudList,localList,savePC,retrieve,acknowledge} from './sync.mjs';
+import {same} from './asset.mjs';
+import {index,fetchEdition,mirror} from './editions.mjs';
+import {ensure,progress,maxResult,checkHead} from './jobs.mjs';
+import {io,transferKey} from './storage.mjs';
+
+export async function jobApi(remote,op,data={},id=''){
+ const body=JSON.stringify(data);
+ const response=remote?await cloud('job'+op+(id?'/'+id:''),body):await post('/vault/job'+op,body);
+ return response.json();
+}
+const active=new Map();
+let timer,busy=false,run=0;
+export const listening=()=>!!timer;
+export let receivingStatus='';
+onLogout(()=>{listen(false);active.clear()});
+
+// A rebooted server may have marked a job interrupted before the PC could
+// report that fact. Keep the cloud attempt counter authoritative.
+export async function retryRemote(row){
+ const {id,version}=row.spec;
+ const remote=(await jobApi(true,'list',{},version)).find(r=>r.spec.id===id);
+ ensure(remote&&remote.attempt===row.attempt&&row.state==='failed');
+ if(remote.state==='running')await jobApi(true,'fail',{attempt:row.attempt,...progress(row)},id);
+ else ensure(remote.state==='failed');
+ return jobApi(true,'retry',{attempt:row.attempt},id);
+}
+
+// The PC session explicitly opts in. No refresh token, device secret or local file
+// path is stored by the queue. Server-side processing survives a closed PC tab.
+export function listen(enabled,notice,db){
+ const generation=++run;
+ receivingStatus='';
+ clearInterval(timer);timer=null;
+ if(!enabled)return;
+ ensure(desktop()&&signedIn());
+ const tick=async()=>{
+   if(!signedIn()){listen(false);notice('結の依頼受信を停止しました');return}
+   if(busy)return;
+   busy=true;
+   try{
+     const summary=await receiveJobs(db,generation);
+     if(generation===run){
+       if(summary&&summary!==receivingStatus)notice(summary);
+       receivingStatus=summary;
+     }
+   }catch(error){
+     if(generation!==run)return;
+     const message=!signedIn()?'受信を停止しました。ログインと端末の許可を確認してください。':
+       error.status===403?'遠隔受信には PC 端末の許可が必要です。':'結の受信を再試行します。接続を確認してください。';
+     if(message!==receivingStatus)notice(message);
+     receivingStatus=message;
+   }finally{busy=false}
+ };
+ timer=setInterval(tick,15000);
+ tick();
+}
+
+export async function receiveJobs(db,generation=run){
+ ensure(desktop()&&signedIn());
+ const jobs=await jobApi(true,'list');
+ for(const [id,body] of active){
+   if(!jobs.some(row=>row.spec.id===id&&row.attempt===body.attempt)){
+     try{await jobApi(false,'cancel',body)}catch(error){if(error.status!==409)throw error}
+     active.delete(id);
+   }
+ }
+ if(!jobs.length)return '';
+ const assets=await cloudList();
+ let done=0,waiting=0,blocked=0;
+ for(const {spec,attempt} of jobs){
+   if(generation!==run||!listening()||!signedIn())break;
+   const {id,version}=spec;
+   const body={id,attempt,remote:true};
+   const m=assets.find(m=>m.version===version&&m.song===spec.song&&m.hash===spec.hash);
+   try{
+     ensure(m);
+     const permit=async()=>{
+       const known=await io(db,(s,f,t)=>t.get(transferKey(m)));
+       if(generation!==run||!listening()||!signedIn())throw Error('受信を停止しました。');
+       if(known&&!known.allowed)throw Object.assign(Error('受信の許可を確認してください。'),{blocked:true});
+     };
+     await permit();
+     const head=await checkHead(spec,await index(m),r=>fetchEdition(m,r));
+     if(!active.has(id)){
+       const present=(await localList()).versions.some(item=>same(item,m));
+       if(!present||!m.saved)await savePC(m,await retrieve(m,present));
+       await permit();
+       if(!m.saved)await acknowledge({...m,pc:true,allowed:true,accepted:true});
+     }
+     if(active.get(id)?.head!==head.id){
+       await mirror({...m,saved:true,allowed:true,pc:true,accepted:true},permit);
+     }
+     await permit();
+     await jobApi(true,'claim',{attempt},id);
+     await permit();
+     const task=await jobApi(false,'submit',{...body,spec});
+     active.set(id,{...body,head:head.id});
+     const report={attempt,...progress(task)};
+     if(task.state==='done'){
+       const result=await jobApi(false,'result',body);
+       await permit();
+       const data={...report,result};
+       if(new Blob([JSON.stringify(data)]).size>maxResult){
+         await jobApi(true,'fail',{attempt,reason:'結果が 4 MiB を超えました。PC の保管庫から XML を開いてください。'},id);
+       }else{
+         await jobApi(true,'done',data,id);
+         done++;
+       }
+       active.delete(id);
+     }else if(task.state==='failed'||task.state==='cancelled'){
+       await jobApi(true,'fail',report,id);
+       active.delete(id);
+     }else await jobApi(true,'progress',report,id);
+   }catch(error){
+     if(!signedIn()||run!==generation)break;
+     if(error.blocked||error.status===403){blocked++;continue}
+     if(error.jobStatus===409||[400,409,413,422].includes(error.status)){
+       try{
+         if(active.has(id))await jobApi(false,'cancel',body);
+         await jobApi(true,'fail',{attempt,reason:'対象小節・編集元・結果を照合できません。版と対象を確認し、新しく依頼してください。'},id);
+         active.delete(id);
+       }catch{waiting++}
+     }else waiting++;
+   }
+ }
+ return [done?'結の結果を '+done+' 件返しました。':'',
+   blocked?blocked+' 件は受信許可待ちです。PC の端末登録と「保存と同期」で原本の同期許可を確認してください。':'',
+   waiting?waiting+' 件は PC 保存・通信の再試行待ちです。':''].filter(Boolean).join(' ');
+}

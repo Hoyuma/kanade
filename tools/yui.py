@@ -33,7 +33,36 @@ def regions(folder):
             out[str(i)] = dict(page=page["page"],x=x,y=y,w=width,h=height)
     return out
 
-def transcribe(service, work, raw, pages):
+def clean_recognition(xml):
+    # Recognition tools put their local filenames, user names and software
+    # details here. This is the generated result, never the received original.
+    root = ET.fromstring(xml)
+    for node in root.iter():
+        if node.tag.rsplit("}", 1)[-1] == "identification":
+            for child in list(node):
+                tag = child.tag.rsplit("}", 1)[-1]
+                if tag == "encoding":
+                    # Keep MusicXML layout capabilities, but never the
+                    # workstation's encoder name, notes or software metadata.
+                    supports = []
+                    for feature in child:
+                        if feature.tag != "supports" or feature.get("type") not in ("yes", "no"):
+                            continue
+                        fields = {k: v for k, v in feature.attrib.items()
+                                  if k in ("type", "element", "attribute", "value")
+                                  and re.fullmatch(r"[a-zA-Z0-9_.:-]{1,80}", v)}
+                        if "element" in fields:
+                            supports.append(ET.Element("supports", fields))
+                    child.clear()
+                    child.extend(supports)
+                    if supports:
+                        continue
+                if tag in ("source", "miscellaneous", "encoding"):
+                    node.remove(child)
+    return ET.tostring(root, encoding="unicode")
+
+
+def transcribe(service, work, raw, pages, progress=None, cancelled=None):
     from qwen_local_harness.scores import upload, signature, pipeline, music
     data = {"pages": pages}
     if raw.startswith(b"%PDF-"):
@@ -49,18 +78,45 @@ def transcribe(service, work, raw, pages):
                  attempt=1,history=[],holds=[],rejected=[],pending=[],tried=0,metadata={},
                  header_done=False,survey_rev=None,completed_pages=0,span=[],page=[],measures=0,
                  target=[],calls=0,checked=[],unchecked=0,vision="",mapped=False,reason="",
-                 best=None,initial=None,opened=None,elapsed=0)
+                 best=None,initial=None,opened=None,elapsed=0,notes_audited=False)
     folder = work / "1"
     folder.mkdir()
     (folder / "input").write_bytes(original)
-    pipe = pipeline.Pipeline(service, folder, state, state.update, threading.Event(), threading.RLock())
+    def update(**patch):
+        state.update(patch)
+        if progress:
+            progress(stage=state.get("stage", ""), count=state["completed_pages"],
+                     total=len(state["page"]), span="–".join(map(str, state["span"])))
+
+    pipe = pipeline.Pipeline(service, folder, state, update, cancelled or threading.Event(), threading.RLock())
     # prepare includes OMR, rendering, structural checks and the vision audit.
     # work("start") additionally launches a desktop editor, which Kanade doesn't need.
     pipe.prepare()
     pipe.check()
-    xml = (folder / state["best"] / "score.musicxml").read_text(encoding="utf-8-sig")
-    notes = [f"第{item['index']+1}小節　{item['reason']}" for item in state["holds"][:40]]
-    return dict(xml=xml, boxes=regions(folder) if state["mapped"] else {},
+    xml = clean_recognition((folder / state["best"] / "score.musicxml").read_bytes())
+    boxes, starts = {}, {}
+    if state["mapped"]:
+        try:
+            from qwen_local_harness.scores import alignment
+            for entry in alignment.build(folder, state)["intervals"]:
+                starts[entry["index"]] = entry["xmlStart"]
+                r = entry["region"]
+                y = max(0, r["staffTop"] - 5*r["staffSpace"])
+                h = min(1, r["staffTop"] + 9*r["staffSpace"]) - y
+                if min(r["w"], h) < .01:
+                    continue
+                points = [p["u"] for p in entry["points"] if p["kind"] in ("note", "rest")]
+                if points != sorted(set(points)) or entry["xmlCount"] > 1:
+                    points = []
+                for i in range(entry["xmlStart"], entry["xmlStart"]+entry["xmlCount"]):
+                    boxes[str(i)] = dict(**r, y=y, h=h, anchors=points)
+        except (ValueError, KeyError, OSError, ImportError, IndexError):
+            # Preserve the XML. Do not attach interval numbers to expanded rests by index.
+            boxes = {} if (state.get("layout") or {}).get("rests") else regions(folder)
+    index = lambda item: starts.get(item["index"], item["index"])
+    notes = [f"第{index(item)+1}小節　{item['reason']}" for item in state["holds"][:40]]
+    return dict(xml=xml, boxes=boxes, skipped=state.get("skipped", []),
+                holds=sorted({index(h) for h in state["holds"]}),
                 report=[state["vision"],state["reason"],*notes])
 
 def picture(text):
@@ -101,7 +157,7 @@ def inspect_score(service, data, op):
 def execute(op, raw, pages):
     from qwen_local_harness.service import Service
     from qwen_local_harness import runtime
-    with tempfile.TemporaryDirectory(prefix="kanade-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="kanade-", ignore_cleanup_errors=True) as tmp:
         class Sources:
             home=Path(tmp).resolve()
             def config(self):

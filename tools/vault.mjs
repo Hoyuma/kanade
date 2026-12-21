@@ -1,5 +1,8 @@
+import {history as generations} from './history.mjs';
+import {muse} from './muse.mjs';
+import {localJobs} from './jobs.mjs';
 import {createHash} from 'node:crypto';
-import {open,readFile,mkdir,mkdtemp,rename,readdir} from 'node:fs/promises';
+import {open,readFile,mkdir,mkdtemp,rename,readdir,stat,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {homedir} from 'node:os';
 import {asset,identify,same,chunkSize} from '../app/asset.mjs';
@@ -33,13 +36,15 @@ export function vault(root=home){
      if(error.code!=='ENOENT')throw error;
      // A crash leaves a recoverable staging directory, never a published partial version.
      const tmp=await mkdtemp(join(root,'.incoming-'));
-     await durable(join(tmp,'original.'+m.kind),bytes);
-     await durable(join(tmp,'version.json'),JSON.stringify(m,null,2));
-     if(hash(await readFile(join(tmp,'original.'+m.kind)))!==m.hash)throw Error('検証に失敗しました');
-     try{await rename(tmp,dest)}catch(e){
-       // A concurrent writer may have committed this version. Never replace it.
-       if(!same(await info(dest),m))throw e;
-     }
+     try{
+       await durable(join(tmp,'original.'+m.kind),bytes);
+       await durable(join(tmp,'version.json'),JSON.stringify(m,null,2));
+       if(hash(await readFile(join(tmp,'original.'+m.kind)))!==m.hash)throw Error('検証に失敗しました');
+       try{await rename(tmp,dest)}catch(e){
+         // A concurrent writer may have committed this version. Never replace it.
+         if(!same(await info(dest),m))throw e;
+       }
+     }finally{await rm(tmp,{recursive:true,force:true}).catch(()=>{})}
    }
    await read(m);
    return info(dest);
@@ -59,10 +64,16 @@ export function vault(root=home){
    }
    return {versions,skipped};
  }
- return {save,read,list};
+ async function stamp(m){
+   const dir=join(root,folder(m));
+   if(!same(await info(dir),m))throw Error('異なる原本です');
+   const s=await stat(join(dir,'original.'+m.kind),{bigint:true});
+   return [s.ino,s.size,s.ctimeNs,s.mtimeNs].join(':');
+ }
+ return {save,read,list,stamp};
 }
 
-const store=vault();
+const store=vault(),history=generations(home,store);
 export async function body(req,max){
  const length=Number(req.headers['content-length']||0);
  if(!Number.isSafeInteger(length)||length<0||length>max)throw Error();
@@ -81,8 +92,39 @@ export async function localApi(req,res,origin){
      if(target.protocol!=='https:'&&!(target.protocol==='http:'&&target.hostname==='127.0.0.1'))throw Error();
      if(!/^\/api\/[a-z0-9_-]+(?:\/[a-zA-Z0-9_-]+){0,2}$/.test(req.url))throw Error();
      const headers={authorization:req.headers.authorization||'','x-device':req.headers['x-device']||''};
-     const reply=await fetch(target.origin+req.url,{method:'POST',body:await body(req,chunkSize),headers,redirect:'error'});
+     const reply=await fetch(target.origin+req.url,{method:'POST',body:await body(req,req.url.startsWith('/api/publish/')?4*chunkSize:chunkSize),headers,redirect:'error'});
      return res.writeHead(reply.status,{'content-type':'application/octet-stream'}).end(Buffer.from(await reply.arrayBuffer()));
+   }
+   if(req.url.startsWith('/vault/job'))return res.end(JSON.stringify(await localJobs(req.url,JSON.parse((await body(req,65536)).toString()),store,home,history)));
+   if(req.url==='/vault/muse')return res.end(JSON.stringify(await muse(home,JSON.parse((await body(req,24*1024*1024)).toString()))));
+   if(req.url==='/vault/rescue'){
+     // Explicit opt-in only. A rescue is self-contained and can never be
+     // mistaken for confirmation of the configured external backup.
+     const data=JSON.parse((await body(req,12*chunkSize+256)).toString());
+     const e=data.revision??data;
+     if(data.recognized!==undefined&&typeof data.recognized!=='string')throw Error();
+     if(e.deleted||e.parents?.length!==0)throw Error();
+     const m=(await store.list()).versions.find(x=>x.song===e.song&&x.version===e.version&&x.hash===e.hash);
+     if(!m)throw Error();
+     const root=join(home,'Rescue'),copy=vault(root);
+     const target=generations(root,copy,join(root,'Backup'));
+     try{
+       await copy.save(m,await store.read(m));
+       return res.end(JSON.stringify(await target.save(e,true,false,{recognized:data.recognized?Buffer.from(data.recognized):await history.adopted(e)})));
+     }finally{target.close()}
+   }
+   if(req.url==='/vault/edition'){
+     const {revision,local,automatic,recognized}=JSON.parse((await body(req,12*chunkSize+256)).toString());
+     if(recognized!==undefined&&typeof recognized!=='string')throw Error();
+     return res.end(JSON.stringify(await history.save(revision,local===true,automatic===true,{recognized:recognized?Buffer.from(recognized):undefined})));
+   }
+   if(req.url==='/vault/recognition'){
+     const {song,hash}=JSON.parse((await body(req,2048)).toString());
+     return res.end(await history.recognition(song,hash));
+   }
+   if(req.url==='/vault/history'){
+     const {id,version,backup,related}=JSON.parse((await body(req,2048)).toString());
+     return res.end(JSON.stringify(id?await history.get(id,backup===true):await history.list(version,related===true)));
    }
    if(req.url==='/vault/list')return res.end(JSON.stringify(await store.list()));
    if(req.url==='/vault/save'){
@@ -90,10 +132,15 @@ export async function localApi(req,res,origin){
      const length=data.readUInt32BE();
      if(length>32764)throw Error();
      const meta=JSON.parse(data.subarray(4,4+length).toString());
-     return res.end(JSON.stringify(await store.save(meta,data.subarray(4+length))));
+     const saved=await store.save(meta,data.subarray(4+length));
+     await history.backupOriginal(saved);
+     return res.end(JSON.stringify(saved));
    }
    const data=JSON.parse((await body(req,32768)).toString());
    if(req.url==='/vault/read')return res.end(await store.read(data));
    return res.writeHead(404).end();
- }catch{return res.writeHead(503).end()}
+ }catch(e){
+   if(e?.editionDamaged)return res.writeHead(500).end('EDITION_DAMAGED');
+   return res.writeHead(e?.jobStatus===409?409:e?.backupFailed?507:e?.missingRecognition?424:503).end();
+ }
 }

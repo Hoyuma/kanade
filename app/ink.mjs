@@ -2,6 +2,62 @@ import {inRow} from './alignment.mjs';
 import {locate} from './system.mjs';
 import {esc} from './score.mjs';
 export const colors=['#be3f37','#185ca1','#17694e','#303238'];
+export const inkGroups={self:'自分用',ensemble:'合奏',lesson:'レッスン'};
+export const shown=(a,u)=>!u?.solo||(a.group??'self')===u.group;
+export function strokeStyle(a){
+ const thick=!!a.thick;
+ if(a.tool==='pencil')return {stroke:'#45413e','stroke-opacity':.8,'stroke-width':thick?2:1.15};
+ if(a.tool==='marker')return {stroke:['#ffab34','#48cdfa','#4ad970','#ffee28'][a.color],'stroke-opacity':.42,'stroke-width':thick?23:13};
+ return {stroke:colors[a.color??0],'stroke-width':thick?4:2.15};
+}
+export const penAttributes=a=>Object.entries(strokeStyle(a)).map(([k,v])=>k+'="'+v+'"').join(' ');
+
+// A pen and a palm can both be primary pointers. Lock the entire folio for
+// the stroke, including other systems and the space between them.
+const activeInk=new WeakMap();
+export function captureInk(svg,e){
+ const pane=svg.closest('.folio');
+ e.preventDefault();
+ svg.setPointerCapture(e.pointerId);
+ activeInk.set(pane,e.pointerId);
+ pane.classList.add('inking');
+ const events=['pointerup','pointercancel','lostpointercapture'];
+ const end=ev=>{
+   if(ev.pointerId!==e.pointerId)return;
+   events.forEach(name=>svg.removeEventListener(name,end));
+   activeInk.delete(pane);
+   pane.classList.remove('inking');
+ };
+ events.forEach(name=>svg.addEventListener(name,end));
+}
+
+// touch-action is fixed before pointerdown. Scroll manually in pen-only mode
+// so a stylus can still draw without native panning cancelling its stroke.
+export function allowPen(svg,ui,e){
+ const pane=svg.closest('.folio');
+ if(!e.isPrimary||e.button!==0||activeInk.has(pane))return false;
+ if(e.pointerType==='pen'&&!ui.stylus){
+   ui.stylus=true;
+   const control=document.querySelector('[data-do="stylus"]');
+   control?.classList.add('on');
+ }
+ if(e.pointerType!=='touch'||!ui.stylus)return true;
+ const x=pane.scrollLeft,y=pane.scrollTop;
+ svg.setPointerCapture(e.pointerId);
+ const scroll=ev=>{
+   if(ev.pointerId!==e.pointerId)return;
+   if(activeInk.has(pane))return end(ev);
+   pane.scrollTo(x+e.clientX-ev.clientX,y+e.clientY-ev.clientY);
+ };
+ const end=ev=>{
+   if(ev.pointerId!==e.pointerId)return;
+   svg.removeEventListener('pointermove',scroll);
+   svg.removeEventListener('lostpointercapture',end);
+ };
+ svg.addEventListener('pointermove',scroll);
+ svg.addEventListener('lostpointercapture',end);
+ return false;
+}
 const xy=(svg,e)=>{
  const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse());
  return {x:p.x,y:p.y}
@@ -25,13 +81,14 @@ export function trace(g,points){
  }
  return d
 }
-export function drawMarks(c,g,layer,mode){
+export function drawMarks(c,g,layer,mode,ui){
  let s='';
  for(const [i,n] of c.notes.entries()){
+ if(!shown(n,ui)||n.page)continue;
  if(!g.bars.some(b=>b.id===n.measureId))continue;
  if(n.points){
  const d=trace(g,n.points.map(p=>({...p,measureId:n.measureId})));
- if(d)s+='<path data-mark="'+i+'" d="'+d+'" fill="none" stroke="'+colors[n.color||0]+'" stroke-linecap="round" stroke-linejoin="round" stroke-width="'+(n.thick?4:2.15)+'"/>'+(mode==='erase'?'<path data-mark="'+i+'" d="'+d+'" fill="none" stroke="transparent" stroke-width="16"/>':'')
+ if(d)s+='<path data-mark="'+i+'" d="'+d+'" fill="none" '+penAttributes(n)+' stroke-linecap="round" stroke-linejoin="round"/>'+(mode==='erase'?'<path data-mark="'+i+'" d="'+d+'" fill="none" stroke="transparent" stroke-width="16"/>':'')
  }else{
  const pt=pos(g,n);
  if(!pt)continue;
@@ -44,17 +101,18 @@ export function drawMarks(c,g,layer,mode){
 }
 export function wire(svg,g,layer,c,ui,commit,note,input){
  const mode=ui.mode,target=svg.querySelector('.marks');
- target.innerHTML=drawMarks(c,g,layer,mode);
+ if(ui.stand){target.innerHTML=drawMarks(c,g,layer,'select',ui);return}
+ if(ui.layout!=='page')target.innerHTML=drawMarks(c,g,layer,mode,ui);
  const point=e=>{const p=xy(svg,e),q=locate(g,p.x,p.y);return q};
  svg.classList.toggle('draw',mode==='pen');
- if(mode==='pen'){
+ if(mode==='pen'&&ui.layout!=='page'){
  let draft,id,stroke;
  svg.onpointerdown=e=>{
- if(!e.isPrimary||e.button!==0||id!=null)return;
+ if(id!=null||!allowPen(svg,ui,e))return;
  const p=point(e);if(!p)return;
- e.preventDefault();id=e.pointerId;svg.setPointerCapture(id);draft=[p];
+ captureInk(svg,e);id=e.pointerId;draft=[p];
  stroke=document.createElementNS(svg.namespaceURI,'path');
- for(const [k,v] of Object.entries({fill:'none',stroke:colors[ui.color],'stroke-linecap':'round','stroke-linejoin':'round','stroke-width':ui.thick?4:2.15,d:trace(g,draft)}))stroke.setAttribute(k,v);
+ for(const [k,v] of Object.entries({fill:'none',...strokeStyle(ui),'stroke-linecap':'round','stroke-linejoin':'round',d:trace(g,draft)}))stroke.setAttribute(k,v);
  target.append(stroke)
  };
  svg.onpointermove=e=>{
@@ -64,7 +122,7 @@ export function wire(svg,g,layer,c,ui,commit,note,input){
  if(last.at===p.at&&Math.abs(p.x-last.x)<.001&&Math.abs(p.y-last.y)<.25)return;
  draft.push(p);stroke.setAttribute('d',trace(g,draft));
  };
- svg.onpointercancel=e=>{if(id===e.pointerId){id=null;stroke?.remove()}};
+ svg.onlostpointercapture=svg.onpointercancel=e=>{if(id===e.pointerId){id=null;stroke?.remove()}};
  svg.onpointerup=e=>{if(e.pointerId!==id)return;const end=point(e);if(end)draft.push(end);id=null;commit({at:draft[0].at,j:draft[0].j,layer,points:draft,color:ui.color,thick:ui.thick})};
  }
  svg.onclick=e=>{
@@ -73,7 +131,7 @@ export function wire(svg,g,layer,c,ui,commit,note,input){
  if(mode==='select'&&layer==='edit'&&e.target.closest('[data-do]'))return;
  e.stopPropagation();
  if(!p||mode==='pen'||mode==='erase')return;
- if(mode==='text')note(p,layer);
+ if(mode==='text'||mode==='stamp')note(p,layer);
  else input(p,layer)
  }
 }

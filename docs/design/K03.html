@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>奏　保存と同期の操作見本</title>
+<style>
+*{box-sizing:border-box}body{background:#f8f6f2;color:#2d2824;font:15px/1.65 system-ui;max-width:720px;margin:1.4rem auto;padding:0 18px}
+header,nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header b{font:24px serif;background:#302b27;color:white;padding:5px 8px;border-radius:8px}
+h1,h2,p{margin:.55em 0}h1{font-size:20px}h2{font-size:1rem}small{color:#72685d}main{background:white;padding:18px;border-radius:16px;margin-top:20px}
+article{background:#fbfaf8;border:1px solid #ded6ca;padding:14px;margin:10px 0;border-radius:12px}button{font:inherit;font-weight:500;font-size:14px;background:white;color:inherit;cursor:pointer;border:1px solid #d9d1c5;border-radius:9px;padding:9px 13px;margin:3px 2px;min-height:44px}
+.primary{background:#4836bb;color:white;border-color:transparent}strong{color:#4938a8}aside{font-size:13px;color:#625949;margin:12px 2px}
+</style>
+<header><b>奏</b><h1>夜の合奏</h1><small>冬の演奏会　·　バイオリン</small></header>
+<main>
+<h2>保存と同期</h2>
+<article>
+<small>夜の合奏　·　バイオリン</small><p><b>PDF ・ 2.5 MiB</b></p>
+<p id="source" role="status">端末に保存・限定</p>
+<button id="send">クラウド同期を許可して送る</button>
+</article>
+<article>
+<h2>編集譜・書き込み</h2><p><strong id="state" role="status">この端末のみ</strong></p>
+<aside>校訂・枠・全ての書き込み・分類を含みます。原本とは別に許可します。</aside>
+<nav><button id="edit" class="primary">編集の同期も許可して送受信</button><button id="conflict">競合を試す</button></nav>
+<section hidden id="history">
+<p>同じ小節に異なる修正があります。採用しなかった版も履歴に残ります。</p>
+<article>第 3 版　·　PDF　·　PC 保存済み<p>第 1 小節　ファ♯　2分音符</p><button data-version="3">この版を採用</button></article>
+<article>第 2 版　·　MusicXML　·　PC 未反映<p>第 1 小節　ファ♯　8分音符</p><button data-version="2">この版を採用</button></article>
+</section>
+</article>
+<details><summary>失敗したとき</summary>
+<p>原本の受付が完了していないときは、原本を再送してから編集を再試行します。</p>
+<p>同期先の基準版が見つかりません。</p><button id="recover">送信待ちを持ち出して解除</button>
+<p>PC の編集版が破損しているか、読み取れません。外部アプリを閉じて複製先を接続し、再試行してください。直らない場合は世代別バックアップを確認してください。</p>
+<p>自動バックアップ失敗・端末に保持。外付けの複製先を確認してください。</p><button id="emergency">原本と編集を PC 内に退避</button></details>
+<h2>クラウドから取得</h2><p>夜の合奏　·　原本 PC 保存済み　·　編集 PC 未反映</p><p>空き目安 1.4 GiB</p>
+<button id="batch">冬の演奏会　·　3 曲　·　残り 8 MiB　まとめて保存</button>
+</main>
+<aside>合成例です。通信も保存も行いません。<button id="reset">最初に戻る</button></aside>
+<script>
+const find=id=>document.getElementById(id)
+let grant=false,accepted=false
+const state=find('state'),source=find('source'),historyBox=find('history')
+find('send').onclick=()=>{grant=true;source.textContent='クラウド受付済み・PC 未反映';find('send').textContent='再送・保存確認'}
+find('edit').onclick=()=>{
+ if(!grant){state.textContent='先に原本の同期を許可してください。';return}
+ state.textContent=accepted?'編集 PC 保存済み':'クラウド受付済み・PC 未反映'
+ if(accepted)source.textContent='原本 PC 保存済み'
+ accepted=true;find('edit').textContent='編集を同期・再送'
+}
+find('conflict').onclick=()=>{state.textContent='競合・両版を保管';historyBox.hidden=false}
+historyBox.onclick=e=>{if(e.target.dataset.version){state.textContent='第 '+e.target.dataset.version+' 版を採用・両版を履歴に保管';historyBox.hidden=true}}
+find('batch').onclick=e=>{e.target.textContent='冬の演奏会　·　3 曲　端末に保存済み'}
+find('recover').onclick=()=>{if(confirm('持ち出しを確認しましたか？（合成例ではダウンロードしません）'))state.textContent='端末に保持・編集の同期を解除'}
+find('emergency').onclick=e=>{e.target.textContent='PC 内に退避済み。接続後に再試行してください。'}
+find('reset').onclick=()=>location.reload()
+</script>
+</html>

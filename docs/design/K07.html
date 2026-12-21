@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>奏 ・ 練習の操作見本</title>
+<style>
+*{box-sizing:border-box}
+body{--paper:#fbfaf7;--line:#dcd7cc;--green:#177a4e;--soft:#e7f4eb;background:#e9e6df;color:#241f19;margin:0;display:flex;flex-direction:column;min-height:100dvh;font:15px/1.55 system-ui,sans-serif}
+header,footer,.row{display:flex;align-items:center;gap:.55em}
+header,footer,aside{background:var(--paper)}
+header,footer{padding:8px 14px;overflow:auto;white-space:nowrap}
+header{border-bottom:1px solid var(--line)}
+header b{background:#241f19;border-radius:9px;color:white;padding:4px 10px;font:22px/1.5 serif}
+header strong{margin-right:auto}
+main{display:grid;flex:1;grid-template-columns:250px minmax(0,1fr)}
+aside{border-right:1px solid var(--line)}
+section{padding:16px;border-bottom:1px solid var(--line)}
+article{min-width:0;padding:18px}
+.sheet{background:#fffefb;box-shadow:0 2px 9px #3626081a;padding:18px}
+h1{text-align:center;font:500 1.64rem serif}
+h2{margin:0;font-size:1rem}
+button{color:inherit;background:white;font:inherit;border:1px solid var(--line);border-radius:8px;min-width:44px;min-height:44px;padding:6px 8px;cursor:pointer}
+button.on{background:var(--soft);border-color:#94c7a9;color:#126540}
+button:focus-visible{outline:3px solid #4a3cc0}
+small,p{color:#6b645d;font-size:.9rem}
+.row{justify-content:space-between}
+#saved button{display:block;width:100%;text-align:left;margin-top:8px}
+#steps{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:12px}
+#steps .on{color:white;background:var(--green)}
+#music{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 0}
+#music button{border:none;border-radius:0;padding:0;background:transparent}
+#music button.on{background:var(--soft);box-shadow:inset 0 2px #86bda0}
+svg{width:100%;display:block;color:#211d17}
+footer{position:sticky;bottom:0;border-top:1px solid var(--line)}
+output{font-variant-numeric:tabular-nums}
+@media(max-width:740px){
+ main{display:block}aside{display:none}article,.sheet{padding:9px}
+ #music{grid-template-columns:repeat(2,minmax(0,1fr))}
+ h1{font-size:1.1rem}header small{display:none}footer{padding:5px}
+}
+</style>
+<header><b>奏</b><strong>木漏れ日のエチュード</strong><small>合成譜による操作見本</small><button class="on" disabled>練習</button></header>
+<main>
+<aside>
+<section><div class="row"><h2>反復範囲</h2><button id="choose">範囲を選ぶ</button></div><div id="saved"></div></section>
+<section><div class="row"><h2>テンポ段階</h2><small>目標 ♩=100</small></div><div id="steps"></div><p>4 刻みで次の段階を選べます。</p></section>
+</aside>
+<article><div class="sheet"><h1>木漏れ日のエチュード</h1><div id="music"></div></div>
+<p id="help" role="status"></p>
+<p>操作見本では音を鳴らさず、保存や通信も行いません。実装画面は <a href="K07-PC.png">PC</a>、<a href="K07-TAB-V.png">タブレット縦</a>、<a href="K07-TAB-H.png">横</a>、<a href="K07-SP.png">スマホ</a> で確認できます。</p></article>
+</main>
+<footer><button id="chip" class="on"></button><button id="lower" aria-label="テンポを下げる">−</button><output id="tempo"></output><button id="raise" aria-label="テンポを上げる">＋</button><button id="loop" class="on">反復</button></footer>
+<script>
+const $=s=>document.getElementById(s),ranges=[{a:2,b:4,bpm:80},{a:5,b:6,bpm:76}];
+let range=ranges[0],start=null;
+const label=r=>r.a+'〜'+r.b+' 小節';
+function refresh(){
+  const pick=start===null?'範囲を選ぶ':start?'終点を押す':'始点を押す';
+  $('help').textContent=start===null?'緑色の範囲を変更するには、範囲のボタンを押して始点と終点の小節を選んでください。':pick+' ・ 選び直すには範囲のボタンを押してください。';
+  $('choose').textContent=pick;
+  $('chip').textContent=start===null?label(range):pick;
+  $('saved').innerHTML=ranges.map((r,i)=>'<button class="'+(r===range?'on':'')+'" data-index="'+i+'">第 '+label(r)+'</button>').join('');
+  $('tempo').value='♩ = '+range.bpm;
+  const steps=new Set([range.bpm,100]);
+  for(let i=-2;i<=4;i++){
+    const n=range.bpm+4*i;
+    if(n>=36&&n<=Math.max(100,range.bpm))steps.add(n);
+  }
+  $('steps').innerHTML=Array.from(steps).sort((a,b)=>a-b).map(n=>'<button class="'+(n===range.bpm?'on':'')+'" data-value="'+n+'">'+n+'</button>').join('');
+  $('music').innerHTML=Array.from({length:8},(_,i)=>{
+    const n=i+1;
+    const selected=start===null?n>=range.a&&n<=range.b:n===start;
+    const lines=Array.from({length:5},(_,k)=>'<path d="M0 '+(44+k*9)+'h205" stroke="currentColor"/>').join('');
+    const notes=Array.from({length:4},(_,k)=>{
+      const x=22+k*48,y=80-((4*i+k)%9)*4.5;
+      return '<ellipse cx="'+x+'" cy="'+y+'" rx="5.5" ry="3.7"/><path d="M'+(x+5)+' '+y+'v-27" stroke="currentColor"/>';
+    }).join('');
+    return '<button data-bar="'+n+'" aria-label="第 '+n+' 小節" class="'+(selected?'on':'')+'"><svg viewBox="0 0 205 120"><text x="8" y="14" font-size="11" fill="#7c7368">'+n+'</text>'+lines+notes+'<path d="M204 44v36" stroke="currentColor"/></svg></button>';
+  }).join('');
+}
+$('choose').onclick=$('chip').onclick=()=>{start=start===null?0:null;refresh()};
+$('music').onclick=e=>{
+  const n=Number(e.target.closest('button')?.dataset.bar);
+  if(!n||start===null)return;
+  if(!start)start=n;
+  else{
+    const a=Math.min(start,n),b=Math.max(start,n);
+    range=ranges.find(r=>r.a===a&&r.b===b)||{a,b,bpm:range.bpm};
+    if(!ranges.includes(range))ranges.unshift(range);
+    start=null;
+  }
+  refresh();
+};
+$('saved').onclick=e=>{if(e.target.dataset.index){range=ranges[e.target.dataset.index];start=null;refresh()}};
+$('steps').onclick=e=>{if(e.target.dataset.value){range.bpm=Number(e.target.dataset.value);refresh()}};
+$('lower').onclick=()=>{range.bpm=Math.max(36,range.bpm-2);refresh()};
+$('raise').onclick=()=>{range.bpm=Math.min(192,range.bpm+2);refresh()};
+$('loop').onclick=e=>e.target.classList.toggle('on');
+refresh();
+</script>
+</html>

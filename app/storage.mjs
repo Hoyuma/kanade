@@ -1,3 +1,4 @@
+import {isMusic} from './asset.mjs';
 import {migrate,record,readRecord} from './document.mjs';
 
 export function openLibrary() {
@@ -70,4 +71,4 @@ export async function loadLibrary(db,onSkip=()=>{}) {
 // Explicit grants are kept outside scores and portable copies.
 export const transfers=db=>read(db,'state',s=>s.getAll(IDBKeyRange.bound(['original'],['original',[]])));
 export const transferKey=m=>['original',m.song,m.version];
-export const fileKey=m=>m.kind==='musicxml'?['xml',m.song,m.version]:m.song;
+export const fileKey=m=>isMusic(m.kind)?['xml',m.song,m.version]:m.song;
