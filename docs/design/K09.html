@@ -29,6 +29,11 @@ footer{margin:18px auto;color:var(--dim);text-align:center;font-size:.9rem}
 </section>
 <section hidden>
 <h3>録音範囲</h3><button class="record-start" id="record">● 録音を始める</button>
+<button id="interrupt" hidden>録音中断を試す</button>
+<div id="rescue" hidden>
+<p>録音が中断しました。受信済みの音声を保存できます。</p>
+<button id="wav">WAV を保存</button> <button id="dismiss">閉じる</button>
+</div>
 <h3>テイクを聴き比べる</h3><div class="take-pair"></div>
 </section>
 </div>
@@ -56,11 +61,16 @@ function draw(){
  const n=logs[i].filter(t=>t==='録音').length;
  $('.take-pair').innerHTML=Array.from({length:Math.min(n,2)},(_,k)=>'<article>テイク '+(k?'B':'A')+'<p>♩ 76 / 100　3.2 秒</p>冒頭の譜音と '+(k?'+7':'−2')+' ¢</article>').join('')||'録音なし';
  $('#record').textContent=recording?'停止して保存':'● 録音を始める';
+ $('#interrupt').hidden=!recording;
+ $('#record').hidden=!$('#rescue').hidden;
 }
 $('#jump').onclick=()=>$('[role=status]').textContent='第 '+(i+1)+' 小節を開きます（見本）';
 $('#retry').onclick=()=>{logs[i].unshift('弾き直し');draw()};
 $('#played').onclick=()=>{logs[i].unshift('弾いた');draw()};
 $('#record').onclick=()=>{if(recording)logs[i].unshift('録音');recording=!recording;draw()};
+$('#interrupt').onclick=()=>{recording=false;$('#rescue').hidden=false;draw()};
+$('#wav').onclick=()=>$('[role=status]').textContent='中断までに受け取った音声を保存します（見本）';
+$('#dismiss').onclick=()=>{$('#rescue').hidden=true;$('[role=status]').textContent='';draw()};
 draw();
 </script>
 </html>

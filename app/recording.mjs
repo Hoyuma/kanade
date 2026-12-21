@@ -42,7 +42,22 @@ export function recordTake(row,bars,save,turn){
  function problem(text){
    if(finished)return;
    release();finished=true;
+   // A partial take cannot be analyzed as a completed performance. Preserve
+   // every received block, even below the normal minimum recording length.
+   if(used)return offerWav(wav(receivedSamples(),ctx.sampleRate),'録音が中断しました。受信済みの音声を保存できます。');
    status.textContent=text;stop.hidden=true;cancel.disabled=false;cancel.textContent='閉じる';
+ }
+ function receivedSamples(){
+   const samples=new Int16Array(used);
+   let offset=0;
+   for(const b of blocks){samples.set(b,offset);offset+=b.length}
+   return samples;
+ }
+ function offerWav(blob,text){
+   status.textContent=text;
+   stop.disabled=cancel.disabled=false;cancel.textContent='閉じる';
+   stop.textContent='WAV を保存';stop.onclick=()=>download(blob,row.id+'.wav');
+   stop.focus();
  }
  async function commit(){
    if(finished)return;
@@ -50,9 +65,7 @@ export function recordTake(row,bars,save,turn){
    const rate=ctx.sampleRate;
    status.textContent='録音を保存中…';
    if(used<.1*rate){status.textContent='短すぎるため録音できませんでした。';cancel.disabled=false;cancel.textContent='閉じる';return}
-   const samples=new Int16Array(used);
-   let offset=0;
-   for(const b of blocks){samples.set(b,offset);offset+=b.length}
+   const samples=receivedSamples();
    const blob=wav(samples,rate);
    try{
      const attacks=analyze(samples,rate);
@@ -60,9 +73,7 @@ export function recordTake(row,bars,save,turn){
      await save(row,blob);
      discard();
    }catch{
-     status.textContent='保存失敗。閉じる前に音声を保存してください。';
-     stop.disabled=cancel.disabled=false;cancel.textContent='閉じる';
-     stop.textContent='WAV を保存';stop.onclick=()=>download(blob,row.id+'.wav');
+     offerWav(blob,'保存失敗。閉じる前に音声を保存してください。');
    }
  }
  function finish(){
