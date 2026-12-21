@@ -147,15 +147,17 @@ export function system(c,g,at,j,source=false){
  for(let k=0;k<5;k++)s+=path('M3 '+(top+k*10)+'H'+end,.85);
  for(const b of bars){
  const {i,x,w,clef,f,meter}=b;
- s+=path('M'+(x+w)+' '+top+'v40',i===c.bars.length-1?3:1.2);
- if(i===c.bars.length-1)s+=path('M'+(x+w-5)+' '+top+'v40');
+ s+=path('M'+(x+w)+' '+top+'v40',i+(b.restSpan||1)===c.bars.length?3:1.2);
+ if(i+(b.restSpan||1)===c.bars.length)s+=path('M'+(x+w-5)+' '+top+'v40');
  s+=prefixGlyphs(c,b,line);
  const m=c.measures?.[i];
  if(m?.rehearsal)s+=text(x+52,17,14,m.rehearsal.slice(0,10),'font-weight="bold"');
  if(m?.endingStart)s+=path('M'+(b.left+1)+' 26v-10h'+(b.width-1))+text(b.left+13,30,14,m.endingStart+'.');
  if(m?.endDynamics?.length)s+=text(x+w-8,line+43,16,m.endDynamics.join(' '),'text-anchor="end" font-style="italic" font-weight="bold"');
  if(m?.repeatStart)s+=path('M'+(b.left-12)+' '+top+'v40',3)+dot(b.left-6,top+15,2)+dot(b.left-6,top+25,2);
- if(m?.repeatEnd)s+=path('M'+(x+w)+' '+top+'v40',3)+dot(x+w-7,top+15,2)+dot(x+w-7,top+25,2);
+ // A backward repeat on the last real bar belongs at the right edge of the H.
+ const last=b.restSpan?c.measures[i+b.restSpan-1]:m;
+ if(last?.repeatEnd)s+=path('M'+(x+w)+' '+top+'v40',3)+dot(x+w-7,top+15,2)+dot(x+w-7,top+25,2);
  if(!source)s+='<g class="bar-number" data-do="select:'+i+':0"><rect x="'+x+'" y="1" width="28" height="22" rx="5" fill="'+(i===at?'#ebe8fb':'transparent')+'"/>'+text(x+14,17,12,i+1,'font-family="Yu Gothic UI,system-ui,sans-serif" fill="'+(i===at?'#4a3cc0':'#a39d92')+'"'+(i===at?' font-weight="700"':''))+'</g>';
  }
  const beam=beams(notes);s+=beam.s;let prev;

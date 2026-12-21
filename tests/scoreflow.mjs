@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {Library} from '../cloud/worker.mjs';
+import {layout,system} from '../app/system.mjs';
 import {printedBars} from '../app/multirest.mjs';
 import {mappedBoxes,assignBoxes,bindScan,scanPlan} from '../app/reader.mjs';
 import {instruments} from '../app/orchestra.mjs';
@@ -121,12 +122,17 @@ test('A folded rest never conceals repeat ends, endings or dynamics',()=>{
  const c=createScore({bars:Array.from({length:4},()=>[tone(30,8,true)]),bass:false,title:'A',part:'T',genre:'G',concert:'C'});
  c.measures[0].restSpan=3;
  assert.deepEqual(printedBars(c).ids,[0,3]);
- for(const [at,key,value] of [[0,'repeatEnd',2],[1,'repeatEnd',2],[2,'repeatEnd',2],
+ for(const [at,key,value] of [[0,'repeatEnd',2],[1,'repeatEnd',2],
    [1,'endingStart','1'],[2,'endingStop','1'],[1,'endDynamics',['p']]]){
    c.measures[at][key]=value;
    assert.deepEqual(printedBars(c).ids,[0,1,2,3]);
    delete c.measures[at][key];
  }
+ c.measures[2].repeatEnd=2;
+ const printed=printedBars(c);
+ assert.deepEqual(printed.ids,[0,3]);
+ const svg=system(c,layout(c,printed.ids,2,{printed}),0,0);
+ assert.equal(svg.match(/<circle /g)?.length,2);
  c.measures[0].events[0].dyn='p';
  assert.deepEqual(printedBars(c).ids,[0,1,2,3]);
 });
