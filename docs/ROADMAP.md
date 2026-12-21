@@ -4,6 +4,11 @@
 
 ## 現在地と次のセッションへの引き継ぎ
 
+### 2026-12-22　Windows 版の自動公開
+
+- [実行 #5](https://github.com/Hoyuma/kanade/actions/runs/50852191297) でインストール、同じ版の上書き、起動、削除、保管庫保持を確認。[v0.4.3](https://github.com/Hoyuma/kanade/releases/tag/v0.4.3) を手動で公開し、タグ、セットアップと SHA256 を確認した。
+- ユーザー合意により既存の Windows installer を main への PR マージ時に自動実行し、検証成功後に追加承認なしで公開する。手動実行も残す。YAML と PowerShell の構文、条件式 10 通り、npm test 117 件、npm run build を確認。次の PR で版を上げて自動起動と配布を実地確認する。利用者の PC での更新は未検証。
+
 ### 2026-12-22　Windows 0.4.3 配布準備
 
 - PR #13 のマージ後に版番号と配布説明を更新。今後のマージ後は Windows 版の公開確認まで行う手順を AGENTS.md に追加した。

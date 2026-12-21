@@ -13,8 +13,8 @@
 
 ## PR マージ後の Windows 版公開
 
-ユーザーから公開を保留する指示がない限り、PR を `main` にマージしたら、新しい Windows x64 インストーラーを GitHub Releases に公開するまでを AI の作業範囲とする。
+公開リポジトリの `main` への PR マージで、既存の「Windows installer」が検証後に追加レビューなしで Windows x64 版を自動公開する。AI はマージ前の配布準備から公開確認まで担当する。公開保留の指示があるときはマージ前に止める。
 
-1. マージ前に最新の `main`、公開済みタグと進行中の配布を確認する。原則として同じ PR で未使用の次の版にそろえる（`package.json`、`package-lock.json`、`desktop/Cargo.toml`、`desktop/Cargo.lock`、`desktop/tauri.conf.json`）。配布説明の `docs/WINDOWS.md` を更新し、テストとビルドを通す。既存のタグや配布物を上書きしない。
-2. マージ後に対象の変更を含む最新の `main` と版番号を再確認する。既存の「Windows installer」（`.github/workflows/windows.yml`）を `main`、`publish=true` で手動実行し、完了まで確認する。同じ版の実行があれば重複起動しない。
+1. マージ前に最新の `main`、公開済みタグと進行中の配布を確認する。同じ PR で必ず未使用の次の版にそろえる（`package.json`、`package-lock.json`、`desktop/Cargo.toml`、`desktop/Cargo.lock`、`desktop/tauri.conf.json`）。配布説明の `docs/WINDOWS.md` を更新し、テストとビルドを通す。既存のタグや配布物を上書きしない。
+2. マージ後は該当コミットの `Windows installer`（`.github/workflows/windows.yml`）を完了まで確認する。手動の重複実行は禁止。復旧時は該当の実行を再試行する。手動公開が必要な場合のみ対象が `main` の先頭で未公開と確認して `publish=true` で実行する。
 3. インストール・上書き更新・起動・削除の検証成功、タグの対象コミット、プレリリースの `-setup.exe` と `.exe.sha256` を確認し、版番号と配布リンクを報告する。失敗時は原因を調べ、未公開ならその旨と残作業を伝える。

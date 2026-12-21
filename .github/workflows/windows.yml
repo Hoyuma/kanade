@@ -1,5 +1,8 @@
 name: Windows installer
 on:
+  pull_request:
+    branches: [main]
+    types: [closed]
   workflow_dispatch:
     inputs:
       publish:
@@ -11,11 +14,14 @@ permissions:
   contents: read
 concurrency:
   group: kanade-windows-release
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   installer:
-    if: github.ref == 'refs/heads/main' && github.event.repository.private == false
+    if: >-
+      github.ref == 'refs/heads/main' && github.event.repository.private == false &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'pull_request' && github.event.pull_request.merged == true))
     runs-on: windows-2025
     timeout-minutes: 45
     permissions:
@@ -46,12 +52,15 @@ jobs:
         shell: pwsh
         run: ./tools/check-installer.ps1
       - name: Publish verified setup
-        if: inputs.publish
+        if: success() && (github.event_name == 'pull_request' || inputs.publish)
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
           $v = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          $tag = git ls-remote --refs origin "refs/tags/v$v"
+          if ($LASTEXITCODE) { throw 'Cannot check release tag' }
+          if ($tag) { throw "v$v already exists. Bump the version before merging." }
           $assets = @(Get-ChildItem release -File)
           if ($assets.Count -ne 2) { throw 'Release assets missing' }
           gh release create "v$v" @($assets.FullName) --target $env:GITHUB_SHA --prerelease --title "奏 $v • Windows x64" --notes-file docs/WINDOWS.md
