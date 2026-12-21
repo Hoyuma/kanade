@@ -8,8 +8,12 @@ for(const f of ['pdf.min.mjs','pdf.worker.min.mjs'])cpSync(path+'/legacy/build/'
 cpSync(path+'/LICENSE','dist/PDFJS-LICENSE.txt');
 for(const dir of ['cmaps','standard_fonts'])cpSync(path+'/'+dir,'dist/'+dir,{recursive:true});
 
-// Share the agreed command names and shortcuts. Ship only data, never mock actions.
 import {readFileSync,writeFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
+// Keep the loopback servers' static-file allowlists unchanged.
+const favicon=readFileSync('app/kanade-32.png').toString('base64');
+writeFileSync('dist/index.html',readFileSync('app/index.html','utf8').replace('</head>',
+  `<link rel="icon" type="image/png" sizes="32x32" href="data:image/png;base64,${favicon}"></head>`));
+// Share the agreed command names and shortcuts. Ship only data, never mock actions.
 const catalog=runInNewContext(readFileSync('docs/design/02/commands.js','utf8')+'\nCOMMANDS');
 writeFileSync('dist/catalog.mjs','export default '+JSON.stringify(catalog,['name','glyph','key','en','stage','cat'])+';\n');
