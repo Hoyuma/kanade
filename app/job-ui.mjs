@@ -1,3 +1,4 @@
+import {openRecognition} from './recognition-ui.mjs';
 import {showReview} from './result-review.mjs';
 import {isMusic} from './asset.mjs';
 import {desktop,signedIn,onLogout,post} from './sync.mjs';
@@ -49,7 +50,7 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
  }else dialog('結に依頼','<strong>'+esc(x.title)+'</strong> ・ '+esc(x.part)+
    '<p class="hint">'+(remote?'送信先はクラウド経由で自宅 PC の結です。同期済みの原本と編集版、対象と指示を使います。画像の切り抜きは送りません。':
    'この PC の保管庫から直接、結へ渡します。遠隔依頼の受信は下から別に開始できます。')+'</p>'+
-   '<div class="row"><button id="refreshJobs">依頼を更新</button><button data-do="sync">保存と同期</button>'+
+   '<div class="row"><button id="refreshJobs">依頼を更新</button>'+
    (!remote?'<button id="listenJobs"></button>':'')+'</div>'+
    (!remote?'<p class="hint">受信中はこのタブで認証を更新し、スマホの依頼を取得します。原本と編集版を PC に保存して結を実行し、結果の XML・位置・指摘を返します。ログアウトやタブ終了で受信を停止します。</p>':'')+
    '<div id="recognized"></div>'+(!remote?'<p id="receivingStatus" role="status"></p>':'')+
@@ -172,7 +173,7 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
    const health=by('homeHealth');
    if(health)health.textContent='';
    if(remote&&health&&rows.some(r=>r.state==='waiting')){
-     health.textContent='受付済みです。再送は不要です。PC の「奏」→「この PC の設定・接続診断」でログインと受信を確認してください。';
+     health.textContent='受付済みです。再送は不要です。PC の「設定」→「保存と同期」→「この PC の設定・接続診断」でログインと受信を確認してください。';
      jobApi(true,'health').then(({last,now})=>{
        if(!active()||!health.isConnected||!health.textContent)return;
        const elapsed=last?Math.max(0,Math.floor((now-last)/1000)):null;
@@ -238,6 +239,42 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
        const preview=document.createElement('div');view.append(preview,details);
        if(result.skipped.length)view.append('除外ページ '+result.skipped.join('、'));
        button(view,'結果の XML を保存',()=>download(new Blob([result.xml]),x.title+'-yui.musicxml'));
+       const full=spec.op==='transcribe';
+       const accept=async(next,alive=()=>true)=>{
+           await current();
+           if(full){
+             const blob=new Blob([result.xml]),hash=await digest(blob);
+             await io(db,(s,f)=>f.put(blob,archiveKey(hash)));
+             ensure(hash===await digest(await io(db,(s,f)=>f.get(archiveKey(hash)))));
+             for(const m of next.measures)delete m.recognition;
+             next.measures[0].recognition={id:spec.id,attempt,remote:remote||!!row.remote,hash};
+           }
+           ensure(await alive()&&await jobBase(x)===spec.base&&active()&&view.isConnected);
+           adopt(next,Math.max(0,next.measures.findIndex(openReview)));
+       };
+       const repair=document.createElement('button');
+       repair.type='button';repair.className='prime';repair.textContent='下書きで開く';
+       const offer=()=>{
+         if(!full||result.xml.length>4194304)return;
+         stateLine.after(repair);
+         repair.onclick=async()=>{
+           if(busy||view.querySelector('.repair'))return;
+           busy=true;repair.disabled=true;
+           const root=document.createElement('div');view.append(root);
+           try{
+             await openRecognition(root,{result,spec,song:x.id,attempt,db,source:source&&x.sourceId===spec.version&&x.sourceHash===spec.hash,
+               commit:async(score,alive)=>{
+                 await current();
+                 const next=await prepareReview(x,row,score,result);
+                 const kept=next.measures.flatMap((m,k)=>x.measures.some(n=>n.id===m.id&&JSON.stringify(n)===JSON.stringify(m))?[k+1]:[]);
+                 if(kept.length&&!confirm('手修正・確認履歴を残す小節　'+kept.join('、')+'。これらの小節の下書きは反映しません。続けますか？'))return;
+                 await accept(next,alive);
+               }});
+             if(root.isConnected)root.scrollIntoView({block:'start'});
+           }catch(e){root.remove();stateLine.textContent='下書きを開けません。'+e.message}
+           finally{busy=false;repair.disabled=false}
+         };
+       };
        try{
          if(result.xml.length>4194304)throw Error('譜面の表示上限を超えています。');
          showReview(preview,result,source&&x.sourceId===spec.version&&x.sourceHash===spec.hash,spec.targets[0]?.index||0);
@@ -245,19 +282,28 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
          await current();
          if(!active()||!view.isConnected)return;
          let parsed;
-         try{parsed=parse(result.xml)}
-         catch(error){
-           if(spec.op!=='transcribe')throw error;
-           const projected=firstReadable(indexMusic(result.xml));
-           ensure(projected.parts.length===1);
-           view.append('採用対象は最初に読める単旋律です。'+projected.summary+'。他声部と未対応記号は認識原文に残ります。');
-           parsed=projected.music;
+         try{
+           try{parsed=parse(result.xml)}
+           catch(error){
+             if(!full)throw error;
+             const projected=firstReadable(indexMusic(result.xml));
+             ensure(projected.parts.length===1);
+             view.append('採用対象は最初に読める単旋律です。'+projected.summary+'。他声部と未対応記号は認識原文に残ります。');
+             parsed=projected.music;
+           }
+         }catch(e){
+           if(full){
+             offer();
+             stateLine.textContent='そのままでは採用できません。'+e.message+' 下書きで該当小節を確認できます。';
+             repair.scrollIntoView({block:'nearest'});return;
+           }
+           throw e;
          }
          const next=await prepareReview(x,row,parsed,result);
          if(!active()||!view.isConnected)return;
          stateLine.textContent=result.xml.includes('<multiple-rest')?'採用すると長休符を小節ごとの休符で表示します。':'採用するまで編集譜は変わりません。';
          const i=spec.targets[0]?.index||0;
-         const full=spec.op==='transcribe';
+         offer();
          const candidate=full?next:parsed;
          const pane=document.createElement('div');pane.className='compare';
          pane.innerHTML='<div>現在'+staff(x.bars[i],x.clefs[i],i,-1,true,x.meters[i])+'</div><div>候補'+staff(candidate.bars[i],candidate.clefs[i],i,-1,true,candidate.meters[i])+'</div>';
@@ -267,18 +313,8 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
            const kept=next.measures.flatMap((m,j)=>x.measures.some(n=>n.id===m.id&&JSON.stringify(n)===JSON.stringify(m))?[j+1]:[]);
            if(kept.length)view.append(' 変更しない小節　'+kept.join('、'));
          }
-         button(view,full?'全小節を採用':'確認リストに追加',async()=>{
-           await current();
-           if(full){
-             const blob=new Blob([result.xml]),hash=await digest(blob);
-             await io(db,(s,f)=>f.put(blob,archiveKey(hash)));
-             ensure(hash===await digest(await io(db,(s,f)=>f.get(archiveKey(hash)))));
-             for(const m of next.measures)delete m.recognition;
-             next.measures[0].recognition={id:spec.id,attempt,remote:remote||!!row.remote,hash};
-           }
-           ensure(await jobBase(x)===spec.base&&active()&&view.isConnected);
-           adopt(next,Math.max(0,next.measures.findIndex(openReview)));
-         });
+         if(full)view.append('下書きの修正を使う場合は、下書き内の採用ボタンを押してください。');
+         button(view,full?'全小節を採用':'確認リストに追加',()=>accept(next));
        }catch(error){
          stateLine.textContent=(preview.childElementCount?'閲覧のみ ・ 採用できません。':'結の指摘を表示します。')+error.message;
          if(!preview.childElementCount)details.open=true;

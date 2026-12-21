@@ -1,9 +1,10 @@
 import {rect,valid} from './score.mjs';
 let doc,img,queue=Promise.resolve(),epoch=0;
-const cache=new Map();
+const cache=new Map(),ratios=new Map();
+export const pageRatio=page=>img?img.width/img.height:ratios.get(page);
 function release(canvas){canvas.width=canvas.height=1}
 export function drop(){
- epoch++;
+ epoch++;ratios.clear();
  doc?.loadingTask.destroy().catch(()=>{});
  img?.close();doc=img=null;
  for(const canvas of cache.values())release(canvas);
@@ -56,7 +57,7 @@ export function load(page){
  try{
    await p.render({canvasContext:canvas.getContext('2d'),viewport}).promise;
    if(epoch!==id)throw Error('中断');
-   cache.set(page,canvas);return canvas;
+   ratios.set(page,canvas.width/canvas.height);cache.set(page,canvas);return canvas;
  }catch(e){release(canvas);throw e}
  finally{p.cleanup()}
  });

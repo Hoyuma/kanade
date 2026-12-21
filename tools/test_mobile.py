@@ -166,7 +166,8 @@ def apply_update(browser,url):
         page.goto(url)
         page.evaluate("async()=>{await navigator.serviceWorker.ready;if(!navigator.serviceWorker.controller)await new Promise(r=>navigator.serviceWorker.addEventListener('controllerchange',r,{once:true}))}")
         page.evaluate("localStorage.setItem('fixture','keep')")
-        page.locator('[data-do="recent"]:visible').first.tap()
+        page.locator('[data-do="preferences"]:visible').first.tap()
+        page.locator('[data-do="pref:2"]').tap()
         second=ctx.new_page()
         second.goto(url)
         second.locator(".hit").first.wait_for()
@@ -228,7 +229,7 @@ def review(browser,url):
                 if(path.startsWith('/api/joblist/'))return Response.json([{spec,state:'done',attempt:1}]);
                 if(path.startsWith('/api/editions/'))return Response.json(mode==='stale'?[]:[{...version,head:true,id:spec.revision}]);
                 if(path.startsWith('/api/jobresult/'))return Response.json({
-                  xml:start+note+(mode==='bad'?note:'')+end,report:['第1小節 長休符の小節数','第3小節 拍数を確認'],holds:[0,2],
+                  xml:(mode==='rest'?start.replace('>2</multiple-rest>', '>3</multiple-rest>'):start)+note+(mode==='bad'?note:'')+end,report:['第1小節 長休符の小節数','第3小節 拍数を確認'],holds:[0,2],
                   boxes:{0:{page:1,x:0,y:0,w:.8,h:.6}}});
                 throw Error('unexpected request');
               };
@@ -238,7 +239,7 @@ def review(browser,url):
             }""")
             show=page.get_by_text('結果を確認',exact=True)
             show.tap()
-            page.locator('.job-result [role=status]').filter(has_text='閲覧のみ').wait_for()
+            page.locator('.job-result [role=status]').filter(has_text='そのままでは採用できません').wait_for()
             assert '2 小節休み' in page.inner_text('.long-rest')
             page.locator('.result-review canvas[width="320"]').wait_for()
             page.get_by_text('次の要確認',exact=True).tap()
@@ -248,6 +249,46 @@ def review(browser,url):
             page.locator('.review-page canvas').wait_for()
             assert page.locator('#modal').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
             assert not page.get_by_text('全小節を採用',exact=True).count()
+            page.on('dialog', lambda d:d.accept())
+            page.get_by_text('下書きで開く',exact=True).tap()
+            page.locator('.repair-grid .issue').first.wait_for()
+            assert page.is_disabled('[data-repair="apply"]')
+            page.locator('[data-repair="exit"]').tap()
+            page.evaluate("window.mode='rest'")
+            show.tap()
+            page.get_by_text('下書きで開く',exact=True).tap()
+            page.locator('.repair-grid button').first.wait_for()
+            assert page.locator('.repair-grid button').count()==3
+            assert page.locator('.repair-grid .issue').count()==2
+            assert page.is_disabled('[data-repair="apply"]')
+            assert page.locator('#modal').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+            page.fill('.repair-count input','2')
+            page.locator('[data-repair="count"]').tap()
+            page.locator('[data-repair="apply"]:enabled').wait_for()
+            page.locator('[data-repair="undo"]').tap()
+            page.locator('[data-repair="apply"]:disabled').wait_for()
+            page.locator('[data-repair="redo"]').tap()
+            page.locator('[data-repair="apply"]:enabled').wait_for()
+            page.locator('[data-repair="pick:2"]').tap()
+            page.locator('[data-repair="step:1"]').tap()
+            page.locator('.repair-panel strong').filter(has_text='レ4').wait_for()
+            page.locator('[data-repair="play"]').tap()
+            page.get_by_text('停止',exact=True).first.tap()
+            page.locator('[data-repair="exit"]').tap()
+            page.get_by_text('下書きで開く',exact=True).tap()
+            page.locator('.repair-count input').wait_for()
+            assert page.input_value('.repair-count input')=='2'
+            page.locator('[data-repair="pick:2"]').tap()
+            page.locator('.repair-panel strong').filter(has_text='レ4').wait_for()
+            page.evaluate("window.mode='stale'")
+            page.locator('[data-repair="apply"]').tap()
+            page.locator('.repair-message').filter(has_text='一致しません').wait_for()
+            assert not page.locator('#modal[data-adopted]').count()
+            page.evaluate("window.mode='rest'")
+            page.locator('[data-repair="apply"]').tap()
+            page.locator('#modal[data-adopted="3"]').wait_for()
+            page.evaluate("delete document.querySelector('#modal').dataset.adopted")
+            page.locator('[data-repair="exit"]').tap()
             page.evaluate("window.mode='stale'")
             show.tap()
             page.locator('.job-result [role=status]').filter(has_text='一致しません').wait_for()

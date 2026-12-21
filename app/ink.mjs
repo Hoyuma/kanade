@@ -66,7 +66,7 @@ export const pos=(g,p)=>{
  const b=g.bars.find(b=>p.measureId?b.id===p.measureId:b.i===p.at);
  if(!b)return null;
  if(p.measureId)return inRow(b,g.line,p);
- const x=Number.isFinite(p.musicX)&&p.musicX>=0?b.left+p.musicX*b.width:b.x+p.x*b.w;
+ const x=Number.isFinite(p.musicX)&&p.musicX>=0?inRow(b,g.line,{u:p.musicX,v:0})[0]:b.x+p.x*b.w;
  return [x,p.y+g.line]
 };
 export function trace(g,points){

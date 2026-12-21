@@ -51,6 +51,10 @@ def page(context, mobile=False):
 
 
 def click(p, op):
+    if op in ('sync','cloud'):
+        p.locator('#top [data-do="preferences"]').tap()
+        if op=='cloud':
+            p.locator('#modal [data-do="sync"]').tap()
     scope = p.locator('#modal[open]')
     (scope if scope.count() else p).locator('[data-do="'+op+'"]:visible').first.tap()
 

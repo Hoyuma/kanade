@@ -1,3 +1,4 @@
+import {help} from './preferences.mjs';
 import {name,esc} from './score.mjs';
 import {readRecord} from './document.mjs';
 import {boundScore,localHistory,index,fetchEdition,summary} from './editions.mjs';
@@ -7,7 +8,7 @@ import {desktop} from './sync.mjs';
 const $=id=>document.getElementById(id);
 export function controls(m,d){
  if(!m)return '';
- return '<section class="panel edits"><h3>編集譜・書き込み</h3><p id="editStatus">'+esc(summary(d))+'</p>'+
+ return '<section class="panel edits"><h3>編集譜・書き込み</h3>'+help('編集譜の同期','同期はクラウドと送受信します。競合したら履歴でどちらの編集を残すか確認できます。PC 保存はローカルの版を作り、世代別バックアップで以前の版を確認できます。')+'<p id="editStatus">'+esc(summary(d))+'</p>'+
    '<p class="hint">校訂・枠・全ての書き込み・分類を含みます。原本とは別に許可し、同期ボタンで送受信します。</p><div class="row">'+
    '<button id="editSync" class="prime">'+(d.grant?'編集を同期・再送':'編集の同期も許可して送受信')+'</button>'+
    (d.rejected&&d.pending?'<button id="rescue">送信待ちを持ち出して解除</button>':'')+

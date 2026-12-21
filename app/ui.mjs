@@ -1,7 +1,7 @@
-import {sampleBox,pages} from './paper.mjs';
+import {sampleBox,pages,pageRatio} from './paper.mjs';
 import {openReview,summary} from './rehearsal.mjs';
 import {padded,spread} from './reader.mjs';
-import {region,fragments} from './alignment.mjs';
+import {region,fragments,reflowFragments} from './alignment.mjs';
 import {esc,name} from './score.mjs';
 import {sum,groups,dynamics,meters,dotted,baseDuration,marksOf} from './model.mjs';
 import {system,layout,prefixGlyphs} from './system.mjs';
@@ -36,7 +36,7 @@ export function palette(c,u,at,j){
  const grid=(key,list,now,cls='')=>'<div class="cells '+cls+'">'+list.map(([v,s,t])=>b(key+':'+v,s,key==='art'?marksOf(n).includes(v):v===now,t||'')).join('')+'</div>';
  const group=(label,body,open=true)=>'<details '+(open?'open':'')+'><summary>'+label+'</summary>'+body+'</details>';
  const beat=+(1+sum(c.bars[at].slice(0,j))/2).toFixed(2);
- return '<aside class="palette"><div class="focus"><small>第'+(at+1)+'小節　'+beat+'拍目'+(c.sourceHash&&n.u==null?'　横位置は推定':'')+'</small><div class="row between"><strong>'+name(n)+'</strong>'+b('step:-1','‹',false,'前の音')+b('step:1','›',false,'次の音')+b('palette','×',false,'校訂欄を閉じる')+'</div></div>'+
+ return '<aside class="palette"><div class="focus"><div class="row between"><small>第'+(at+1)+'小節　'+beat+'拍目'+(c.sourceHash&&n.u==null?'　横位置は推定':'')+'</small>'+b('more','この楽譜')+'</div><div class="row between"><strong>'+name(n)+'</strong>'+b('step:-1','‹',false,'前の音')+b('step:1','›',false,'次の音')+b('palette','×',false,'校訂欄を閉じる')+'</div></div>'+
  group('音高 ・ 臨時記号','<div class="cells sym">'+b('semi:-1','↓',false,'半音下げる')+b('semi:1','↑',false,'半音上げる')+b('respell','異名')+'</div>'+grid('alt',[[-1,'♭','フラット'],[0,'♮','ナチュラル'],[1,'♯','シャープ']],n.r?null:n.a,'sym'))+
  decisions+actions+'<div class="draft-editor"></div>'+group('音価','<div class="cells">'+lengths.slice().reverse().map(([d,t])=>b('dur:'+d,icon(d),d===(u.mode==='input'?u.duration:n.d),t)).join('')+b('rest','休',n.r,'休符と音符を切り替え')+'</div>')+
  group('つながり ・ 入力','<div class="cells wide">'+b('tie','タイ',n.tie)+b('slur','スラー',!!n.slur||!!u.from)+b('triplet','3連符',!!n.tri)+b('mode:input','音符入力',u.mode==='input')+'</div>')+
@@ -58,10 +58,30 @@ export function board(c,u,at,j,start,view,ready){
    if(pick)return '<button type="button" data-do="pickBar:'+i+'" class="range-pick'+(selected?' chosen':'')+'" style="'+style+'" aria-label="第 '+(i+1)+' 小節を選ぶ"></button>';
    return '<span class="range-highlight" data-range="'+i+'" style="'+style+'"></span>';
  }
+ // Equal scale for every visible system, including a short last row.
+ // Do not let an editing minimum or the end of a line stretch an image.
+ const rawRows=new Map(),sourceWidths=new Map(),sourceParts=new Map();
+ if(ready&&c.file&&view!=='edit'&&u.layout!=='page'){
+   for(const i of staves.flat()){
+     const m=c.measures[i];
+     const boxes=m.regions.length?m.regions:u.workspace==='correct'&&m.candidates[0]?.origin==='yui'?m.candidates:[];
+     if(!boxes.length)continue;
+     const widths=boxes.map(r=>10*r.w*(pageRatio(r.page)||r.pageRatio)/r.staffSpace);
+     const total=widths.reduce((a,b)=>a+b,0);
+     if(!Number.isFinite(total)||total<=0)continue;
+     sourceWidths.set(i,total);
+     sourceParts.set(i,reflowFragments(boxes,widths,total));
+   }
+   if(sourceWidths.size){
+     for(const ids of staves)rawRows.set(ids,layout(c,ids,u.cols,{...u,sourceWidths,sourceParts}));
+     const width=Math.max(...[...rawRows.values()].map(g=>g.w));
+     for(const g of rawRows.values())g.w=width;
+   }
+ }
  function row(ids,source){
  const layer=source?'source':'edit',raw=source&&(!!c.file||ids.some(i=>c.measures[i].regions.length||!c.ref?.[c.measures[i].sampleIndex]));
  const sheet=source&&!raw?{measures:c.measures,bars:c.measures.map(m=>c.ref[m.sampleIndex]??m.events),meters:c.measures.map(()=>'4/4'),clefs:c.measures.map(()=>c.bass)}:c;
- const g=layout(sheet,ids,u.cols,u);
+ const g=rawRows.get(ids)??layout(sheet,ids,u.cols,u);
  let svg=system(sheet,g,at,j,source);
  if(raw){
  const pieces=g.bars.map(({i,left,width})=>{
@@ -69,7 +89,7 @@ export function board(c,u,at,j,start,view,ready){
  const preview=!m.regions.length&&u.workspace==='correct'&&m.candidates[0]?.origin==='yui';
  if(!ready||(!preview&&!m.regions.length&&m.sampleIndex==null))
    return '<div style="left:'+left/g.w*100+'%;width:'+width/g.w*100+'%">'+b('map:'+i,(i+1)+' ・範囲を指定')+'</div>';
- const parts=fragments(preview?m.candidates:m.regions.length?m.regions:[region(sampleBox(m.sampleIndex),'sample')]);
+ const parts=sourceParts.get(i)??fragments(preview?m.candidates:m.regions.length?m.regions:[region(sampleBox(m.sampleIndex),'sample')]);
  return parts.map(({region:box,start,end})=>{
  const r=padded(box,u.margin??0);
  const cut=cuts.push({region:r,index:m.sampleIndex})-1;
@@ -85,7 +105,7 @@ export function board(c,u,at,j,start,view,ready){
  }
  list.push({g,layer});
  if(view!=='overlay'||!source)svg+=g.bars.map(bar=>highlight(bar.i,bar.x/g.w,.04,bar.w/g.w,.92)).join('');
- const minimum=g.w-g.bars.reduce((delta,b)=>delta+b.width-b.natural,0);
+ const minimum=rawRows.size?g.w:g.w-g.bars.reduce((delta,b)=>delta+b.width-b.natural,0);
  return '<div class="line '+layer+(raw?' raw':'')+'" style="max-width:'+Math.round(g.w*1.65*(u.zoom||1))+'px;min-width:'+Math.round(minimum*.64*(u.zoom||1))+'px">'+(view==='both'?'<span class="rowtag">'+(source?'原譜':'編集譜')+'</span>':'')+svg+'</div>'
  }
  if(u.layout==='page'&&ready){

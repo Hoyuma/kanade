@@ -44,6 +44,10 @@ def client(browser, mobile, width, height):
 
 
 def tap(page, op):
+    if op in ('sync','cloud','vault'):
+        page.locator('#top [data-do="preferences"]').tap()
+        if op!='sync':
+            page.locator('#modal [data-do="sync"]').tap()
     page.locator('[data-do="'+op+'"]:visible').first.tap()
 
 
@@ -169,7 +173,10 @@ def exercise(browser, folder):
         pc.fill("#filterText", "外出先")
         assert pc.locator(".album:visible").count()==1
         pc.fill("#filterText", "")
-        pc.locator(".album").filter(has_text="Synthetic").locator('[data-do^="sync:"]').click()
+        tap(pc,"sync")
+        value=pc.locator('#syncSong option').filter(has_text='Synthetic').first.get_attribute('value')
+        pc.select_option('#syncSong',value)
+        pc.locator('.pref-row .panel').filter(has_text="Synthetic").wait_for()
         pc.click("#send0")
         pc.locator("#send0").filter(has_text="再送").wait_for()
         library(phone)
