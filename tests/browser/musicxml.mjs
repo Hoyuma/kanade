@@ -75,6 +75,10 @@ async function exercise(){
    try{parse(invalid)}catch{stopped=true}
    check(stopped,'invalid rest span must never erase a note or create time');
  }
+ const {recognitionCoverage,reviewRows}=await import('/result-review.mjs');
+ const harmonic=silent.replace('</pitch>','</pitch><notations><technical><harmonic/></technical></notations>');
+ const audit=recognitionCoverage({holds:[],boxes:{},report:[]},reviewRows(harmonic));
+ check([...audit.local.get(2)].some(t=>t.includes('harmonic')),'harmonic loss shown at correct position');
  const mismatch=doc(grouped+measure(2,note(192))+measure(3,note(192)));
  const draft=recognitionDraft(mismatch);
  const blocked=d=>{try{readyScore(d);return false}catch{return true}};
@@ -90,6 +94,9 @@ async function exercise(){
  check(readyScore(draft).bars.length===3,'ungroup keeps all measures');
  const gap=recognitionDraft(doc(measure(1,attrs()+note(192))+measure(2,note(96))+measure(3,note(192))));
  check(blocked(gap)&&inspect(gap).issues.has(1),'incomplete middle measure remains provisional');
+ adjust(gap,1,0,'length',2);
+ check(blocked(gap),'duration alone cannot confirm a provisional rest');
+ adjust(gap,1,0,'restore');
  adjust(gap,1,0,'silence');
  adjust(gap,1,0,'length',2);
  adjust(gap,1,0,'rest');

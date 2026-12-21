@@ -1,3 +1,4 @@
+import {reviewCoverage,groupedReasons,ranges} from './jobs.mjs';
 import {crop,pages} from './paper.mjs';
 import {tone,name} from './score.mjs';
 import {staff} from './staff.mjs';
@@ -72,28 +73,72 @@ function notes(panel,row){
  }
 }
 
-export function showReview(root,result,source,start=0){
- const rows=reviewRows(result.xml),holds=new Set(result.holds);
- for(const t of result.report){
-   const match=/第\s*(\d+)\s*小節/.exec(t);
-   if(match)holds.add(Number(match[1])-1);
+export function recognitionCoverage(result,rows){
+ const coverage=reviewCoverage(result,rows.length);
+ for(const [i,{m}] of rows.entries()){
+   const marks=[...new Set([...m.querySelectorAll('harmonic,glissando,lyric,pedal,octave-shift,measure-repeat,unpitched,cue,technical > *:not(up-bow,down-bow,fingering)')].map(e=>e.tagName))];
+   if(m.querySelector('backup,forward,chord'))marks.push('声部・和音');
+   if(marks.length){
+     if(!coverage.local.has(i))coverage.local.set(i,new Set());
+     coverage.local.get(i).add('編集用コピーで省略される可能性があります（原文に保存）　'+marks.join('、'));
+   }
  }
- const issues=rows.flatMap(({i,rest},k)=>rest||holds.has(i)?[k]:[]);
+ if(coverage.first===null&&coverage.local.size)coverage.first=Math.min(...coverage.local.keys());
+ return coverage;
+}
+
+export function describeCoverage(root,coverage){
+ const {summary,global,local}=coverage;
+ add(root,'p',summary+' ・ 要確認 '+local.size+' 小節');
+ for(const reason of global)add(root,'p','全体 ・ '+reason,'review-hint');
+ for(const {reason,indices} of groupedReasons(local))add(root,'p','第 '+ranges(indices)+'　'+reason,'review-hint');
+}
+
+export function confirmCoverage(coverage){
+ if(!coverage.global.length&&!coverage.local.size)return Promise.resolve(true);
+ const dialog=document.createElement('dialog');
+ dialog.className='coverage-confirm';
+ add(dialog,'h3','未確認を残して採用しますか？');
+ add(dialog,'p','演奏や再生の位置・音が原譜と異なる可能性があります。採用後も確認リストに残ります。');
+ const details=add(dialog,'div');
+ describeCoverage(details,coverage);
+ const actions=add(dialog,'div',null,'row');
+ const cancel=add(actions,'button','戻る'),ok=add(actions,'button','未確認を残して採用','prime');
+ cancel.onclick=()=>dialog.close();
+ ok.onclick=()=>dialog.close('accept');
+ document.body.append(dialog);
+ return new Promise(resolve=>{
+   dialog.onclose=()=>{dialog.remove();resolve(dialog.returnValue==='accept')};
+   dialog.showModal();
+ });
+}
+
+export function showReview(root,result,source,start=0,full=false){
+ const rows=reviewRows(result.xml);
+ const coverage=full?recognitionCoverage(result,rows):reviewCoverage(result,rows.length);
+ const holds=coverage.local;
+ const issues=rows.flatMap(({rest},k)=>rest||holds.has(k)?[k]:[]);
  const box=add(root,'div',null,'result-review');
  add(box,'strong','認識結果　'+rows.length+' 小節'+(issues.length?' ・ 要確認 '+issues.length+' 件':''));
+ if(full){
+   const all=add(box,'details');
+   add(all,'summary',coverage.summary+' ・ 理由と範囲を見る');
+   describeCoverage(all,coverage);
+ }
  const nav=add(box,'div',null,'row');
  const back=add(nav,'button','前へ'),jump=add(nav,'input'),forward=add(nav,'button','次へ');
  jump.type='number';jump.inputMode='numeric';jump.min=1;jump.max=rows.length;jump.setAttribute('aria-label','認識順で移動');
  const next=add(nav,'button','次の要確認');next.hidden=!issues.length;
  const body=add(box,'div');
- let pos=0;
+ let pos=0,navigated=false;
  function render(k){
+   navigated=true;
    pos=Math.max(0,Math.min(rows.length-1,Number.isInteger(k)?k:pos));
    jump.value=pos+1;back.disabled=!pos;forward.disabled=pos===rows.length-1;
    const row=rows[pos],{p,i,number,meter,rest}=row;
    body.replaceChildren();
-   add(body,'h4',(rows.at(-1).p?'パート '+(p+1)+' ・ ':'')+'第 '+number+' 小節　'+meter+
-     (rest||holds.has(i)?'　要確認':'')).setAttribute('aria-live','polite');
+   add(body,'h4',(rows.at(-1).p?'パート '+(p+1)+' ・ ':'')+'第 '+(pos+1)+' 小節　'+(number!==String(pos+1)?'XML '+number+' ・ ':'')+meter+
+     (rest||holds.has(pos)?'　要確認':'')).setAttribute('aria-live','polite');
    const loc=rows.at(-1).p?null:result.boxes[i];
    const ref=add(body,'div');
    if(source&&loc&&loc.page<=pages()){
@@ -118,12 +163,14 @@ export function showReview(root,result,source,start=0){
    }
    notes(body,row);
    add(body,'small','簡易表示 ・ 数字は四分音符を 1 とした長さ。＋は和音。装飾や配置は原譜で確認してください。');
-   const hints=result.report.filter(t=>new RegExp('第\\s*'+(i+1)+'\\s*小節').test(t));
+   const hints=holds.get(pos)||[];
    for(const hint of hints)add(body,'p',hint,'review-hint');
  }
  back.onclick=()=>render(pos-1);forward.onclick=()=>render(pos+1);
  jump.onchange=()=>render(jump.valueAsNumber-1);
  jump.onkeydown=e=>{if(e.key==='Enter')jump.blur()};
  next.onclick=()=>render(issues.find(i=>i>pos)??issues[0]);
- render(start);
+ render(full&&Number.isFinite(coverage.first)?coverage.first:start);
+ navigated=false;
+ return {coverage,position:()=>pos,navigated:()=>navigated,render};
 }

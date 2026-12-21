@@ -63,5 +63,40 @@ class BoundaryTests(unittest.TestCase):
         with self.assertRaises(music.Problem):
             inspect_score(None,dict(data,at=0),"correct")
 
+    def test_final_positions_and_all_reasons_survive_missing_geometry(self):
+        from unittest.mock import patch
+        import yui
+        try:
+            from qwen_local_harness.scores import alignment, layout, pipeline
+        except ImportError:
+            self.skipTest("Yui is not installed")
+        from xml.etree import ElementTree as ET
+        def prepare(p):
+            root=ET.fromstring("""<score-partwise><part id="P"><measure number="1">
+              <attributes><measure-style><multiple-rest>2</multiple-rest></measure-style></attributes>
+              <note><rest measure="yes"/><duration>4</duration></note></measure>
+              <measure number="3"><note><rest/><duration>4</duration></note></measure>
+              <measure number="4"><note><rest/><duration>4</duration></note></measure></part></score-partwise>""")
+            d=p.folder/"r0"
+            d.mkdir()
+            plan=dict(rests={"0":2},rows=[3],total=4)
+            (d/"score.musicxml").write_bytes(ET.tostring(layout.expand(root,plan["rests"])))
+            (d/"intervals.musicxml").write_bytes(ET.tostring(root))
+            pipeline.write_json(d/"layout.json",plan)
+            holds=[dict(index=i%3,reason="理由"+str(i)) for i in range(42)]
+            holds.append(dict(index=0,scope="score",reason="全体"))
+            p.update(mapped=True,best="r0",measures=3,layout=plan,holds=holds,checked=[1],unchecked=2)
+        with TemporaryDirectory() as tmp, patch.object(pipeline.Pipeline,"prepare",prepare), patch.object(alignment,"build",side_effect=ValueError):
+            r=yui.transcribe(None,Path(tmp),b"%PDF-test","")
+        self.assertEqual(r["boxes"],{})
+        self.assertEqual(r["holds"],[0,1,2,3])
+        if "assessment" in r:
+            a=r["assessment"]
+            self.assertEqual(a["intervals"],[[0,2,"checked"],[2,1,"pending"],[3,1,"pending"]])
+            self.assertEqual(a["findings"][-2:],[[2,41],[None,42]])
+            self.assertEqual(len(a["reasons"]),43)
+        else:
+            self.assertTrue(any("理由41" in t for t in r["report"]))
+
 if __name__=="__main__":
     unittest.main()

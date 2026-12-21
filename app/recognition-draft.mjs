@@ -96,14 +96,15 @@ export function inspect(draft){
    return full;
  });
  const issues=new Map(),flag=(i,t)=>issues.set(i,[...(issues.get(i)||[]),t]);
- for(const [i,reason] of Object.entries(missing))if(!changes[i])flag(+i,'未確定 ・ '+reason);
+ const provisional=i=>missing[i]&&!draft.state.confirmed?.[i]&&bars[i].every(n=>n.r);
+ for(const [i,reason] of Object.entries(missing))if(provisional(+i))flag(+i,'未確定 ・ '+reason);
  for(const g of groups){
    const n=counts[g.i]??g.count;
    if(g.conflict&&counts[g.i]==null)flag(g.i,'長休符の範囲を確認してください。');
    if(!Number.isInteger(n)||n<0||n>g.limit){flag(g.i,'次の長休符または曲末を越えています。');continue}
    if(n>1)attributes[g.i]={...attributes[g.i],restSpan:n};
    for(let i=g.i;i<g.i+n;i++){
-     if(!silent(bars[i],music.meters[i])||missing[i]&&!changes[i]){
+     if(!silent(bars[i],music.meters[i])||provisional(i)){
        flag(i,'第 '+(g.i+1)+' 小節からの長休符と一致しません。');
        if(i!==g.i)flag(g.i,'第 '+(i+1)+' 小節を含められません。');
      }
@@ -124,11 +125,12 @@ export function adjust(draft,i,j,op,value){
    if(!g||!Number.isInteger(value)||value<0||value>g.limit)throw Error('0〜'+g?.limit+' の整数を指定してください。');
    state.counts[i]=value;return;
  }
- if(op==='restore'){delete state.changes[i];delete state.counts[i];return}
+ if(op==='restore'){if(state.confirmed)delete state.confirmed[i];delete state.changes[i];delete state.counts[i];return}
  const bar=structuredClone(state.changes[i]??music.bars[i]);
  const n=bar[j],meter=music.meters[i];
  if(!n)throw Error('選択中の音を確認してください。');
  if(op==='silence'){
+   (state.confirmed??={})[i]=true;
    state.changes[i]=[{...tone(music.clefs[i]?21:33,meters[meter],true),manual:true}];
    return;
  }
@@ -141,6 +143,7 @@ export function adjust(draft,i,j,op,value){
  else throw Error('下書きの操作を確認してください。');
  if(!check([bar.map(n=>({...n,tie:false,slur:''}))],[meter],[inspect(draft).score.attributes[i]]))
    throw Error('拍数・音域を確認してください。全休符は先に音価を短くできます。');
+ if(state.confirmed)delete state.confirmed[i];
  n.manual=true;
  state.changes[i]=bar;
 }

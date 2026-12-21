@@ -1,17 +1,17 @@
 import {openRecognition} from './recognition-ui.mjs';
-import {showReview} from './result-review.mjs';
+import {showReview,confirmCoverage} from './result-review.mjs';
 import {isMusic} from './asset.mjs';
 import {desktop,signedIn,onLogout,post} from './sync.mjs';
 import {io,transferKey} from './storage.mjs';
 import {draftKey,index as editionList,fetchEdition,localHistory} from './editions.mjs';
 import {esc,parse} from './score.mjs';
-import {uid,digest} from './document.mjs';
+import {uid,digest,hydrate} from './document.mjs';
 import {download} from './transfer.mjs';
 import {staff} from './staff.mjs';
 import {firstReadable,indexMusic} from './exchange.mjs';
 import {topics,jobName,jobBase,ensure,requestSpec,resultData,checkHead,retarget} from './jobs.mjs';
 import {jobApi,listen,listening,retryRemote,receivingStatus} from './job-client.mjs';
-import {prepareReview,openReview,pitchChoices,adoptedPitch} from './rehearsal.mjs';
+import {prepareReview,recordReview,includeEarlierReview,openReview,pitchChoices,adoptedPitch} from './rehearsal.mjs';
 import {draftsFor,batchEditors} from './job-drafts.mjs';
 
 const by=id=>document.getElementById(id);
@@ -131,6 +131,11 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
    ensure(await digest(blob)===ref.hash);
    download(blob,x.title+'-recognition.musicxml');
  });
+ if(ref?.audit&&by('recognized')){
+   const note=document.createElement('p');
+   note.textContent=(ref.audit.unverified?'採用済み ・ 未確認を残して採用':'採用済み')+'　'+ref.audit.summary;
+   by('recognized').prepend(note);
+ }
  const targetName=item=>{
    const at=x.measures.findIndex(m=>m.id===item.measure);
    return at<0?'小節がありません':at===item.index?'第 '+(at+1)+' 小節':'第 '+(item.index+1)+' → '+(at+1)+' 小節';
@@ -228,7 +233,10 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
        if(row.state!=='done')continue;
      }
      const current=async()=>{
-       if(!remote&&!row.remote)return;
+       if(!remote&&!row.remote){
+         await originals.current(x);
+         return;
+       }
        if(!remote){
          const original=await io(db,(s,f,t)=>t.get(transferKey(version)));
          if(!original?.allowed||!signedIn())throw Error('「保存と同期」でログインし、同期を許可してください。');
@@ -240,7 +248,7 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
      if(['waiting','running'].includes(row.state))button(section,'取り消す',()=>run('cancel'));
      if(row.state==='failed')button(section,'再試行',()=>run('retry'));
      if(remote&&row.state==='done')button(section,'クラウドの結果を削除',async()=>{
-       if(confirm('クラウドの結果 XML・位置・指摘を削除しますか？ PC 保管庫と採用済みの端末内の原文、依頼履歴は残ります。'))await run('discard');
+       if(confirm('クラウドの結果 XML・位置・指摘を削除しますか？ 未採用の下書きはこの結果から再開できなくなります。採用時に保存した原文と確認記録は残ります。'))await run('discard');
      });
      if(row.state==='done')button(section,row.remote?'クラウドの状態と結果を確認':'結果を確認',async()=>{
        await grant();
@@ -252,7 +260,7 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
        const model=result.report.filter(t=>/Qwen|画像校正|起動済みの画像モデル/.test(t)).slice(0,2).join(' ・ ');
        if(model){const note=document.createElement('small');note.textContent=model;view.append(note)}
        const details=document.createElement('details'),summary=document.createElement('summary');
-       summary.textContent='結の指摘をすべて見る（'+result.report.length+' 件）';
+       summary.textContent='処理報告（'+result.report.length+' 件）';
        details.append(summary);
        const report=document.createElement('p');report.style.whiteSpace='pre-wrap';
        report.textContent=result.report.join('\n')+(result.skipped.length?'\n除外ページ '+result.skipped.join('、'):'');
@@ -261,17 +269,48 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
        if(result.skipped.length)view.append('除外ページ '+result.skipped.join('、'));
        button(view,'結果の XML を保存',()=>download(new Blob([result.xml]),x.title+'-yui.musicxml'));
        const full=spec.op==='transcribe';
-       const accept=async(next,alive=()=>true)=>{
+       let display,projection='';
+       const fingerprint=data=>digest(new Blob([JSON.stringify(data)]));
+       const accept=async(next,alive=()=>true,draft=undefined,summary='')=>{
            await current();
            if(full){
              const blob=new Blob([result.xml]),hash=await digest(blob);
+             const repairKey=['recognition-draft',x.id,spec.id,attempt,hash];
+             const getDraft=()=>io(db,(s,f,t)=>t.get(repairKey));
+             const saved=await getDraft();
+             if(draft===undefined&&view.querySelector('.repair'))throw Error('下書きを閉じるか、下書き内で採用してください。');
+             if(draft===undefined&&saved?.history?.length){
+               const edits=[...new Set(saved.history.map(h=>h[0]+1))].join('、');
+               if(!confirm('第 '+edits+' 小節の下書きを反映せず、認識時の版を採用しますか？'))return;
+             }
+             const coverage=structuredClone(display.coverage);
+             includeEarlierReview(coverage,x,next);
+             if(summary||projection)coverage.global.push('編集用コピーへの変換　'+(summary||projection));
+             if(draft!==undefined&&saved?.history?.length){
+               for(const [i] of saved.history){
+                 if(!coverage.local.has(i))coverage.local.set(i,new Set());
+                 coverage.local.get(i).add('下書きで編集したため再照合が必要です');
+               }
+             }
+             const resultHash=await fingerprint(result),editionHash=await jobBase(next);
+             const consent=await confirmCoverage(coverage);
+             if(!consent)return;
+             await current();
+             const fresh=resultData(await jobApi(remote,'result',body,spec.id));
+             ensure(await fingerprint(fresh)===resultHash&&await jobBase(next)===editionHash);
+             ensure((await getDraft())?.version===saved?.version&&await alive());
              await io(db,(s,f)=>f.put(blob,archiveKey(hash)));
              ensure(hash===await digest(await io(db,(s,f)=>f.get(archiveKey(hash)))));
-             for(const m of next.measures)delete m.recognition;
-             next.measures[0].recognition={id:spec.id,attempt,remote:remote||!!row.remote,hash};
+             const candidate=hydrate(structuredClone(next));
+             recordReview(candidate,spec,{id:spec.id,attempt,remote:remote||!!row.remote,hash,resultHash,editionHash,draft:draft??null},coverage,consent);
+             next=candidate;
+             await current();
+             await originals.current(x);
+             ensure((await getDraft())?.version===saved?.version);
            }
            ensure(await alive()&&await jobBase(x)===spec.base&&active()&&view.isConnected);
-           adopt(next,Math.max(0,next.measures.findIndex(openReview)));
+           const first=display?.coverage.first;
+           adopt(next,full&&Number.isFinite(first)?first:Math.max(0,next.measures.findIndex(openReview)));
        };
        const repair=document.createElement('button');
        repair.type='button';repair.className='prime';repair.textContent='下書きで開く';
@@ -283,13 +322,13 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
            busy=true;repair.disabled=true;
            const root=document.createElement('div');view.append(root);
            try{
-             await openRecognition(root,{result,spec,song:x.id,attempt,db,source:source&&x.sourceId===spec.version&&x.sourceHash===spec.hash,
-               commit:async(score,alive)=>{
+             await openRecognition(root,{result,spec,preview:display,song:x.id,attempt,db,source:source&&x.sourceId===spec.version&&x.sourceHash===spec.hash,
+               commit:async(score,alive,draft,summary)=>{
                  await current();
                  const next=await prepareReview(x,row,score,result);
                  const kept=next.measures.flatMap((m,k)=>x.measures.some(n=>n.id===m.id&&JSON.stringify(n)===JSON.stringify(m))?[k+1]:[]);
                  if(kept.length&&!confirm('手修正・確認履歴を残す小節　'+kept.join('、')+'。これらの小節の下書きは反映しません。続けますか？'))return;
-                 await accept(next,alive);
+                 await accept(next,alive,draft,summary);
                }});
              if(root.isConnected)root.scrollIntoView({block:'start'});
            }catch(e){root.remove();stateLine.textContent='下書きを開けません。'+e.message}
@@ -298,7 +337,7 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
        };
        try{
          if(result.xml.length>4194304)throw Error('譜面の表示上限を超えています。');
-         showReview(preview,result,source&&x.sourceId===spec.version&&x.sourceHash===spec.hash,spec.targets[0]?.index||0);
+         display=showReview(preview,result,source&&x.sourceId===spec.version&&x.sourceHash===spec.hash,spec.targets[0]?.index||0,full);
          if(adoptedPitch(x,row)){
            stateLine.textContent='採用済み ・ この結果は編集譜に反映されています。';
            if(active()&&view.isConnected)view.scrollIntoView({block:'nearest'});
@@ -315,6 +354,7 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
              const projected=firstReadable(indexMusic(result.xml));
              ensure(projected.parts.length===1);
              view.append('採用対象は最初に読める単旋律です。'+projected.summary+'。他声部と未対応記号は認識原文に残ります。');
+             projection=projected.summary||'最初に読める声部のみ';
              parsed=projected.music;
            }
          }catch(e){

@@ -189,6 +189,7 @@ export async function queue(store,home,history,run=python){
    ensure(pathname==='/vault/jobresult'&&row.state==='done');
    const result=resultData({xml:await readFile(join(path(row),'result.musicxml'),'utf8'),...JSON.parse(await readFile(join(path(row),'report.json'),'utf8'))});
    ensure(hash(JSON.stringify(result))===row.digest);
+   if(result.assessment&&data.readerVersion!==2)throw Error('照合記録に対応した奏に更新してください。');
    return result;
  }
  const timer=setInterval(pump,1500);timer.unref();setImmediate(pump);

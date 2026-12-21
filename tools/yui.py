@@ -85,7 +85,10 @@ def transcribe(service, work, raw, pages, progress=None, cancelled=None):
     def update(**patch):
         state.update(patch)
         if progress:
-            progress(stage=state.get("stage", ""), count=state["completed_pages"],
+            stage = state.get("stage", "")
+            if state.get("mapped") and state["measures"]:
+                stage += f" ・ 比較 {len(state['checked'])}/{state['measures']} 区間 ・ 未評価 {state['unchecked']}"
+            progress(stage=stage, count=state["completed_pages"],
                      total=len(state["page"]), span="–".join(map(str, state["span"])))
 
     pipe = pipeline.Pipeline(service, folder, state, update, cancelled or threading.Event(), threading.RLock())
@@ -94,30 +97,78 @@ def transcribe(service, work, raw, pages, progress=None, cancelled=None):
     pipe.prepare()
     pipe.check()
     xml = clean_recognition((folder / state["best"] / "score.musicxml").read_bytes())
-    boxes, starts = {}, {}
+    return score_result(folder, state, xml)
+
+
+def score_result(folder, state, xml):
+    from qwen_local_harness.scores import alignment, music
+    total = len(ET.fromstring(xml).findall("part/measure"))
+    report = [state["vision"], state["reason"]]
+    extra = {}
+    try:
+        from qwen_local_harness.scores import assessment
+    except ImportError:
+        # Older installed harnesses have the expansion plan but not reliable checked counts.
+        assessment = None
+    if assessment:
+        audit = assessment.build(folder, state)
+        extra["assessment"] = audit
+        spans = [(start, count) for start, count, _ in audit["intervals"]]
+        findings = [(i, audit["reasons"][key]) for i, key in audit["findings"]]
+        report.append("照合記録 v2 ・ 未確認の範囲と理由は対応版の奏で確認してください。")
+    else:
+        directory = folder / state["best"]
+        rests = {}
+        if (directory / "intervals.musicxml").is_file():
+            rests = json.loads((directory / "layout.json").read_bytes())["rests"]
+        spans, start = [], 0
+        for i in range(state["measures"]):
+            count = rests.get(str(i), 1)
+            music.require(type(count) is int and 1 <= count <= 99)
+            spans.append((start, count))
+            start += count
+        findings = [(None if h.get("header") or h.get("scope") == "score" or
+                     (not state["mapped"] and h["reason"].startswith("比較不能")) else h["index"],
+                     h["reason"]) for h in state["holds"]]
+        report.append("旧版の結のため比較範囲は不明です。")
+    music.require(spans and sum(n for _, n in spans) == total, "最終版の小節対応を確認できません")
+    holds = set()
+    for index, reason in findings:
+        if index is not None:
+            music.require(type(index) is int and 0 <= index < len(spans))
+            start, count = spans[index]
+            holds.update(range(start, start+count))
+        if not assessment:
+            # The legacy reader can only associate one position with each line.
+            if index is None:
+                report.append(reason)
+            else:
+                report.extend(f"第{i+1}小節　{reason}" for i in range(start, start+count))
+    if len(report) > 511 or any(len(line)>1024 for line in report):
+        raise music.Problem("旧版の結では全指摘を保存できません。結を更新するかページ範囲を絞って再依頼してください。")
+    boxes = {}
     if state["mapped"]:
         try:
-            from qwen_local_harness.scores import alignment
-            for entry in alignment.build(folder, state)["intervals"]:
-                starts[entry["index"]] = entry["xmlStart"]
+            entries = alignment.build(folder, state)["intervals"]
+            music.require(len(entries) == len(spans))
+            for index, entry in enumerate(entries):
+                start, count = spans[index]
+                music.require((entry["index"], entry["xmlStart"], entry["xmlCount"]) == (index, start, count))
                 r = entry["region"]
                 y = max(0, r["staffTop"] - 5*r["staffSpace"])
                 h = min(1, r["staffTop"] + 9*r["staffSpace"]) - y
                 if min(r["w"], h) < .01:
                     continue
                 points = [p["u"] for p in entry["points"] if p["kind"] in ("note", "rest")]
-                if points != sorted(set(points)) or entry["xmlCount"] > 1:
+                if points != sorted(set(points)) or count > 1:
                     points = []
-                for i in range(entry["xmlStart"], entry["xmlStart"]+entry["xmlCount"]):
+                for i in range(start, start+count):
                     boxes[str(i)] = dict(**r, y=y, h=h, anchors=points)
-        except (ValueError, KeyError, OSError, ImportError, IndexError):
-            # Preserve the XML. Do not attach interval numbers to expanded rests by index.
-            boxes = {} if (state.get("layout") or {}).get("rests") else regions(folder)
-    index = lambda item: starts.get(item["index"], item["index"])
-    notes = [f"第{index(item)+1}小節　{item['reason']}" for item in state["holds"][:40]]
+        except (ValueError, KeyError, OSError, ImportError, IndexError, TypeError, ET.ParseError):
+            boxes = {}
     return dict(xml=xml, boxes=boxes, skipped=state.get("skipped", []),
-                holds=sorted({index(h) for h in state["holds"]}),
-                report=[state["vision"],state["reason"],*notes])
+                holds=sorted(holds), report=report, **extra)
+
 
 def picture(text):
     from PIL import Image

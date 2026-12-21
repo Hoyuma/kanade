@@ -188,7 +188,10 @@ export function receipts({db,items,dialog,render,notice,activate,eraseCloud}){
      y.file={name:file.name,size:file.size};
    }
    // Old queue IDs refer to deleted server results. Preserve adopted music.
-   for(const bar of y.measures)delete bar.recognition;
+   for(const bar of y.measures){
+     if(bar.recognition?.audit)bar.detachedAudit=bar.recognition.audit;
+     delete bar.recognition;
+   }
    const next=await Promise.all(files.map(f=>sync.original(y,f)));
    const m=next.find(r=>r.version===y.sourceId)||next[0];
    await io(db(),(s,f,t)=>{
