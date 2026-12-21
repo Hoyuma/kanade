@@ -5,5 +5,5 @@
 <dl class="pc-health"><div><dt>接続先</dt><dd>https://example.org</dd></div><div><dt>結の Python</dt><dd>検出済み</dd></div>
 <div><dt>保管庫</dt><dd>3 件を確認</dd></div><div><dt>クラウド</dt><dd>PC 権限あり・受信対象 1 件</dd></div></dl>
 <section class="panel"><h3>端末登録と受信</h3>この PC の登録用 ID<code id="pcId">sample-device-id</code>
-<button id="toggle" class="prime">遠隔依頼を受信</button><p role="status">受信停止中</p></section></dialog>
+<p><label><input type="checkbox" checked> ログイン後に自動受信（奏の起動中のみ）</label></p><button id="toggle" class="prime">遠隔依頼を受信</button><p role="status">受信停止中</p></section></dialog>
 <script>let on=false;document.querySelector('#toggle').onclick=function(){on=!on;this.textContent=on?'受信を停止':'遠隔依頼を受信';document.querySelector('[role=status]').textContent=on?'受信中':'受信停止中'}</script></html>

@@ -52,7 +52,7 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
    (!remote?'<button id="listenJobs"></button>':'')+'</div>'+
    (!remote?'<p class="hint">受信中はこのタブで認証を更新し、スマホの依頼を取得します。原本と編集版を PC に保存して結を実行し、結果の XML・位置・指摘を返します。ログアウトやタブ終了で受信を停止します。</p>':'')+
    '<div id="recognized"></div>'+(!remote?'<p id="receivingStatus" role="status"></p>':'')+
-   '<p role="status" id="jobMessage"></p><div id="pendingJobs"></div><div id="jobList"></div>'+
+   '<p role="status" id="jobMessage"></p><p class="hint" id="homeHealth"></p><div id="pendingJobs"></div><div id="jobList"></div>'+
    (version?'<section id="jobForm">'+(x.file?'<h3>原譜から打ち込み</h3><div class="row"><input id="requestPages" aria-label="対象ページ" placeholder="全ページ または 2-4"><button id="sendScore">打ち込みを依頼</button></div>':'')+
    '<h3>第 '+(index+1)+' 小節の校訂</h3><div class="row" id="topics">'+topics.map((t,i)=>'<label><input type="checkbox" value="'+i+'" '+(!i?'checked':'')+'>'+t+'</label>').join('')+'</div>'+
    '<p class="hint">定型の音高修正は「1音目はファ♯」。その他の相談は確定した枠と画像対応モデルが必要です。音高以外は指摘として返ります。</p>'+
@@ -155,9 +155,31 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
    const rows=await jobApi(remote,'list',{version:version.version},version.version);
    watch(rows);
    if(!active())return;
+   // A lost submit response must not invite a second send. Compare the
+   // immutable request before dropping a pending copy or any batch draft.
+   if(state.pending?.revision&&rows.some(r=>r.spec.id===state.pending.id&&
+       JSON.stringify(requestSpec(r.spec))===JSON.stringify(requestSpec(state.pending)))){
+     if(state.pending.op==='batch'){state.targets=[];state.context=''}
+     delete state.pending;
+     await saveValue(state);
+     if(!active())return;
+     showPending();drafts();
+   }
    list.replaceChildren();
    list.dataset.running=String(rows.some(r=>r.state==='waiting'||r.state==='running'));
-   msg.textContent=rows.length?'最新の状態です':'この版への依頼はありません。';
+   msg.textContent=rows.length?'最新の状態です':state.pending?'クラウドの受付をまだ確認できていません。':'この版への依頼はありません。';
+   const health=by('homeHealth');
+   if(health)health.textContent='';
+   if(remote&&health&&rows.some(r=>r.state==='waiting')){
+     health.textContent='受付済みです。再送は不要です。PC の「奏」→「この PC の設定・接続診断」でログインと受信を確認してください。';
+     jobApi(true,'health').then(({last,now})=>{
+       if(!active()||!health.isConnected||!health.textContent)return;
+       const elapsed=last?Math.max(0,Math.floor((now-last)/1000)):null;
+       health.textContent=elapsed===null?'PC の受信確認はまだ届いていません。'+health.textContent:
+         elapsed<60?'PC が '+elapsed+' 秒前に依頼を確認しました。処理が始まらない場合は PC 側の原本の同期許可を確認してください。':
+           'PC の最終受信確認は '+Math.floor(elapsed/60)+' 分前です。'+health.textContent;
+     }).catch(()=>{});
+   }
    for(const row of rows){
      const {spec,attempt}=row;
      const body={id:spec.id,attempt,remote:!!row.remote};

@@ -26,5 +26,5 @@ export function diagnostics(env=process.env){
    if(url.protocol==='https:'||env.KANADE_TEST_PORT&&url.hostname==='127.0.0.1')origin=url.origin;
  }catch{}
  const muse=env.KANADE_MUSESCORE||join(env.ProgramFiles||'C:\\Program Files','MuseScore 4','bin','MuseScore4.exe');
- return {origin,python:!!env.KANADE_PYTHON&&existsSync(env.KANADE_PYTHON),muse:existsSync(muse),packaged:env.KANADE_PACKAGED==='1'};
+ return {origin,windows:env.KANADE_DESKTOP==='1',python:!!env.KANADE_PYTHON&&existsSync(env.KANADE_PYTHON),muse:existsSync(muse),packaged:env.KANADE_PACKAGED==='1'};
 }

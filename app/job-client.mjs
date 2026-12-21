@@ -10,7 +10,9 @@ export async function jobApi(remote,op,data={},id=''){
  return response.json();
 }
 const active=new Map();
-let timer,busy=false,run=0;
+let timer,busy=false,run=0,controller,windows=false;
+export function useWindowsReceiver(){windows=true}
+export let lastPoll=0;
 export const listening=()=>!!timer;
 export let receivingStatus='';
 onLogout(()=>{listen(false);active.clear()});
@@ -31,15 +33,19 @@ export async function retryRemote(row){
 export function listen(enabled,notice,db){
  const generation=++run;
  receivingStatus='';
- clearInterval(timer);timer=null;
+ if(timer!==true)clearInterval(timer);
+ timer=null;lastPoll=0;
+ controller?.abort();controller=null;
  if(!enabled)return;
  ensure(desktop()&&signedIn());
- const tick=async()=>{
+ const tick=async rows=>{
+   if(generation!==run)return;
    if(!signedIn()){listen(false);notice('結の依頼受信を停止しました');return}
    if(busy)return;
    busy=true;
    try{
-     const summary=await receiveJobs(db,generation);
+     if(rows instanceof Error)throw rows;
+     const summary=await receiveJobs(db,generation,rows);
      if(generation===run){
        if(summary&&summary!==receivingStatus)notice(summary);
        receivingStatus=summary;
@@ -52,13 +58,43 @@ export function listen(enabled,notice,db){
      receivingStatus=message;
    }finally{busy=false}
  };
+ if(windows){
+   controller=new AbortController();
+   const {signal}=controller;
+   timer=true;
+   (async()=>{
+     let first=true;
+     while(!signal.aborted&&generation===run&&signedIn()){
+       let rows;
+       try{
+         rows=await (await cloud('joblisten',first?'now':'wait',signal)).json();
+         first=false;
+       }catch(e){
+         if(signal.aborted||generation!==run)return;
+         if([401,403].includes(e.status)){
+           listen(false);
+           receivingStatus='受信を停止しました。ログインと PC 権限を確認してください。';
+           notice(receivingStatus);return;
+         }
+         await tick(e);
+         await new Promise(resolve=>setTimeout(resolve,5000));
+         continue;
+       }
+       await tick(rows);
+     }
+   })().catch(()=>{if(generation===run){listen(false);notice('遠隔受信が停止しました。再開してください。')}});
+   return;
+ }
  timer=setInterval(tick,15000);
  tick();
 }
 
-export async function receiveJobs(db,generation=run){
+export async function receiveJobs(db,generation=run,rows){
  ensure(desktop()&&signedIn());
- const jobs=await jobApi(true,'list');
+ const jobs=rows??await jobApi(true,'list');
+ if(generation!==run||!signedIn())return '';
+ ensure(Array.isArray(jobs));
+ lastPoll=Date.now();
  for(const [id,body] of active){
    if(!jobs.some(row=>row.spec.id===id&&row.attempt===body.attempt)){
      try{await jobApi(false,'cancel',body)}catch(error){if(error.status!==409)throw error}
