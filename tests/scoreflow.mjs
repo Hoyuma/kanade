@@ -116,3 +116,17 @@ test('Mobile status returns only the newest state per version',async t=>{
  sql.exec("INSERT INTO jobs VALUES ('next','v','private','done')");
  assert.deepEqual(await (await send('jobsummary')).json(),[{version:'v',state:'done'}]);
 });
+
+test('A folded rest never conceals repeat ends, endings or dynamics',()=>{
+ const c=createScore({bars:Array.from({length:4},()=>[tone(30,8,true)]),bass:false,title:'A',part:'T',genre:'G',concert:'C'});
+ c.measures[0].restSpan=3;
+ assert.deepEqual(printedBars(c).ids,[0,3]);
+ for(const [at,key,value] of [[0,'repeatEnd',2],[1,'repeatEnd',2],[2,'repeatEnd',2],
+   [1,'endingStart','1'],[2,'endingStop','1'],[1,'endDynamics',['p']]]){
+   c.measures[at][key]=value;
+   assert.deepEqual(printedBars(c).ids,[0,1,2,3]);
+   delete c.measures[at][key];
+ }
+ c.measures[0].events[0].dyn='p';
+ assert.deepEqual(printedBars(c).ids,[0,1,2,3]);
+});
