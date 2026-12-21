@@ -6,7 +6,7 @@ import {receipts} from './receipt.mjs';
 import {updateControls} from './updates.mjs';
 import {jobDialog,jobLabel,refreshJobLabels} from './job-ui.mjs';
 import {tabs as draftTabs,bindDrafts} from './job-drafts.mjs';
-import {decide} from './rehearsal.mjs';
+import {decide,summary as reviewSummary} from './rehearsal.mjs';
 import {plans,position,practiceDialog,practicePanel,selectPlan} from './practice.mjs';
 import {pcPanel,startPC} from './pc.mjs';
 import {desktop,onLogin,mobileProfile,signedIn} from './sync.mjs';
@@ -844,7 +844,12 @@ async function act(key){
    render();
  }});
  case 'unpin':u.pick=null;u.rehearse=null;practice.active=null;savePractice();break;
- case 'decision':return edit(()=>decide(c,at,v),false);
+ case 'decision':{
+   const measure=c.measures[at];
+   const manual=v==='accepted'&&!!measure.review?.changes[0]?.manualBefore;
+   if(manual&&!confirm('第 '+(at+1)+' 小節　'+reviewSummary(measure)+'\nこの音の音高だけを変更しますか？'))return;
+   return edit(()=>decide(c,at,v,{confirmManual:manual}),false);
+ }
  case 'useFrame':case 'skipFrame':return edit(()=>{
    const m=c.measures[at];
    if(op==='useFrame'&&!m.regions.length)m.regions=m.candidates.map(r=>({...r,manual:true}));

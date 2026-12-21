@@ -14,7 +14,11 @@ dialog{height:min(90dvh,720px);width:min(94vw,800px);margin:auto}dialog[open]{di
 <path stroke="black" d="M215 80H395" stroke-width="6"/><path stroke="black" stroke-width="2" d="M215 70v20M395 70v20M89 90v-35M536 85v-35"/>
 <ellipse cx="84" cy="90" rx="6" ry="4"/><ellipse fill="#614bbf" cx="531" cy="85" rx="6" ry="4"/><text x="10" y="26">1</text><text id="range" x="190" y="26">2–5</text><text id="next" x="440" y="26">6</text><text x="305" y="54" font-size="23" id="span">4</text>
 <path d="M500 104Q535 125 560 106" stroke="#cf4134" fill="none"/></svg>
-<p>紫は再生中の音、赤は書き込み。長休符の小節数を変えると後続の番号が変わります。</p></main>
+<p>紫は再生中の音、赤は書き込み。長休符の小節数を変えると後続の番号が変わります。</p>
+<aside id="pitch">第1小節　結・要確認 ・ 手修正した音　ファ4 → ファ♯4
+<button onclick="if(confirm('第1小節　ファ4 → ファ♯4　この音の音高だけを変更しますか？'))this.parentElement.textContent='採用済み　ファ♯4'">採用</button>
+<button onclick="this.parentElement.firstChild.textContent='保留 ・ 手修正した音　ファ4 → ファ♯4'">保留</button>
+<button onclick="this.parentElement.textContent='現状を維持　ファ4'">このまま</button></aside></main>
 <footer><button onclick="show(6)">音源と再生範囲</button> 結 ・ 受信確認済み <button onclick="show(1)">保存と同期</button></footer>
 <dialog><header><strong id="title"></strong><button onclick="modal.close()">閉じる</button></header>
 <nav><button onclick="show(0)">この端末</button><button onclick="show(1)">保存と同期</button><button onclick="show(2)">端末のデータ</button></nav><section></section></dialog>

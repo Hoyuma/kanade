@@ -316,7 +316,7 @@ test('N3: re-recognition preserves decisions and accepted pitches or refuses an 
  }
 });
 test('S10/S11: review validates the edited range, source version, protected pitches and decision undo snapshots',async()=>{
- const {c,spec}=await fixture();
+ const {c,spec,m}=await fixture();
  const row={spec,state:'done'};
  const proposal={bars:structuredClone(c.bars),measureIds:c.measures.map(m=>m.id),numbers:c.measures.map(m=>m.number),
    meters:c.meters,clefs:c.clefs,attributes:c.measures.map(()=>({}))};
@@ -339,6 +339,28 @@ test('S10/S11: review validates the edited range, source version, protected pitc
  c.bars[1][0].manual=true;
  await assert.rejects(prepareReview(c,row,proposal,{}));
  spec.base=await jobBase(c);
+ const manual=await prepareReview(c,row,proposal,{});
+ assert.deepEqual(manual.bars,c.bars);
+ assert.throws(()=>decide(manual,1,'accepted'),/確認が必要/);
+ decide(manual,1,'held');
+ const kept=hydrate(structuredClone(manual));
+ decide(kept,1,'kept');
+ assert.deepEqual(kept.bars,c.bars);
+ const changed=hydrate(structuredClone(manual));
+ changed.bars[1][0].finger='2';
+ assert.throws(()=>decide(changed,1,'accepted',{confirmManual:true}),/音符が変わり/);
+ const staleManual=hydrate(structuredClone(manual));
+ staleManual.bars[1][0].p++;
+ assert.throws(()=>decide(staleManual,1,'accepted',{confirmManual:true}),/音符が変わり/);
+ const untrusted=hydrate(structuredClone(manual));
+ delete untrusted.measures[1].review.changes[0].manualBefore;
+ assert.throws(()=>decide(untrusted,1,'accepted',{confirmManual:true}));
+ const restored=hydrate(JSON.parse(JSON.stringify(edition(m,manual).score)));
+ decide(restored,1,'accepted',{confirmManual:true});
+ assert.deepEqual(restored.bars[1][0],{...c.bars[1][0],p:c.bars[1][0].p+1});
+ assert.deepEqual(manual.bars,c.bars);
+ await assert.rejects(prepareReview(c,{...row,spec:{...spec,targets:[{...spec.targets[0],kinds:['音価']}]}},proposal,{}));
+ proposal.bars[1][1].p++;
  await assert.rejects(prepareReview(c,row,proposal,{}));
  assert.throws(()=>resultData({xml:xml(c),boxes:{0:{page:1,x:.9,y:0,w:.2,h:.1}}}));
 });
