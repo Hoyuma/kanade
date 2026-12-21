@@ -16,7 +16,7 @@ export async function openFile(file){
  drop();img=next;
  }
 }
-function load(page){
+export function load(page){
  const id=epoch;
  const job=queue.then(async()=>{
  if(id!==epoch)throw Error('中断');
@@ -70,7 +70,7 @@ export function map(dialog,i,boxes,commit){
  paint()
  };
  frame.onpointerup=()=>{drag=null};frame.onpointercancel=()=>{if(drag)b=drag.base;drag=null;paint()};
- get('#bind').onclick=()=>{if(!frame.hidden&&valid(b)){dialog.close();commit({...b,page:p})}};
+ get('#bind').onclick=()=>{if(!frame.hidden&&valid(b)){dialog.close();commit({...b,page:p,pageRatio:canvas.width/canvas.height})}};
  show();
 }
 

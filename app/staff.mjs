@@ -17,7 +17,8 @@ export function staff(bar,bass,idx,pick=-1,ref=false){
  if(pick===i)s+='<rect '+zone+' fill="#4a3cc01f"/>';
  if(n.r)s+=n.d<4?glyph(n.d===1?'shortrest':'rest',x-7,line,.04):'<rect x="'+(x-6)+'" y="'+(line-(n.d===8?30:24))+'" width="12" height="4"/>';
  else{
- if((prev.get(n.p)||0)!==n.a)s+=glyph(['flat','natural','sharp'][n.a+1],x-21,y+4,n.a===1 ? .026:.032);
+ if(Math.abs(n.a)===2)s+='<text x="'+(x-16)+'" y="'+(y+5)+'">'+(n.a===2?'×':'♭♭')+'</text>';
+ else if((prev.get(n.p)||0)!==n.a)s+=glyph(['flat','natural','sharp'][n.a+1],x-21,y+4,n.a===1 ? .026:.032);
  prev.set(n.p,n.a);
  for(let l=10;l<=lev;l+=2)s+=path('M'+(x-10)+' '+(line-l*5)+'h20');
  for(let l=-2;l>=lev;l-=2)s+=path('M'+(x-10)+' '+(line-l*5)+'h20');

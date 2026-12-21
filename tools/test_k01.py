@@ -3,7 +3,8 @@ Uses an existing Playwright + Edge installation and disposable browser contexts.
 """
 from pathlib import Path
 
-URL = "http://127.0.0.1:5178/"
+import os
+URL = "http://127.0.0.1:" + os.environ.get("KANADE_TEST_PORT","5178") + "/"
 
 
 def migration(browser):

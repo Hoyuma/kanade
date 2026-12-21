@@ -120,3 +120,66 @@ body:not(.editing) #top button{max-width:40vw;overflow:hidden;text-overflow:elli
  .playerbar .transport input[type=number]{padding:4px 2px;width:42px}
  .playerbar .transport button.play{order:-2}
 }
+
+.scan{position:relative;margin:12px auto;width:min(100%,380px)}
+.scan canvas{display:block;width:100%}
+.scan span{position:absolute;outline:1px solid var(--accent);color:#372992;background:#4a3cc01f;font-weight:700;font-size:.8rem}
+.scan .skip{background:#0a987325;outline-color:var(--practice);color:var(--practice)}
+.slices .staff-break{border-left:1.5px dashed #806ebd}
+.stacked .source .prefix{visibility:hidden}
+.page-ink{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;user-select:none;-webkit-user-select:none}
+.page-ink.draw,.studio[data-mode="text"] .page-ink,.studio[data-mode="stamp"] .page-ink,.studio[data-mode="erase"] .page-ink{pointer-events:auto}
+.studio[data-mode="stamp"] .overlay{pointer-events:auto;cursor:copy}
+.page-ink.draw{touch-action:none;cursor:crosshair}
+.page-ink>*{pointer-events:visiblePainted}
+.studio[data-workspace="practice"] .playerbar button{min-height:46px;min-width:46px}
+body.locked #top{display:none}
+.studio.stand{height:100dvh;user-select:none}
+.stand .folio{padding:0}
+.stand .sheet{padding:0;min-height:100%;min-width:0}
+.stand .original-page{display:flex;justify-content:center}
+.stand .original{max-height:calc(100dvh - 62px);width:auto;max-width:100%;object-fit:contain}
+.stand .original-page{width:fit-content;max-width:100%;margin:auto}
+.stand .original-page .system{display:none}
+.spread{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center}
+.standbar{display:flex;gap:4px;align-items:center;justify-content:space-between;background:var(--panel);padding:5px;flex:none}
+.standbar button{min-height:50px;min-width:54px;border-color:var(--line);background:white}
+.standbar small{white-space:nowrap}
+.standbar [data-do="unlock"]{color:var(--accent);font-size:.8rem;white-space:normal}
+.standbar [data-do="next"]{color:#fff;background:var(--practice);border:0}
+@media(max-width:740px){
+ .tablet .studio .stage{flex-direction:row}
+ .tablet .studio .palette{flex-basis:min(44%,240px);border-radius:0;padding:0}
+ .tablet .studio .palette .cells,.tablet .studio .palette .cells.sym{display:grid;width:100%;grid-template-columns:repeat(3,minmax(0,1fr));margin:2px 0}
+ .tablet .studio .palette .cells.wide{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .tablet .studio .palette .cells button{white-space:normal;padding:3px;font-size:.79rem}
+ .tablet .studio .focus{padding:6px}
+ .tablet .studio .focus small{float:none;display:block}
+ .tablet .studio .focus .row{flex-wrap:wrap;gap:2px}
+ .tablet .studio .focus strong{width:100%}
+ .tablet .studio .focus button{flex:1;padding:6px}
+ .tablet .bottom{display:none}
+ .tablet #top .modes{display:flex}
+ .tablet #top .modes button{padding:4px 6px}
+ .tablet #top .song{min-width:72px}
+ .tablet .studio .sheet{padding:6px}
+}
+#overview{display:grid;grid-template-columns:repeat(auto-fit,minmax(126px,1fr));gap:8px;margin:12px 0}
+#overview button{display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px;overflow-wrap:anywhere}
+#overview canvas,#overview .staff{display:block;object-fit:contain;height:60px;width:100%}
+#overview small{color:var(--dim)}
+#letter{padding:10px 0;border-bottom:1px solid var(--line)}
+#letter input,#navPage{width:5rem}
+
+/* A proposed crop is a preview in proofreading only. */
+.slices .draft-frame{outline:1px dashed #a17128;outline-offset:-1px}
+.slices .draft-frame::after{content:"候補";position:absolute;top:0;right:0;background:#fff0d5;color:#745021;font-size:11px;padding:1px 4px}
+.review-tools{padding:5px 8px;gap:5px}
+.review-tools button{border:1px solid var(--line);background:white;font-size:.8rem}
+.review-tools [data-do="decision:accepted"]{background:var(--accent);color:white}
+#jobForm{display:grid;gap:8px}
+#jobForm[hidden]{display:none}
+#jobForm .row input:not([type=checkbox]){min-width:135px;flex:1}
+#jobForm #topics label{display:inline-flex;align-items:center;min-height:36px}
+#jobForm .prime{justify-self:start}
+#jobList .panel{overflow-wrap:anywhere}

@@ -1,10 +1,10 @@
-import {asset,chunkSize,hex,identify,kinds,same} from './asset.mjs';
+import {isMusic,asset,chunkSize,hex,identify,kinds,same} from './asset.mjs';
 import {digest,uid} from './document.mjs';
 
 export const desktop=()=>location.origin==='http://127.0.0.1:5178';
 export async function original(x,file){
  const kind=await identify(file);
- const xml=kind==='musicxml';
+ const xml=isMusic(kind);
  const hash=await digest(file);
  if(!xml&&hash!==x.sourceHash)throw Error('原譜が一致しません');
  return asset({song:x.id,version:xml?uid('xml'):x.sourceId,title:x.title,part:x.part,kind,size:file.size,hash});
@@ -19,7 +19,7 @@ export function label(m){
  const local=pc?'原本 PC 保存済み':desktop()?'PC 保存待ち':'端末に保存';
  return local+(m.allowed?'・送信待ち':'・限定');
 }
-async function post(path,body,headers={}){
+export async function post(path,body,headers={}){
  const res=await fetch(path,{method:'POST',body,headers:{'X-Kanade':'1',...headers},redirect:'error',credentials:'omit',cache:'no-store'});
  if(!res.ok)throw Error(res.status===403?'本人確認・端末の許可を確認してください。':res.status===409?'版または転送内容が一致しません。':'接続先・容量を確認し、再試行してください。');
  return res;
@@ -53,7 +53,7 @@ export async function login(email,password){
  if(!res.ok)throw Error('ログインできませんでした');
  token=(await res.json()).idToken;
 }
-async function cloud(path,body){
+export async function cloud(path,body){
  if(!token)throw Error('ログインして再試行してください。');
  return post('/api/'+path,body,{Authorization:'Bearer '+token,'X-Device':device()});
 }

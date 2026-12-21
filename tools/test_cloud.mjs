@@ -5,9 +5,14 @@ import {readFileSync,realpathSync} from 'node:fs';
 import {createHash,generateKeyPairSync,sign,randomBytes} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
+import {createScore} from '../app/document.mjs';
+import {study} from '../app/score.mjs';
+import {edition} from '../app/edition.mjs';
 import {chunkSize} from '../app/asset.mjs';
 import {upload,retrieve} from '../app/sync.mjs';
 
+// No browser test should ever inherit a real backup location.
+delete process.env.KANADE_BACKUP;
 const {Miniflare,convertV4MiniflareOptions=options=>options}=createRequire(realpathSync(resolve(process.env.WRANGLER_DIR||'node_modules/wrangler','package.json')))('miniflare');
 const {privateKey,publicKey}=generateKeyPairSync('rsa',{modulusLength:2048});
 const jwk={...publicKey.export({format:'jwk'}),kid:'synthetic'};
@@ -20,9 +25,9 @@ function issue(extra={}){
 }
 const token=issue(),hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const [a,b,pc,other]=Array.from({length:4},()=>randomBytes(32).toString('hex'));
-const mf=new Miniflare(convertV4MiniflareOptions({cf:false,
+const fixture=()=>new Miniflare(convertV4MiniflareOptions({cf:false,
  host:'127.0.0.1',workers:[{name:'kanade',compatibilityDate:'2026-05-01',
- modules:['cloud/worker.mjs','cloud/auth.mjs','app/asset.mjs'].map(path=>({path,type:'ESModule',contents:readFileSync(path,'utf8')})),
+ modules:['cloud/worker.mjs','cloud/auth.mjs','app/mxl.mjs','cloud/editions.mjs','app/asset.mjs','cloud/jobs.mjs','app/jobs.mjs','app/edition.mjs','app/document.mjs','app/score.mjs','app/model.mjs','app/alignment.mjs'].map(path=>({path,type:'ESModule',contents:readFileSync(path,'utf8')})),
  bindings:{FIREBASE_PROJECT_ID:'fixture',FIREBASE_WEB_API_KEY:'fixture',OWNER_UID:'fixture',
    DEVICES:JSON.stringify({[hash(a)]:'mobile',[hash(b)]:'mobile',[hash(pc)]:'pc'})},
  durableObjects:{LIBRARY:{className:'Library',useSQLite:true}},r2Buckets:['ORIGINALS'],
@@ -31,6 +36,7 @@ const mf=new Miniflare(convertV4MiniflareOptions({cf:false,
    return Response.json({keys:[jwk]},{headers:{'cache-control':'max-age=600'}});
  }
 }]}));
+const mf=fixture();
 try{
  const url=(await mf.ready).origin;
  const api=(device=a,jwt=token)=>async(path,body)=>fetch(url+'/api/'+path,{method:'POST',body,headers:{'x-device':device,authorization:'Bearer '+jwt}});
@@ -81,7 +87,42 @@ try{
  for(let i=0;i<2;i++)assert.equal((await send('part/bad/'+i,data.subarray(i*chunkSize,(i+1)*chunkSize))).status,200);
  assert.equal((await send('finish/bad')).status,422);
  assert.equal((await list()).length,1);
+ const x=createScore({id:meta.song,bars:study(),title:'Test',part:'vn',genre:'test',concert:'test',bass:false});
+ Object.assign(x,{sourceId:meta.version,sourceHash:meta.hash,file:{name:'example.pdf',size:meta.size}});
+ const e=edition(meta,x);
+ const publish=v=>send('publish/v1',JSON.stringify(v));
+ const first=await (await publish(e)).json();
+ assert.equal(first.id,e.id);
+ assert.equal((await publish({...e,score:{...e.score,concert:'other'}})).status,409);
+ assert.equal((await publish({...e,version:'other'})).status,422);
+ assert.equal((await publish({...e,parents:['e-'+crypto.randomUUID()]})).status,409);
+ assert.equal((await api(b)('edition/'+e.id)).status,403);
+ assert.equal((await send('confirm/'+e.id,first.checksum)).status,403);
+ assert.equal((await api(pc)('confirm/'+e.id,'f'.repeat(64))).status,409);
+ const newer=edition(meta,x,[e.id]);
+ await publish(newer);
+ await publish(e);
+ assert.equal((await api(pc)('confirm/'+e.id,first.checksum)).status,200);
+ const changes=await (await send('editions/v1')).json();
+ assert.deepEqual(changes.map(r=>[r.id,r.head,r.saved]),[[e.id,false,true],[newer.id,true,false]]);
+ console.log('Immutable edits, replay, late confirmation and revoked device OK');
  console.log('Worker, SQLite DO, R2: auth, resume, lost response, integrity, PC ack, revocation OK');
+ if(process.argv.includes('--edits')){
+   const replacement=fixture();
+   try{
+   const spare=(await replacement.ready).origin;
+   const child=spawn('python',['tools/test_k03.py'],{stdio:'inherit',env:{...process.env,TEST_REBUILD:spare,PYTHONUTF8:'1',KANADE_CLOUD:url,TEST_MOBILE:a,TEST_PC:pc,TEST_JWT:token}});
+   assert.equal(await new Promise((ok,fail)=>{child.on('exit',ok);child.on('error',fail)}),0);
+   }finally{await replacement.dispose()}
+ }
+ if(process.argv.includes('--reader')){
+   const child=spawn('python',['tools/test_k04_sync.py'],{stdio:'inherit',env:{...process.env,PYTHONUTF8:'1',KANADE_CLOUD:url,TEST_MOBILE:a,TEST_PC:pc,TEST_JWT:token}});
+   assert.equal(await new Promise((ok,fail)=>{child.on('exit',ok);child.on('error',fail)}),0);
+ }
+ if(process.argv.includes('--jobs')){
+   const child=spawn('python',['tools/test_k06.py'],{stdio:'inherit',env:{...process.env,PYTHONUTF8:'1',KANADE_CLOUD:url,TEST_MOBILE:a,TEST_PC:pc,TEST_JWT:token}});
+   assert.equal(await new Promise((ok,fail)=>{child.on('exit',ok);child.on('error',fail)}),0);
+ }
  if(process.argv.includes('--browser')){
    const child=spawn('python',['tools/test_k02.py'],{stdio:'inherit',env:{...process.env,PYTHONUTF8:'1',KANADE_CLOUD:url,TEST_MOBILE:a,TEST_PC:pc,TEST_JWT:token}});
    assert.equal(await new Promise((ok,fail)=>{child.on('exit',ok);child.on('error',fail)}),0);

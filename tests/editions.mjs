@@ -1,0 +1,79 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm,readFile,writeFile,mkdir,readdir} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {vault} from '../tools/vault.mjs';
+import {history} from '../tools/history.mjs';
+import {createScore,digest,readRecord,annotation} from '../app/document.mjs';
+import {study} from '../app/score.mjs';
+import {edition,verifyEdition,combineInk} from '../app/edition.mjs';
+import {changed,delivered} from '../app/editions.mjs';
+
+async function fixture(){
+ const bytes=Buffer.from('%PDF-1.4\n% synthetic\n%%EOF');
+ const m={song:'piece',version:'v1',title:'木漏れ日',part:'Violin',kind:'pdf',size:bytes.length,hash:await digest(new Blob([bytes]))};
+ const x=createScore({id:m.song,bars:study(),bass:false,title:m.title,part:m.part,genre:'Study',concert:'冬の演奏会'});
+ Object.assign(x,{sourceId:m.version,sourceHash:m.hash,file:{name:'private.pdf',size:m.size}});
+ return {x,m,bytes};
+}
+
+test('S04: version binding and merge only independent ink additions',async()=>{
+ const {m,x}=await fixture();
+ const base=edition(m,x);
+ assert.ok(!JSON.stringify(base).includes('private.pdf'));
+ const child=(text)=>{
+   const y=readRecord(structuredClone(base.score));
+   y.notes.push(...annotation(y,{at:0,j:0,bpm:80,text}));
+   return edition(m,y,[base.id]);
+ };
+ const a=child('up'),b=child('down');
+ assert.deepEqual(combineInk(base,a,b).notes.map(n=>n.text),['up','down']);
+ const c=readRecord(structuredClone(b.score));
+ c.measures[1].events[0].a=1;
+ assert.equal(combineInk(base,a,edition(m,c,[base.id])),undefined);
+ assert.throws(()=>verifyEdition(m,{...a,score:{...a.score,sourceId:'wrong'}}));
+ assert.throws(()=>verifyEdition(m,{...a,parents:[a.id]}));
+ assert.throws(()=>verifyEdition(m,{...a,score:{...a.score,musicxml:'wrong'}}));
+ assert.equal(combineInk(base,a,edition(m,null,[base.id],true)),undefined);
+});
+test('S05: out-of-order acknowledgement cannot clear a later edit',()=>{
+ const d={serial:7,pending:{serial:7,revision:{id:'first'}}};
+ assert.equal(delivered(d,{id:'late'}),d);
+ assert.ok(delivered(changed(d),{id:'first',saved:true}).dirty);
+ assert.equal(delivered(d,{id:'first'}).dirty,false);
+ const resolving={...d,base:'before',pending:{...d.pending,replacing:true}};
+ const late=delivered(changed(resolving),{id:'first',saved:true});
+ assert.equal(late.base,'before');
+ assert.equal(late.dirty,true);
+});
+test('S05/S08: failed backup, interrupted staging, replay, standard files and independent restore',async t=>{
+ const {m,x,bytes}=await fixture();
+ const root=await mkdtemp(join(tmpdir(),'kanade-editions-'));
+ const v=vault(root),backup=join(root,'separate'),h=history(root,v,backup);
+ t.after(async()=>{h.close();await rm(root,{recursive:true,force:true})});
+ const a=edition(m,x);
+ await assert.rejects(h.save(a));
+ await v.save(m,bytes);
+ await writeFile(backup,'simulate unwritable volume');
+ await assert.rejects(h.save(a));
+ assert.deepEqual(await h.list(m.version),[]);
+ await rm(backup);
+ await mkdir(join(root,'Editions','.incoming-stopped'));
+ const receipt=await h.save(a);
+ assert.deepEqual(await h.save(a),receipt);
+ assert.equal((await h.list(m.version)).length,1);
+ assert.deepEqual(await h.get(a.id),a);
+ const b=edition(m,x,[a.id]);
+ await h.save(b);
+ assert.deepEqual((await h.list(m.version)).map(r=>r.head),[false,true]);
+ await assert.rejects(h.save({...b,parents:[]}));
+ const dir=join(root,'Editions',a.id);
+ assert.match(await readFile(join(dir,'edited.musicxml'),'utf8'),/<score-partwise/);
+ assert.match(await readFile(join(dir,'annotated.svg'),'utf8'),/^<svg/);
+ await writeFile(join(dir,'edited.musicxml'),'corrupt');
+ await assert.rejects(h.get(a.id));
+ assert.deepEqual(await h.get(a.id,true),a);
+ const source=(await readdir(backup)).find(n=>n.startsWith('source-'));
+ assert.deepEqual(await readFile(join(backup,source,'original.pdf')),bytes);
+});

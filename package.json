@@ -10,6 +10,7 @@
     "build": "node tools/build.mjs",
     "test": "node --test tests/*.mjs",
     "start": "node tools/serve.mjs",
+    "desktop": "node tools/desktop.mjs",
     "build:mobile": "node tools/mobile.mjs",
     "build:cloud": "npm test && npm run build:mobile",
     "start:yui": "python tools/yui.py"

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>奏　MusicXML と MuseScore の操作見本</title>
+<style>
+:root{font:15px/1.65 system-ui;color:#292624;background:#f3f1ec}
+main{max-width:740px;margin:5vh auto;padding:24px;border-radius:20px;background:white}
+button,select{font:inherit;padding:8px 14px;border-radius:11px;background:white;border:1px solid #ddd5cb;margin:3px;cursor:pointer}
+.active,button:hover{background:#5141bf;color:white}small{color:#756a63}
+section{background:#faf8f4;padding:14px;margin:14px 0;border-radius:12px}
+h1{font-size:21px}h2{font-size:17px}button[disabled]{opacity:.55;pointer-events:none}
+</style>
+<main>
+<small>奏　/　K05・K08　合成譜による操作見本</small>
+<h1>春のデュオ　·　MuseScore と往復</h1>
+<label>編集する声部 <select id="lane"><option>パート 1 ・ 五線 1 ・ 声部 1</option><option>パート 2 ・ 五線 1 ・ 声部 1</option></select></label>
+<p>選んだ声部で校訂します。音高だけを直すと、ほかの声部や未対応の記号を原文に残して書き出せます。</p>
+<details><summary>小節の編集・記号を見る</summary>
+<p>小節の前に挿入　／　選択音で分割　／　次と結合　／　範囲コピー　／　貼り付け</p>
+<p>校訂欄の「和音」「小節と記号」「調号」から追加音、練習番号、反復、臨時記号を選びます。</p></details>
+<section><button id="build" class="active">.mscz を生成・再生成</button><button id="open" disabled>MuseScore で開く</button>
+<p id="file">生成した版はありません。</p></section>
+<h2>戻りの差分を確認</h2>
+<button id="one">1 音変わった場合</button><button id="stop">手修正と重なる場合</button>
+<p role="status" id="report">戻りの MusicXML を選ぶと差分が出ます。</p>
+<button id="yes" class="active" disabled>差分を採用して戻る</button><button id="undo" disabled>取り消す</button>
+<p><small>見本はファイルを開いたり保存したりしません。<a href="../K08.md">実際の操作と検証結果</a></small></p>
+</main>
+<script>
+const el=id=>document.getElementById(id);
+const show=(s,allow=false)=>{el('report').textContent=s;el('yes').disabled=!allow};
+el('build').onclick=()=>{el('file').textContent='生成元が一致　·　春のデュオ';el('open').disabled=false};
+el('open').onclick=()=>show('MuseScore で保存後、取り込む声部の差分を確認します。');
+el('one').onclick=()=>show('第 1 小節 2 音目　ソ4 → レ4　·　小節と音の対応を維持できます。',true);
+el('stop').onclick=()=>show('第 1 小節 2 音目は手修正済みです。戻り原文を別に残します。');
+el('yes').onclick=()=>{show('採用しました。弓のメモを残しています。');el('undo').disabled=false;el('file').textContent='古い版　·　再生成してください'};
+el('undo').onclick=()=>{show('ソ4 に戻しました。');el('undo').disabled=true;el('file').textContent='元の版に戻りました。'};
+el('lane').onchange=()=>show('選択した声部で再確認します。');
+</script></html>

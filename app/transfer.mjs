@@ -84,7 +84,7 @@ export function annotatedSvg(c) {
   for (const a of c.notes) {
     if (a.text==null) continue;
     const {at}=resolveMark(c,a);
-    const label='第 '+(at+1)+' 小節　'+a.text;
+    const label=(a.page?a.page+' ページ':'第 '+(at+1)+' 小節')+'　'+a.text;
     for (const line of label.split(/\r?\n/)) {
       const chars=Array.from(line),limit=Math.floor((width-20)/16);
       do {

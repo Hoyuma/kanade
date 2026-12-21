@@ -33,7 +33,7 @@ def regions(folder):
             out[str(i)] = dict(page=page["page"],x=x,y=y,w=width,h=height)
     return out
 
-def transcribe(service, work, raw, pages):
+def transcribe(service, work, raw, pages, progress=None, cancelled=None):
     from qwen_local_harness.scores import upload, signature, pipeline, music
     data = {"pages": pages}
     if raw.startswith(b"%PDF-"):
@@ -49,18 +49,45 @@ def transcribe(service, work, raw, pages):
                  attempt=1,history=[],holds=[],rejected=[],pending=[],tried=0,metadata={},
                  header_done=False,survey_rev=None,completed_pages=0,span=[],page=[],measures=0,
                  target=[],calls=0,checked=[],unchecked=0,vision="",mapped=False,reason="",
-                 best=None,initial=None,opened=None,elapsed=0)
+                 best=None,initial=None,opened=None,elapsed=0,notes_audited=False)
     folder = work / "1"
     folder.mkdir()
     (folder / "input").write_bytes(original)
-    pipe = pipeline.Pipeline(service, folder, state, state.update, threading.Event(), threading.RLock())
+    def update(**patch):
+        state.update(patch)
+        if progress:
+            progress(stage=state.get("stage", ""), count=state["completed_pages"],
+                     total=len(state["page"]), span="–".join(map(str, state["span"])))
+
+    pipe = pipeline.Pipeline(service, folder, state, update, cancelled or threading.Event(), threading.RLock())
     # prepare includes OMR, rendering, structural checks and the vision audit.
     # work("start") additionally launches a desktop editor, which Kanade doesn't need.
     pipe.prepare()
     pipe.check()
     xml = (folder / state["best"] / "score.musicxml").read_text(encoding="utf-8-sig")
-    notes = [f"第{item['index']+1}小節　{item['reason']}" for item in state["holds"][:40]]
-    return dict(xml=xml, boxes=regions(folder) if state["mapped"] else {},
+    boxes, starts = {}, {}
+    if state["mapped"]:
+        try:
+            from qwen_local_harness.scores import alignment
+            for entry in alignment.build(folder, state)["intervals"]:
+                starts[entry["index"]] = entry["xmlStart"]
+                r = entry["region"]
+                y = max(0, r["staffTop"] - 5*r["staffSpace"])
+                h = min(1, r["staffTop"] + 9*r["staffSpace"]) - y
+                if min(r["w"], h) < .01:
+                    continue
+                points = [p["u"] for p in entry["points"] if p["kind"] in ("note", "rest")]
+                if points != sorted(set(points)) or entry["xmlCount"] > 1:
+                    points = []
+                for i in range(entry["xmlStart"], entry["xmlStart"]+entry["xmlCount"]):
+                    boxes[str(i)] = dict(**r, y=y, h=h, anchors=points)
+        except (ValueError, KeyError, OSError, ImportError, IndexError):
+            # Preserve the XML. Do not attach interval numbers to expanded rests by index.
+            boxes = {} if (state.get("layout") or {}).get("rests") else regions(folder)
+    index = lambda item: starts.get(item["index"], item["index"])
+    notes = [f"第{index(item)+1}小節　{item['reason']}" for item in state["holds"][:40]]
+    return dict(xml=xml, boxes=boxes, skipped=state.get("skipped", []),
+                holds=sorted({index(h) for h in state["holds"]}),
                 report=[state["vision"],state["reason"],*notes])
 
 def picture(text):

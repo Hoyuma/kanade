@@ -1,3 +1,5 @@
+import {setup,editions} from './editions.mjs';
+import {jobs} from './jobs.mjs';
 import {identity} from './auth.mjs';
 import {asset,chunkSize,hex,manifest} from '../app/asset.mjs';
 
@@ -22,7 +24,9 @@ export class Library {
  constructor(ctx,env){
    this.bucket=env.ORIGINALS;
    this.prefix=ctx.id.toString()+'/';
+   this.storage=ctx.storage;
    this.sql=ctx.storage.sql;
+   setup(this.sql);
    this.sql.exec('CREATE TABLE IF NOT EXISTS revoked (device TEXT PRIMARY KEY)');
    this.sql.exec(`CREATE TABLE IF NOT EXISTS uploads (
      version TEXT PRIMARY KEY, song TEXT NOT NULL, metadata TEXT NOT NULL,
@@ -37,6 +41,8 @@ export class Library {
    const path=/^\/api\/([a-z]+)(?:\/([\w-]{1,128})(?:\/(\d{1,2}))?)?$/.exec(new URL(req.url).pathname);
    if(!path)return fail(404);
    const [,op,version,num]=path;
+   if(['shelf','editions','publish','edition','confirm'].includes(op))return editions(this,req,pc,denied,op,version);
+   if(op.startsWith('job'))return jobs({req,pc,device,denied,op,version,sql:this.sql,bucket:this.bucket,prefix:this.prefix});
    if(op==='revoke'&&pc&&/^[a-f0-9]{64}$/.test(version)){
      this.sql.exec('INSERT OR IGNORE INTO revoked VALUES (?)',version);
      return json({revoked:version});

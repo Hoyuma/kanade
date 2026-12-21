@@ -1,3 +1,6 @@
+import {history as generations} from './history.mjs';
+import {muse} from './muse.mjs';
+import {localJobs} from './jobs.mjs';
 import {createHash} from 'node:crypto';
 import {open,readFile,mkdir,mkdtemp,rename,readdir} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -62,7 +65,7 @@ export function vault(root=home){
  return {save,read,list};
 }
 
-const store=vault();
+const store=vault(),history=generations(home,store);
 export async function body(req,max){
  const length=Number(req.headers['content-length']||0);
  if(!Number.isSafeInteger(length)||length<0||length>max)throw Error();
@@ -81,8 +84,18 @@ export async function localApi(req,res,origin){
      if(target.protocol!=='https:'&&!(target.protocol==='http:'&&target.hostname==='127.0.0.1'))throw Error();
      if(!/^\/api\/[a-z0-9_-]+(?:\/[a-zA-Z0-9_-]+){0,2}$/.test(req.url))throw Error();
      const headers={authorization:req.headers.authorization||'','x-device':req.headers['x-device']||''};
-     const reply=await fetch(target.origin+req.url,{method:'POST',body:await body(req,chunkSize),headers,redirect:'error'});
+     const reply=await fetch(target.origin+req.url,{method:'POST',body:await body(req,req.url.startsWith('/api/publish/')?4*chunkSize:chunkSize),headers,redirect:'error'});
      return res.writeHead(reply.status,{'content-type':'application/octet-stream'}).end(Buffer.from(await reply.arrayBuffer()));
+   }
+   if(req.url.startsWith('/vault/job'))return res.end(JSON.stringify(await localJobs(req.url,JSON.parse((await body(req,65536)).toString()),store,home,history)));
+   if(req.url==='/vault/muse')return res.end(JSON.stringify(await muse(home,JSON.parse((await body(req,24*1024*1024)).toString()))));
+   if(req.url==='/vault/edition'){
+     const {revision,local}=JSON.parse((await body(req,4*chunkSize+256)).toString());
+     return res.end(JSON.stringify(await history.save(revision,local===true)));
+   }
+   if(req.url==='/vault/history'){
+     const {id,version,backup}=JSON.parse((await body(req,2048)).toString());
+     return res.end(JSON.stringify(id?await history.get(id,backup===true):await history.list(version)));
    }
    if(req.url==='/vault/list')return res.end(JSON.stringify(await store.list()));
    if(req.url==='/vault/save'){
@@ -90,7 +103,9 @@ export async function localApi(req,res,origin){
      const length=data.readUInt32BE();
      if(length>32764)throw Error();
      const meta=JSON.parse(data.subarray(4,4+length).toString());
-     return res.end(JSON.stringify(await store.save(meta,data.subarray(4+length))));
+     const saved=await store.save(meta,data.subarray(4+length));
+     await history.backupOriginal(saved);
+     return res.end(JSON.stringify(saved));
    }
    const data=JSON.parse((await body(req,32768)).toString());
    if(req.url==='/vault/read')return res.end(await store.read(data));

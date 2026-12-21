@@ -1,0 +1,134 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {access,mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {vault} from '../tools/vault.mjs';
+import {history,sourceId} from '../tools/history.mjs';
+import {restore} from '../tools/restore.mjs';
+import {createScore,digest} from '../app/document.mjs';
+import {edition} from '../app/edition.mjs';
+import {study} from '../app/score.mjs';
+
+async function fixture(t,originalOnly=false){
+ const root=await mkdtemp(join(tmpdir(),'kanade-restore-'));
+ const backup=join(root,'Backup'),target=join(root,'Recovered'),old=join(root,'Lost');
+ const store=vault(old),h=history(old,store,backup);
+ t.after(async()=>{h.close();await rm(root,{recursive:true,force:true})});
+ const bytes=Buffer.from('%PDF-1.4\n% synthetic\n%%EOF');
+ const m={song:'new',version:'v1',title:'練習曲',part:'Violin',kind:'pdf',size:bytes.length,hash:await digest(new Blob([bytes]))};
+ await store.save(m,bytes);
+ await h.backupOriginal(m);
+ const all=[];
+ if(!originalOnly){
+   const x=createScore({id:m.song,bars:study(),bass:false,title:m.title,part:m.part,genre:'Study',concert:'冬の演奏会'});
+   Object.assign(x,{sourceId:m.version,sourceHash:m.hash,file:{name:'private.pdf',size:m.size}});
+   const id=n=>'e-00000000-0000-0000-0000-'+String(n).padStart(12,'0');
+   const base=edition(m,x,[],false,id(8));
+   const a=edition(m,x,[base.id],false,id(7)),b=edition(m,null,[base.id],true,id(6));
+   const merged=edition(m,x,[a.id,b.id],false,id(5));
+   const limited=edition(m,x,[],false,id(4));
+   x.title='新しい版';
+   const last=edition(m,x,[],false,id(3));
+   all.push(base,a,b,merged,limited,last);
+   for(const e of all)await h.save(e,e===limited||e===last);
+ }
+ h.close();
+ await rm(old,{recursive:true});
+ await mkdir(join(backup,'.incoming-unfinished'));
+ return {root,backup,target,m,bytes,all};
+}
+
+test('S08: recover from Backup alone including deleted, merged and PC-only editions',async t=>{
+ const {root,backup,target,m,bytes,all}=await fixture(t);
+ const original=await readFile(join(backup,all[0].id,'generation.json'));
+ const env={...process.env,KANADE_BACKUP:join(root,'unused-backup'),KANADE_VAULT:join(root,'unused-vault')};
+ const cli=spawnSync(process.execPath,['tools/restore.mjs',backup,target],{env,encoding:'utf8',windowsHide:true});
+ assert.equal(cli.status,0,cli.stderr);
+ assert.match(cli.stdout,/原本 1 件、編集 6 世代（うち PC 限定 2 世代）/);
+ assert.deepEqual(await readFile(join(backup,all[0].id,'generation.json')),original);
+ await assert.rejects(access(env.KANADE_BACKUP));
+ await assert.rejects(access(env.KANADE_VAULT));
+ const store=vault(target),h=history(target,store,join(target,'Backup'));
+ try{
+   assert.deepEqual(await store.read(m),bytes);
+   const rows=await h.list(m.version);
+   assert.deepEqual(rows.map(r=>r.id),all.map(e=>e.id));
+   assert.deepEqual(rows.map(r=>r.local),[false,false,false,false,true,true]);
+   assert.deepEqual(rows.map(r=>r.head),[false,false,false,true,false,false]);
+   assert.ok(rows[2].deleted);
+   for(const e of all){
+     assert.deepEqual(await h.get(e.id),e);
+     assert.deepEqual(await h.get(e.id,true),e);
+   }
+ }finally{h.close()}
+ assert.deepEqual(await restore(join(target,'Backup'),join(root,'Again')),{originals:1,editions:6,local:2});
+});
+
+test('S08: original-only backup, existing and nested targets',async t=>{
+ const {backup,target,m,bytes}=await fixture(t,true);
+ await assert.rejects(restore(backup,join(backup,'inside')),/外/);
+ assert.deepEqual(await restore(backup,target),{originals:1,editions:0,local:0});
+ await assert.rejects(restore(backup,target),/新しい/);
+ await access(join(target,'Editions','index.sqlite'));
+ assert.deepEqual(await vault(target).read(m),bytes);
+});
+
+test('S08: interrupted backup on direct PC import only succeeds after replay',async t=>{
+ const {root,m,bytes}=await fixture(t,true);
+ const env={...process.env,KANADE_BACKUP:join(root,'separate'),KANADE_VAULT:join(root,'pc')};
+ const child=`
+   import {localApi} from './tools/vault.mjs';
+   import {Readable} from 'node:stream';
+   const meta=Buffer.from(JSON.stringify(${JSON.stringify(m)})),n=Buffer.alloc(4);
+   n.writeUInt32BE(meta.length);
+   const req=Readable.from([Buffer.concat([n,meta,Buffer.from(${JSON.stringify(Array.from(bytes))})])]);
+   const origin='http://127.0.0.1';
+   Object.assign(req,{url:'/vault/save',method:'POST',headers:{origin,'x-kanade':'1'}});
+   await localApi(req,{setHeader(){},writeHead(n){this.code=n;return this},end(){console.log(this.code||200)}},origin);
+ `;
+ const save=()=>spawnSync(process.execPath,['--input-type=module','-e',child],{env,encoding:'utf8',windowsHide:true});
+ await writeFile(env.KANADE_BACKUP,'unavailable');
+ assert.equal(save().stdout.trim(),'503');
+ await rm(env.KANADE_BACKUP);
+ assert.equal(save().stdout.trim(),'200');
+ assert.deepEqual(await restore(env.KANADE_BACKUP,join(root,'saved')),{originals:1,editions:0,local:0});
+});
+
+test('S08: replay parents before children even after clock reset',async t=>{
+ const {backup,target,m,all}=await fixture(t);
+ const file=join(backup,all[0].id,'generation.json');
+ const data=JSON.parse(await readFile(file));
+ delete data.checksum;
+ data.order=Number.MAX_SAFE_INTEGER;
+ data.checksum=createHash('sha256').update(JSON.stringify(data)).digest('hex');
+ await writeFile(file,JSON.stringify(data));
+ await restore(backup,target);
+ const h=history(target,vault(target),join(target,'Backup'));
+ try{
+   const rows=await h.list(m.version);
+   assert.equal(rows[0].id,all[0].id);
+   assert.deepEqual(rows.filter(r=>r.head).map(r=>r.id),[all[3].id]);
+ }finally{h.close()}
+});
+
+test('S08: damaged sources, generation data, side files or missing parents never publish a new vault',async t=>{
+ const {root,backup,target,m,all}=await fixture(t);
+ const dir=join(backup,all[0].id),source=join(backup,sourceId(m));
+ const meta=join(dir,'generation.json');
+ for(const file of [join(source,'original.pdf'),join(source,'version.json'),join(dir,'edition.json'),
+                   join(dir,'edited.musicxml'),join(dir,'annotated.svg'),join(dir,'title.txt'),meta]){
+   const bytes=await readFile(file);
+   const damage=file===meta?JSON.stringify({...JSON.parse(bytes),local:true}):'corrupt';
+   await writeFile(file,damage);
+   await assert.rejects(restore(backup,target));
+   await assert.rejects(access(target));
+   assert.equal(await readFile(file,'utf8'),damage);
+   await writeFile(file,bytes);
+ }
+ await rm(dir,{recursive:true});
+ await assert.rejects(restore(backup,target),/親世代/);
+ assert.deepEqual(await readdir(root),['Backup']);
+});

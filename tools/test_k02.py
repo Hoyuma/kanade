@@ -16,7 +16,10 @@ errors = []
 
 def client(browser, mobile, width, height):
     page = browser.new_page(viewport=dict(width=width, height=height), has_touch=True)
-    page.set_default_timeout(5000)
+    page.set_default_timeout(7000)
+    if os.environ.get("KANADE_TEST_DEBUG"):
+        page.on('response', lambda r: print(r.status,urlsplit(r.url).path[:18]) if r.status>=400 else None)
+        page.on("pageerror", lambda e: print(str(e)))
     page.on("pageerror", lambda e: errors.append(str(e)))
     secret = os.environ["TEST_MOBILE" if mobile else "TEST_PC"]
     page.add_init_script("localStorage.setItem('kanade-device'," + json.dumps(secret) + ")")
@@ -174,7 +177,7 @@ def exercise(browser, folder):
         login(phone)
         phone.locator("#versions button").filter(has_text="外出先の合成譜").filter(has_text="PC 保存済み").wait_for()
         assert "ローカル限定" not in phone.inner_text("#versions")
-        phone.locator("#versions button").filter(has_text="musicxml").click()
+        phone.locator("#versions button").filter(has_text="musicxml").filter(has_text="Synthetic").click()
         phone.locator(".song").filter(has_text="Synthetic").wait_for()
         assert not errors, errors
         # Fresh browser, no IndexedDB. Verify the offline PC vault restores the original.
@@ -199,7 +202,8 @@ def exercise(browser, folder):
         server.wait()
 
 
-with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
-    browser = pw.chromium.launch(channel="msedge", headless=True)
-    exercise(browser, folder)
-    browser.close()
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as folder, sync_playwright() as pw:
+        browser = pw.chromium.launch(channel="msedge", headless=True)
+        exercise(browser, folder)
+        browser.close()

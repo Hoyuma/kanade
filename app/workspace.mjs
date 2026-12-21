@@ -1,7 +1,9 @@
 import catalog from './catalog.mjs';
+import {jobLabel} from './job-ui.mjs';
+import {openReview,summary} from './rehearsal.mjs';
 import {esc,midi} from './score.mjs';
 import {button as b,inkTools,steppers} from './ui.mjs';
-import {dynamics} from './model.mjs';
+import {dynamics,meters} from './model.mjs';
 import {staff} from './staff.mjs';
 
 const modes=[['practice','練習'],['correct','校訂'],['ink','書き込み']];
@@ -17,38 +19,50 @@ export function top(c,u,at,tab,status){
    b('sync',esc(status),false,'保存と同期','state')+b('commands','⌕ <span>コマンド</span>',false,'コマンド Ctrl+Shift+K')+b('more','•••',false,'曲の操作')+'</div>';
 }
 export function workspace(c,u,at,view,ready,pages,body,tools,transport){
+ if(u.stand){
+   const marker=u.layout==='page'?u.page+' / '+pages+' ページ':'第 '+(at+1)+' 小節';
+   return '<div class="studio stand '+view+'-view '+(u.visible?'':'hide-ink')+'">'+
+     '<div class="folio"><div class="sheet" inert>'+body+'</div></div>'+
+     '<div class="standbar">'+b('prev','‹ 前へ')+'<small>'+marker+'</small>'+b('unlock','編集ロックを解除')+b('next','次へ ›')+'</div></div>';
+ }
  const page=u.layout==='page', layer=(key,t)=>b('view:'+key,t,key===view);
  const bar='<div class="command viewbar"><small>配置</small><div class="segment">'+b('layout:page','原譜どおり',page)+b('layout:reflow','小節で組む',!page)+'</div>'+
  (page?b('turn:-1','‹',false,'前の原譜ページ')+u.page+' / '+pages+b('turn:1','›',false,'次の原譜ページ'):
- '<div class="segment">'+[1,2,3,4,6].map(n=>b('cols:'+n,n,n===u.cols)).join('')+'</div><small>小節/行</small>')+
+ '<div class="segment">'+[1,2,3,4,6].map(n=>b('cols:'+n,n,!u.auto&&n===u.cols)).join('')+b('cols:auto','自動',u.auto)+'</div><small>小節/行</small>')+
+ (!page&&ready?b('margin','余白＋',!!u.margin,'上下の余白を広げる・戻す'):'')+
  '<i></i><small>層</small><div class="segment">'+layer('source','原譜')+layer('overlay','重ねる')+layer('edit','編集譜')+layer('both','上下')+'</div>'+
  (view==='overlay'?'<input id="opacity" aria-label="編集譜の濃さ" type="range" min="20" max="100" value="'+u.opacity+'">':'')+
  b('visible','書き込み',u.visible)+(!page?b('prefix','行頭を補う',u.prefix)+(u.prefix?b('prefixTime','拍子も',u.prefixTime):''):'')+
- '<span class="push"></span>'+b('map:'+at,ready?'枠を調整':'原譜を追加')+b('palette','校訂欄',u.workspace==='correct'&&u.palette)+'</div>';
+ b('zoom:-1','−',false,'縮小')+b('zoom:0',Math.round(u.zoom*100)+'%',false,'等倍')+b('zoom:1','＋',false,'拡大')+
+ b('navigator','ナビゲーター')+(page&&c.notes.some(a=>a.page===u.page)?b('bindInk','ページのメモを小節へ'):'')+
+ '<span class="push"></span>'+b('map:'+at,ready?'枠を調整':'原譜を追加')+(ready&&c.file?b('scan','枠を検出'):'')+b('palette','校訂欄',u.workspace==='correct'&&u.palette)+b('stand','譜面台')+'</div>';
  const left=u.workspace==='correct'?'<aside class="inspector">'+checkList(c,at)+b('yui','結に依頼')+'</aside>':'';
- return '<div class="studio '+view+'-view '+(u.visible?'':'hide-ink')+'" data-mode="'+u.mode+'" style="--opacity:'+u.opacity/100+'">'+bar+
+ return '<div class="studio '+view+'-view '+(u.visible?'':'hide-ink')+'" data-workspace="'+u.workspace+'" data-mode="'+u.mode+'" style="--opacity:'+u.opacity/100+'">'+bar+
  (u.workspace==='ink'?inkTools(u):'')+'<div class="stage">'+left+
- '<section class="scorepane"><div class="folio"><div class="sheet">'+
+ '<section class="scorepane"><div class="folio"><div class="sheet" style="width:'+u.zoom*100+'%">'+
  (page?'':'<div class="parthead"><span>'+esc(c.part)+'</span><strong>'+esc(c.title)+'</strong><span>'+esc(c.concert)+'</span></div>')+body+
  '</div></div></section>'+tools+'</div><div class="playerbar">'+transport+
  '<div class="history">'+b('undo','↶',false,'元に戻す')+b('redo','↷',false,'やり直す')+'</div></div>'+nav(u.workspace,true)+'</div>';
 }
 export function more(u){
- return '<div class="row">'+b('meta','曲の情報')+b('file','PDF・画像')+b('append','小節追加')+b('yui','結に依頼')+b('travel','持ち出し')+b('export','MusicXML')+b('sync','保存と同期')+b('marks','書き込み一覧')+b('checks','確認リスト')+'</div><h3>編集譜の表示</h3>'+steppers(u);
+ return '<div class="row">'+b('meta','曲の情報')+b('file','PDF・画像')+b('append','小節追加')+b('bars','小節を編集')+b('yui','結に依頼')+b('travel','持ち出し')+b('export','MusicXML')+b('muse','MuseScore と往復')+b('sync','保存と同期')+b('marks','書き込み一覧')+b('checks','確認リスト')+'</div><h3>編集譜の表示</h3>'+steppers(u)+'<h3>譜読み</h3><div class="row">'+b('stand','譜面台')+b('practicePlan','反復範囲とテンポ段階')+b('tablet',u.tablet?'表示を自動に戻す':'タブレット表示に固定',u.tablet)+b('scan','枠を検出')+b('replaceSource','別版の原譜を追加')+b('inkGroup','書き込みの組')+'</div>';
 }
 export function recent(items,status){
  return '<div class="row">'+b('library','棚をすべて見る　'+items.length+' 件')+b('import','＋ 取り込む',false,'','prime')+'</div>'+
- items.slice(0,4).map(x=>'<div class="mini">'+b('open:'+x.id,staff(x.bars[0],x.bass,0,-1,true)+'<span>'+esc(x.title)+'<small>'+esc(x.part)+' · '+esc(status(x))+'</small></span>')+b('request:'+x.id,'結へ')+'</div>').join('');
+ items.slice(0,4).map(x=>'<div class="mini">'+b('open:'+x.id,staff(x.bars[0],x.bass,0,-1,true)+'<span>'+esc(x.title)+'<small>'+esc(x.part)+' · '+esc(status(x))+'</small></span>')+b('request:'+x.id,esc(jobLabel(x)))+'</div>').join('');
 }
 export function reviews(c){
  return c.measures.flatMap((m,i)=>{
    const labels=[];
    if(m.candidates.length)labels.push('候補枠');
+   if(openReview(m))labels.push(esc(summary(m)));
    if(c.notes.some(a=>a.needsTarget&&a.measureId===m.id))labels.push('音の再指定');
    const ref=c.ref?.[m.sampleIndex];
    const j=ref?m.events.findIndex((n,k)=>!ref[k]||['a','p','d','r'].some(key=>n[key]!==ref[k][key])):-1;
    if(j!==-1||ref&&ref.length!==m.events.length)labels.push('見本との差');
-   return labels.length?[{i,j:Math.max(0,j),label:labels.join('・')}]:[];
+   const change=openReview(m)&&m.review.changes[0];
+   const focus=change?m.events.findIndex(n=>n.id===change.id):j;
+   return labels.length?[{i,j:Math.max(0,focus),label:labels.join('・')}]:[];
  });
 }
 export function checkList(c,at){
@@ -68,30 +82,38 @@ export function transpose(n,delta){
  Object.assign(n,next);
 }
 const shortcuts={
+ Insert:'insert',Ins:'insert','Ctrl+C':'copy','Ctrl+V':'paste',
  'Alt+Shift+1':'workspace:practice','Alt+Shift+2':'workspace:correct','Alt+Shift+3':'workspace:ink',
  '[':'check:-1',']':'check:1','↑':'semi:1','↓':'semi:-1','Alt+Shift+↑':'pitch:1','Alt+Shift+↓':'pitch:-1',
  'Ctrl+↑':'pitch:7','Ctrl+↓':'pitch:-7',J:'respell','-':'alt:-1','=':'alt:0','+':'alt:1',
- 3:'dur:0.5',4:'dur:1',5:'dur:2',6:'dur:4',7:'dur:8',0:'rest','.':'dot',N:'mode:input',
+ 1:'dur:0.125',2:'dur:0.25',3:'dur:0.5',4:'dur:1',5:'dur:2',6:'dur:4',7:'dur:8',0:'rest','.':'dot',N:'mode:input',
  'Ctrl+3':'triplet',T:'tie',S:'slur','Shift+V':'art:accent','Shift+S':'art:staccato','Shift+N':'art:tenuto',
  'Ctrl+B':'append','Ctrl+Z':'undo','Ctrl+Shift+Z':'redo','Ctrl+Y':'redo','Ctrl+F9':'commands','Ctrl+Shift+K':'commands',
  Space:'play',ArrowLeft:'step:-1',ArrowRight:'step:1',PageUp:'prev',PageDown:'next','<':'wedge:crescendo','>':'wedge:diminuendo'
 };
 export function shortcut(e){
+ if(e.altKey&&!e.shiftKey&&!e.ctrlKey&&!e.metaKey&&/^[2-8]$/.test(e.key))return 'chord:'+e.key;
+ if(e.shiftKey&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&/^[a-g]$/i.test(e.key))return 'chord:'+e.key.toLowerCase();
  if(e.altKey&&e.shiftKey&&!e.ctrlKey&&!e.metaKey&&/^Digit[123]$/.test(e.code))return shortcuts['Alt+Shift+'+e.code.at(-1)];
  const k=({ArrowUp:'↑',ArrowDown:'↓',' ':'Space'})[e.key]??(e.key.length===1?e.key.toUpperCase():e.key);
  return shortcuts[(e.metaKey||e.ctrlKey?'Ctrl+':'')+(e.altKey?'Alt+':'')+(e.shiftKey&&!['+','<','>'].includes(k)?'Shift+':'')+k];
 }
-const actions={'棚を開く':'recent','原譜どおりに配置':'layout:page','小節で組む':'layout:reflow',
+const actions={'小節を分割 / 結合':'bars','コピー / 貼り付け':'bars','ダブルシャープ':'alt:2','ダブルフラット':'alt:-2','括弧付き臨時記号（注意喚起）':'courtesy',
+ '反復の始まり':'repeat:start','反復の終わり':'repeat:end','反復を展開して再生':'expand',
+ 'トレモロ 8 分（単音）':'tremolo:1','トレモロ 16 分（単音）':'tremolo:2','トレモロ 32 分（単音）':'tremolo:3',
+ 'MuseScore で開く（浄書・パート譜・印刷）':'muse','棚を開く':'recent','原譜どおりに配置':'layout:page','小節で組む':'layout:reflow',
  '行頭に音部記号と調号を補う':'prefix','行頭に拍子記号も補う':'prefixTime',
  '原譜だけ表示':'view:source','原譜と編集譜を重ねる':'view:overlay','編集譜だけ表示':'view:edit',
- '原譜と編集譜を上下に並べる':'view:both','書き込みの表示':'visible','メトロノーム':'tick',
+ '原譜と編集譜を上下に並べる':'view:both','書き込みの表示':'visible','メトロノーム':'tick','反復範囲を選ぶ':'practicePlan',
  'MusicXML を書き出す':'export','ト音記号':'clef:0','ヘ音記号':'clef:1','アップボウ':'bow:up-bow','ダウンボウ':'bow:down-bow',
  'フェルマータ':'art:fermata','マルカート':'art:strong-accent','トリル':'art:trill','ターン':'art:turn','モルデント':'art:mordent'};
 export function commands(q,cat){
  const match=catalog.filter(x=>(!cat||cat===x.cat)&&[x.name,x.key,x.en,x.glyph].some(s=>s.toLowerCase().includes(q.toLowerCase())));
  return match.map(x=>{
    const op=shortcuts[x.key]||actions[x.name]||(x.cat==='強弱記号'&&dynamics.includes(x.name)?'dyn:'+x.name:
-     x.cat==='拍子記号'&&['2/4','3/4','4/4','6/8'].includes(x.glyph)?'meter:'+x.glyph:null);
+     x.cat==='調号'&&/^[♯♭][1-7]$/.test(x.glyph)?'key:'+Number(x.glyph[1])*(x.glyph[0]==='♯'?1:-1):
+     x.cat==='調号'&&x.glyph==='♮'?'key:0':
+     x.cat==='拍子記号'&&Object.hasOwn(meters,x.glyph)?'meter:'+x.glyph:null);
    return '<button '+(op?'data-do="'+op+'"':'disabled')+'><span>'+esc(x.name)+'</span> <small>'+esc(x.key)+'　'+(op?'奏':x.stage==='MS'?'MuseScore':x.stage||'後の段階')+'</small></button>';
  }).join('')||'該当なし';
 }
