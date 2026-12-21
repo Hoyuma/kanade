@@ -5,6 +5,7 @@ import {jobDialog,jobLabel} from './job-ui.mjs';
 import {tabs as draftTabs,bindDrafts} from './job-drafts.mjs';
 import {decide} from './rehearsal.mjs';
 import {plans,position,practiceDialog,practicePanel,selectPlan} from './practice.mjs';
+import {pcPanel} from './pc.mjs';
 import {desktop} from './sync.mjs';
 import {annotation,createScore,finishEdit,insertMeasure,playOrder,record,resolveMark,digest,hydrate} from './document.mjs';
 import {io as transact,openLibrary,loadLibrary} from './storage.mjs';
@@ -331,7 +332,7 @@ function slur(){
 }
 function shelf(){
  const rows=items.filter(x=>filters.every((f,i)=>!f||x[keys[i]]===f));
- page.innerHTML=head('音楽棚',rows.length+' 件の楽譜',btn('receive','持ち出しを読込')+btn('import','＋ 取り込む')+btn('cloud','クラウドから取得')+(desktop()?btn('vault','PC 保管庫'):'')+btn('new','＋ 新しい楽譜',false,'prime'))+
+ page.innerHTML=head('音楽棚',rows.length+' 件の楽譜',btn('receive','持ち出しを読込')+btn('import','＋ 取り込む')+btn('cloud','クラウドから取得')+(desktop()?btn('vault','PC 保管庫')+btn('pcSettings','この PC の設定'):'')+btn('new','＋ 新しい楽譜',false,'prime'))+
  '<div class="row"><input type="search" placeholder="曲名・パート・演奏会で探す" id="filterText" aria-label="棚を探す" value="'+esc(filterText)+'">'+keys.map((k,i)=>choose('filter'+i,[['',labels[i]+' すべて'],...[...new Set(items.map(x=>x[k]))].map(x=>[x,x])],filters[i],labels[i])).join('')+btn('clear','解除',false,'quiet')+'</div><div class="collection">'+
  rows.map(x=>'<div class="album panel"><div class="cover"><span>'+esc(x.concert)+'</span><b>'+esc(x.title)+'</b></div><div class="hint">'+esc(x.part)+'　·　'+esc(x.genre)+'　·　'+x.bars.length+' 小節</div><div class="row between">'+btn('open:'+x.id,'譜面を開く',false,'prime')+btn('peek:'+x.id,'プレビュー')+btn('request:'+x.id,esc(jobLabel(x)))+btn('sync:'+x.id,esc(status(x)))+'</div></div>').join('')+'</div>'+(!rows.length?'<p>一致する楽譜はありません。</p>':'');
  filterShelf();
@@ -600,11 +601,12 @@ async function act(key){
  case 'replaceSource':
    if(confirm('別の原譜を新しい版として棚に追加します。現在の原譜、校訂、枠、書き込みは元の曲に残ります。'))return attach(0,true,true);
    return;
+ case 'pcSettings':if(desktop())return pcPanel({db,notice,dialog,access:originals.access});return;
  case 'sync':return originals.show(x||c);
  case 'cloud':case 'vault':return originals.browse(op==='vault');
  case 'recent':{
  const ordered=[...items].sort((a,b)=>(lastPosition(b.id)?.time||0)-(lastPosition(a.id)?.time||0));
- dialog('最近開いた楽譜',recent(ordered,status));
+ dialog('最近開いた楽譜',recent(ordered,status)+(desktop()?btn('pcSettings','この PC の設定・接続診断'):''));
  if($('offlineStatus')){const statusText=document.createElement('small');statusText.textContent=$('offlineStatus').textContent;dlg.append(statusText)}dlg.className='drawer';return
  }
  case 'library':tab='shelf';break;

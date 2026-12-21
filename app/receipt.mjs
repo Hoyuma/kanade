@@ -402,7 +402,7 @@ export function receipts({db,items,dialog,render,notice,activate}){
    }).catch(()=>{});
 
  }
- return {store,status,show,browse,list,prepare,removable,remember:edits.remember,
+ return {access,store,status,show,browse,list,prepare,removable,remember:edits.remember,
    async write(x){
      await edits.write(primary(x),x);
      const marker=document.querySelector('#top .state');

@@ -1,3 +1,4 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use std::{
     io::Read,
     process::{Child, Command, Stdio},
@@ -12,13 +13,53 @@ impl Drop for Server {
     }
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() {
+    if let Err(error) = start() {
+        eprintln!("Kanade: {error}");
+        #[cfg(windows)]
+        if std::env::var_os("KANADE_TEST_PORT").is_none() {
+            #[link(name = "user32")]
+            extern "system" {
+                fn MessageBoxW(
+                    hwnd: isize,
+                    text: *const u16,
+                    caption: *const u16,
+                    flags: u32,
+                ) -> i32;
+            }
+            let title: Vec<_> = "奏".encode_utf16().chain([0]).collect();
+            let message: Vec<_> = "奏を起動できません。別の奏が開いていれば終了してください。解消しない場合は、ポート 5179 の使用状況とインストール先を確認してください。".encode_utf16().chain([0]).collect();
+            unsafe {
+                MessageBoxW(0, message.as_ptr(), title.as_ptr(), 16);
+            }
+        }
+        std::process::exit(1);
+    }
+}
+
+fn start() -> Result<(), Box<dyn std::error::Error>> {
     // Only open a server we started. Other processes on the loopback port
     // may have different vaults or be unrelated to Kanade.
+    #[cfg(debug_assertions)]
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
-        .unwrap();
+        .unwrap()
+        .to_owned();
+    #[cfg(not(debug_assertions))]
+    let root = std::env::current_exe()?
+        .parent()
+        .ok_or("missing app folder")?
+        .join("runtime");
+    #[cfg(debug_assertions)]
     let mut command = Command::new("node");
+    #[cfg(not(debug_assertions))]
+    let mut command = Command::new(root.join("node.exe"));
+    #[cfg(not(debug_assertions))]
+    command
+        .env("KANADE_DIST", root.join("app"))
+        .env_remove("NODE_OPTIONS")
+        .env_remove("NODE_PATH")
+        .env("KANADE_PACKAGED", "1");
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

@@ -105,3 +105,9 @@
 !/docs/design/K09-SP-takes.png
 !/docs/design/K09-TAB-V.png
 !/docs/design/K09-TAB-H.png
+
+!/.github/
+!/.github/workflows/
+!/.github/workflows/windows.yml
+!/tools/check-installer.ps1
+!/docs/design/UX01.html

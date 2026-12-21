@@ -1,6 +1,6 @@
 {
   "name": "kanade-studio",
-  "version": "0.2.0",
+  "version": "0.4.0",
   "type": "module",
   "private": true,
   "engines": {
@@ -10,6 +10,7 @@
     "build": "node tools/build.mjs",
     "test": "node --test tests/*.mjs",
     "start": "node tools/serve.mjs",
+    "package:windows": "node tools/package-windows.mjs",
     "desktop": "node tools/desktop.mjs",
     "build:mobile": "node tools/mobile.mjs",
     "build:cloud": "npm test && npm run build:mobile",

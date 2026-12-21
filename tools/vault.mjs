@@ -1,4 +1,5 @@
 import {history as generations} from './history.mjs';
+import {diagnostics} from './desktop-settings.mjs';
 import {muse} from './muse.mjs';
 import {localJobs} from './jobs.mjs';
 import {listPractice,readTake,savePracticeEntry} from './practice.mjs';
@@ -87,7 +88,12 @@ export async function localApi(req,res,origin){
  res.setHeader('x-content-type-options','nosniff');
  if(req.method!=='POST'||req.headers.origin!==origin||req.headers['x-kanade']!=='1')return res.writeHead(403).end();
  try{
+   if(req.url==='/vault/desktop'){
+     res.setHeader('content-type','application/json');
+     return res.end(JSON.stringify(diagnostics()));
+   }
    if(req.url.startsWith('/api/')){
+     if(!process.env.KANADE_CLOUD)return res.writeHead(503).end('NO_CLOUD');
      // Only a fixed administrator-configured destination, with no redirects or cookies.
      const target=new URL(process.env.KANADE_CLOUD);
      if(target.protocol!=='https:'&&!(target.protocol==='http:'&&target.hostname==='127.0.0.1'))throw Error();

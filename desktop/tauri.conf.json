@@ -1,7 +1,18 @@
 {
   "productName": "奏",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "identifier": "app.kanade.desktop",
   "app": { "windows": [] },
-  "bundle": { "active": false, "icon": ["icon.ico", "../app/kanade-32.png"] }
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icon.ico", "../app/kanade-32.png"],
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["Japanese", "English"],
+        "displayLanguageSelector": false
+      }
+    }
+  }
 }

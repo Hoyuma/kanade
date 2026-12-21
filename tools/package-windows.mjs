@@ -1,0 +1,29 @@
+// Build only from tracked sources. Never copy a developer's dist, vault or settings.
+import {execFileSync} from 'node:child_process';
+import {copyFileSync,existsSync,mkdirSync,readFileSync,readdirSync,writeFileSync,rmSync,statSync} from 'node:fs';
+import {join,dirname,resolve} from 'node:path';
+import assert from 'node:assert/strict';
+
+assert(process.platform==='win32'&&process.arch==='x64','Windows x64 Node.js が必要です');
+const config=JSON.parse(readFileSync('desktop/tauri.conf.json'));
+assert.equal(config.version,JSON.parse(readFileSync('package.json')).version);
+const root=resolve('desktop/runtime');
+rmSync(root,{recursive:true,force:true});
+mkdirSync(join(root,'tools'),{recursive:true});
+const tracked=new Set(execFileSync('git',['ls-files','-z'],{encoding:'utf8'}).split('\0'));
+for(const file of readdirSync('app')){
+ assert(tracked.has('app/'+file)&&statSync('app/'+file).isFile(),'未管理の app ファイルを除外してください');
+}
+process.env.KANADE_DIST=join(root,'app');
+await import('./build.mjs');
+for(const file of ['serve.mjs','vault.mjs','jobs.mjs','practice.mjs','history.mjs','muse.mjs',
+  'job_runner.py','yui.py','desktop-settings.mjs']){
+ assert(tracked.has('tools/'+file),file);
+ copyFileSync('tools/'+file,join(root,'tools',file));
+}
+copyFileSync(process.execPath,join(root,'node.exe'));
+const license=process.env.KANADE_NODE_LICENSE||join(dirname(process.execPath),'LICENSE');
+if(!existsSync(license))throw Error('同じ Node.js の配布物の LICENSE を KANADE_NODE_LICENSE に指定してください。');
+copyFileSync(license,join(root,'NODE-LICENSE.txt'));
+writeFileSync('desktop/release.json',JSON.stringify({bundle:{resources:['runtime/']}}));
+console.log('奏 '+config.version+' • Windows x64 • Node.js '+process.version);
