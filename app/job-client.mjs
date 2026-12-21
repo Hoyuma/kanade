@@ -13,9 +13,12 @@ const active=new Map();
 let timer,busy=false,run=0,controller,windows=false;
 export function useWindowsReceiver(){windows=true}
 export let lastPoll=0;
+export const inbox=new Map();
+let wake;
+export function pollNow(){wake?.()}
 export const listening=()=>!!timer;
 export let receivingStatus='';
-onLogout(()=>{listen(false);active.clear()});
+onLogout(()=>{listen(false);active.clear();inbox.clear()});
 
 // A rebooted server may have marked a job interrupted before the PC could
 // report that fact. Keep the cloud attempt counter authoritative.
@@ -35,7 +38,7 @@ export function listen(enabled,notice,db){
  receivingStatus='';
  if(timer!==true)clearInterval(timer);
  timer=null;lastPoll=0;
- controller?.abort();controller=null;
+ controller?.abort();controller=null;wake=null;
  if(!enabled)return;
  ensure(desktop()&&signedIn());
  const tick=async rows=>{
@@ -67,10 +70,13 @@ export function listen(enabled,notice,db){
      while(!signal.aborted&&generation===run&&signedIn()){
        let rows;
        try{
-         rows=await (await cloud('joblisten',first?'now':'wait',signal)).json();
+         const turn=new AbortController();
+         wake=()=>turn.abort();
+         rows=await (await cloud('joblisten',first?'now':'wait',AbortSignal.any([signal,turn.signal]))).json();
          first=false;
        }catch(e){
          if(signal.aborted||generation!==run)return;
+         if(e.name==='AbortError'){first=true;continue}
          if([401,403].includes(e.status)){
            listen(false);
            receivingStatus='受信を停止しました。ログインと PC 権限を確認してください。';
@@ -85,7 +91,7 @@ export function listen(enabled,notice,db){
    })().catch(()=>{if(generation===run){listen(false);notice('遠隔受信が停止しました。再開してください。')}});
    return;
  }
- timer=setInterval(tick,15000);
+ wake=()=>tick();timer=setInterval(tick,10000);
  tick();
 }
 
@@ -94,7 +100,8 @@ export async function receiveJobs(db,generation=run,rows){
  const jobs=rows??await jobApi(true,'list');
  if(generation!==run||!signedIn())return '';
  ensure(Array.isArray(jobs));
- lastPoll=Date.now();
+ lastPoll=Date.now();inbox.clear();
+ for(const row of jobs)inbox.set(row.spec.id,{song:row.spec.song,stage:row.stage||'PC 保存を確認中'});
  for(const [id,body] of active){
    if(!jobs.some(row=>row.spec.id===id&&row.attempt===body.attempt)){
      try{await jobApi(false,'cancel',body)}catch(error){if(error.status!==409)throw error}
@@ -114,7 +121,7 @@ export async function receiveJobs(db,generation=run,rows){
      const permit=async()=>{
        const known=await io(db,(s,f,t)=>t.get(transferKey(m)));
        if(generation!==run||!listening()||!signedIn())throw Error('受信を停止しました。');
-       if(known&&!known.allowed)throw Object.assign(Error('受信の許可を確認してください。'),{blocked:true});
+       if(await io(db,(s,f,t)=>t.get(['trash',m.song]))||known&&!known.allowed)throw Object.assign(Error('受信の許可を確認してください。'),{blocked:true});
      };
      await permit();
      const head=await checkHead(spec,await index(m),r=>fetchEdition(m,r));
@@ -132,6 +139,7 @@ export async function receiveJobs(db,generation=run,rows){
      await permit();
      const task=await jobApi(false,'submit',{...body,spec});
      active.set(id,{...body,head:head.id});
+     inbox.set(id,{song:m.song,stage:task.stage||'結で処理中'});
      const report={attempt,...progress(task)};
      if(task.state==='done'){
        const result=await jobApi(false,'result',body);
@@ -150,7 +158,10 @@ export async function receiveJobs(db,generation=run,rows){
      }else await jobApi(true,'progress',report,id);
    }catch(error){
      if(!signedIn()||run!==generation)break;
-     if(error.blocked||error.status===403){blocked++;continue}
+     if(error.blocked||error.status===403){
+       inbox.set(id,{song:spec.song,stage:'原本の同期許可待ち'});blocked++;continue
+     }
+     inbox.set(id,{song:spec.song,stage:error.message||'再試行待ち'});
      if(error.jobStatus===409||[400,409,413,422].includes(error.status)){
        try{
          if(active.has(id))await jobApi(false,'cancel',body);

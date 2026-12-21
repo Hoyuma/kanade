@@ -24,6 +24,10 @@ export async function jobs({req,pc,device,denied,op,version,sql,bucket,prefix}){
    if(op==='jobhealth')return json({last:one('SELECT seen FROM receiver WHERE slot=1')?.seen??null,now:Date.now()});
    args('INSERT OR REPLACE INTO receiver VALUES (1,?)',Date.now());
  }
+ if(op==='jobsummary'){
+   const rows=args('SELECT j.version,j.state FROM jobs j JOIN (SELECT version,max(rowid) AS last FROM jobs GROUP BY version) recent ON j.rowid=recent.last');
+   return json(Array.from(rows));
+ }
  if(op==='joblist'){
    if(!version&&!pc)return fail(403);
    for(const {object} of args('SELECT object FROM job_cleanup WHERE after_ms<? LIMIT 4',Date.now()).toArray())await discard(object);
@@ -52,7 +56,7 @@ export async function jobs({req,pc,device,denied,op,version,sql,bucket,prefix}){
    if(denied())return fail(403);
    if(!stored)return fail(503);
    const bytes=await stored.arrayBuffer();
-   if(await sha(bytes)!==row.digest.split('/').at(-1)||denied()||load().digest!==row.digest)return fail(503);
+   if(await sha(bytes)!==row.digest.split('/').at(-1)||denied()||load()?.digest!==row.digest)return fail(503);
    try{return json(resultData(JSON.parse(new TextDecoder().decode(bytes))))}catch{return fail(409)}
  }
  const limit=op==='jobdone'?maxResult:65536;

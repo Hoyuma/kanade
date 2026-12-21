@@ -9,6 +9,15 @@ for(const f of ['pdf.min.mjs','pdf.worker.min.mjs'])cpSync(path+'/legacy/build/'
 cpSync(path+'/LICENSE',output+'/PDFJS-LICENSE.txt');
 for(const dir of ['cmaps','standard_fonts'])cpSync(path+'/'+dir,output+'/'+dir,{recursive:true});
 
+// PDF.js uses these local JS decoders even with WebAssembly disabled.
+for(const codec of ['jbig2','openjpeg']){
+ const name=codec+'_nowasm_fallback.js';
+ cpSync(path+'/wasm/'+name,output+'/'+name);
+ for(const prefix of ['LICENSE_','LICENSE_PDFJS_']){
+   const license=prefix+codec.toUpperCase();
+   cpSync(path+'/wasm/'+license,output+'/'+license+'.txt');
+ }
+}
 import {readFileSync,writeFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 // Keep the loopback servers' static-file allowlists unchanged.

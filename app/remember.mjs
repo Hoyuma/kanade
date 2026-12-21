@@ -1,6 +1,6 @@
 import {io} from './storage.mjs';
 
-// Kept in the Windows WebView profile only. This does not defend against code
+// Kept in the local Windows WebView or HTTPS browser profile only. This does not defend against code
 // already running in that profile. Never export through score, vault or backup.
 const key=['windows-session'];
 const context=(origin,id)=>new TextEncoder().encode(JSON.stringify([origin,id]));

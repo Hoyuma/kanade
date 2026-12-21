@@ -94,6 +94,7 @@ cmdGroup('音符入力', [
   ['小節を挿入', '', 'Ins', 'insert measure'],
   ['小節を末尾に追加', '', 'Ctrl+B', 'append measure'],
   ['小節を分割 / 結合', '', '', 'split join measure'],
+  ['長休符（指定小節休み）', '', '', 'multi measure rest 長休符 2小節休み 小節休み'],
   ['全休符を入れる', '', 'Ctrl+Shift+Del', 'full measure rest'],
   ['コピー / 貼り付け', '', 'Ctrl+C / V', 'copy paste']
 ]);

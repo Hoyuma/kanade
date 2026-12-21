@@ -29,13 +29,13 @@ export function workspace(c,u,at,view,ready,pages,body,tools,transport,practiceP
      '<div class="standbar">'+b('prev','‹ 前へ')+'<small>'+marker+'</small>'+b('unlock','編集ロックを解除')+b('next','次へ ›')+'</div></div>';
  }
  const page=u.layout==='page', layer=(key,t)=>b('view:'+key,t,key===view);
- const bar='<div class="command viewbar">'+(u.workspace==='correct'&&u.palette?'':b('more','この楽譜'))+'<small>配置</small><div class="segment">'+b('layout:page','原譜どおり',page)+b('layout:reflow','小節で組む',!page)+'</div>'+
+ const bar='<div class="command viewbar">'+(u.workspace==='correct'&&u.palette?'':b('more','この楽譜'))+'<small>配置</small><div class="segment">'+b('layout:page','原譜どおり',page)+b('layout:reflow','小節で組む',!page)+'</div>'+b('fit','全体表示',u.fit)+b('pagination','行・小節数')+
  (page?b('turn:-1','‹',false,'前の原譜ページ')+u.page+' / '+pages+b('turn:1','›',false,'次の原譜ページ'):
  '<div class="segment">'+[1,2,3,4,6].map(n=>b('cols:'+n,n,!u.auto&&n===u.cols)).join('')+b('cols:auto','自動',u.auto)+'</div><small>小節/行</small>')+
  (!page&&ready?b('margin','余白＋',!!u.margin,'上下の余白を広げる・戻す'):'')+
  '<i></i><small>層</small><div class="segment">'+layer('source','原譜')+layer('overlay','重ねる')+layer('edit','編集譜')+layer('both','上下')+'</div>'+
  (view==='overlay'?'<input id="opacity" aria-label="編集譜の濃さ" type="range" min="20" max="100" value="'+u.opacity+'">':'')+
- b('visible','書き込み',u.visible)+(!page?b('prefix','行頭を補う',u.prefix)+(u.prefix?b('prefixTime','拍子も',u.prefixTime):''):'')+
+ b('visible','書き込み',u.visible)+(!page&&c.measures?.some(m=>m.restSpan)?b('fold',u.openRests?'長休符をまとめる':'長休符を展開',u.openRests):'')+(!page?b('prefix','行頭を補う',u.prefix)+(u.prefix?b('prefixTime','拍子も',u.prefixTime):''):'')+
  b('zoom:-1','−',false,'縮小')+b('zoom:0',Math.round(u.zoom*100)+'%',false,'等倍')+b('zoom:1','＋',false,'拡大')+
  b('navigator','ナビゲーター')+(page&&c.notes.some(a=>a.page===u.page)?b('bindInk','ページのメモを小節へ'):'')+
  '<span class="push"></span>'+b('map:'+at,ready?'枠を調整':'原譜を追加')+(ready&&c.file?b('scan','枠を検出'):'')+b('palette','校訂欄',u.workspace==='correct'&&u.palette)+b('stand','譜面台')+'</div>';
@@ -98,7 +98,7 @@ export function shortcut(e){
  const k=({ArrowUp:'↑',ArrowDown:'↓',' ':'Space'})[e.key]??(e.key.length===1?e.key.toUpperCase():e.key);
  return shortcuts[(e.metaKey||e.ctrlKey?'Ctrl+':'')+(e.altKey?'Alt+':'')+(e.shiftKey&&!['+','<','>'].includes(k)?'Shift+':'')+k];
 }
-const actions={'録音':'study:2','小節を分割 / 結合':'bars','コピー / 貼り付け':'bars','ダブルシャープ':'alt:2','ダブルフラット':'alt:-2','括弧付き臨時記号（注意喚起）':'courtesy',
+const actions={'長休符（指定小節休み）':'restGroup','録音':'study:2','小節を分割 / 結合':'bars','コピー / 貼り付け':'bars','ダブルシャープ':'alt:2','ダブルフラット':'alt:-2','括弧付き臨時記号（注意喚起）':'courtesy',
  '反復の始まり':'repeat:start','反復の終わり':'repeat:end','反復を展開して再生':'expand',
  'トレモロ 8 分（単音）':'tremolo:1','トレモロ 16 分（単音）':'tremolo:2','トレモロ 32 分（単音）':'tremolo:3',
  'MuseScore で開く（浄書・パート譜・印刷）':'muse','棚を開く':'recent','原譜どおりに配置':'layout:page','小節で組む':'layout:reflow',

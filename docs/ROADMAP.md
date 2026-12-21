@@ -4,6 +4,12 @@
 
 ## 現在地と次のセッションへの引き継ぎ
 
+### 2026-12-22　UX07　0.4.4
+
+- [見本](design/UX07.html) と [仕様](SPEC.md)。MusicXML への原譜の後付け、段と長休符での対応、長休符コマンド、合成音源とページをまたぐ再生、全体表示、設定の固定、端末保持、結の受信と棚の削除・復元、PDF 画像復号を実装。Windows 版は 0.4.4。
+- npm test、build、build:mobile と tools/test_scoreflow.py、test_k04.py、test_k07.py、test_preferences.py を使う。隔離した Edge の PC・タブレット縦横・スマホ幅で枠検出、書き込み、再読込、再生、長休符の挿入と取消、設定の寸法、ごみ箱と復元を確認。クラウド削除は SQLite と模擬ストレージで検査した。
+- 実機 iPhone と自宅 PC 間での長時間受信、複数実機の削除確認、実アカウントの保持は未検証。合成 PDF の自動打ち込みは制限環境で Audiveris の一時書庫が読み取り専用となり完走せず。次は通常の Windows 環境で結を更新し、テスト用の曲で受信、変換、復元を通して確認する。
+
 ### 2026-12-22　Windows 版の自動公開
 
 - [実行 #5](https://github.com/Hoyuma/kanade/actions/runs/50852191297) でインストール、同じ版の上書き、起動、削除、保管庫保持を確認。[v0.4.3](https://github.com/Hoyuma/kanade/releases/tag/v0.4.3) を手動で公開し、タグ、セットアップと SHA256 を確認した。

@@ -1,3 +1,4 @@
+import {setupRemoval,inventory,erase,drain} from './removal.mjs';
 import {setup,editions} from './editions.mjs';
 import {jobs} from './jobs.mjs';
 import {registry} from './registry.mjs';
@@ -45,7 +46,7 @@ export class Library {
    this.prefix=ctx.id.toString()+'/';
    this.storage=ctx.storage;
    this.sql=ctx.storage.sql;
-   setup(this.sql);
+   setup(this.sql);setupRemoval(this.sql);this.writers=0;
    this.sql.exec('CREATE TABLE IF NOT EXISTS revoked (device TEXT PRIMARY KEY)');
    this.sql.exec(`CREATE TABLE IF NOT EXISTS uploads (
      version TEXT PRIMARY KEY, song TEXT NOT NULL, metadata TEXT NOT NULL,
@@ -54,6 +55,13 @@ export class Library {
  }
  one(query,...args){return this.sql.exec(query,...args).toArray()[0]}
  async fetch(req){
+   const op=new URL(req.url).pathname.split('/')[2];
+   // Writes may yield to R2. Never erase while a writer still owns an object.
+   const write=['begin','part','finish','ack','publish','confirm'].includes(op)||op?.startsWith('job')&&!['jobhealth','joblist','jobresult','jobsummary'].includes(op);
+   if(write)this.writers++;
+   try{return await this.route(req)}finally{if(write)this.writers--}
+ }
+ async route(req){
    if(new URL(req.url).pathname==='/internal'){
      try{return registry(this.sql,this.env,await req.json())}catch{return fail(503)}
    }
@@ -64,6 +72,23 @@ export class Library {
    const path=/^\/api\/([a-z]+)(?:\/([\w-]{1,128})(?:\/(\d{1,2}))?)?$/.exec(new URL(req.url).pathname);
    if(!path)return fail(404);
    const [,op,version,num]=path;
+   if(op==='erased'){
+     // Retry incomplete R2 cleanup after an interrupted response.
+     for(const {song} of this.sql.exec('SELECT DISTINCT song FROM purge LIMIT 3').toArray())
+       await drain(this,song).catch(()=>{});
+     return json([...this.sql.exec('SELECT song,stamp,EXISTS(SELECT 1 FROM purge p WHERE p.song=erased.song) AS pending FROM erased')]);
+   }
+   if(op==='inventory'&&version)return json(inventory(this,version));
+   if(op==='erase'&&version){
+     if(Number(req.headers.get('content-length')||0)>65536)return fail(413);
+     const expected=await req.json().catch(()=>null);
+     if(denied())return revoked();
+     if(this.writers)return fail(409);
+     try{
+       const result=await erase(this,version,expected);
+       return result?json(result):fail(409);
+     }catch{return fail(503)}
+   }
    if(['shelf','editions','publish','edition','confirm'].includes(op)||op.startsWith('job')){
      const reply=op.startsWith('job')?await jobs({req,pc,device,denied,op,version,sql:this.sql,bucket:this.bucket,prefix:this.prefix}):
        await editions(this,req,pc,denied,op,version);
@@ -84,6 +109,8 @@ export class Library {
      try{m=manifest(await req.json())}catch{return fail(400)}
      if(denied())return revoked();
      if(m.version!==version)return fail(409);
+     if(this.one('SELECT 1 FROM erased WHERE song=?',m.song))return fail(410);
+     if(this.one('SELECT 1 FROM purge WHERE instr(object,?)=1 LIMIT 1',this.prefix+version+'/'))return fail(503);
      const value=JSON.stringify(m);
      this.sql.exec('INSERT OR IGNORE INTO uploads(version,song,metadata) VALUES (?,?,?)',version,m.song,value);
      const row=this.one('SELECT * FROM uploads WHERE version=?',version);

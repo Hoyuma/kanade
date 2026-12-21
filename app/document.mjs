@@ -1,5 +1,5 @@
 import {check, valid, xml} from './score.mjs';
-import {meters} from './model.mjs';
+import {meters,ticks} from './model.mjs';
 import {region, rowPoint, splitStroke} from './alignment.mjs';
 
 export const schemaVersion=2;
@@ -44,6 +44,16 @@ export function validate(c) {
   requireValid(c.sourceHash===null || (c.sourceId && typeof c.sourceHash==='string' && /^[a-f0-9]{64}$/.test(c.sourceHash)));
   requireValid(!c.file || (c.sourceHash && short(c.file.name) && Number.isSafeInteger(c.file.size) &&
     c.file.size>0 && c.file.size<=96*1024*1024 && !c.ref));
+  let until=0;
+  for(const [i,m] of c.measures.entries()){
+    if(m.breakBefore!=null)requireValid(['page','system'].includes(m.breakBefore));
+    if(m.restSpan!=null){
+      requireValid(i>=until&&Number.isInteger(m.restSpan)&&m.restSpan>=2&&i+m.restSpan<=c.measures.length);
+      until=i+m.restSpan;
+    }
+    if(i<until&&(!m.events.every(n=>n.r&&!n.grace)||m.events.reduce((s,n)=>s+ticks(n),0)!==meters[m.meter]*6))
+      throw Error('長休符は休みの小節だけをまとめられます。先に「長休符」でまとめを解除してください。');
+  }
   const used=new Set(), targets=new Map();
   function unique(id) {
     requireValid(xmlId(id) && !used.has(id));

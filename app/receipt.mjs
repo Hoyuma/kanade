@@ -5,7 +5,7 @@ import {controls,historyView} from './history-view.mjs';
 import {isMusic,asset,same} from './asset.mjs';
 import {io,transfers,transferKey,fileKey} from './storage.mjs';
 import {portable,download} from './transfer.mjs';
-import {record,readRecord,createScore,hydrate,validate} from './document.mjs';
+import {uid,record,readRecord,createScore,hydrate,validate} from './document.mjs';
 import {study,esc} from './score.mjs';
 import {indexMusic,firstReadable,linkSource} from './exchange.mjs';
 import {devices} from './devices.mjs';
@@ -13,7 +13,7 @@ import * as sync from './sync.mjs';
 import {button as b} from './ui.mjs';
 
 import {help,tabs} from './preferences.mjs';
-export function receipts({db,items,dialog,render,notice,activate}){
+export function receipts({db,items,dialog,render,notice,activate,eraseCloud}){
  const data=new Map(),drafts=new Map();
  const edits=journal(db,notice,(m,d)=>{
    drafts.set(m.version,d);
@@ -135,7 +135,7 @@ export function receipts({db,items,dialog,render,notice,activate}){
    if(sync.desktop()){
      try{m=await save(m,file)}catch(e){notice('端末に保存しました。'+e.message)}
      // The chosen staff and voice are local edition data, absent from the immutable original.
-     if(fresh&&!meta&&m.pc&&isMusic(m.kind)&&x.measures[0].xmlLink){
+     if(!meta&&m.pc&&(linking||fresh&&isMusic(m.kind)&&x.measures[0].xmlLink)){
        try{await edits.exclusive(m,()=>edits.checkpoint(m,x))}
        catch{notice('原本は PC 保存済み。選択した声部は「保存と同期」から再保存してください。')}
      }
@@ -156,7 +156,55 @@ export function receipts({db,items,dialog,render,notice,activate}){
      await update(m,{saved:true});
    }
  }
+ async function suspend(x,trash){
+   await edits.current(x);
+   const records=list(x);
+   await io(db(),(s,f,t)=>{
+     edits.guardSong(s,x.id);
+     if(trash)t.put(true,['trash',x.id]);
+     for(const m of records){
+       const original=t.get(transferKey(m)),draft=t.get(draftKey(m));
+       original.onsuccess=()=>{if(original.result)t.put({...original.result,allowed:false,accepted:trash&&original.result.accepted,saved:trash&&original.result.saved},transferKey(m))};
+       draft.onsuccess=()=>{if(draft.result)t.put({...draft.result,grant:false},draftKey(m))};
+     }
+   });
+   for(const m of records){
+     data.set(key(m),await state(m));drafts.set(m.version,await edits.state(m));
+   }
+ }
+ async function republish(x){
+   if(!sync.signedIn())throw Error('ログインしてください。');
+   await edits.current(x);
+   const sources=list(x);
+   if(!sources.length)throw Error('受領原本がありません。');
+   const files=await Promise.all(sources.map(originalFile));
+   const y=hydrate(structuredClone(x));
+   y.id=crypto.randomUUID();
+   if(y.sourceId){
+     y.sourceId=uid('s');
+     for(const a of y.notes)if(a.page)a.sourceId=y.sourceId;
+     const file=files[sources.findIndex(m=>!isMusic(m.kind))];
+     if(!file)throw Error('原譜を同じファイルから戻してください。');
+     y.file={name:file.name,size:file.size};
+   }
+   // Old queue IDs refer to deleted server results. Preserve adopted music.
+   for(const bar of y.measures)delete bar.recognition;
+   const next=await Promise.all(files.map(f=>sync.original(y,f)));
+   const m=next.find(r=>r.version===y.sourceId)||next[0];
+   await io(db(),(s,f,t)=>{
+     s.add(record(y),y.id);
+     next.forEach((v,i)=>{f.add(files[i],fileKey(v));t.add(v,transferKey(v))});
+   });
+   for(const v of next)data.set(key(v),v);
+   items().unshift(y);edits.remember(y);
+   try{
+     for(const v of next)await send(v);
+     await edits.update(m,d=>({...d,grant:true,dirty:true}));
+     await prepare(y,true,{forJob:true});
+   }catch(e){throw Error('棚に追加済みです。新しい曲の「保存と同期」で再試行してください。'+e.message)}
+ }
  async function receive(row,fromPC,open=true){
+   if(await io(db(),(s,f,t)=>t.get(['trash',row.song])))throw Error('この端末のごみ箱から先に曲を戻してください。');
    const m=asset(row),old=items().find(x=>x.id===m.song);
    if(old)await edits.current(old);
    const known=await state(m);
@@ -223,7 +271,7 @@ export function receipts({db,items,dialog,render,notice,activate}){
    $('access').innerHTML='<details><summary>クラウドにログイン・端末登録</summary>'+
      '<p>奏用に許可された Firebase アカウントを使います。ログイン後に「ユーザーと端末」から登録を申請できます。</p>'+
      '<code id="device"></code><label class="field">メール<input id="email" type="email" autocomplete="username"></label>'+
-     '<label class="field">パスワード<input type="password" id="password" autocomplete="current-password"></label>'+(sync.canRemember()?'<label><input type="checkbox" id="rememberPC"> この Windows ユーザーでログインを保持する（共用 PC ではオフ）</label>':'')+'<button id="login">ログイン</button></details>';
+     '<label class="field">パスワード<input type="password" id="password" autocomplete="current-password"></label>'+(sync.canRemember()?'<label><input type="checkbox" id="rememberPC" '+(sync.desktop()?'':'checked')+'> この端末でログインを保持する（共用端末ではオフ）</label>':'')+'<button id="login">ログイン</button></details>';
    const id=$('device');
    sync.fingerprint().then(hash=>id.textContent=hash).catch(()=>id.textContent='端末 ID を保存できません');
    run($('login'),async()=>{
@@ -244,7 +292,7 @@ export function receipts({db,items,dialog,render,notice,activate}){
    }
    const records=x?list(x):[],target=x&&primary(x),draft=target&&await edits.state(target);
    if(fromPicker&&(!fromPicker.isConnected||!$('modal').open))return;
-   dialog('設定',tabs(true)+
+   dialog('設定',tabs(true)+'<div class="sync-scroll">'+
      '<section class="pref-row"><div><h3>アカウントと受け取り</h3><p>この端末の登録や、ほかの端末で保存した曲の取得はこちらです。</p></div>'+
      help('保存先','クラウド受付は自宅 PC への保存待ちです。PC 保存済みになるまで、手元のデータを残してください。')+
      footer+'<div class="row">'+b('cloud','クラウドから取得')+(sync.desktop()?b('vault','PC 保管庫を見る')+b('pcSettings','この PC の設定・接続診断'):'')+'</div></section>'+
@@ -255,7 +303,7 @@ export function receipts({db,items,dialog,render,notice,activate}){
        (sync.desktop()?'<button id="pc'+i+'">PC 保管庫に保存・検証</button>':'')+
        '<button id="send'+i+'">'+(m.allowed?'再送・保存確認':'クラウド同期を許可して送る')+'</button>'+
        (m.allowed?'<button id="cancel'+i+'">同期を解除</button>':'')+'</div></section>').join('')||'<p>同期できる受領原本はありません。</p>')+
-       '</section>'+controls(target,draft)+'<p class="hint">同期を解除すると以後の同期が止まります。受付済みの複製と、取得した端末のデータは残ります。</p>':''));
+       '</section>'+controls(target,draft)+'<p class="hint">同期を解除すると以後の同期が止まります。受付済みの複製と、取得した端末のデータは残ります。</p>':'')+'</div>');
    $('modal').className='preferences';
    const picker=$('syncSong');
    if(picker)picker.onchange=async()=>{
@@ -412,6 +460,11 @@ export function receipts({db,items,dialog,render,notice,activate}){
          button.textContent+='（先に MusicXML を取得）';
        }else run(button,()=>receive(row,fromPC));
        target.append(button);
+       if(!fromPC&&eraseCloud&&rows.find(r=>r.song===m.song)===row){
+         const remove=document.createElement('button');remove.textContent='クラウドから削除';remove.className='danger';
+         run(remove,async()=>{if(await eraseCloud({id:m.song,title:m.title}))browse(false)});
+         target.append(remove);
+       }
      }
    });
    if(fromPC||sync.signedIn())$('refresh').click();
@@ -430,7 +483,13 @@ export function receipts({db,items,dialog,render,notice,activate}){
    if(!db()||document.querySelector('.record-bar'))throw Error('録音を終了し、端末への保存を確認してください。');
    await edits.beforeUpgrade();
  }
- return {beforeUpgrade,access,store,status,show,browse,list,prepare,removable,remember:edits.remember,
+ return {beforeUpgrade,access,suspend,republish,
+   async enableJob(x){
+     const m=primary(x);
+     if(!sync.signedIn()||!m)throw Error('「設定」→「保存と同期」でログインしてください。');
+     if(!m.allowed||!m.accepted)await send(m);
+     await edits.update(m,d=>({...d,grant:true}));
+   },store,status,show,browse,list,prepare,removable,remember:edits.remember,
    async write(x){
      await edits.write(primary(x),x);
      const marker=document.querySelector('#top .state');
@@ -450,7 +509,7 @@ export function receipts({db,items,dialog,render,notice,activate}){
      const all=list(x);
      await io(db(),(s,f,t)=>{
        edits.guardSong(s,x.id);
-       s.delete(x.id);f.delete(x.id);
+       s.delete(x.id);f.delete(x.id);t.delete(['trash',x.id]);
        f.delete(IDBKeyRange.bound(['job-xml',x.id],['job-xml',x.id,[]]));
        t.delete(['practice',x.id]);
        t.delete(IDBKeyRange.bound(['recognition-draft',x.id],['recognition-draft',x.id,[]]));

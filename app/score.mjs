@@ -55,7 +55,8 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering){
  };
  const implicit=oldNumbering?measure?.pickup:implicitBar(measure,i,c.measures?.length);
  s+='<measure number="'+esc(measure?.number??i+1)+'"'+(measure?' id="'+esc(measure.id)+'"':'')+(implicit?' implicit="yes"':'')+'>';
- if(keyChange||transpose||m!==meter||clef!==f){
+ if(measure?.breakBefore)s+='<print '+(measure.breakBefore==='page'?'new-page':'new-system')+'="yes"/>';
+ if(keyChange||transpose||m!==meter||clef!==f||measure?.restSpan){
  s+='<attributes>'+(!i?'<divisions>'+12*factor+'</divisions>':'')+(keyChange?'<key><fifths>'+key+'</fifths></key>':'');
  if(!i||m!==meter){
    const [beats,unit]=m.split('/');
@@ -63,6 +64,7 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering){
  }
  if(!i||clef!==f)s+='<clef><sign>'+(f?'F':'G')+'</sign><line>'+(f?4:2)+'</line></clef>';
  if(transpose)s+='<transpose>'+(legacy?'':'<diatonic>'+steps+'</diatonic>')+'<chromatic>'+trans+'</chromatic></transpose>';
+ if(measure?.restSpan)s+='<measure-style><multiple-rest>'+Number(measure.restSpan)+'</multiple-rest></measure-style>';
  s+='</attributes>';meter=m;clef=f
  }
  if(measure?.repeatStart||measure?.endingStart!=null)s+='<barline location="left">'+(measure.endingStart!=null?'<ending number="'+measure.endingStart+'" type="start"/>':'')+(measure.repeatStart?'<repeat direction="forward"/>':'')+'</barline>';
@@ -194,7 +196,10 @@ export function parse(text){
    endings[key]=(ending.getAttribute('number')||'').replace(/\s/g,'');
    if(key==='endingStop')endings.endingType=ending.getAttribute('type');
  }
- attributes.push({fifths,chromatic,pickup:partial?size:null,rehearsal:v(m,'rehearsal')||'',
+ const br=m.querySelector(':scope > print');
+ attributes.push({...(marks.length&&+marks[0].textContent>1?{restSpan:+marks[0].textContent}:{}),
+   ...(br?.getAttribute('new-page')==='yes'?{breakBefore:'page'}:br?.getAttribute('new-system')==='yes'?{breakBefore:'system'}:{}),
+   fifths,chromatic,pickup:partial?size:null,rehearsal:v(m,'rehearsal')||'',
    ...(partial?{implicit:m.getAttribute('implicit')==='yes'}:{}),
    ...endings,...(diatonic==null?{}:{diatonic}),...(dynamic.length?{endDynamics:dynamic}:{}),
    repeatStart:start,repeatEnd:end?Number(end.getAttribute('times')||2):0});

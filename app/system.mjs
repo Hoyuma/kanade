@@ -22,7 +22,7 @@ export function layout(c,ids,cols,options={}){
  }
  const pad=(options.margin??0)*10;
  const line=99+(max-8)*5+pad,h=line+53-min*5+pad;
- let x=3;
+ let x=3,offset=baseIndex;
  ids.forEach((i,idx)=>{
  const f=c.clefs[i],head=!idx&&options.prefix!==false;
  const clef=head||(!!i&&f!==c.clefs[i-1]);
@@ -39,19 +39,21 @@ export function layout(c,ids,cols,options={}){
  const sourceWidth=options.sourceWidths?.get(i);
  const width=sourceWidth??(measured?Math.max(natural,Math.min(460,measured)):natural);
  const left=x+prefix,step=width/b.length;
- const bar={x,left,i,id:c.measures?.[i].id,w:width+prefix,width,clef,f,meter,step,base,signature,cancel,natural};
+ const bar={restSpan:options.printed?.folds.get(i),x,left,i,id:c.measures?.[i].id,w:width+prefix,width,clef,f,meter,step,base,signature,cancel,natural};
  if(options.sourceParts?.has(i))bar.parts=options.sourceParts.get(i);
  bars.push(bar);
  b.forEach((n,j)=>{
  const point=notePoint(b,j,f),level=8-2*point.v;
  const [nx,ny]=inRow(bar,line,point);
- notes.push({x:nx,y:ny,level,n,i,j,step,k:baseIndex+notes.length,bar,whole:fullRest(n,b,c.meters[i]),estimated:point.estimated});
+ notes.push({x:nx,y:ny,level,n,i,j,step,k:offset+j,bar,whole:fullRest(n,b,c.meters[i]),estimated:point.estimated});
  });
  const row=notes.slice(-b.length);
  row.forEach((p,j)=>{
  p.hitStart=j?(p.x+row[j-1].x)/2:left;
  p.hitEnd=j<row.length-1?(p.x+row[j+1].x)/2:left+width;
  });
+ const next=ids[idx+1]??i+1;
+ for(let m=i;m<next;m++)offset+=c.measures?.[m]?.events?.length??c.bars[m].length;
  x+=bar.w;
  });
  return {w:x+4+(cols-ids.length)*182,h,line,bars,notes,end:x};
@@ -162,6 +164,14 @@ export function system(c,g,at,j,source=false){
    const fifths=c.measures?.[p.i]?.fifths??0;
    prev=new Map();
    if(fifths)for(const n of c.bars[p.i])for(const t of [n,...n.chord??[]])prev.set(t.p,keyAlter(fifths,t.p));
+ }
+ if(p.bar.restSpan){
+   if(!p.j){
+     const {width,left,restSpan}=p.bar,mid=left+width/2,len=width*.68;
+     s+='<g data-rest-count="'+restSpan+'">'+path('M'+(mid-len/2)+' '+(line-20)+'h'+len,6)+
+       path('M'+(mid-len/2)+' '+(line-30)+'v20m'+len+' -20v20',1.8)+text(mid,line-45,19,restSpan,'font-weight="bold"')+'</g>';
+   }
+   continue;
  }
  s+=note(p,line,prev,!source&&at===p.i&&j===p.j,beam.groups.get(p.k));
  if(p.n.tri===1){

@@ -46,13 +46,14 @@ export function palette(c,u,at,j){
  group('弓順・'+(c.bass?'ポジション':'運指'),grid('bow',[['down-bow','Π 下げ弓'],['up-bow','∨ 上げ弓']],n.bow,'wide')+grid('finger',(c.bass?'1234567':'01234').split('').map(s=>[s,s]),n.finger))+
  group('拍子・音部記号',grid('meter',Object.keys(meters).map(t=>[t,t]),c.meters[at])+grid('clef',[[0,'ト音'],[1,'ヘ音']],+c.clefs[at],'wide')+'<small>選択小節のみ変更</small>')+
  group('和音',grid('chord',[2,3,4,5,6,7,8].map(k=>[k,k+'度']))+b('clearChord','追加音を外す')+'<p>'+esc((n.chord??[]).map(name).join('・'))+'</p>',false)+
- group('小節と記号','<div class="cells wide">'+b('rehearsal','練習番号')+b('expand','反復展開',u.expand)+b('repeat:start','反復開始',measure.repeatStart)+b('repeat:end','反復終了',!!measure.repeatEnd)+b('alt:-2','♭♭')+b('alt:2','×',false,'ダブルシャープ')+b('courtesy','括弧付き',n.courtesy)+b('tremolo:'+(((n.tremolo||0)+1)%4),'トレモロ '+(n.tremolo||0))+'</div>',false)+
+ group('小節と記号','<div class="cells wide">'+b('restGroup','長休符')+b('rehearsal','練習番号')+b('expand','反復展開',u.expand)+b('repeat:start','反復開始',measure.repeatStart)+b('repeat:end','反復終了',!!measure.repeatEnd)+b('alt:-2','♭♭')+b('alt:2','×',false,'ダブルシャープ')+b('courtesy','括弧付き',n.courtesy)+b('tremolo:'+(((n.tremolo||0)+1)%4),'トレモロ '+(n.tremolo||0))+'</div>',false)+
  group('調号',grid('key',[0,1,2,3,4,5,6,7,-1,-2,-3,-4,-5,-6,-7].map(k=>[k,k?(k>0?'♯':'♭')+Math.abs(k):'♮']),c.measures?.[at]?.fifths??0)+'<small>選択小節の調号を変更し、音高を維持します。</small>',false)+'</aside>'
 }
 export function board(c,u,at,j,start,view,ready){
- const list=[],cuts=[],staves=groups(start,c.bars.length,u.cols,u.rows);
+ const ids=u.printed?.ids??c.bars.map((_,i)=>i),folds=u.printed?.folds;
+ const list=[],cuts=[],staves=groups(ids.indexOf(start),ids.length,u.cols,u.rows).map(row=>row.map(i=>ids[i]));
  function highlight(i,x,y,w,h){
-   const selected=u.highlight?.has(i),pick=u.workspace==='practice'&&u.pick!=null;
+   const selected=Array.from({length:folds?.get(i)??1},(_,k)=>i+k).some(x=>u.highlight?.has(x)),pick=u.workspace==='practice'&&u.pick!=null;
    if(!selected&&!pick)return '';
    const style='left:'+x*100+'%;top:'+y*100+'%;width:'+w*100+'%;height:'+h*100+'%';
    if(pick)return '<button type="button" data-do="pickBar:'+i+'" class="range-pick'+(selected?' chosen':'')+'" style="'+style+'" aria-label="第 '+(i+1)+' 小節を選ぶ"></button>';
@@ -61,7 +62,7 @@ export function board(c,u,at,j,start,view,ready){
  // Equal scale for every visible system, including a short last row.
  // Do not let an editing minimum or the end of a line stretch an image.
  const rawRows=new Map(),sourceWidths=new Map(),sourceParts=new Map();
- if(ready&&c.file&&view!=='edit'&&u.layout!=='page'){
+ if(ready&&c.file&&u.layout!=='page'){
    for(const i of staves.flat()){
      const m=c.measures[i];
      const boxes=m.regions.length?m.regions:u.workspace==='correct'&&m.candidates[0]?.origin==='yui'?m.candidates:[];
@@ -112,11 +113,12 @@ export function board(c,u,at,j,start,view,ready){
    function pageLayer(layer,page){
      let bars='';
      c.measures.forEach((m,i)=>{
+       if(u.printed&&u.printed.heads[i]!==i)return;
        const regions=m.regions.length?m.regions:m.sampleIndex!=null?[region(sampleBox(m.sampleIndex),'sample')]:[];
        for(const {region:r,start,end} of fragments(regions)){
          if(r.page!==page)continue;
          bars+=highlight(i,r.x,r.y,r.w,r.h);
-         const g=layout(c,[i],1),bar=g.bars[0];
+         const g=layout(c,[i],1,{printed:u.printed}),bar=g.bars[0];
          const box=[bar.left+start*bar.width,g.line-40+(r.y-r.staffTop)*10/r.staffSpace,bar.width*(end-start),r.h*10/r.staffSpace].join(' ');
          const svg=layer==='edit'?system(c,g,at,j):'<svg class="system"><g class="marks"></g></svg>';
          bars+=svg.replace(/<svg /,'<svg preserveAspectRatio="none" style="left:'+r.x*100+'%;top:'+r.y*100+'%;width:'+r.w*100+'%;height:'+r.h*100+'%" ').replace(/ viewBox="[^"]*"/,'').replace('<svg ','<svg viewBox="'+box+'" ');
@@ -143,7 +145,7 @@ export function transport(c,u,start,count,bpm,loop,tick){
  const goal=u.rehearse?.target;
  const tempo='<div class="tempo-buttons">'+b('bpm:-2','−',false,'テンポを下げる')+'<b id="tempo">♩ = '+bpm+'</b>'+
    (goal?'<small>目標 '+goal+' の '+Math.round(100*bpm/goal)+'%</small>':'')+b('bpm:2','＋',false,'テンポを上げる')+'</div>';
- return '<div class="transport row">'+b('play','▶ 再生',false,'再生と停止','play')+range+
+ return '<div class="transport row">'+b('play','▶ 再生',false,'再生と停止','play')+b('playSettings',esc(u.tone?.name||'音源')+' ・ '+(u.rehearse?.label||'曲末まで'),false,'音源と再生範囲')+range+
    (range?b('study:0','研究',false,'音と奏法・苦手マップ・録音比較','study-mobile'):'')+tempo+
    b('loop','反復',loop)+(u.rehearse?b('unpin',range?'固定を解除':u.rehearse.label+' ×',true,'再生範囲の固定を解除'):b('hear','前後を聴く'))+
    b('practicePlan','範囲・テンポ'+(u.rehearse?.id?' '+u.rehearse.completed+' 回':''))+b('tick','拍音',tick)+
