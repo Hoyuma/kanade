@@ -1,7 +1,7 @@
 // Build a separate self-hosted, static client under mobile/. No loopback API.
 import {mkdirSync,cpSync,writeFileSync,readFileSync,readdirSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {output} from './build.mjs';
+import {output,html} from './build.mjs';
 const dir='mobile/';
 mkdirSync(dir,{recursive:true});
 // Opt-in synthetic display study at /p14/. Keep it outside the offline app.
@@ -16,7 +16,7 @@ const assets=[...app,'pdf.min.mjs','pdf.worker.min.mjs','PDFJS-LICENSE.txt','sta
 for(const file of assets)cpSync(output+'/'+file,dir+file,{recursive:true});
 const icons=[192,512].map(size=>({src:icon(size),sizes:`${size}x${size}`,type:'image/png'}));
 writeFileSync(dir+'app.webmanifest',JSON.stringify({name:'奏 - kanade -',short_name:'奏',lang:'ja',display:'standalone',scope:'./',start_url:'./',theme_color:'#fbfaf7',background_color:'#fbfaf7',icons}));
-writeFileSync(dir+'index.html',readFileSync('app/index.html','utf8').replace('</head>',`
+writeFileSync(dir+'index.html',html.replace('</head>',`
 <link rel="icon" type="image/png" sizes="32x32" href="./${icon(32)}">
 <link rel="apple-touch-icon" sizes="180x180" href="./${icon(180)}">
 <link rel="manifest" href="./app.webmanifest"><script type="module" src="./offline.mjs"></script></head>`));
@@ -29,16 +29,8 @@ writeFileSync(dir+'_headers',['/*',
  '  Referrer-Policy: no-referrer',
  '  Cross-Origin-Opener-Policy: same-origin',''].join('\n'));
 writeFileSync(dir+'offline.mjs',`
-const badge=document.createElement('small');
-badge.id='offlineStatus';badge.hidden=true;
-document.body.append(badge);
-badge.textContent='オフライン準備中';
-try {
- if(!isSecureContext)throw Error();
- const reg=await navigator.serviceWorker.register('./sw.js');
- await Promise.race([navigator.serviceWorker.ready,new Promise((_,fail)=>setTimeout(fail,60000))]);
- badge.textContent=reg.waiting?'更新待ち。一度すべての奏を閉じてください':'オフライン用アプリを保存済み';
-}catch{badge.textContent='オフライン未準備。HTTPS 接続と容量を確認してください'}
+import {startOffline} from './updates.mjs';
+await startOffline();
 `);
 const paths=[...app,'offline.mjs','pdf.min.mjs','pdf.worker.min.mjs','app.webmanifest',
  ...['standard_fonts','cmaps'].flatMap(dir=>readdirSync(output+'/'+dir).filter(f=>/\.(bcmap|ttf|pfb)$/.test(f)).map(f=>dir+'/'+f))];
@@ -64,6 +56,16 @@ self.addEventListener('install',e=>e.waitUntil((async()=>{
    }
  }
 })()));
+self.addEventListener('message',e=>{
+ if(e.data?.type!=='apply-update'||!e.ports[0]||!e.source?.id)return;
+ e.waitUntil((async()=>{
+   const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});
+   if(windows.some(w=>w.id!==e.source.id&&w.url.startsWith(self.registration.scope))){
+     e.ports[0].postMessage('other-window');return;
+   }
+   await self.skipWaiting();
+ })());
+});
 self.addEventListener('activate',e=>e.waitUntil((async()=>{
  for(const name of await caches.keys())if(name.startsWith(prefix)&&name!==cacheName)await caches.delete(name);
  await self.clients.claim();

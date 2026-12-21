@@ -1,3 +1,4 @@
+import {showReview} from './result-review.mjs';
 import {isMusic} from './asset.mjs';
 import {desktop,signedIn,onLogout,post} from './sync.mjs';
 import {io,transferKey} from './storage.mjs';
@@ -24,7 +25,7 @@ const description=row=>{
 const range=spec=>spec.op==='transcribe'?'打ち込み ・ '+(spec.pages?spec.pages+' ページ':'全ページ'):
  '校訂 ・ 第 '+spec.targets.map(t=>t.index+1).join('、')+' 小節';
 
-export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt,batch=false,redraw}){
+export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt,source=false,batch=false,redraw}){
  const remote=!desktop();
  const {state,save:saveValue}=await draftsFor(db,x);
  const version=originals.list(x).find(m=>x.sourceId?m.version===x.sourceId:isMusic(m.kind));
@@ -222,47 +223,67 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
      if(row.state==='done')button(section,row.remote?'クラウドの状態と結果を確認':'結果を確認',async()=>{
        await grant();
        const result=resultData(await jobApi(remote,'result',body,spec.id));
-       if(!active())return;
+       if(!active()||!section.isConnected)return;
+       section.querySelector('.job-result')?.remove();
+       const view=document.createElement('div');view.className='job-result';section.append(view);
+       const stateLine=document.createElement('p');stateLine.setAttribute('role','status');view.append(stateLine);
+       const model=result.report.filter(t=>/Qwen|画像校正|起動済みの画像モデル/.test(t)).slice(0,2).join(' ・ ');
+       if(model){const note=document.createElement('small');note.textContent=model;view.append(note)}
+       const details=document.createElement('details'),summary=document.createElement('summary');
+       summary.textContent='結の指摘をすべて見る（'+result.report.length+' 件）';
+       details.append(summary);
        const report=document.createElement('p');report.style.whiteSpace='pre-wrap';
        report.textContent=result.report.join('\n')+(result.skipped.length?'\n除外ページ '+result.skipped.join('、'):'');
-       section.append(report);
-       button(section,'結果の XML を保存',()=>download(new Blob([result.xml]),x.title+'-yui.musicxml'));
-       await current();
-       if(result.xml.length>4194304)throw Error('奏の編集可能サイズを超えています。XML を保存してください。');
-       let parsed;
-       try{parsed=parse(result.xml)}
-       catch(error){
-         if(spec.op!=='transcribe')throw error;
-         const projected=firstReadable(indexMusic(result.xml));
-         ensure(projected.parts.length===1);
-         section.append('最初に読める単旋律を表示します。'+projected.summary+'。他声部と未対応記号は結果の XML を保存して確認してください。');
-         parsed=projected.music;
-       }
-       const next=await prepareReview(x,row,parsed,result);
-       if(!active())return;
-       const i=spec.targets[0]?.index||0;
-       const full=spec.op==='transcribe';
-       const candidate=full?next:parsed;
-       const pane=document.createElement('div');pane.className='compare';
-       pane.innerHTML='<div>現在'+staff(x.bars[i],x.clefs[i],i,-1,true)+'</div><div>候補'+staff(candidate.bars[i],candidate.clefs[i],i,-1,true)+'</div>';
-       section.append(pane);
-       section.append(full?'全 '+next.measures.length+' 小節で編集譜を置き換えます。手修正済みの音と枠は保持します。採用時に認識原文をこの端末に保存します。':'まだ音符は変更されません。確認リストから採否を決めてください。');
-       if(full){
-         const kept=next.measures.flatMap((m,j)=>x.measures.some(n=>n.id===m.id&&JSON.stringify(n)===JSON.stringify(m))?[j+1]:[]);
-         if(kept.length)section.append(' 変更しない小節　'+kept.join('、'));
-       }
-       button(section,full?'全小節を採用':'確認リストに追加',async()=>{
+       details.append(report);
+       const preview=document.createElement('div');view.append(preview,details);
+       if(result.skipped.length)view.append('除外ページ '+result.skipped.join('、'));
+       button(view,'結果の XML を保存',()=>download(new Blob([result.xml]),x.title+'-yui.musicxml'));
+       try{
+         if(result.xml.length>4194304)throw Error('譜面の表示上限を超えています。');
+         showReview(preview,result,source&&x.sourceId===spec.version&&x.sourceHash===spec.hash,spec.targets[0]?.index||0);
+         stateLine.textContent='採用できるか確認中…';
          await current();
-         if(full){
-           const blob=new Blob([result.xml]),hash=await digest(blob);
-           await io(db,(s,f)=>f.put(blob,archiveKey(hash)));
-           ensure(hash===await digest(await io(db,(s,f)=>f.get(archiveKey(hash)))));
-           for(const m of next.measures)delete m.recognition;
-           next.measures[0].recognition={id:spec.id,attempt,remote:remote||!!row.remote,hash};
+         if(!active()||!view.isConnected)return;
+         let parsed;
+         try{parsed=parse(result.xml)}
+         catch(error){
+           if(spec.op!=='transcribe')throw error;
+           const projected=firstReadable(indexMusic(result.xml));
+           ensure(projected.parts.length===1);
+           view.append('採用対象は最初に読める単旋律です。'+projected.summary+'。他声部と未対応記号は認識原文に残ります。');
+           parsed=projected.music;
          }
-         ensure(await jobBase(x)===spec.base&&active());
-         adopt(next,Math.max(0,next.measures.findIndex(openReview)));
-       });
+         const next=await prepareReview(x,row,parsed,result);
+         if(!active()||!view.isConnected)return;
+         stateLine.textContent=result.xml.includes('<multiple-rest')?'採用すると長休符を小節ごとの休符で表示します。':'採用するまで編集譜は変わりません。';
+         const i=spec.targets[0]?.index||0;
+         const full=spec.op==='transcribe';
+         const candidate=full?next:parsed;
+         const pane=document.createElement('div');pane.className='compare';
+         pane.innerHTML='<div>現在'+staff(x.bars[i],x.clefs[i],i,-1,true,x.meters[i])+'</div><div>候補'+staff(candidate.bars[i],candidate.clefs[i],i,-1,true,candidate.meters[i])+'</div>';
+         view.append(pane);
+         view.append(full?'全 '+next.measures.length+' 小節で編集譜を置き換えます。手修正済みの音と枠は保持します。採用時に認識原文をこの端末に保存します。':'まだ音符は変更されません。確認リストから採否を決めてください。');
+         if(full){
+           const kept=next.measures.flatMap((m,j)=>x.measures.some(n=>n.id===m.id&&JSON.stringify(n)===JSON.stringify(m))?[j+1]:[]);
+           if(kept.length)view.append(' 変更しない小節　'+kept.join('、'));
+         }
+         button(view,full?'全小節を採用':'確認リストに追加',async()=>{
+           await current();
+           if(full){
+             const blob=new Blob([result.xml]),hash=await digest(blob);
+             await io(db,(s,f)=>f.put(blob,archiveKey(hash)));
+             ensure(hash===await digest(await io(db,(s,f)=>f.get(archiveKey(hash)))));
+             for(const m of next.measures)delete m.recognition;
+             next.measures[0].recognition={id:spec.id,attempt,remote:remote||!!row.remote,hash};
+           }
+           ensure(await jobBase(x)===spec.base&&active()&&view.isConnected);
+           adopt(next,Math.max(0,next.measures.findIndex(openReview)));
+         });
+       }catch(error){
+         stateLine.textContent=(preview.childElementCount?'閲覧のみ ・ 採用できません。':'結の指摘を表示します。')+error.message;
+         if(!preview.childElementCount)details.open=true;
+       }
+       if(active()&&view.isConnected)view.scrollIntoView({block:'nearest'});
      });
    }
  }
@@ -363,7 +384,7 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
      by('receivingStatus').textContent=receivingStatus;
      by('listenJobs').textContent=listening()?'遠隔受信を停止':'遠隔依頼を受信';
    }
-   if(!busy&&!list.querySelector('.compare')&&list.dataset.running==='true')
+   if(!busy&&!list.querySelector('.job-result')&&list.dataset.running==='true')
      refresh().catch(e=>msg.textContent=e.message);
  },5000);
 }

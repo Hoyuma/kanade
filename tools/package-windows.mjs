@@ -17,10 +17,11 @@ for(const file of readdirSync('app')){
 process.env.KANADE_DIST=join(root,'app');
 await import('./build.mjs');
 for(const file of ['serve.mjs','vault.mjs','jobs.mjs','practice.mjs','history.mjs','muse.mjs',
-  'job_runner.py','yui.py','desktop-settings.mjs']){
+  'job_runner.py','yui.py','vision_session.py','qwen_demand.py','desktop-settings.mjs','updates.mjs']){
  assert(tracked.has('tools/'+file),file);
  copyFileSync('tools/'+file,join(root,'tools',file));
 }
+copyFileSync('package.json',join(root,'package.json'));
 copyFileSync(process.execPath,join(root,'node.exe'));
 const license=process.env.KANADE_NODE_LICENSE||join(dirname(process.execPath),'LICENSE');
 if(!existsSync(license))throw Error('同じ Node.js の配布物の LICENSE を KANADE_NODE_LICENSE に指定してください。');

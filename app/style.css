@@ -139,3 +139,23 @@ nav button{border:0;background:transparent;color:var(--dim)}nav button.on{backgr
 .second{background:#f6f4ef}.palette{background:var(--panel)}.group{background:#efece5}
 .palette summary{font-weight:600;font-size:.82rem;color:var(--dim);letter-spacing:.04em}
 .cover:after{box-shadow:-20px 6px 0 #ffffff1f;background:repeating-radial-gradient(circle,#ffffff2e 0 1px,transparent 2px 6px)}
+
+/* Recognition review and device updates */
+.job-result,.update-tools{min-width:0;overflow-wrap:anywhere}
+.job-result details{margin:14px 0}
+.job-result summary{cursor:pointer;padding:10px 0}
+.job-result [role=status],.review-hint{color:#784321;background:#fff2de;border-radius:8px;padding:9px 12px;font-size:14px}
+.result-review{background:#fffefb;border:1px solid #d8d6e0;border-radius:12px;padding:12px;line-height:1.55;color:#27253b}
+.result-review h4{margin:12px 0 6px}
+.result-review .row{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+.result-review button,.update-tools button,.result-review input{min-height:44px}
+.result-review input{width:4.7em;min-width:0;font-size:16px;text-align:center}
+.result-review canvas{display:block;max-width:100%;max-height:220px;margin:auto}
+.review-page,.review-staff{overflow:auto;max-width:100%;max-height:34dvh}
+.review-page canvas{max-width:none;max-height:none;width:max(100%,560px)}
+.review-notes{font-size:15px;margin:5px 0 10px}
+.long-rest{display:grid;justify-items:center;gap:9px;padding:12px;background:#f0eefb;border-radius:9px;color:#403680;margin:8px 0}
+.long-rest:after{content:"";width:95px;height:18px;border-inline:2px solid;background:linear-gradient(transparent 33%,currentColor 33% 67%,transparent 67%)}
+.update-tools{margin:18px 0 8px;padding:14px 0;border-top:1px solid #dad7df;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.update-tools small{display:block;width:100%}
+.update-note{position:fixed;bottom:calc(70px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);background:#39347c;color:white;z-index:1000;max-width:95vw;min-height:44px;box-shadow:0 3px 14px #28213a33}

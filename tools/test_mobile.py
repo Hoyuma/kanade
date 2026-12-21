@@ -9,6 +9,7 @@ from playwright.sync_api import sync_playwright
 class Assets(SimpleHTTPRequestHandler):
     extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".mjs": "text/javascript"}
     legacy = False
+    release = 1
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory="mobile", **kwargs)
@@ -25,6 +26,15 @@ class Assets(SimpleHTTPRequestHandler):
                   e.respondWith(caches.open(name).then(c => c.match("index.html")));
               };
             """
+            self.send_response(200)
+            self.send_header("Content-Type", "text/javascript")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(script)
+            return
+        if self.path == "/sw.js" and self.release != 1:
+            from pathlib import Path
+            script = Path("mobile/sw.js").read_text(encoding="utf8").replace("const cacheName=prefix+", "const cacheName=prefix+'next-'+").encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/javascript")
             self.send_header("Cache-Control", "no-store")
@@ -146,6 +156,111 @@ def upgrade(browser, url):
         context.close()
 
 
+
+def apply_update(browser,url):
+    ctx=browser.new_context(viewport=dict(width=390,height=844),has_touch=True)
+    try:
+        page=ctx.new_page()
+        page.set_default_timeout(9000)
+        page.on('dialog',lambda d:d.accept())
+        page.goto(url)
+        page.evaluate("async()=>{await navigator.serviceWorker.ready;if(!navigator.serviceWorker.controller)await new Promise(r=>navigator.serviceWorker.addEventListener('controllerchange',r,{once:true}))}")
+        page.evaluate("localStorage.setItem('fixture','keep')")
+        page.locator('[data-do="recent"]:visible').first.tap()
+        second=ctx.new_page()
+        second.goto(url)
+        second.locator(".hit").first.wait_for()
+        Assets.release=2
+        page.locator('.update-tools button').tap()
+        go=page.get_by_text('更新して再読み込み',exact=True)
+        go.tap()
+        page.locator('.update-tools small').filter(has_text='別のタブ').wait_for()
+        second.close()
+        with page.expect_navigation():
+            go.tap()
+        page.locator(".hit").first.wait_for()
+        assert page.evaluate("localStorage.getItem('fixture')")=='keep'
+        assert page.evaluate("async()=> (await caches.keys()).some(k=>k.includes('next-'))")
+        ctx.set_offline(True)
+        page.reload()
+        page.locator(".hit").first.wait_for()
+        print('Explicit mobile upgrade, multiple tabs, offline restart OK')
+    finally:
+        Assets.release=1
+        ctx.close()
+
+
+def review(browser,url):
+    for width,height in [(390,844),(820,1180),(1180,820),(1440,900)]:
+        ctx=browser.new_context(viewport=dict(width=width,height=height),has_touch=True)
+        try:
+            page=ctx.new_page()
+            page.set_default_timeout(6000)
+            page.goto(url)
+            page.locator(".hit").first.wait_for()
+            page.evaluate("""async()=>{
+              const {jobDialog}=await import('/job-ui.mjs');
+              const {login}=await import('/sync.mjs');
+              const {jobBase}=await import('/jobs.mjs');
+              const {createScore}=await import('/document.mjs');
+              const {study}=await import('/score.mjs');
+              const {openLibrary,io,transferKey}=await import('/storage.mjs');
+              const {draftKey}=await import('/editions.mjs');
+              const db=await openLibrary();
+              const x=createScore({title:'Synthetic',genre:'Test',part:'Vn',concert:'Test',bass:false,bars:study(false,true,3)});
+              x.sourceId='s-test';x.sourceHash='f'.repeat(64);x.file={name:'fixture.png',size:10};
+              const version={song:x.id,version:x.sourceId,hash:x.sourceHash,kind:'png'};
+              await io(db,(s,f,t)=>{t.put({allowed:true},transferKey(version));t.put({grant:true},draftKey(version))});
+              const spec={...version,id:'job-'+crypto.randomUUID(),op:'transcribe',targets:[],pages:'',revision:'r-test',base:await jobBase(x)};
+              const modal=document.getElementById('modal');
+              const attrs='<attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef><measure-style><multiple-rest>2</multiple-rest></measure-style></attributes>';
+              const rest='<note><rest measure="yes"/><duration>4</duration></note>';
+              const start='<score-partwise><part id="P1"><measure number="1">'+attrs+rest+'</measure><measure number="2">'+rest+'</measure><measure number="3">';
+              const end='</measure></part></score-partwise>';
+              const note='<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration></note>';
+              const img=document.createElement('canvas');img.width=200;img.height=90;
+              img.getContext('2d').fillRect(0,0,100,8);
+              await (await import('/paper.mjs')).openFile(await new Promise(resolve=>img.toBlob(resolve)));
+              window.mode='bad';
+              window.fetch=async path=>{
+                if(path==='/api/config')return Response.json({apiKey:'fixture'});
+                if(path.startsWith('https://identitytoolkit.'))return Response.json({idToken:'fixture'});
+                if(path.startsWith('/api/joblist/'))return Response.json([{spec,state:'done',attempt:1}]);
+                if(path.startsWith('/api/editions/'))return Response.json(mode==='stale'?[]:[{...version,head:true,id:spec.revision}]);
+                if(path.startsWith('/api/jobresult/'))return Response.json({
+                  xml:start+note+(mode==='bad'?note:'')+end,report:['第1小節 長休符の小節数','第3小節 拍数を確認'],holds:[0,2],
+                  boxes:{0:{page:1,x:0,y:0,w:.8,h:.6}}});
+                throw Error('unexpected request');
+              };
+              await login('test@example.invalid','fixture');
+              await jobDialog({x,index:0,source:true,db,originals:{list:()=>[version]},redraw(){},notice(){},
+                dialog(title,body){modal.innerHTML=body;modal.showModal()},adopt(next){modal.dataset.adopted=next.measures.length}});
+            }""")
+            show=page.get_by_text('結果を確認',exact=True)
+            show.tap()
+            page.locator('.job-result [role=status]').filter(has_text='閲覧のみ').wait_for()
+            assert '2 小節休み' in page.inner_text('.long-rest')
+            page.locator('.result-review canvas[width="320"]').wait_for()
+            page.get_by_text('次の要確認',exact=True).tap()
+            assert '第 3 小節' in page.inner_text('.result-review h4')
+            assert 'ド4' in page.inner_text('.review-notes')
+            page.get_by_text('原譜と見比べる',exact=True).tap()
+            page.locator('.review-page canvas').wait_for()
+            assert page.locator('#modal').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+            assert not page.get_by_text('全小節を採用',exact=True).count()
+            page.evaluate("window.mode='stale'")
+            show.tap()
+            page.locator('.job-result [role=status]').filter(has_text='一致しません').wait_for()
+            assert page.locator('.result-review').count()==1
+            assert not page.get_by_text('全小節を採用',exact=True).count()
+            page.evaluate("window.mode='good'")
+            show.tap()
+            page.get_by_text('全小節を採用',exact=True).tap()
+            page.locator('#modal[data-adopted="3"]').wait_for()
+            print(width,'remote result, source, rhythm mismatch, stale and valid adoption OK')
+        finally:
+            ctx.close()
+
 if __name__ == "__main__":
     with ThreadingHTTPServer(("127.0.0.1", 0), Assets) as server, sync_playwright() as pw:
         browser = pw.chromium.launch(channel="msedge", headless=True, args=[
@@ -155,6 +270,8 @@ if __name__ == "__main__":
             url = f"http://127.0.0.1:{server.server_port}/"
             check(browser, url)
             upgrade(browser, url)
+            apply_update(browser, url)
+            review(browser, url)
         finally:
             server.shutdown()
             browser.close()

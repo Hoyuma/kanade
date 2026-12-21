@@ -1,6 +1,7 @@
 import {musicText} from './mxl.mjs';
 import {insertEmpty,removeMeasure,splitMeasure,joinMeasures,copyRange,pasteRange} from './bar-ops.mjs';
 import {receipts} from './receipt.mjs';
+import {updateControls} from './updates.mjs';
 import {jobDialog,jobLabel} from './job-ui.mjs';
 import {tabs as draftTabs,bindDrafts} from './job-drafts.mjs';
 import {decide} from './rehearsal.mjs';
@@ -607,7 +608,7 @@ async function act(key){
  case 'recent':{
  const ordered=[...items].sort((a,b)=>(lastPosition(b.id)?.time||0)-(lastPosition(a.id)?.time||0));
  dialog('最近開いた楽譜',recent(ordered,status)+(desktop()?btn('pcSettings','この PC の設定・接続診断'):''));
- if($('offlineStatus')){const statusText=document.createElement('small');statusText.textContent=$('offlineStatus').textContent;dlg.append(statusText)}dlg.className='drawer';return
+ updateControls(dlg,originals.beforeUpgrade);dlg.className='drawer';return
  }
  case 'library':tab='shelf';break;
  case 'back':tab='desk';break;
@@ -954,7 +955,7 @@ function bringIn(){
 function yuiDialog(batch=false){
  if(local())return legacyYui();
  const current=c;
- return jobDialog({x:c,index:at,originals,dialog,db,notice,legacy:legacyYui,batch,
+ return jobDialog({x:c,index:at,originals,dialog,db,notice,legacy:legacyYui,batch,source:ready&&!!c.file,
    redraw:()=>{if(c===current&&!u.stand&&u.workspace==='correct')bindDrafts({root:page,c,u,index:at,db,notice}).catch(fail)},
    adopt:(next,index)=>{
      if(c!==current||!dlg.open)return;
