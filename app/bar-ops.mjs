@@ -14,7 +14,7 @@ function label(c){
  return String(n);
 }
 function moveSource(a,b){
- for(const k of ['xmlLink','returnHash','returnLane','returnIds','recognition']){
+ for(const k of ['xmlLink','returnHash','returnLane','returnIds','recognition','detachedAudit']){
    if(a[k]!=null){b[k]=a[k];delete a[k]}
  }
 }

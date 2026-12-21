@@ -35,7 +35,7 @@ async function savePC(revision,{local=false,automatic=false,permit,rescue=false}
    finally{db.close()}
    if(!blob&&!local&&ref.remote&&permit){
      await permit();
-     const result=await json(cloud('jobresult/'+ref.id,packed({attempt:ref.attempt})));
+     const result=await json(cloud('jobresult/'+ref.id,packed({attempt:ref.attempt,readerVersion:2})));
      blob=new Blob([result.xml]);
    }
    if(!blob||await digest(blob)!==ref.hash)throw Error('認識原文が見つかりません。依頼元の PC またはバックアップを確認してください。');

@@ -57,7 +57,16 @@ export async function jobs({req,pc,device,denied,op,version,sql,bucket,prefix}){
    if(!stored)return fail(503);
    const bytes=await stored.arrayBuffer();
    if(await sha(bytes)!==row.digest.split('/').at(-1)||denied()||load()?.digest!==row.digest)return fail(503);
-   try{return json(resultData(JSON.parse(new TextDecoder().decode(bytes))))}catch{return fail(409)}
+   try{
+     const result=resultData(JSON.parse(new TextDecoder().decode(bytes)));
+     if(result.assessment){
+       if(!(Number(req.headers.get('content-length'))<=65536))return fail(413);
+       const reader=await req.json();
+       if(reader.readerVersion!==2)return fail(426);
+       if(reader.attempt!==row.attempt||denied()||load()?.digest!==row.digest)return fail(409);
+     }
+     return json(result);
+   }catch{return fail(409)}
  }
  const limit=op==='jobdone'?maxResult:65536;
  const length=Number(req.headers.get('content-length'));
@@ -110,6 +119,7 @@ export async function jobs({req,pc,device,denied,op,version,sql,bucket,prefix}){
        if(op==='jobclaim'){
          await ready();
          args("UPDATE jobs SET state='running',owner=? WHERE id=?",device,version);
+         return json({...decode(load()),readerVersion:2});
        }else if(op==='jobprogress'||op==='jobfail'){
          args('UPDATE jobs SET state=?,info=? WHERE id=?',op==='jobfail'?'failed':'running',JSON.stringify(progress(value)),version);
        }else if(op==='jobdone'){

@@ -11,7 +11,7 @@ const first=issues=>[...issues.keys()].sort((a,b)=>a-b)[0]??0;
 
 // Only local corrections, keyed by immutable result. A different tab cannot
 // silently replace the correction history seen by this editor.
-export async function openRecognition(root,{result,song,spec,attempt,db,source,commit}){
+export async function openRecognition(root,{result,song,spec,attempt,db,source,commit,preview}){
  const draft=recognitionDraft(result.xml);
  const key=['recognition-draft',song,spec.id,attempt,await digest(new Blob([result.xml]))];
  const saved=await io(db,(s,f,t)=>t.get(key));
@@ -28,13 +28,15 @@ export async function openRecognition(root,{result,song,spec,attempt,db,source,c
      const req=t.get(key);
      req.onsuccess=()=>{
        if(req.result?.version!==version)return;
-       t.put({version:next,history},key);ok=true;
+       t.put({version:next,history,position:i},key);ok=true;
      };
    });
    if(!ok)throw Error('別の画面で更新されました。結果を開き直してください。');
    version=next;
  }
- let i=first(inspect(draft).issues),j=0,audio,timer;
+ const coverage=preview.coverage;
+ const selected=preview.navigated()?preview.position():saved?.position??preview.position();
+ let i=Number.isInteger(selected)&&draft.music.bars[selected]?selected:first(inspect(draft).issues),j=0,audio,timer;
  const modal=root.closest('dialog');
  if(!modal?.open)return;
  root.className='repair';
@@ -84,14 +86,17 @@ export async function openRecognition(root,{result,song,spec,attempt,db,source,c
    const {issues,score}=inspect(draft);
    const bar=score.bars[i],n=bar[j]||bar[j=0],group=draft.groups.find(g=>g.i===i);
    grid.innerHTML=score.bars.map((b,k)=>btn('pick:'+k,'<small>第 '+(k+1)+' 小節'+
-     (issues.has(k)?' ・ 要修正':draft.state.changes[k]||draft.state.counts[k]!=null?' ・ 修正済み':'')+
+     (issues.has(k)?' ・ 要修正':coverage.local.has(k)?' ・ 原譜未確認':draft.state.changes[k]||draft.state.counts[k]!=null?' ・ 修正済み':'')+
      '</small>'+staff(b,score.clefs[k],k,-1,true,score.meters[k]),(issues.has(k)?'issue ':'')+(k===i?'chosen':''))).join('');
    const cell=grid.children[i];
    const diff=cell.getBoundingClientRect().top-grid.getBoundingClientRect().top;
    if(diff<0||diff+cell.offsetHeight>grid.clientHeight)grid.scrollTop+=diff-4;
    const loc=source&&result.boxes[i];
    panel.innerHTML='<div class="row between"><strong>第 '+(i+1)+' / '+score.bars.length+' 小節</strong>'+
-     (issues.size?btn('next','要修正 '+issues.size+' 件 ›'):'<small>未解決なし</small>')+'</div>'+
+     (issues.size?btn('next','要修正 '+issues.size+' 件 ›'):'<small>構造の修正不要</small>')+'</div>'+
+     '<p class="hint">'+esc(coverage.summary)+' ・ 原譜要確認 '+coverage.local.size+' 小節</p>'+
+     (coverage.local.size?btn('concern','次の原譜要確認'):'')+
+     [...coverage.global,...coverage.local.get(i)??[]].map(t=>'<p class="repair-warning">'+esc(t)+'</p>').join('')+
      (issues.has(i)?'<p class="repair-warning">'+esc(issues.get(i).join(' '))+'</p>':'')+
      (loc&&loc.page<=pages()?'<canvas aria-label="原譜の推定位置"></canvas>':'')+
      (group?'<div class="repair-count"><label>長休符　<input type="number" min="0" max="'+group.limit+'" value="'+
@@ -122,15 +127,18 @@ export async function openRecognition(root,{result,song,spec,attempt,db,source,c
    try{
      if(op==='play')return await play();
      stop();
-     if(op==='exit'){root.remove();return}
+     if(op==='exit'){preview.render(i);root.remove();return}
      if(op==='apply'){
        const score=readyScore(draft);
        if(!confirm('下書きを検証し、全 '+score.bars.length+' 小節を編集譜に反映しますか？ 手修正済みの小節は保護します。'))return;
        if((await io(db,(s,f,t)=>t.get(key)))?.version!==version)throw Error('下書きを開き直してください。');
        return await commit(score,async()=>root.isConnected&&modal.open&&
-         (await io(db,(s,f,t)=>t.get(key)))?.version===version);
+         (await io(db,(s,f,t)=>t.get(key)))?.version===version,version??null,draft.summary);
      }
-     if(op==='note')j=+v;
+     if(op==='concern'){
+       const ids=[...coverage.local.keys()].sort((a,b)=>a-b);
+       i=ids.find(k=>k>i)??ids[0];j=0;
+     }else if(op==='note')j=+v;
      else if(['pick','prev','forward','next'].includes(op)){
        const {issues}=inspect(draft);
        i=op==='pick'?+v:op==='prev'?i-1:op==='forward'?i+1:
@@ -138,7 +146,7 @@ export async function openRecognition(root,{result,song,spec,attempt,db,source,c
        j=0;
      }else{
        if(draft.missing[i]&&!draft.state.changes[i]&&['rest','step','alter','length'].includes(op)&&
-         !confirm('第 '+(i+1)+' 小節の仮の休符から入力を始めますか？ この小節の未確定を解除します。'))return;
+         !confirm('第 '+(i+1)+' 小節の仮の休符から入力を始めますか？ 休符の長さだけでは確定しません。'))return;
        if(op==='silence'&&!confirm('第 '+(i+1)+' 小節の下書きを全て休みにしますか？ 認識原文は残ります。'))return;
        const old=[history.slice(),future.slice()];
        try{

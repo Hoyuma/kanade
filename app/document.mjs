@@ -65,6 +65,18 @@ export function validate(c) {
       const {id,attempt,hash,remote}=m.recognition;
       requireValid(identifier(id)&&Number.isSafeInteger(attempt)&&attempt>0&&bool(remote)&&/^[a-f0-9]{64}$/.test(hash));
     }
+    const audit=m.recognition?.audit??m.detachedAudit;
+    if(audit!=null){
+        const hash64=t=>typeof t==='string'&&/^[a-f0-9]{64}$/.test(t);
+        const ids=xs=>Array.isArray(xs)&&xs.length<=512&&xs.every(xmlId);
+        const reason=s=>typeof s==='string'&&s.length<=65536&&!/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(s);
+        requireValid(identifier(audit.source)&&identifier(audit.revision)&&hash64(audit.base)&&
+          (!m.recognition||hash64(m.recognition.resultHash)&&hash64(m.recognition.editionHash)&&
+          (m.recognition.draft==null||identifier(m.recognition.draft)))&&
+          short(audit.summary)&&Array.isArray(audit.global)&&audit.global.every(reason)&&
+          Array.isArray(audit.groups)&&audit.groups.every(g=>g&&reason(g.reason)&&ids(g.ids))&&
+          ids(audit.seen)&&audit.unverified===!!(audit.global.length||audit.groups.length));
+      }
     if(m.review!=null){
       const {job,version,revision,decision,changes}=m.review;
       const pitch=v=>Array.isArray(v)&&v.length===2&&Number.isInteger(v[0])&&v[0]>=7&&v[0]<=56&&[-2,-1,0,1,2].includes(v[1]);

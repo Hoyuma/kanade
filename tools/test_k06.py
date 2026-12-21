@@ -277,6 +277,9 @@ with tempfile.TemporaryDirectory() as home:
     p.get_by_text("結果を確認",exact=True).click(timeout=90000)
     try:
         p.get_by_text("全小節を採用",exact=True).click()
+        p.locator('#modal:not([open]),.coverage-confirm[open]').first.wait_for(state='attached')
+        if p.locator('.coverage-confirm[open]').count():
+            p.get_by_text('未確認を残して採用',exact=True).click()
         p.locator('#modal[open]').wait_for(state='hidden')
     except Exception:
         print(p.locator("#jobMessage").inner_text())
@@ -332,6 +335,9 @@ def round_trip(pc,mobile,home):
     p.get_by_text("結果を確認",exact=True).click()
     try:
         p.get_by_text("全小節を採用",exact=True).click()
+        p.locator('#modal:not([open]),.coverage-confirm[open]').first.wait_for(state='attached')
+        if p.locator('.coverage-confirm[open]').count():
+            p.get_by_text('未確認を残して採用',exact=True).click()
         p.locator('#modal[open]').wait_for(state='hidden')
     except Exception:
         print(p.locator("#jobMessage").inner_text())

@@ -10,8 +10,8 @@ import {createScore,digest,uid,hydrate,validate} from '../app/document.mjs';
 import {study,xml} from '../app/score.mjs';
 import {edition,combineInk} from '../app/edition.mjs';
 import {pageNote} from '../app/page-ink.mjs';
-import {requestSpec,jobBase,resultData,retarget,checkScore,checkHead,progress} from '../app/jobs.mjs';
-import {prepareReview,decide,pitchChoices,adoptedPitch} from '../app/rehearsal.mjs';
+import {requestSpec,jobBase,resultData,reviewCoverage,retarget,checkScore,checkHead,progress} from '../app/jobs.mjs';
+import {prepareReview,recordReview,outstanding,decide,pitchChoices,adoptedPitch} from '../app/rehearsal.mjs';
 import {plans,position,selectPlan,csv} from '../app/practice.mjs';
 import {region} from '../app/alignment.mjs';
 import {login,logout,cloud,signedIn} from '../app/sync.mjs';
@@ -294,6 +294,16 @@ test('M21: re-recognize a matching page while retaining a manually corrected mea
  proposal.bars[0][0].p++;proposal.bars[1][0].p++;
  const row={state:'done',spec:{...spec,op:'transcribe',base:await jobBase(c),targets:[]}};
  const result=await prepareReview(c,row,proposal,{boxes:{0:box},holds:[]});
+ const incoming={boxes:{0:box},holds:[0],report:['第1小節　要確認']};
+ const reviewed=await prepareReview(c,row,proposal,incoming);
+ const coverage=reviewCoverage(incoming,proposal.bars.length);
+ const receipt={id:spec.id,hash:spec.hash,attempt:1,remote:false,resultHash:spec.hash,editionHash:spec.base};
+ assert.throws(()=>recordReview(reviewed,row.spec,receipt,coverage,false));
+ recordReview(reviewed,row.spec,receipt,coverage,true);
+ const restored=validate(hydrate(JSON.parse(JSON.stringify(reviewed))));
+ assert.deepEqual(restored.measures[0].events,m.events);
+ assert.deepEqual(outstanding(restored,restored.measures[0]),['要確認']);
+ assert.throws(()=>reviewCoverage({...incoming,holds:[999]},proposal.bars.length));
  assert.deepEqual(result.measures[0],m);assert.equal(result.bars[1][0].p,c.bars[1][0].p+1);
  await assert.rejects(prepareReview(c,row,proposal,{boxes:{0:{...box,page:2}},holds:[]}));
  await assert.rejects(prepareReview(c,row,proposal,{boxes:{0:box,1:box},holds:[]}));
@@ -402,6 +412,10 @@ test('N3: re-recognition preserves decisions and accepted pitches or refuses an 
    const data={boxes:{},holds:[1]};
    const next=await prepareReview(reviewed,row,proposal,data);
    assert.deepEqual(next.measures[1],reviewed.measures[1]);
+   const receipt={id:spec.id,attempt:2,hash:spec.hash,remote:true,resultHash:spec.hash,editionHash:spec.base};
+   recordReview(next,row.spec,receipt,reviewCoverage(data,next.measures.length),true);
+   assert.deepEqual(outstanding(next,next.measures[1]),['旧形式で理由が未保存']);
+   assert.equal(next.measures[1].review.decision,decision);
    proposal.measureIds[1]=uid('m');
    await assert.rejects(prepareReview(reviewed,row,proposal,data),/確認履歴/);
  }
@@ -535,15 +549,67 @@ test('Cloud S10: queued beyond 24h, no claim before PC verification, no result a
  cancel=null;
  const another=uid('job');
  assert.equal((await request('submit',{...spec,id:another},false,another)).status,200);
- assert.equal((await request('claim',attempt,true,another)).status,200);
+ assert.equal((await (await request('claim',attempt,true,another)).json()).readerVersion,2);
  cancel=async()=>{throw Error('temporary storage failure')};
  assert.equal((await request('done',{...attempt,result:{xml:e.score.musicxml}},true,another)).status,503);
  assert.deepEqual(results(),[]);
  cancel=null;
- assert.equal((await request('done',{...attempt,result:{xml:e.score.musicxml}},true,another)).status,200);
+ const result={xml:e.score.musicxml,holds:[0,1,2],assessment:{version:2,revision:'r1',mapped:true,uncertainFrom:null,
+   intervals:[[0,2,'checked'],[2,1,'failed']],findings:[[0,0],[1,1]],reasons:['休符','比較失敗']}};
+ assert.equal((await request('done',{...attempt,result},true,another)).status,200);
  assert.equal(results().length,1);
- assert.equal((await request('result',{},false,another)).status,200);
+ assert.equal((await request('result',{},false,another)).status,426);
+ assert.equal((await request('result',{attempt:2,readerVersion:2},false,another)).status,409);
+ assert.deepEqual((await (await request('result',{...attempt,readerVersion:2},false,another)).json()).assessment,result.assessment);
  assert.equal((await request('discard',attempt,false,another)).status,200);
  assert.deepEqual(results(),[]);
  assert.equal((await request('result',{},false,another)).status,409);
+});
+
+test('I01/I02/I03/I07: preserve full assessment, exact legacy bytes and reject invalid references',async()=>{
+ const old={xml:'<score-partwise/>',boxes:{},holds:[0],report:[],skipped:[]};
+ assert.equal(JSON.stringify(resultData(old)),JSON.stringify(old));
+ const assessment={version:2,revision:'r0',mapped:true,uncertainFrom:null,
+   intervals:[[0,2,'checked'],[2,1,'failed'],[3,1,'pending']],
+   reasons:['休み','照合失敗','全体'],findings:[...Array.from({length:42},()=>[0,0]),[1,1],[null,2]]};
+ const value={...old,holds:[0,1,2],assessment};
+ assert.deepEqual(resultData(JSON.parse(JSON.stringify(resultData(value)))),value);
+ for(const patch of [{version:3},{findings:[[3,0]]},{findings:[[1,8]]},{intervals:[[1,1,'checked']]},{uncertainFrom:3}]){
+   assert.throws(()=>resultData({...value,assessment:{...assessment,...patch}}));
+ }
+});
+
+test('I04: unknown coverage and missing legacy reasons survive adoption without changing earlier decisions',()=>{
+ const old={holds:Array.from({length:83},(_,i)=>i),report:Array.from({length:26},(_,i)=>'第'+(i+1)+'小節 確認'),boxes:{}};
+ const coverage=reviewCoverage(old,85);
+ assert.equal(coverage.local.size,83);
+ assert.equal([...coverage.local.values()].filter(set=>set.has('旧形式で理由が未保存')).length,57);
+ assert.match(coverage.global.join(' '),/不明/);
+ const data={assessment:{intervals:[[0,2,'checked'],[2,1,'failed'],[3,1,'pending']],mapped:true,
+   uncertainFrom:1,findings:[[null,0],[0,1],[0,2]],reasons:['全体','理由1','理由2']}};
+ const a=reviewCoverage(data,4);
+ assert.equal(a.first,2);
+ assert.deepEqual([...a.local.get(1)],['理由1','理由2']);
+ assert.ok(a.global.includes('全体'));
+ assert.equal(a.local.size,4);
+ assert.throws(()=>reviewCoverage(data,3));
+});
+
+test('I07: PC queue retains the assessment and refuses an older reader or altered reasons',async t=>{
+ const {raw,m,c,e,id,spec}=await fixture();
+ const assessment={version:2,revision:'r0',mapped:true,uncertainFrom:null,
+   intervals:c.measures.map((_,i)=>[i,1,'checked']),reasons:['確認'],findings:[[1,0]]};
+ const {home,store,revisions,dispatch}=await spool(t,async()=>({xml:xml(c),holds:[1],assessment}));
+ await store.save(m,raw);await revisions.save(e);
+ const submit=()=>dispatch('submit',{id,spec:{...spec,op:'transcribe',targets:[]}});
+ await submit();await until(async()=> (await submit()).state==='done');
+ await assert.rejects(dispatch('result',{id}));
+ const load=()=>dispatch('result',{id,readerVersion:2});
+ assert.deepEqual((await load()).assessment,assessment);
+ const path=join(home,'Yui',id+'-1','report.json');
+ const {writeFile}=await import('node:fs/promises');
+ const saved=JSON.parse(await readFile(path,'utf8'));
+ saved.assessment.reasons[0]='改変';
+ await writeFile(path,JSON.stringify(saved));
+ await assert.rejects(load());
 });

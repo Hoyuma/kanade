@@ -228,14 +228,18 @@ def review(browser,url):
                 if(path.startsWith('https://identitytoolkit.'))return Response.json({idToken:'fixture'});
                 if(path.startsWith('/api/joblist/'))return Response.json([{spec,state:'done',attempt:1}]);
                 if(path.startsWith('/api/editions/'))return Response.json(mode==='stale'?[]:[{...version,head:true,id:spec.revision}]);
+                if(path.startsWith('/api/jobresult/')&&mode==='v2')return Response.json({
+                  xml:start+note+end,report:[],holds:[0,1,2],boxes:{},assessment:{version:2,revision:'r0',mapped:true,
+                  uncertainFrom:1,intervals:[[0,2,'checked'],[2,1,'failed']],reasons:['休みを照合','原譜が判読不能'],
+                  findings:[[0,0],[1,1]]}});
                 if(path.startsWith('/api/jobresult/'))return Response.json({
                   xml:(mode==='rest'?start.replace('>2</multiple-rest>', '>3</multiple-rest>'):start)+note+(mode==='bad'?note:'')+end,report:['第1小節 長休符の小節数','第3小節 拍数を確認'],holds:[0,2],
                   boxes:{0:{page:1,x:0,y:0,w:.8,h:.6}}});
                 throw Error('unexpected request');
               };
               await login('test@example.invalid','fixture');
-              await jobDialog({x,index:0,source:true,db,originals:{list:()=>[version]},redraw(){},notice(){},
-                dialog(title,body){modal.innerHTML=body;modal.showModal()},adopt(next){modal.dataset.adopted=next.measures.length}});
+              await jobDialog({x,index:0,source:true,db,originals:{list:()=>[version],current:async()=>{}},redraw(){},notice(){},
+                dialog(title,body){modal.innerHTML=body;modal.showModal()},adopt(next){window.receipt=next.measures[0].recognition;modal.dataset.adopted=next.measures.length}});
             }""")
             show=page.get_by_text('結果を確認',exact=True)
             show.tap()
@@ -262,6 +266,7 @@ def review(browser,url):
             assert page.locator('.repair-grid .issue').count()==2
             assert page.is_disabled('[data-repair="apply"]')
             assert page.locator('#modal').evaluate('e=>e.scrollWidth<=e.clientWidth+1')
+            page.locator('[data-repair="pick:0"]').tap()
             page.fill('.repair-count input','2')
             page.locator('[data-repair="count"]').tap()
             page.locator('[data-repair="apply"]:enabled').wait_for()
@@ -276,6 +281,7 @@ def review(browser,url):
             page.get_by_text('停止',exact=True).first.tap()
             page.locator('[data-repair="exit"]').tap()
             page.get_by_text('下書きで開く',exact=True).tap()
+            page.locator('[data-repair="pick:0"]').tap()
             page.locator('.repair-count input').wait_for()
             assert page.input_value('.repair-count input')=='2'
             page.locator('[data-repair="pick:2"]').tap()
@@ -286,7 +292,9 @@ def review(browser,url):
             assert not page.locator('#modal[data-adopted]').count()
             page.evaluate("window.mode='rest'")
             page.locator('[data-repair="apply"]').tap()
+            page.get_by_text('未確認を残して採用',exact=True).tap()
             page.locator('#modal[data-adopted="3"]').wait_for()
+            assert page.evaluate("receipt.audit.unverified && receipt.audit.groups.length>0")
             page.evaluate("delete document.querySelector('#modal').dataset.adopted")
             page.locator('[data-repair="exit"]').tap()
             page.evaluate("window.mode='stale'")
@@ -297,8 +305,31 @@ def review(browser,url):
             page.evaluate("window.mode='good'")
             show.tap()
             page.get_by_text('全小節を採用',exact=True).tap()
+            page.locator('.coverage-confirm').filter(has_text='照合範囲は不明').wait_for()
+            page.locator('.coverage-confirm button').first.tap()
+            assert not page.locator('#modal[data-adopted]').count()
+            page.get_by_text('全小節を採用',exact=True).tap()
+            page.get_by_text('未確認を残して採用',exact=True).tap()
             page.locator('#modal[data-adopted="3"]').wait_for()
-            print(width,'remote result, source, rhythm mismatch, stale and valid adoption OK')
+            assert page.evaluate("receipt.audit.unverified && receipt.audit.groups.length>0")
+            page.evaluate("delete document.querySelector('#modal').dataset.adopted; window.mode='v2'")
+            show.tap()
+            page.locator('.result-review summary').filter(has_text='比較成立 1 / 2').wait_for()
+            assert '第 3 小節' in page.inner_text('.result-review h4')
+            page.get_by_text('全小節を採用',exact=True).tap()
+            page.locator('.coverage-confirm').filter(has_text='第 1〜2 小節').wait_for()
+            page.evaluate("window.mode='good'")
+            page.get_by_text('未確認を残して採用',exact=True).tap()
+            page.locator('#jobMessage').filter(has_text='一致しません').wait_for()
+            assert not page.locator('#modal[data-adopted]').count()
+            page.evaluate("window.mode='v2'")
+            show.tap()
+            page.locator('.result-review summary').filter(has_text='比較成立 1 / 2').wait_for()
+            page.get_by_text('全小節を採用',exact=True).tap()
+            page.get_by_text('未確認を残して採用',exact=True).tap()
+            page.locator('#modal[data-adopted="3"]').wait_for()
+            assert page.evaluate("receipt.audit.groups.some(g=>g.reason==='休みを照合'&&g.ids.length===2)")
+            print(width,'remote result, source, rhythm mismatch, stale, legacy and v2 adoption OK')
         finally:
             ctx.close()
 

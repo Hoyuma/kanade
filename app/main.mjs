@@ -6,7 +6,7 @@ import {receipts} from './receipt.mjs';
 import {updateControls} from './updates.mjs';
 import {jobDialog,jobLabel,refreshJobLabels} from './job-ui.mjs';
 import {tabs as draftTabs,bindDrafts} from './job-drafts.mjs';
-import {decide,summary as reviewSummary} from './rehearsal.mjs';
+import {decide,outstanding,reviewAudit,summary as reviewSummary} from './rehearsal.mjs';
 import {plans,position,practiceDialog,practicePanel,selectPlan} from './practice.mjs';
 import {pcPanel,startPC} from './pc.mjs';
 import {desktop,onLogin,mobileProfile,signedIn} from './sync.mjs';
@@ -844,6 +844,13 @@ async function act(key){
    render();
  }});
  case 'unpin':u.pick=null;u.rehearse=null;practice.active=null;savePractice();break;
+ case 'reviewedSource':return edit(()=>{
+   const m=c.measures[at];
+   if(!outstanding(c,m).length)return;
+   reviewAudit(c).seen.push(m.id);
+   const ref=c.measures.find(b=>b.recognition)?.recognition;
+   if(ref&&m.review?.job===ref.id&&!m.review.changes.length)m.review.decision='kept';
+ },false);
  case 'decision':{
    const measure=c.measures[at];
    const manual=v==='accepted'&&!!measure.review?.changes[0]?.manualBefore;

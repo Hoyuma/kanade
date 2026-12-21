@@ -1,11 +1,11 @@
 import {post,cloud,desktop,signedIn,onLogout,cloudList,localList,savePC,retrieve,acknowledge} from './sync.mjs';
 import {same} from './asset.mjs';
 import {index,fetchEdition,mirror} from './editions.mjs';
-import {ensure,progress,maxResult,checkHead} from './jobs.mjs';
+import {ensure,progress,maxResult,checkHead,resultData} from './jobs.mjs';
 import {io,transferKey} from './storage.mjs';
 
 export async function jobApi(remote,op,data={},id=''){
- const body=JSON.stringify(data);
+ const body=JSON.stringify(op==='result'?{...data,readerVersion:2}:data);
  const response=remote?await cloud('job'+op+(id?'/'+id:''),body):await post('/vault/job'+op,body);
  return response.json();
 }
@@ -135,18 +135,20 @@ export async function receiveJobs(db,generation=run,rows){
        await mirror({...m,saved:true,allowed:true,pc:true,accepted:true},permit);
      }
      await permit();
-     await jobApi(true,'claim',{attempt},id);
+     const claimed=await jobApi(true,'claim',{attempt},id);
      await permit();
      const task=await jobApi(false,'submit',{...body,spec});
      active.set(id,{...body,head:head.id});
      inbox.set(id,{song:m.song,stage:task.stage||'結で処理中'});
      const report={attempt,...progress(task)};
      if(task.state==='done'){
-       const result=await jobApi(false,'result',body);
+       const result=resultData(await jobApi(false,'result',body));
        await permit();
        const data={...report,result};
-       if(new Blob([JSON.stringify(data)]).size>maxResult){
-         await jobApi(true,'fail',{attempt,reason:'結果が 4 MiB を超えました。PC の保管庫から XML を開いてください。'},id);
+       if(result.assessment&&claimed?.readerVersion!==2){
+         await jobApi(true,'fail',{attempt,reason:'照合記録に対応するクラウドへの更新が必要です。全件は PC の受信結果にあります。'},id);
+       }else if(new Blob([JSON.stringify(data)]).size>maxResult){
+         await jobApi(true,'fail',{attempt,reason:'結果が 4 MiB を超え、依頼全体を転送できません。PC の結の依頼一覧で全件を確認してください。'},id);
        }else{
          await jobApi(true,'done',data,id);
          done++;

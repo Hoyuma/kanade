@@ -1,6 +1,6 @@
 import {applyProposal,matchMissingIds,preservedRecognition} from './proposal.mjs';
 import {validate,hydrate,readRecord} from './document.mjs';
-import {ensure,jobBase} from './jobs.mjs';
+import {ensure,jobBase,reviewCoverage,groupedReasons} from './jobs.mjs';
 import {name} from './score.mjs';
 
 export const reviewState={new:'結・要確認',held:'保留',accepted:'採用済み',kept:'現状を維持'};
@@ -128,7 +128,7 @@ export function proposePitch(score,spec,p){
  }
  // Test the resulting ties and range before offering individual adoptions.
  const trial=hydrate(structuredClone(next));
- for(const t of spec.targets)decide(trial,t.index,'accepted',{confirmManual:true});
+ for(const t of spec.targets)if(trial.measures[t.index].review.changes.length)decide(trial,t.index,'accepted',{confirmManual:true});
  validate(trial);
  return validate(next);
 }
@@ -137,7 +137,7 @@ export function decide(c,index,decision,{confirmManual=false}={}){
  const m=c.measures[index],r=m.review;
  ensure(openReview(m)&&['accepted','kept','held'].includes(decision));
  if(decision==='accepted'){
-   ensure((!c.sourceId||c.sourceId===r.version)&&Array.isArray(r.changes)&&r.changes.length<=1);
+   ensure((!c.sourceId||c.sourceId===r.version)&&Array.isArray(r.changes)&&r.changes.length===1);
    for(const change of r.changes){
      const n=m.events.find(n=>n.id===change.id);
      if(!n||n.r||!equal([n.p,n.a],change.from)||
@@ -169,7 +169,7 @@ export async function prepareReview(c,row,p,data){
  if(spec.pages&&next.measures.some(m=>m.regions.length||m.events.some(n=>!n.r||n.manual)))
    throw Error('指定ページだけの認識で曲全体を置き換えられません。結果の XML を別の曲で開いてください。');
  await matchMissingIds(next,p);
- const holds=new Set(data.holds);
+ const holds=reviewCoverage(data,p.bars.length).local;
  const preserve=preservedRecognition(next,p,data.boxes);
  const kept=new Set(preserve.values());
  if(next.measures.some(m=>openReview(m)&&!kept.has(m)))throw Error('前回の要確認・保留があります。先に採否を決めてください。');
@@ -183,4 +183,46 @@ export async function prepareReview(c,row,p,data){
    if(holds.has(i))review(m,spec);
  }
  return validate(next);
+}
+
+// Kept measures retain prior decisions. Findings from this attempt live independently.
+export function recordReview(next,spec,receipt,coverage,consent){
+ const {global,local,summary}=coverage;
+ const unverified=!!(global.length||local.size);
+ ensure(!unverified||consent===true);
+ const groups=groupedReasons(local).map(({reason,indices})=>({reason,ids:indices.map(i=>next.measures[i].id)}));
+ const audit={source:spec.version,revision:spec.revision,base:spec.base,summary,global,groups,unverified,seen:[]};
+ for(const m of next.measures){delete m.recognition;delete m.detachedAudit}
+ next.measures[0].recognition={...receipt,audit};
+ return validate(next);
+}
+export function reviewAudit(c){
+ return c.measures.find(m=>m.recognition)?.recognition?.audit??c.measures.find(m=>m.detachedAudit)?.detachedAudit;
+}
+export function outstanding(c,m){
+ const audit=reviewAudit(c);
+ if(!audit||audit.seen.includes(m.id))return [];
+ return audit.groups.filter(g=>g.ids.includes(m.id)).map(g=>g.reason);
+}
+
+// Unresolved observations follow only an identical persistent measure ID.
+// An unmatched old region must never be attributed to the new ordinal position.
+export function includeEarlierReview(coverage,before,next){
+ const old=reviewAudit(before);
+ if(!old)return;
+ const positions=new Map(next.measures.map((m,i)=>[m.id,i]));
+ for(const group of old.groups){
+   const reason=group.reason.startsWith('前回未確認 ・ ')?group.reason:'前回未確認 ・ '+group.reason;
+   for(const id of group.ids){
+     if(old.seen.includes(id))continue;
+     const i=positions.get(id);
+     if(i===undefined){
+       const text='対応先不明 ・ '+reason;
+       if(!coverage.global.includes(text))coverage.global.push(text);
+     }else{
+       if(!coverage.local.has(i))coverage.local.set(i,new Set());
+       coverage.local.get(i).add(reason);
+     }
+   }
+ }
 }

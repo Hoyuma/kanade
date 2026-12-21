@@ -47,7 +47,36 @@ export function resultData(value){
    ensure(Array.isArray(anchors)&&anchors.every((u,j)=>Number.isFinite(u)&&u>=0&&u<=1&&(!j||u>anchors[j-1])));
    regions[i]={page,x,y,w,h,staffTop,staffSpace,anchors};
  }
- return {xml,boxes:regions,holds,report:report.map(safeMessage),skipped};
+ // Preserve the exact v1 property order and bytes used for the PC digest.
+ const result={xml,boxes:regions,holds,report:report.map(safeMessage),skipped};
+ if(value.assessment===undefined){
+   if(report.some(t=>t.startsWith('照合記録 v2 ・')))throw Error('照合記録が届いていません。PC と奏を更新して再取得してください。');
+   return result;
+ }
+ const a=value.assessment;
+ ensure(a&&a.version===2&&key(a.revision)&&typeof a.mapped==='boolean'&&
+   Object.keys(a).every(k=>['version','revision','mapped','uncertainFrom','intervals','reasons','findings'].includes(k)));
+ const {version,revision,mapped,uncertainFrom,intervals,reasons,findings}=a;
+ ensure(Array.isArray(intervals)&&intervals.length>0&&intervals.length<=12000);
+ const inRange=i=>Number.isInteger(i)&&i>=0&&i<intervals.length;
+ ensure((uncertainFrom===null||inRange(uncertainFrom))&&(mapped||uncertainFrom===0));
+ let total=0;
+ for(const row of intervals){
+   ensure(Array.isArray(row)&&row.length===3&&row[0]===total&&Number.isInteger(row[1])&&row[1]>0&&row[1]<=99&&
+     ['checked','failed','pending'].includes(row[2]));
+   total+=row[1];
+ }
+ ensure(total<=12000&&holds.every(i=>i<total)&&Object.keys(regions).every(i=>+i<total));
+ ensure(Array.isArray(reasons)&&reasons.every(t=>short(t,4096)&&t.trim())&&Array.isArray(findings));
+ const marked=new Set();
+ for(const row of findings){
+   ensure(Array.isArray(row)&&row.length===2&&(row[0]===null||inRange(row[0]))&&
+     Number.isInteger(row[1])&&row[1]>=0&&row[1]<reasons.length);
+   if(row[0]!==null)marked.add(row[0]);
+ }
+ const expected=intervals.flatMap(([start,n],i)=>marked.has(i)?Array.from({length:n},(_,j)=>start+j):[]);
+ ensure(expected.length===holds.length&&expected.every((i,j)=>holds[j]===i));
+ return {...result,assessment:{version,revision,mapped,uncertainFrom,intervals,reasons:reasons.map(safeMessage),findings}};
 }
 export function requiresVersion(spec,asset,revision){
  ensure(asset.song===spec.song&&asset.version===spec.version&&asset.hash===spec.hash&&
@@ -80,4 +109,69 @@ export function retarget(score,targets){
    if(index<0)throw Error('下書きの小節がなくなりました。下書きから外し、選び直してください。');
    return {...t,index};
  });
+}
+
+// The same real XML positions drive preview, correction, and the adoption receipt.
+export function reviewCoverage(data,size){
+ const {assessment:a,report=[],holds=[],boxes={},skipped=[]}=data;
+ const global=[],local=new Map();
+ const add=(i,text)=>{
+   if(!Number.isInteger(i)||i<0||i>=size)throw Error('指摘の小節が範囲外です。結果を再取得してください。');
+   if(!local.has(i))local.set(i,new Set());
+   local.get(i).add(text);
+ };
+ let checked=0,failed=0,pending=0,first=null;
+ if(a){
+   const {intervals,reasons,findings,uncertainFrom}=a;
+   ensure(intervals.at(-1)[0]+intervals.at(-1)[1]===size);
+   for(const [i,r] of findings){
+     if(i===null){global.push(reasons[r]);continue}
+     const [start,n]=intervals[i];
+     for(let j=start;j<start+n;j++)add(j,reasons[r]);
+   }
+   for(const [i,[start,n,status]] of intervals.entries()){
+     if(status==='checked')checked++;
+     else if(status==='failed')failed++;
+     else pending++;
+     for(let j=start;j<start+n;j++){
+       if(status!=='checked')add(j,status==='failed'?'原譜の比較ができませんでした':'原譜との比較は未完了です');
+       if(uncertainFrom!==null&&i>=uncertainFrom){
+         first??=j;add(j,'原譜上の位置が不確かです。長休符と段の区切りを確認してください');
+       }
+     }
+   }
+   if(!a.mapped)global.push('原譜全体の位置対応を確認できません');
+   if(!checked&&report.length)global.push(...report.filter(t=>!t.startsWith('照合記録 v2')));
+ }else{
+   global.push('旧形式のため依頼全体の照合範囲は不明です');
+   for(const t of report){
+     const m=/^第\s*(\d+)\s*小節/.exec(t);
+     if(m&&+m[1]>0&&+m[1]<=size)add(+m[1]-1,t.slice(m[0].length).trim()||'旧形式で理由が未保存');
+     else global.push(t);
+   }
+   for(const i of holds)if(!local.has(i))add(i,'旧形式で理由が未保存');
+ }
+ if(skipped.length)global.push('対象外の原譜ページ　'+skipped.join('、'));
+ const missing=Array.from({length:size},(_,i)=>i).filter(i=>!boxes[i]);
+ if(missing.length)global.push('原譜の位置枠なし　'+ranges(missing));
+ const summary=a?'比較成立 '+checked+' / '+a.intervals.length+' 区間 ・ 評価不能 '+failed+' ・ 未完了 '+pending:'比較範囲不明';
+ return {global:[...new Set(global)],local,summary,first:first??(local.size?Math.min(...local.keys()):null)};
+}
+
+export function ranges(indices){
+ const runs=[];
+ for(const i of [...new Set(indices)].sort((a,b)=>a-b)){
+   if(runs.at(-1)?.[1]===i)runs.at(-1)[1]++;
+   else runs.push([i+1,i+1]);
+ }
+ return runs.map(([a,b])=>a===b?a:a+'〜'+b).join('、')+' 小節';
+}
+
+export function groupedReasons(local){
+ const groups=new Map();
+ for(const [i,reasons] of local)for(const reason of reasons){
+   if(!groups.has(reason))groups.set(reason,[]);
+   groups.get(reason).push(i);
+ }
+ return [...groups].map(([reason,indices])=>({reason,indices}));
 }

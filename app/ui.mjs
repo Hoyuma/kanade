@@ -1,5 +1,5 @@
 import {sampleBox,pages,pageRatio} from './paper.mjs';
-import {openReview,summary} from './rehearsal.mjs';
+import {openReview,summary,outstanding} from './rehearsal.mjs';
 import {padded,spread} from './reader.mjs';
 import {region,fragments,reflowFragments} from './alignment.mjs';
 import {esc,name} from './score.mjs';
@@ -31,8 +31,10 @@ export function palette(c,u,at,j){
  const measure=c.measures?.[at]??{};
  const actions='<div class="row review-tools">'+b('hear','前後を聴く')+b('magnify','原譜ルーペ')+b('yui','結に依頼')+'</div>'+
    (measure.candidates?.length?'<div class="row review-tools">'+(!measure.regions.length?b('useFrame','候補枠を採用'):'')+b('skipFrame','候補枠を外す')+'</div>':'');
- const decisions=measure.review?'<div class="review-tools">'+esc(summary(measure))+(openReview(measure)?
-   '<div class="row">'+b('decision:accepted','採用')+b('decision:held','保留')+b('decision:kept','このまま')+'</div>':'')+'</div>':'';
+ const concerns=c.measures?outstanding(c,measure):[];
+ const currentIssue=concerns.length&&measure.review&&measure.review.job===c.measures.find(b=>b.recognition)?.recognition.id&&!measure.review?.changes.length;
+ const decisions=(concerns.length?'<div class="review-tools">原譜未確認　'+esc(concerns.join(' ・ '))+b('reviewedSource','原譜で確認した')+'</div>':'')+(measure.review&&!currentIssue?'<div class="review-tools">'+esc(summary(measure))+(openReview(measure)?
+   '<div class="row">'+(measure.review.changes.length?b('decision:accepted','採用'):'')+b('decision:held','保留')+b('decision:kept',measure.review.changes.length?'このまま':'確認した')+'</div>':'')+'</div>':'');
  const grid=(key,list,now,cls='')=>'<div class="cells '+cls+'">'+list.map(([v,s,t])=>b(key+':'+v,s,key==='art'?marksOf(n).includes(v):v===now,t||'')).join('')+'</div>';
  const group=(label,body,open=true)=>'<details '+(open?'open':'')+'><summary>'+label+'</summary>'+body+'</details>';
  const beat=+(1+sum(c.bars[at].slice(0,j))/2).toFixed(2);

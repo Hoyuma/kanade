@@ -128,6 +128,12 @@ test('A folded rest never conceals repeat ends, endings or dynamics',()=>{
    assert.deepEqual(printedBars(c).ids,[0,1,2,3]);
    delete c.measures[at][key];
  }
+ c.measures[2].candidates.push({page:1});
+ assert.deepEqual(printedBars(c).ids,[0,1,2,3]);
+ c.measures[2].candidates=[];
+ c.measures[1].review={decision:'held'};
+ assert.deepEqual(printedBars(c).ids,[0,1,2,3]);
+ delete c.measures[1].review;
  c.measures[2].repeatEnd=2;
  const printed=printedBars(c);
  assert.deepEqual(printed.ids,[0,3]);
