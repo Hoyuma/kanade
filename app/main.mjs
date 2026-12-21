@@ -1151,12 +1151,13 @@ function yuiDialog(batch=false){
  const current=c;
  return jobDialog({x:c,index:at,originals,dialog,db,notice,legacy:legacyYui,batch,source:ready&&!!c.file,
    redraw:()=>{if(c===current&&!u.stand&&u.workspace==='correct')bindDrafts({root:page,c,u,index:at,db,notice}).catch(fail)},
-   adopt:(next,index)=>{
+   adopt:(next,index,event=0)=>{
      if(c!==current||!dlg.open)return;
      dlg.close();
+     tab='desk';
      edit(()=>{
        c.measures=next.measures;c.bass=next.bass;
-       reset(index);u.layout='reflow';u.workspace='correct';u.palette=true;u.mode='select';
+       reset(index);j=event;u.layout='reflow';u.workspace='correct';u.palette=true;u.mode='select';
        view=ready?'overlay':'edit';
      },false);
    }

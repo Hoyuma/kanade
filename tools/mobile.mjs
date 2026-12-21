@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import {output,html} from './build.mjs';
 const dir='mobile/';
 mkdirSync(dir,{recursive:true});
+writeFileSync(dir+'version.json',JSON.stringify({version:JSON.parse(readFileSync('package.json')).version}));
 // Opt-in synthetic display study at /p14/. Keep it outside the offline app.
 mkdirSync(dir+'p14',{recursive:true});
 cpSync('docs/design/UX04.html',dir+'p14/index.html');
@@ -27,7 +28,7 @@ writeFileSync(dir+'_headers',['/*',
  '  X-Frame-Options: DENY',
  '  X-Content-Type-Options: nosniff',
  '  Referrer-Policy: no-referrer',
- '  Cross-Origin-Opener-Policy: same-origin',''].join('\n'));
+ '  Cross-Origin-Opener-Policy: same-origin','  Cache-Control: no-cache',''].join('\n'));
 writeFileSync(dir+'offline.mjs',`
 import {startOffline} from './updates.mjs';
 await startOffline();
@@ -45,7 +46,8 @@ const cacheName=prefix+'${hash.digest('hex').slice(0,16)}';
 const indexURL=new URL('index.html',self.registration.scope).href;
 const urls=new Set(${JSON.stringify(entries)}.map(p=>new URL(p,self.registration.scope).href));
 self.addEventListener('install',e=>e.waitUntil((async()=>{
- await (await caches.open(cacheName)).addAll([...urls]);
+ // Never populate a new offline shell with modules from an older HTTP cache.
+ await (await caches.open(cacheName)).addAll([...urls].map(url=>new Request(url,{cache:'reload'})));
  // Replace the broken redirect cache even if Safari has suspended an old tab.
  // All other upgrades still wait for open clients to close.
  for(const name of await caches.keys()){

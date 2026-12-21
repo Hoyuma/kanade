@@ -3,7 +3,7 @@ import {showReview} from './result-review.mjs';
 import {isMusic} from './asset.mjs';
 import {desktop,signedIn,onLogout,post} from './sync.mjs';
 import {io,transferKey} from './storage.mjs';
-import {draftKey,index as editionList,fetchEdition} from './editions.mjs';
+import {draftKey,index as editionList,fetchEdition,localHistory} from './editions.mjs';
 import {esc,parse} from './score.mjs';
 import {uid,digest} from './document.mjs';
 import {download} from './transfer.mjs';
@@ -11,7 +11,7 @@ import {staff} from './staff.mjs';
 import {firstReadable,indexMusic} from './exchange.mjs';
 import {topics,jobName,jobBase,ensure,requestSpec,resultData,checkHead,retarget} from './jobs.mjs';
 import {jobApi,listen,listening,retryRemote,receivingStatus} from './job-client.mjs';
-import {prepareReview,openReview} from './rehearsal.mjs';
+import {prepareReview,openReview,pitchChoices} from './rehearsal.mjs';
 import {draftsFor,batchEditors} from './job-drafts.mjs';
 
 const by=id=>document.getElementById(id);
@@ -300,7 +300,7 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
          if(result.xml.length>4194304)throw Error('譜面の表示上限を超えています。');
          showReview(preview,result,source&&x.sourceId===spec.version&&x.sourceHash===spec.hash,spec.targets[0]?.index||0);
          stateLine.textContent='採用できるか確認中…';
-         await current();
+         if(full)await current();
          if(!active()||!view.isConnected)return;
          let parsed;
          try{
@@ -320,6 +320,59 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
            }
            throw e;
          }
+         if(!full&&spec.targets.some(t=>t.kinds.some(k=>k==='音高'||k==='臨時記号'))){
+           const online=remote||!!row.remote;
+           const verify=async()=>{
+             if(!online)return [];
+             await grant(true);
+             const rows=await editionList(version),heads=rows.filter(r=>r.head&&!r.local);
+             const head=heads[0];
+             if(heads.length!==1||head.deleted||head.version!==spec.version||head.hash!==spec.hash)
+               throw Error('原本の変更、削除または編集の競合があります。保存と同期を確認してください。');
+             if(head.id!==spec.revision){
+               const latest=await jobBase((await fetchEdition(version,head)).score);
+               if(latest!==spec.base&&latest!==await jobBase(x))
+                 throw Error('別の端末で編集されました。最新の編集譜を取得してください。');
+             }
+             return rows;
+           };
+           const rows=await verify();
+           const choices=await pitchChoices(x,row,parsed,async()=>{
+             if(!online)return localHistory({id:spec.revision});
+             const original=rows.find(r=>r.id===spec.revision);
+             return original&&fetchEdition(version,original);
+           });
+           if(!active()||!view.isConnected)return;
+           for(const choice of choices){
+             const box=document.createElement('section');box.className='panel pitch-compare';
+             const title=document.createElement('strong');title.textContent=choice.label;
+             box.append(title);
+             if(choice.changed)box.append('　依頼後に譜面が変わっています。');
+             const next=choice.apply(),i=choice.index;
+             const pane=document.createElement('div');pane.className='compare';
+             pane.innerHTML='<div>現在'+staff(x.bars[i],x.clefs[i],i,-1,true)+'</div><div>結の音高を反映した場合'+staff(next.bars[i],x.clefs[i],i,-1,true)+'</div>';
+             box.append(pane);
+             button(box,'この音だけ上書き',async()=>{
+               if(!confirm(choice.label+'\n手入力を含め、この音の音高だけを上書きしますか？'))return;
+               try{
+                 const latest=await jobApi(remote,'list',{version:version.version},version.version);
+                 if(!latest.some(r=>r.spec.id===spec.id&&r.attempt===attempt&&r.state==='done'&&r.spec.revision===spec.revision))
+                   throw Error('依頼の状態が変わりました。依頼を更新してください。');
+                 const now=await verify();
+                 if(online&&now.find(r=>r.head).id!==rows.find(r=>r.head).id)
+                   throw Error('比較中に編集版が変わりました。結果を開き直してください。');
+                 await originals.current(x);
+                 if(active()&&view.isConnected)adopt(choice.apply(),i,choice.event);
+               }catch(e){stateLine.textContent=e.message;throw e}
+             });
+             preview.before(box);
+           }
+           if(choices.length){
+             stateLine.textContent='現在の譜面と比べて、変更する音を選んでください。ほかの音や書き込みは残ります。';
+             if(choices[0].changed)return;
+           }
+         }
+         if(!full)await current();
          const next=await prepareReview(x,row,parsed,result);
          if(!active()||!view.isConnected)return;
          stateLine.textContent=result.xml.includes('<multiple-rest')?'長休符はまとめて表示し、再生は実際の小節数で進みます。':'採用するまで編集譜は変わりません。';
@@ -339,7 +392,8 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
          if(full)view.append('下書きの修正を使う場合は、下書き内の採用ボタンを押してください。');
          button(view,full?'全小節を採用':'確認リストに追加',()=>accept(next));
        }catch(error){
-         stateLine.textContent=(preview.childElementCount?'閲覧のみ ・ 採用できません。':'結の指摘を表示します。')+error.message;
+         stateLine.textContent=view.querySelector('.pitch-compare')?'確認リストへの一括追加はできません。音高は個別に確認して上書きできます。':
+           (preview.childElementCount?'閲覧のみ ・ 採用できません。':'結の指摘を表示します。')+error.message;
          if(!preview.childElementCount)details.open=true;
        }
        if(active()&&view.isConnected)view.scrollIntoView({block:'nearest'});

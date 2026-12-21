@@ -11,7 +11,7 @@ import {study,xml} from '../app/score.mjs';
 import {edition,combineInk} from '../app/edition.mjs';
 import {pageNote} from '../app/page-ink.mjs';
 import {requestSpec,jobBase,resultData,retarget,checkScore,checkHead,progress} from '../app/jobs.mjs';
-import {prepareReview,decide} from '../app/rehearsal.mjs';
+import {prepareReview,decide,pitchChoices} from '../app/rehearsal.mjs';
 import {plans,position,selectPlan,csv} from '../app/practice.mjs';
 import {region} from '../app/alignment.mjs';
 import {login,logout,cloud,signedIn} from '../app/sync.mjs';
@@ -27,6 +27,55 @@ async function fixture(){
    op:'batch',targets:[{index:1,measure:c.measures[1].id,kinds:['音高'],text:'1音目はファ♯'}],context:'',pages:''});
  return {raw,m,c,e,id,spec};
 }
+function pitchResult(c){
+ const p={bars:structuredClone(c.bars),measureIds:c.measures.map(m=>m.id),meters:c.meters,clefs:c.clefs};
+ p.bars[1][0].a=1;
+ return p;
+}
+test('Compare a requested hand-entered pitch in place and guard the confirmation',async()=>{
+ const {c,spec}=await fixture();
+ c.bars[1][0].manual=true;
+ spec.base=await jobBase(c);
+ const p=pitchResult(c),row={spec,state:'done'};
+ const [choice]=await pitchChoices(c,row,p);
+ assert.match(choice.label,/現在 .* → 結 .*♯/);
+ assert.equal(choice.changed,false);
+ const edited=choice.apply();
+ assert.equal(edited.bars[1][0].a,1);
+ assert.equal(c.bars[1][0].a,0);
+ assert.equal(edited.bars[1][0].manual,true);
+ c.bars[1][0].finger='2';
+ assert.throws(()=>choice.apply(),/比較中/);
+});
+test('Use only the requested pitch delta, preserving later manual edits and ink',async()=>{
+ const {c,e,spec}=await fixture(),row={spec,state:'done'};
+ const original=structuredClone(e),p=pitchResult(c);
+ c.bars[1][0].p++;c.bars[1][0].manual=true;
+ c.bars[1][1].finger='2';c.bars[0][2].p++;
+ const [choice]=await pitchChoices(c,row,p,async()=>original);
+ assert.equal(choice.changed,true);
+ const edited=choice.apply();
+ assert.deepEqual(edited.bars[1][0],{...c.bars[1][0],p:p.bars[1][0].p,a:1});
+ assert.deepEqual(edited.bars[1].slice(1),c.bars[1].slice(1));
+ assert.deepEqual(edited.bars[0],c.bars[0]);
+ assert.deepEqual(edited.notes,c.notes);
+ await assert.rejects(pitchChoices(c,row,p,async()=>({...original,id:uid('e')})),/依頼時/);
+ c.bars[1][0].id=uid('n');
+ await assert.rejects(pitchChoices(c,row,p,async()=>original),/対象の音符/);
+});
+test('Direct pitch overwrite rejects unrelated results, changed rhythm and ambiguous notes',async()=>{
+ const {c,spec}=await fixture(),row={spec,state:'done'},p=pitchResult(c);
+ for(const modify of [
+   q=>q.measureIds[1]=uid('m'),q=>q.bars[1][0].id=uid('n'),
+   q=>q.bars[1][0].d=1,q=>q.bars[1][1].p++,q=>q.bars[1][0].r=true
+ ]){
+   const other=structuredClone(p);modify(other);
+   await assert.rejects(pitchChoices(c,row,other));
+ }
+ await assert.rejects(pitchChoices(c,{...row,state:'cancelled'},p));
+ spec.targets[0].kinds=['リズム'];
+ assert.deepEqual(await pitchChoices(c,row,p),[]);
+});
 async function spool(t,run){
  const home=await mkdtemp(join(tmpdir(),'kanade-jobs-'));
  const store=vault(home),revisions=history(home,store);
