@@ -7,7 +7,7 @@ import {pageLine,pageNote,pageMarks,bindPageInk} from '../app/page-ink.mjs';
 import {jumpMatches,locations} from '../app/navigator.mjs';
 import {layout,prefixGlyphs} from '../app/system.mjs';
 import {pdfDocument} from '../app/annotated-pdf.mjs';
-import {region} from '../app/alignment.mjs';
+import {region,fragments,reflowFragments,inRow,storedU,onPage} from '../app/alignment.mjs';
 import {allowPen,captureInk} from '../app/ink.mjs';
 import * as paper from '../app/paper.mjs';
 
@@ -156,4 +156,21 @@ test('PDF offsets count binary bytes and cover all page objects',async()=>{
  const list=raw.slice(offset).split('\n');
  assert.match(raw,/\/Count 2/);
  for(let i=1;i<=8;i++)assert.ok(raw.slice(+list[i+2].slice(0,10)).startsWith(i+' 0 obj'));
+});
+
+test('multi-region reflow maps stored positions and pointer hits through the same boundaries',()=>{
+ const regions=[region({page:1,x:.1,y:.2,w:.4,h:.14}),region({page:2,x:.3,y:.4,w:.4,h:.28},'manual',1)];
+ for(const widths of [[300,150],[300,450]]){
+   const width=widths[0]+widths[1];
+   const bar={left:37,width,parts:reflowFragments(regions,widths,width)};
+   assert.equal(fragments(regions)[0].end,.5);
+   for(const u of [0,.15,.49,.5,.6,.98,1]){
+     const [x]=inRow(bar,100,{u,v:1});
+     const expected=37+(u<.5?2*u*widths[0]:widths[0]+(2*u-1)*widths[1]);
+     assert.ok(Math.abs(x-expected)<1e-8);
+     const back=storedU(bar,x);
+     assert.ok(Math.abs(back-u)<1e-8);
+     assert.equal(onPage(regions,{u:back,v:1}).page,u<.5?1:2);
+   }
+ }
 });

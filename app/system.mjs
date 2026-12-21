@@ -1,4 +1,4 @@
-import {notePoint,inRow} from './alignment.mjs';
+import {notePoint,inRow,storedU} from './alignment.mjs';
 import paths from './glyphs.mjs';
 import {name,esc} from './score.mjs';
 import {spans,keyAlter,baseDuration,dotted,marksOf,fullRest} from './model.mjs';
@@ -40,6 +40,7 @@ export function layout(c,ids,cols,options={}){
  const width=sourceWidth??(measured?Math.max(natural,Math.min(460,measured)):natural);
  const left=x+prefix,step=width/b.length;
  const bar={x,left,i,id:c.measures?.[i].id,w:width+prefix,width,clef,f,meter,step,base,signature,cancel,natural};
+ if(options.sourceParts?.has(i))bar.parts=options.sourceParts.get(i);
  bars.push(bar);
  b.forEach((n,j)=>{
  const point=notePoint(b,j,f),level=8-2*point.v;
@@ -58,7 +59,7 @@ export function layout(c,ids,cols,options={}){
 export function locate(g,x,y){
  const b=g.bars.find(b=>x>=b.x&&x<=b.x+b.w);
  if(!b)return null;
- return {at:b.i,x:(x-b.x)/b.w,musicX:(x-b.left)/b.width,y:y-g.line,j:g.notes.find(n=>n.i===b.i&&x<=n.hitEnd)?.j??0,
+ return {at:b.i,x:(x-b.x)/b.w,musicX:storedU(b,x),y:y-g.line,j:g.notes.find(n=>n.i===b.i&&x<=n.hitEnd)?.j??0,
  p:Math.max(7,Math.min(56,b.base+Math.round((g.line-y)/5)))}
 }
 function note(pos,line,prev,active,beam){

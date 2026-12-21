@@ -52,7 +52,25 @@ export function notePoint(events,j,bass) {
   return {u,v:n.r?2:4-(n.p-(bass?18:30))/2,estimated:n.u==null};
 }
 
-export const inRow=(bar,line,{u,v})=>[bar.left+bar.width*u,line-40+10*v];
+// Stored coordinates divide a measure by normalized page width. Reflow
+// divides it by staff-space width, which can vary across page breaks.
+export function reflowFragments(regions,widths,total){
+  let offset=0;
+  return fragments(regions).map(({region,start:u0,end:u1},k)=>{
+    const start=offset/total;
+    offset+=widths[k];
+    return {region,start,end:offset/total,u0,u1};
+  });
+}
+function convert(parts,value,from,to,low,high){
+  if(!parts||parts.length<2||value<=0||value>=1)return value;
+  const p=parts.find(p=>value<p[to])??parts.at(-1);
+  return p[low]+(value-p[from])*(p[high]-p[low])/(p[to]-p[from]);
+}
+export const storedU=(bar,x)=>convert(bar.parts,(x-bar.left)/bar.width,'start','end','u0','u1');
+export const inRow=(bar,line,{u,v})=>[
+  bar.left+bar.width*convert(bar.parts,u,'u0','u1','start','end'),line-40+10*v
+];
 export const rowPoint=p=>({u:Math.min(1,Math.max(0,p.musicX>=0?p.musicX:p.x)),v:4+p.y/10});
 
 // Interpolate even when a fast pointer skips entire measures. Reverse strokes

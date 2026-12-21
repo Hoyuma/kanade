@@ -87,6 +87,29 @@ def exercise(browser,w,h):
           }
         }finally{host.remove()}
       }
+      // One measure spans two equally wide regions. Its second staff has
+      // twice the spacing. A stored u=.6 lies 20% into that second crop.
+      const {locate}=await import('/system.mjs');
+      const {pos}=await import('/ink.mjs');
+      const {onPage,rowPoint}=await import('/alignment.mjs');
+      const m=c.measures[0];
+      m.events[2].u=.6;
+      m.regions=[region({page:1,x:.1,y:.1,w:.4,h:.14,staffSpace:.01}),
+                 region({page:2,x:.3,y:.2,w:.4,h:.28,staffSpace:.02},'manual',1)];
+      m.regions.forEach(r=>r.pageRatio=.75);
+      const opts={layout:'reflow',workspace:'correct',cols:2,rows:1,margin:0,zoom:1,visible:true};
+      for(const view of ['source','overlay','both']){
+        const r=board(c,opts,0,2,0,view,true);
+        for(const {g} of r.list){
+          const bar=g.bars[0],expected=bar.left+bar.width*11/15;
+          const note=g.notes.find(n=>n.i===0&&n.j===2);
+          const hit=locate(g,expected,g.line-20);
+          const point=rowPoint(hit),page=onPage(m.regions,point);
+          if(Math.abs(note.x-expected)>1e-7||Math.abs(pos(g,hit)[0]-expected)>1e-7||
+             Math.abs(pos(g,{measureId:m.id,u:.6,v:2})[0]-expected)>1e-7||
+             Math.abs(point.u-.6)>1e-7||page.page!==2||Math.abs(page.x-.38)>1e-7)return false;
+        }
+      }
       return true;
     }''')
     assert not errors,errors

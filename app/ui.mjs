@@ -1,7 +1,7 @@
 import {sampleBox,pages,pageRatio} from './paper.mjs';
 import {openReview,summary} from './rehearsal.mjs';
 import {padded,spread} from './reader.mjs';
-import {region,fragments} from './alignment.mjs';
+import {region,fragments,reflowFragments} from './alignment.mjs';
 import {esc,name} from './score.mjs';
 import {sum,groups,dynamics,meters,dotted,baseDuration,marksOf} from './model.mjs';
 import {system,layout,prefixGlyphs} from './system.mjs';
@@ -70,15 +70,10 @@ export function board(c,u,at,j,start,view,ready){
      const total=widths.reduce((a,b)=>a+b,0);
      if(!Number.isFinite(total)||total<=0)continue;
      sourceWidths.set(i,total);
-     let offset=0;
-     sourceParts.set(i,boxes.map((region,k)=>{
-       const start=offset/total;
-       offset+=widths[k];
-       return {region,start,end:offset/total};
-     }));
+     sourceParts.set(i,reflowFragments(boxes,widths,total));
    }
    if(sourceWidths.size){
-     for(const ids of staves)rawRows.set(ids,layout(c,ids,u.cols,{...u,sourceWidths}));
+     for(const ids of staves)rawRows.set(ids,layout(c,ids,u.cols,{...u,sourceWidths,sourceParts}));
      const width=Math.max(...[...rawRows.values()].map(g=>g.w));
      for(const g of rawRows.values())g.w=width;
    }
