@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>奏 ・ 音楽研究の操作見本</title>
+<link rel="stylesheet" href="../../app/style.css">
+<link rel="stylesheet" href="../../app/workspace.css">
+<style>
+body{background:#e9e6df;padding:4vh 12px}
+main{max-width:740px;margin:auto;background:white;border-radius:16px;padding:18px}
+main h3{margin:14px 0}
+footer{margin:18px auto;color:var(--dim);text-align:center;font-size:.9rem}
+</style>
+<main>
+<div class="row between"><h2>音楽研究</h2><small>木漏れ日のエチュード　♩ 76 / 100</small></div>
+<div id="study">
+<div class="study-tabs"><button>音と奏法</button><button>苦手・履歴</button><button>録音比較</button></div>
+<div class="row between study-heading"><strong></strong><button id="jump">譜面で開く</button></div>
+<section hidden>
+<h3>奏の計算値</h3><div class="study-facts"></div>
+<h3>奏法の候補</h3><p id="finger"></p>
+<div class="study-yui">結の提案 ・ 校訂　この小節に登録された提案はありません。</div>
+</section>
+<section>
+<h3>苦手マップ</h3><p class="hint">途中停止と弾き直しの合計です。小節を押すと履歴と録音を絞れます。</p>
+<div class="study-map"></div>
+<div class="row"><button id="retry">弾き直し ＋1</button><button id="played">弾いた ＋1</button></div>
+<h3>練習履歴</h3><div class="study-history"></div>
+</section>
+<section hidden>
+<h3>録音範囲</h3><button class="record-start" id="record">● 録音を始める</button>
+<h3>テイクを聴き比べる</h3><div class="take-pair"></div>
+</section>
+</div>
+<p role="status"></p>
+</main>
+<footer>操作見本 ・ 合成データのみ。録音、音声出力、保存、通信は行いません。</footer>
+<script>
+const $=q=>document.querySelector(q),all=q=>[...document.querySelectorAll(q)];
+const logs=[[],['途中停止','弾き直し','録音','録音'],[],[],['弾き直し'],[],[],[]];
+const notes=[['ファ4',349.23,'D線 第1ポジション 低2指'],['レ5',587.33,'A線 第1ポジション 3指 / A線 第3ポジション 1指']];
+let i=1,tab=1,recording=false;
+function draw(){
+ $('strong').textContent='第 '+(i+1)+' 小節';
+ all('.study-tabs button').forEach((b,k)=>{b.classList.toggle('on',tab===k);b.onclick=()=>{tab=k;draw()}});
+ all('section').forEach((s,k)=>s.hidden=k!==tab);
+ const [pitch,hz,finger]=notes[i%2];
+ $('.study-facts').innerHTML='<b>記譜 '+pitch+'</b><b>実音 '+pitch+'</b><b>'+hz+' Hz</b>';
+ $('#finger').textContent=finger;
+ $('.study-map').innerHTML=logs.map((events,k)=>{
+   const n=events.filter(t=>['途中停止','弾き直し'].includes(t)).length;
+   return '<button class="heat'+Math.min(n,3)+(k===i?' current':'')+'">'+(k+1)+'<small>'+n+' 回</small></button>';
+ }).join('');
+ all('.study-map button').forEach((b,k)=>b.onclick=()=>{i=k;draw()});
+ $('.study-history').innerHTML=logs[i].map(t=>'<div>'+t+'　第 '+(i+1)+' 小節　♩ 76 / 100</div>').join('')||'記録なし';
+ const n=logs[i].filter(t=>t==='録音').length;
+ $('.take-pair').innerHTML=Array.from({length:Math.min(n,2)},(_,k)=>'<article>テイク '+(k?'B':'A')+'<p>♩ 76 / 100　3.2 秒</p>冒頭の譜音と '+(k?'+7':'−2')+' ¢</article>').join('')||'録音なし';
+ $('#record').textContent=recording?'停止して保存':'● 録音を始める';
+}
+$('#jump').onclick=()=>$('[role=status]').textContent='第 '+(i+1)+' 小節を開きます（見本）';
+$('#retry').onclick=()=>{logs[i].unshift('弾き直し');draw()};
+$('#played').onclick=()=>{logs[i].unshift('弾いた');draw()};
+$('#record').onclick=()=>{if(recording)logs[i].unshift('録音');recording=!recording;draw()};
+draw();
+</script>
+</html>

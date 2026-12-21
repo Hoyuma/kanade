@@ -123,7 +123,8 @@ export function transport(c,u,start,count,bpm,loop,tick){
  const goal=u.rehearse?.target;
  const tempo='<div class="tempo-buttons">'+b('bpm:-2','−',false,'テンポを下げる')+'<b id="tempo">♩ = '+bpm+'</b>'+
    (goal?'<small>目標 '+goal+' の '+Math.round(100*bpm/goal)+'%</small>':'')+b('bpm:2','＋',false,'テンポを上げる')+'</div>';
- return '<div class="transport row">'+b('play','▶ 再生',false,'再生と停止','play')+range+tempo+
+ return '<div class="transport row">'+b('play','▶ 再生',false,'再生と停止','play')+range+
+   (range?b('study:0','研究',false,'音と奏法・苦手マップ・録音比較','study-mobile'):'')+tempo+
    b('loop','反復',loop)+(u.rehearse?b('unpin',range?'固定を解除':u.rehearse.label+' ×',true,'再生範囲の固定を解除'):b('hear','前後を聴く'))+
    b('practicePlan','範囲・テンポ'+(u.rehearse?.id?' '+u.rehearse.completed+' 回':''))+b('tick','拍音',tick)+
    '<input id="speed" type="range" min="36" max="192" aria-label="テンポ" value="'+bpm+'"><span class="push"></span><div class="row unit">送り'+tabs('unit',[['bar','小節'],['row','行'],['page','ページ']],u.unit)+'</div><div class="row jump">'+b('prev','前へ')+'<input id="jump" aria-label="開始小節" type="number" value="'+(start+1)+'" min="1" max="'+c.bars.length+'"> 〜 '+end+' / '+c.bars.length+b('next','次へ')+'</div></div>'
