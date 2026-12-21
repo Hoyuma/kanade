@@ -46,15 +46,18 @@ export function vault(root=home){
  }
  async function list(){
    let entries;
-   try{entries=await readdir(root,{withFileTypes:true})}catch(e){if(e.code==='ENOENT')return [];throw e}
-   const versions=[];
+   try{entries=await readdir(root,{withFileTypes:true})}catch(e){if(e.code==='ENOENT')return {versions:[],skipped:[]};throw e}
+   const versions=[],skipped=[];
    for(const e of entries){
      if(!e.isDirectory()||!/^([0-9a-f]{64})$/.test(e.name))continue;
-     const m=await info(join(root,e.name));
-     if(folder(m)!==e.name)throw Error('保管庫の索引が一致しません');
-     versions.push(m);
+     // One unreadable folder must not hide the rest of the vault during recovery. Leave it untouched.
+     try{
+       const m=await info(join(root,e.name));
+       if(folder(m)!==e.name)throw Error();
+       versions.push(m);
+     }catch{skipped.push(e.name)}
    }
-   return versions;
+   return {versions,skipped};
  }
  return {save,read,list};
 }

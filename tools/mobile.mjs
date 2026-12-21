@@ -11,6 +11,14 @@ for(const file of assets)cpSync('dist/'+file,dir+file,{recursive:true});
 writeFileSync(dir+'icon.svg','<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect fill="#164e46" width="100" height="100" rx="22"/><text text-anchor="middle" x="50" y="75" font-size="72" fill="#fff9de">奏</text></svg>');
 writeFileSync(dir+'app.webmanifest',JSON.stringify({name:'奏 - kanade -',short_name:'奏',lang:'ja',display:'standalone',scope:'./',start_url:'./',theme_color:'#164e46',background_color:'#f1f4f1',icons:[{src:'icon.svg',sizes:'any',type:'image/svg+xml'}]}));
 writeFileSync(dir+'index.html',readFileSync('app/index.html','utf8').replace('</head>','<link rel="manifest" href="./app.webmanifest"><script type="module" src="./offline.mjs"></script></head>'));
+// Header-only protections the meta CSP cannot express. Workers Static Assets reads _headers and never serves it.
+const csp=/http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(readFileSync('app/index.html','utf8'))[1];
+writeFileSync(dir+'_headers',['/*',
+ '  Content-Security-Policy: '+csp+"; frame-ancestors 'none'",
+ '  X-Frame-Options: DENY',
+ '  X-Content-Type-Options: nosniff',
+ '  Referrer-Policy: no-referrer',
+ '  Cross-Origin-Opener-Policy: same-origin',''].join('\n'));
 writeFileSync(dir+'offline.mjs',`
 const badge=document.createElement('small');
 badge.id='offlineStatus';badge.hidden=true;

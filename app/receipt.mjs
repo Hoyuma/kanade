@@ -164,9 +164,15 @@ export function receipts({db,items,dialog,render,notice,activate}){
    if(!fromPC)access(()=>browse(false));
    const target=$('versions');
    run($('refresh'),async()=>{
-     const rows=await (fromPC?sync.localList():sync.cloudList());
+     const {versions:rows,skipped=[]}=fromPC?await sync.localList():{versions:await sync.cloudList()};
      if(!target.isConnected)return;
      target.textContent=rows.length?'':'原本はありません。';
+     if(skipped.length){
+       const warn=document.createElement('p');
+       warn.className='hint';
+       warn.textContent='読めない版 '+skipped.length+' 件を一覧から外しました。保管庫のフォルダー '+skipped.map(s=>s.slice(0,8)).join('、')+'… の version.json を確認してください。フォルダーは変更していません。';
+       target.append(warn);
+     }
      // Build the editing copy before attaching a PDF for the same song.
      rows.sort((a,b)=>Number(b.kind==='musicxml')-Number(a.kind==='musicxml'));
      for(const row of rows){

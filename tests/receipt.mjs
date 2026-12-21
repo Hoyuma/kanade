@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtemp,writeFile,readdir,rm} from 'node:fs/promises';
+import {mkdtemp,mkdir,writeFile,readFile,readdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {vault} from '../tools/vault.mjs';
@@ -21,10 +21,10 @@ test('PC vault verifies the original, retries idempotently and never replaces a 
  const {bytes,meta}=await example();
  const v=vault(folder);
  await assert.rejects(v.save(meta,Buffer.from('incorrect')));
- assert.deepEqual(await v.list(),[]);
+ assert.deepEqual(await v.list(),{versions:[],skipped:[]});
  await v.save({...meta,private:'memo'},bytes);
  await v.save(meta,bytes);
- assert.deepEqual(await v.list(),[meta]);
+ assert.deepEqual(await v.list(),{versions:[meta],skipped:[]});
  assert.deepEqual(await v.read(meta),bytes);
  const [name]=await readdir(folder);
  assert.match(name,/^[a-f0-9]{64}$/);
@@ -32,6 +32,24 @@ test('PC vault verifies the original, retries idempotently and never replaces a 
  await assert.rejects(v.read(meta));
  await assert.rejects(v.save(meta,bytes));
  await assert.rejects(v.save({...meta,kind:'jpg'},bytes));
+});
+test('one unreadable vault folder is reported and skipped, never rewritten',async t=>{
+ const folder=await mkdtemp(join(tmpdir(),'kanade-'));
+ t.after(()=>rm(folder,{recursive:true,force:true}));
+ const v=vault(folder);
+ assert.deepEqual(await v.list(),{versions:[],skipped:[]});
+ const a=await example('v1'),b=await example('v2');
+ await v.save(a.meta,a.bytes);
+ await v.save(b.meta,b.bytes);
+ const [broken]=await readdir(folder);
+ await writeFile(join(folder,broken,'version.json'),'{broken');
+ const fake=join(folder,'f'.repeat(64));
+ await mkdir(fake);
+ await writeFile(join(fake,'version.json'),JSON.stringify(a.meta));
+ const {versions,skipped}=await v.list();
+ assert.equal(versions.length,1);
+ assert.deepEqual(skipped.sort(),[broken,'f'.repeat(64)].sort());
+ assert.equal(await readFile(join(folder,broken,'version.json'),'utf8'),'{broken');
 });
 test('original metadata is bounded and excludes edits, device state and local paths',async()=>{
  const {meta}=await example();
