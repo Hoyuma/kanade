@@ -59,7 +59,7 @@ export function assignBoxes(c,first,boxes,confirm){
  if(!Number.isInteger(first)||first<0||first>c.measures.length||first+boxes.length>512)throw Error('先頭小節または小節数を確認してください（上限512）。');
  for(const [offset,box] of boxes.entries()){
    const i=first+offset;
-   if(i===c.measures.length)insertMeasure(c,i,restFill(meters[c.measures[i-1].meter]));
+   if(i===c.measures.length)insertMeasure(c,i,restFill(meters[c.measures[i-1].meter],30,c.measures[i-1].meter));
    const m=c.measures[i];
    if(m.regions.length||m.sampleIndex!=null)continue;
    if(confirm){

@@ -3,10 +3,8 @@
 import {createHash} from 'node:crypto';
 import {mkdir,mkdtemp,readFile,writeFile,readdir,stat,rm} from 'node:fs/promises';
 import {join,isAbsolute} from 'node:path';
-import {spawn,execFile} from 'node:child_process';
-import {promisify} from 'node:util';
+import {spawn} from 'node:child_process';
 
-const run=promisify(execFile);
 const hash=data=>createHash('sha256').update(data).digest('hex');
 const limit=4*1024**2;
 const binary=()=>{
@@ -14,7 +12,16 @@ const binary=()=>{
  if(!isAbsolute(path))throw Error('MuseScore の絶対パスが必要です');
  return path;
 };
-const convert=(file,to)=>run(binary(),['-o',to,file],{windowsHide:true,timeout:120000,maxBuffer:512*1024});
+// Studio can emit many warnings even for a successful conversion. Only
+// its exit status and the verified destination file are used here.
+const convert=(file,to)=>new Promise((resolve,reject)=>{
+ const proc=spawn(binary(),['-o',to,file],{windowsHide:true,timeout:120000,stdio:'ignore'});
+ proc.once('error',reject);
+ proc.once('close',(code,signal)=>{
+   if(code===0)resolve();
+   else reject(Error(signal?'MuseScore の変換が中断されました':'MuseScore の変換に失敗しました'));
+ });
+});
 function valid(xml){
  if(typeof xml!=='string'||Buffer.byteLength(xml)>limit||!/<score-partwise[\s>]/.test(xml)||
     /<!ENTITY|<!\[|<image[\s>]|<credit-image[\s>]|\x00|<\?xml-stylesheet/i.test(xml)||

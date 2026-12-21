@@ -6,6 +6,7 @@ export function expandRepeats(order){
  let first=0,open=false,ending=-1,second=false;
  const unsupported=()=>{throw Error('番括弧の範囲・番号を確認してください。1 番と 2 番を含む範囲で展開できます。')};
  for(const [i,m] of order.entries()){
+   if(m.endingStart===''||m.endingStop==='')unsupported();
    if(m.endingStart){
      if(m.endingStart==='1'&&ending===-1&&!second)ending=i;
      else if(m.endingStart==='2'&&ending===-1&&second&&i===first)ending=i;
@@ -37,6 +38,9 @@ export const dotted=d=>[.75,1.5,3,6].includes(d);
 export const baseDuration=d=>dotted(d)?d/1.5:d;
 export const marksOf=n=>[n.art,...(n.extraArts??[])].filter(Boolean);
 export const fullRest=(n,bar,meter)=>n.r&&!n.tri&&bar.length===1&&n.d===meters[meter];
+// A formerly final short bar can move inside the piece after an append.
+export const implicitBar=(m,i,count)=>!!m?.pickup&&
+  (i>0&&i<count-1||(m.implicit??(i<count-1)));
 export const typeOf=d=>d===.5?'16th':kinds[d];
 export const time=n=>n.d*(n.tri?2/3:1);
 // One quarter is 12 ticks. Thirty-second and sixty-fourth notes use
@@ -60,8 +64,19 @@ export function addTriplet(b,i){
  const part={...n,d:n.d/2};
  b.splice(i,1,{...part,tri:1},...[2,3].map(tri=>({p:n.p,a:n.a,r:n.r,art:'',finger:'',dyn:'',d:part.d,tri})));
 }
-export function restFill(d,p=30){
+export const compound=m=>['6/8','9/8','12/8'].includes(m);
+export function restFill(d,p=30,meter,offset=0){
  const r=[];
+ if(compound(meter)){
+   // Fill to the next dotted-quarter boundary first. A whole-bar rest
+   // in the source remains a single event until the user shortens it.
+   while(d>0){
+     const size=Math.min(d,3-offset%3);
+     r.push(...restFill(size,p));d-=size;offset+=size;
+   }
+   return r;
+ }
+ if(d===12&&meter==null)return [...restFill(6,p),...restFill(6,p)];
  for(const len of [8,6,4,3,2,1.5,1,.75,.5,.25,.125])while(d>=len){r.push({p,d:len,r:true,a:0,art:'',dyn:'',finger:''});d-=len}
  if(Math.abs(d)>1e-6)throw Error('連符の途中で分割できません');
  return r
@@ -71,14 +86,15 @@ export function changeMeter(c,i,m){
  const old=c.measures?.[i];
  if(old?.pickup&&meters[m]*6>old.pickup){old.meter=m;return}
  const b=c.bars[i],diff=meters[m]-(old?.pickup?old.pickup/6:meters[c.meters[i]]);
- if(diff>=0)b.push(...restFill(diff));
+ if(fullRest(b[0],b,c.meters[i]))b[0].d=meters[m];
+ else if(diff>=0)b.push(...restFill(diff,30,m,meters[m]-diff));
  else {
  let keep=b.length,left=-diff;
  while(left>0&&b[keep-1]?.r&&!b[keep-1].tri)left-=b[--keep].d;
  if(left>0)throw Error('小節末尾の休符が足りません。音符は削除しません。');
- b.splice(keep,b.length-keep,...restFill(-left))
+ b.splice(keep,b.length-keep,...restFill(-left,30,m,meters[m]+left))
  }
- if(old){old.meter=m;delete old.pickup}else c.meters[i]=m
+ if(old){old.meter=m;delete old.pickup;delete old.implicit}else c.meters[i]=m
 }
 export function spans(bars){
  const pairs=[],list=bars.flat();
@@ -106,8 +122,10 @@ export function check(bars,ms=[],attributes=[]){
  if(!Number.isInteger(fifths)||Math.abs(fifths)>7||!Number.isInteger(chromatic)||Math.abs(chromatic)>48)return false;
  if(pickup!=null&&(!Number.isInteger(pickup*4)||pickup<=0||pickup>=total))return false;
  const {rehearsal='',repeatStart=false,repeatEnd=0}=attributes[i]??{};
- const {endingStart,endingStop,endDynamics=[],diatonic}=attributes[i]??{};
- for(const ending of [endingStart,endingStop])if(ending!=null&&(typeof ending!=='string'||!/^\d{1,2}(?:,\d{1,2}){0,9}$/.test(ending)))return false;
+ const {endingStart,endingStop,endingType,implicit,endDynamics=[],diatonic}=attributes[i]??{};
+ if(implicit!=null&&typeof implicit!=='boolean')return false;
+ if(endingType!=null&&(!['stop','discontinue'].includes(endingType)||endingStop==null))return false;
+ for(const ending of [endingStart,endingStop])if(ending!=null&&(typeof ending!=='string'||ending!==''&&!/^\d{1,2}(?:,\d{1,2}){0,9}$/.test(ending)))return false;
  if(!Array.isArray(endDynamics)||endDynamics.length>16||endDynamics.some(d=>!d||!dynamics.includes(d)))return false;
  if(diatonic!=null&&(!Number.isInteger(diatonic)||Math.abs(diatonic)>35))return false;
  if(typeof rehearsal!=='string'||rehearsal.length>80||/[\x00-\x1f]/.test(rehearsal)||typeof repeatStart!=='boolean'||![0,2,3,4].includes(repeatEnd))return false;

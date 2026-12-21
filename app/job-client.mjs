@@ -12,6 +12,7 @@ export async function jobApi(remote,op,data={},id=''){
 const active=new Map();
 let timer,busy=false,run=0;
 export const listening=()=>!!timer;
+export let receivingStatus='';
 onLogout(()=>{listen(false);active.clear()});
 
 // A rebooted server may have marked a job interrupted before the PC could
@@ -29,6 +30,7 @@ export async function retryRemote(row){
 // path is stored by the queue. Server-side processing survives a closed PC tab.
 export function listen(enabled,notice,db){
  const generation=++run;
+ receivingStatus='';
  clearInterval(timer);timer=null;
  if(!enabled)return;
  ensure(desktop()&&signedIn());
@@ -38,9 +40,14 @@ export function listen(enabled,notice,db){
    busy=true;
    try{
      const summary=await receiveJobs(db,generation);
-     if(summary)notice(summary);
-   }catch{
-     notice(signedIn()?'結の受信を再試行します。接続を確認してください。':'受信を停止しました。ログインと端末の許可を確認してください。');
+     if(generation===run){
+       if(summary&&summary!==receivingStatus)notice(summary);
+       receivingStatus=summary;
+     }
+   }catch(error){
+     receivingStatus=!signedIn()?'受信を停止しました。ログインと端末の許可を確認してください。':
+       error.status===403?'遠隔受信には PC 端末の許可が必要です。':'結の受信を再試行します。接続を確認してください。';
+     notice(receivingStatus);
    }finally{busy=false}
  };
  timer=setInterval(tick,15000);
@@ -58,7 +65,7 @@ export async function receiveJobs(db,generation=run){
  }
  if(!jobs.length)return '';
  const assets=await cloudList();
- let done=0,waiting=0;
+ let done=0,waiting=0,blocked=0;
  for(const {spec,attempt} of jobs){
    if(generation!==run||!listening()||!signedIn())break;
    const {id,version}=spec;
@@ -68,7 +75,8 @@ export async function receiveJobs(db,generation=run){
      ensure(m);
      const permit=async()=>{
        const known=await io(db,(s,f,t)=>t.get(transferKey(m)));
-       if(generation!==run||!listening()||!signedIn()||known&&!known.allowed)throw Error('受信の許可を確認してください。');
+       if(generation!==run||!listening()||!signedIn())throw Error('受信を停止しました。');
+       if(known&&!known.allowed)throw Object.assign(Error('受信の許可を確認してください。'),{blocked:true});
      };
      await permit();
      const head=await checkHead(spec,await index(m),r=>fetchEdition(m,r));
@@ -104,6 +112,7 @@ export async function receiveJobs(db,generation=run){
      }else await jobApi(true,'progress',report,id);
    }catch(error){
      if(!signedIn()||run!==generation)break;
+     if(error.blocked||error.status===403){blocked++;continue}
      if(error.jobStatus===409||[400,409,413,422].includes(error.status)){
        try{
          if(active.has(id))await jobApi(false,'cancel',body);
@@ -113,5 +122,7 @@ export async function receiveJobs(db,generation=run){
      }else waiting++;
    }
  }
- return done?'結の結果を '+done+' 件返しました':waiting?'結の依頼 '+waiting+' 件は PC 保存・通信の再試行待ちです':'';
+ return [done?'結の結果を '+done+' 件返しました。':'',
+   blocked?blocked+' 件は受信許可待ちです。PC の端末登録と「保存と同期」で原本の同期許可を確認してください。':'',
+   waiting?waiting+' 件は PC 保存・通信の再試行待ちです。':''].filter(Boolean).join(' ');
 }

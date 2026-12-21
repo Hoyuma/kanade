@@ -1,10 +1,12 @@
 import catalog from './catalog.mjs';
 import {jobLabel} from './job-ui.mjs';
+import {tabs as draftTabs} from './job-drafts.mjs';
 import {openReview,summary} from './rehearsal.mjs';
 import {esc,midi} from './score.mjs';
 import {button as b,inkTools,steppers} from './ui.mjs';
 import {dynamics,meters} from './model.mjs';
 import {staff} from './staff.mjs';
+import {spread} from './reader.mjs';
 
 const modes=[['practice','練習'],['correct','校訂'],['ink','書き込み']];
 const nav=(active,phone=false)=>'<nav class="'+(phone?'bottom':'modes')+'">'+(phone?b('recent','棚'):'')+
@@ -18,9 +20,10 @@ export function top(c,u,at,tab,status){
    nav(u.workspace)+'<div class="actions">'+b('checks','要確認 '+reviews(c).length,false,'確認リスト','checks')+
    b('sync',esc(status),false,'保存と同期','state')+b('commands','⌕ <span>コマンド</span>',false,'コマンド Ctrl+Shift+K')+b('more','•••',false,'曲の操作')+'</div>';
 }
-export function workspace(c,u,at,view,ready,pages,body,tools,transport){
+export function workspace(c,u,at,view,ready,pages,body,tools,transport,practicePanel=''){
  if(u.stand){
-   const marker=u.layout==='page'?u.page+' / '+pages+' ページ':'第 '+(at+1)+' 小節';
+   const label=spread(u)===2&&u.page<pages?u.page+'–'+(u.page+1):u.page;
+   const marker=u.layout==='page'?label+' / '+pages+' ページ':'第 '+(at+1)+' 小節';
    return '<div class="studio stand '+view+'-view '+(u.visible?'':'hide-ink')+'">'+
      '<div class="folio"><div class="sheet" inert>'+body+'</div></div>'+
      '<div class="standbar">'+b('prev','‹ 前へ')+'<small>'+marker+'</small>'+b('unlock','編集ロックを解除')+b('next','次へ ›')+'</div></div>';
@@ -36,9 +39,9 @@ export function workspace(c,u,at,view,ready,pages,body,tools,transport){
  b('zoom:-1','−',false,'縮小')+b('zoom:0',Math.round(u.zoom*100)+'%',false,'等倍')+b('zoom:1','＋',false,'拡大')+
  b('navigator','ナビゲーター')+(page&&c.notes.some(a=>a.page===u.page)?b('bindInk','ページのメモを小節へ'):'')+
  '<span class="push"></span>'+b('map:'+at,ready?'枠を調整':'原譜を追加')+(ready&&c.file?b('scan','枠を検出'):'')+b('palette','校訂欄',u.workspace==='correct'&&u.palette)+b('stand','譜面台')+'</div>';
- const left=u.workspace==='correct'?'<aside class="inspector">'+checkList(c,at)+b('yui','結に依頼')+'</aside>':'';
+ const left=u.workspace==='correct'?'<aside class="inspector">'+draftTabs(checkList(c,at)+b('yui','結に依頼'))+'</aside>':'';
  return '<div class="studio '+view+'-view '+(u.visible?'':'hide-ink')+'" data-workspace="'+u.workspace+'" data-mode="'+u.mode+'" style="--opacity:'+u.opacity/100+'">'+bar+
- (u.workspace==='ink'?inkTools(u):'')+'<div class="stage">'+left+
+ (u.workspace==='ink'?inkTools(u):'')+'<div class="stage">'+practicePanel+left+
  '<section class="scorepane"><div class="folio"><div class="sheet" style="width:'+u.zoom*100+'%">'+
  (page?'':'<div class="parthead"><span>'+esc(c.part)+'</span><strong>'+esc(c.title)+'</strong><span>'+esc(c.concert)+'</span></div>')+body+
  '</div></div></section>'+tools+'</div><div class="playerbar">'+transport+

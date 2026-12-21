@@ -29,6 +29,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .env("KANADE_DESKTOP", "1")
             .arg("tools/serve.mjs")
             .current_dir(root)
+            // Keep the only writer in Child. Windows closes it on process
+            // termination even if the Tauri exit callback never runs.
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()?,
     );

@@ -52,6 +52,7 @@ export function decide(c,index,decision){
      const n=m.events.find(n=>n.id===change.id);
      ensure(n&&!n.manual&&!n.r&&equal([n.p,n.a],change.from));
      [n.p,n.a]=change.to;
+     n.manual=true;
    }
  }
  r.decision=decision;
@@ -80,12 +81,12 @@ export async function prepareReview(c,row,p,data){
  if(next.measures.some(m=>openReview(m)&&!kept.has(m)))throw Error('前回の要確認・保留があります。先に採否を決めてください。');
  applyProposal(next,p,null,data.boxes,preserve);
  for(const [i,m] of next.measures.entries()){
-   if(preserve.has(i))continue;
+   if(preserve.has(i)||m.review)continue;
    const anchors=data.boxes[i]?.anchors;
    if(anchors?.length===m.events.length&&!m.regions.length&&!m.events.some(n=>n.manual||n.u!=null)){
      m.events.forEach((n,j)=>n.u=anchors[j]);
    }
-   if(holds.has(i)&&!openReview(m))review(m,spec);
+   if(holds.has(i))review(m,spec);
  }
  return validate(next);
 }

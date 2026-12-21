@@ -28,6 +28,10 @@ async function exercise(){
  check(n.art==='accent'&&n.extraArts[0]==='staccato'&&m.endDynamics[0]==='ff','multiple marks');
  check(n.chord[0].p===n.p&&n.chord[0].a===-1,'same staff position chord');
  check(c.measures[3].pickup===12,'short final measure');
+ check(!indexMusic(xml(c)).parts[0].lastElementChild.hasAttribute('implicit'),'final measure is numbered');
+ const blank=doc(measure(1,attrs()+volta('',''))+measure(2,volta('2','').replace('type="stop"','type="discontinue"')));
+ const endings=xml(create(score(blank)));
+ check(endings.includes('<ending number="" type="stop"')&&endings.includes('<ending number="2" type="discontinue"'),'volta stop / discontinue and empty number');
  check(expandRepeats(c.measures).map(m=>m.number).join()==='1,2,1,3,4','repeat endings');
  const copy=score(xml(c));
  check(compareReturn(c,copy.music).differences.length===0&&!compareReturn(c,copy.music).blocked.length,'copy round trip');
@@ -36,6 +40,18 @@ async function exercise(){
  const out=await preserve(restored,new Blob([text]));
  check(out.includes('<accidental>sharp</accidental>')&&out.includes('keep')&&out.includes('<unknown'),'lossless export');
  check(score(out).music.bars[0][0].a===1,'pitch');
+ const returning=score(text.replace('<accent/><staccato/>','<staccato/><accent/>').replace(/<direction>.*?<\/direction>/,''));
+ const changed=compareReturn(c,returning.music);
+ check(changed.differences.length===1,'only the actual pitch correction differs');
+ const raw=doc(measure(1,attrs()+note(48).repeat(4)));
+ const rewritten=score(raw),song=create(rewritten);
+ await linkSource(song,new Blob([raw]),rewritten);
+ const melody=song.measures[0].events;
+ melody[0].p++;
+ melody[1].a=1;
+ const corrected=await preserve(song,new Blob([raw]));
+ const signs=score(corrected).notes.map(n=>n.el.querySelector('accidental')?.textContent??'-');
+ check(signs.join()==='-,sharp,natural,-','avoid extra natural and restore cancellation');
  for(const [num,den] of [[12,8],[9,8],[5,4],[3,2],[7,8]]){
    const raw=doc(measure(1,attrs(num,den)+'<note><rest measure="yes"/><duration>'+192*num/den+'</duration></note>'));
    const full=create(score(raw)),out=xml(full);

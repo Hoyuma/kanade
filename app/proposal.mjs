@@ -9,7 +9,7 @@ export function applyProposal(c,proposal,target,boxes={},preserve=new Map()) {
   const byId=new Map(c.measures.map(m=>[m.id,m]));
   const protectedBars=new Set(c.notes.map(a=>a.measureId));
   const next=full?[]:[...c.measures];
-  const conflict=()=>{throw Error('手修正または小節の対応を保てません。結果の XML を別の曲として開いてください。')};
+  const conflict=()=>{throw Error('手修正・確認履歴または小節の対応を保てません。結果の XML を別の曲として開いてください。')};
   const indices=full?proposal.bars.keys():[target];
   for (const i of indices) {
     if(full&&preserve.has(i)){
@@ -19,6 +19,11 @@ export function applyProposal(c,proposal,target,boxes={},preserve=new Map()) {
     const id=proposal.measureIds[i];
     const old=full?byId.get(id):c.measures[i];
     if (!full && id && id!==old.id) conflict();
+    if(full&&old?.review){
+      if(old.number!==proposal.numbers[i])conflict();
+      next[i]=old;
+      continue;
+    }
     const m=newMeasure(proposal.bars[i],proposal.numbers[i],proposal.meters[i],proposal.clefs[i],old?.id??id);
     if(proposal.attributes?.[i])Object.assign(m,proposal.attributes[i]);
     if (old) {
@@ -38,7 +43,7 @@ export function applyProposal(c,proposal,target,boxes={},preserve=new Map()) {
   const retained=new Map(next.map(m=>[m.id,new Set(m.events.map(n=>n.id))]));
   for (const m of c.measures) {
     const ids=retained.get(m.id);
-    if (!ids && (protectedBars.has(m.id) || m.regions.length || m.sampleIndex!=null)) conflict();
+    if (!ids && (m.review || protectedBars.has(m.id) || m.regions.length || m.sampleIndex!=null)) conflict();
     if (m.events.some(n=>n.manual && !ids?.has(n.id))) conflict();
   }
   c.measures=next;

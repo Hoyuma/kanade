@@ -1,5 +1,6 @@
 import {uid} from './document.mjs';
 import {download} from './transfer.mjs';
+import {button as b} from './ui.mjs';
 
 const int=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
 export function position(c,p){
@@ -19,6 +20,32 @@ export function plans(raw){
 export function practiceSummary(c,p){
  const pos=position(c,p);
  return (pos?'第 '+pos.label+' 小節':'小節構成の変更あり')+'　♩ '+p.bpm+' / '+p.target+'（'+Math.round(p.bpm/p.target*100)+'%）　'+p.completed+' 回';
+}
+export function tempoSteps(bpm,target,step){
+ const values=new Set([bpm,target]);
+ for(let i=-2;i<=4;i++){
+   const n=bpm+i*step;
+   if(n>=36&&n<=Math.max(bpm,target))values.add(n);
+ }
+ return [...values].sort((a,b)=>a-b);
+}
+export function practicePanel(c,prefs,u,bpm){
+ const target=u.rehearse?.target??Math.max(bpm,100),step=u.rehearse?.step??4;
+ const choose=u.pick==null?'範囲を選ぶ':u.pick<0?'始点を押す':'終点を押す';
+ const saved=prefs.plans.map((p,i)=>{
+   const pos=position(c,p);
+   if(!pos)return '<p class="hint">小節構成の変更あり。範囲を再指定してください。</p>';
+   return b('usePlan:'+i,'<span>第 '+pos.label+' 小節</span><small>'+p.completed+' 回</small>',
+     p.id===u.rehearse?.id,practiceSummary(c,p),'saved');
+ }).join('');
+ const steps=tempoSteps(bpm,target,step).map(n=>b('tempo:'+n,n,n===bpm,'♩='+n,n<bpm?'done':'')).join('');
+ return '<aside class="practice-panel" aria-label="練習の設定">'+
+   '<section><div class="row between"><h3>反復範囲</h3>'+b('pick',choose,u.pick!=null)+'</div>'+
+   (saved||'<p class="hint">始点と終点を譜面で選びます。1 小節だけなら同じ小節を 2 回押します。</p>')+
+   b('practicePlan','範囲とテンポを設定')+'</section>'+
+   '<section><h3>テンポ段階 <small>目標 ♩='+target+'</small></h3>'+
+   '<div class="tempo-steps">'+steps+'</div><p class="hint">'+step+' 刻み ・ 目標の '+Math.round(100*bpm/target)+'%</p>'+
+   '<p class="hint">最後まで再生するたびに、保存した範囲の回数が増えます。</p></section></aside>';
 }
 export function selectPlan(c,prefs,first,last,options){
  if(!int(first,1,c.measures.length)||!int(last,first,c.measures.length))throw Error('小節範囲を確認してください。');

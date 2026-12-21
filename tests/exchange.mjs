@@ -56,6 +56,16 @@ test('old and current XML renderings verify exactly after explicit accidentals a
  assert.ok(matchesXml(c,text));
  assert.equal(matchesXml(c,legacy.replace('Violin','Flute')),false);
 });
+test('numbered short final bars keep a printable label and become implicit after an append',()=>{
+ const c=make(),tail=c.measures.at(-1);
+ tail.pickup=36;tail.events.pop();tail.implicit=false;
+ const old=xml(c,false,true);
+ assert.match(old,/implicit="yes"/);
+ assert.ok(matchesXml(c,old));
+ assert.doesNotMatch(xml(c),/implicit="yes"/);
+ insertEmpty(c,c.measures.length);
+ assert.match(xml(c),/implicit="yes"/);
+});
 test('insert, delete, split and join keep IDs and do not guess how to move marks',()=>{
  const c=make(),ids=c.bars.flat().map(n=>n.id);
  insertEmpty(c,0);removeMeasure(c,0);
@@ -73,18 +83,26 @@ test('insert, delete, split and join keep IDs and do not guess how to move marks
  pasteRange(c,0,clip);finishEdit(c,before);
  assert.notEqual(c.measures[0].events[0].id,c.measures[1].events[0].id);
 });
-test('changed pitches cannot displace an attached memo, region, review or manual edit',()=>{
+test('single pitch needs confirmation for a region and cannot displace a memo, review or manual edit',()=>{
  const c=make(),p=strip(c);
  const m=c.measures[1],n=m.events[0];
  c.notes.push(...annotation(c,{at:1,j:0,bpm:88,text:'弓'}));
  p.bars[1][0].p++;
  assert.match(compareReturn(c,p).blocked.join(),/書き込み/);
  c.notes=[];
- for(const k of ['regions','candidates','review']){
+ for(const k of ['regions','candidates']){
    const before=m[k];
-   m[k]=[{}];assert.match(compareReturn(c,p).blocked.join(),/枠/);
+   m[k]=[{}];
+   const one=compareReturn(c,p);
+   assert.match(one.warnings.join(),/枠/);
+   assert.deepEqual(one.blocked,[]);
+   assert.equal(one.next[1][k],m[k]);
+   p.bars[1][2].p++;
+   assert.match(compareReturn(c,p).blocked.join(),/枠/);
+   p.bars[1][2].p--;
    m[k]=before;
  }
+ m.review={};assert.match(compareReturn(c,p).blocked.join(),/校正履歴/);delete m.review;
  const result=compareReturn(c,p);
  assert.deepEqual(result.blocked,[]);
  assert.equal(result.differences.length,1);
@@ -92,6 +110,39 @@ test('changed pitches cannot displace an attached memo, region, review or manual
  assert.equal(result.next[1].regions,m.regions);
  assert.notEqual(result.next[1].events[0].p,n.p);
  n.manual=true;assert.ok(compareReturn(c,p).blocked.length);
+});
+test('single whole note corrections are reviewable unless they suggest a shifted measure',()=>{
+ const c=make();
+ for(const m of c.measures){m.events.length=1;m.events[0].d=8}
+ const p=strip(c);
+ p.bars[0][0].p++;
+ const one=compareReturn(c,p);
+ assert.deepEqual(one.blocked,[]);
+ assert.match(one.warnings.join(),/1 音/);
+ p.bars[0]=p.bars[1];
+ assert.match(compareReturn(c,p).blocked.join(),/隣の小節/);
+});
+test('exporter reordering leaves the original chord, markers, end dynamics and anchor intact',()=>{
+ const c=make(),m=c.measures[0],root=m.events[0];
+ Object.assign(root,{art:'staccato',extraArts:['accent'],manual:true,chord:[{p:26,a:-1},{p:26,a:0}]});
+ m.endDynamics=['ff'];
+ c.notes.push(...annotation(c,{at:0,j:0,bpm:76,text:'弓'}));
+ const p=strip(c),n=p.bars[0][0];
+ Object.assign(n,{art:'accent',extraArts:['staccato'],chord:[{p:n.p,a:n.a},{p:26,a:-1}],p:26,a:0});
+ const result=compareReturn(c,p);
+ assert.deepEqual(result.blocked,[]);
+ assert.deepEqual(result.differences,[]);
+ assert.equal(result.next[0].events[0],root);
+ assert.deepEqual(result.next[0].endDynamics,['ff']);
+ assert.equal(root.id,c.notes[0].noteId);
+ n.chord[1].a=0;
+ assert.match(compareReturn(c,p).blocked.join(),/和音/);
+});
+test('twelve eighths advance by dotted quarters and subdivide to the next beat',()=>{
+ assert.deepEqual(restFill(12,30,'12/8').map(n=>n.d),[3,3,3,3]);
+ const bar=[{...restFill(1)[0],d:12}];
+ resize(bar,0,2,'12/8');
+ assert.deepEqual(bar.map(n=>n.d),[2,1,3,3,3]);
 });
 test('shifted bars, lost voice, partial numbers and regular second staff renumbering',()=>{
  const c=make(),p=strip(c);

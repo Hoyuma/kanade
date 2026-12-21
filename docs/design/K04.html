@@ -20,6 +20,8 @@ section{margin:12px auto;color:#5c554f}
 footer{justify-content:center;position:sticky;bottom:0}
 [hidden]{display:none}
 a{color:#4a3cc0}
+dialog{border:1px solid #dcd7cc;border-radius:12px;background:#fbfaf7;padding:20px}
+dialog::backdrop{background:#24201b44}
 </style>
 <header><b>奏</b><span>譜読みの操作見本</span><button id="lock">譜面台</button></header>
 <nav>
@@ -32,6 +34,7 @@ a{color:#4a3cc0}
 <section>実装画面　<a href="K04-scan.png">枠の確認</a>　<a href="K04-reflow.png">小節で組む</a>　<a href="K04-nav.png">移動</a>　<a href="K04-SP.png">スマホ</a>　<a href="K04-TAB-H.png">譜面台</a></section>
 </main>
 <footer><button id="prev">‹ 前へ</button><span></span><button id="next">次へ ›</button></footer>
+<dialog><h3>編集ロックを解除しますか？</h3><button id="keep">譜面台を続ける</button> <button id="leave">編集に戻る</button></dialog>
 <script>
 const $=s=>document.querySelector(s);
 let page=0,locked=false,wide=false,pad=false,solo=false,marker=false;
@@ -64,9 +67,12 @@ $('#bars').onclick=e=>{
   marks.push({x,y,number:+svg.dataset.number,marker});draw();
 };
 $('#lock').onclick=()=>{
-  if(locked&&!confirm('譜面台を閉じて編集ロックを解除しますか？'))return;
-  locked=!locked;draw();
+  if(locked)return $('dialog').showModal();
+  locked=true;draw();
 };
+$('dialog').onkeydown=e=>{if(e.key==='Enter')e.preventDefault()};
+$('#keep').onclick=()=>$('dialog').close();
+$('#leave').onclick=()=>{$('dialog').close();locked=false;draw()};
 $('#source').onclick=()=>{wide=false;draw()};
 $('#reflow').onclick=()=>{wide=true;draw()};
 $('#pad').onclick=()=>{pad=!pad;draw()};

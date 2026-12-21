@@ -2,7 +2,7 @@ import {asset,isMusic,same} from './asset.mjs';
 import {cloud,post,desktop,signedIn,retrieve,savePC as saveOriginal,acknowledge,localList} from './sync.mjs';
 import {edition,verifyEdition,combineInk} from './edition.mjs';
 import {digest,record,readRecord} from './document.mjs';
-import {io,transferKey} from './storage.mjs';
+import {io,transferKey,openLibrary} from './storage.mjs';
 
 const json=async response=>(await response).json();
 const packed=x=>JSON.stringify(x);
@@ -18,9 +18,28 @@ export async function fetchEdition(m,row,local=false,backup=false){
  if(source.song!==m.song||source.version!==row.version)throw mismatch();
  return verifyEdition(source,e);
 }
-async function savePC(revision,local=false,automatic=false){
+async function savePC(revision,local=false,automatic=false,permit){
  if(!desktop())throw Error('PC 通常版で開いてください。');
- const r=await json(post('/vault/edition',packed({revision,local,automatic})));
+ const send=recognized=>json(post('/vault/edition',packed({revision,local,automatic,recognized})));
+ let r;
+ try{r=await send()}
+ catch(error){
+   const ref=revision.score?.measures.find(m=>m.recognition)?.recognition;
+   if(error.status!==424||!ref)throw error;
+   // Only a PC without its original job or an archived copy needs this.
+   // Local-only checkpoints must never contact the cloud.
+   const db=await openLibrary();
+   let blob;
+   try{blob=await io(db,(s,f)=>f.get(['job-xml',revision.song,ref.hash]))}
+   finally{db.close()}
+   if(!blob&&!local&&ref.remote&&permit){
+     await permit();
+     const result=await json(cloud('jobresult/'+ref.id,packed({attempt:ref.attempt})));
+     blob=new Blob([result.xml]);
+   }
+   if(!blob||await digest(blob)!==ref.hash)throw Error('認識原文が見つかりません。依頼元の PC またはバックアップを確認してください。');
+   r=await send(await blob.text());
+ }
  if(r.id!==revision.id||r.checksum!==await sum(revision))throw mismatch();
  return r;
 }
@@ -53,7 +72,7 @@ export async function mirror(m,permit=async()=>{}){
      continue;
    }
    await permit();
-   await savePC(await fetchEdition(m,row));
+   await savePC(await fetchEdition(m,row),false,false,permit);
    if(!row.saved){await permit();await confirmPC(row)}
  }
  return rows;
@@ -81,10 +100,11 @@ export function delivered(d,row){
  // A resolution/merge has not yet replaced the visible score. An edit
  // made while waiting still descends from the old base, not that resolution.
  const base=d.pending.replacing?d.base:row.id;
- return {...d,rejected:false,base,dirty:d.serial!==d.pending.serial,pending:null,
+ return {...d,rejected:false,backupFailed:!!d.backupFailed&&d.serial!==d.pending.serial,base,dirty:d.serial!==d.pending.serial,pending:null,
    deleted:row.deleted,saved:row.saved,conflict:false};
 }
 export function summary(d){
+ if(d.backupFailed)return 'バックアップ失敗・端末に保持。「保存と同期」で PC 内に退避できます';
  if(d.conflict)return '競合・両版を保管';
  if(d.deleted)return '同期先で削除・端末に保持';
  if(d.pending||d.dirty&&d.grant)return '端末に保存・送信待ち';
@@ -141,16 +161,27 @@ export function journal(db,notice,refreshed=()=>{}){
  async function checkpoint(m,x,automatic=false){
    const d=await state(m);
    await current(x);
-   if(d.pc&&!d.pc.automatic)return fetchEdition(m,d.pc,true);
-   let revision=edition(m,x);
-   const latest=(await localHistory({version:m.version})).filter(r=>r.version===m.version&&r.local).at(-1);
-   // Reuse the same snapshot after undo, reattachment or a repeated save.
-   if(latest){
-     const prior=await fetchEdition(m,latest,true);
-     if(packed(prior.score)===packed(revision.score))revision=prior;
+   const rows=await localHistory({version:m.version});
+   // A PC-only snapshot remembers its actual sync ancestor. Never guess the
+   // latest head when a different device has advanced the branch.
+   const parents=d.base&&rows.some(r=>r.id===d.base&&!r.local)?[d.base]:[];
+   let revision=edition(m,x,parents);
+   const latest=rows.filter(r=>r.version===m.version&&r.local).at(-1);
+   let reuse;
+   for(const row of new Map([d.pc,latest].filter(Boolean).map(r=>[r.id,r])).values()){
+     if(packed(row.parents)!==packed(parents))continue;
+     // Deduplication is optional. A damaged old generation stays untouched.
+     let prior;
+     try{
+       prior=await fetchEdition(m,row,true);
+       if(packed(prior.score)!==packed(revision.score))continue;
+       await fetchEdition(m,row,true,true);
+     }
+     catch{notice('以前の PC 保存を読み取れません。別の世代に保存します。');continue}
+     revision=prior;reuse=row;break;
    }
-   const row=latest?.id===revision.id&&(automatic||!latest.automatic)?latest:await savePC(revision,true,automatic);
-   await update(m,now=>now.serial===d.serial?{...now,pc:row}:now);
+   const row=reuse&&(automatic||!reuse.automatic)?reuse:await savePC(revision,true,automatic);
+   await update(m,now=>now.serial===d.serial?{...now,pc:row,backupFailed:false}:now);
    return revision;
  }
  function write(m,x,replacing=x){
@@ -175,7 +206,12 @@ export function journal(db,notice,refreshed=()=>{}){
          exclusive(m,async()=>{
            const d=await state(m);
            if(!d.pc&&d.dirty)await checkpoint(m,x,true);
-         }).catch(e=>notice('編集は端末に保存。'+e.message));
+         }).catch(async e=>{
+           if(e.status===507){
+             await update(m,d=>({...d,backupFailed:true})).catch(()=>{});
+             notice('バックアップ失敗。編集は端末に保存。「保存と同期」で PC 内に退避できます。');
+           }else notice('編集は端末に保存。'+e.message);
+         });
        },60000));
      }
    };
@@ -202,7 +238,7 @@ export function journal(db,notice,refreshed=()=>{}){
    await update(m,(now,s)=>{
      if(now.serial!==d.serial||now.pending||now.dirty||now.base!==d.base||prior!==contents(x))throw mismatch();
      s.put(record(score),m.song);
-     return {...now,base:localCopy?null:e.id,serial:now.serial+1,saved,conflict:false,deleted:false,
+     return {...now,base:localCopy?(e.parents[0]??null):e.id,dirty:!!localCopy,serial:now.serial+1,saved,conflict:false,deleted:false,
        received:!localCopy,pc:localCopy};
    },prior);
    Object.assign(x,score);remember(x);
@@ -210,7 +246,7 @@ export function journal(db,notice,refreshed=()=>{}){
  async function publish(m,pending){
    const {revision}=pending;
    await permit(m);
-   if(desktop())await savePC(revision);
+   if(desktop())await savePC(revision,false,false,()=>permit(m));
    await permit(m);
    let row;
    try{row=await json(cloud('publish/'+m.version,packed(revision)))}

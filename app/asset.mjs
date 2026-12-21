@@ -1,4 +1,4 @@
-import {validateContainer} from './mxl.mjs';
+import {validateContainer,musicText} from './mxl.mjs';
 export const isMusic=kind=>kind==='musicxml'||kind==='mxl';
 // Only the received file and this allowlist of metadata cross the sync boundary.
 export const chunkSize=4*1024*1024;
@@ -28,6 +28,6 @@ export async function identify(file){
  if(bytes.startsWith('ffd8ff'))return 'jpg';
  if(bytes==='89504e470d0a1a0a')return 'png';
  if(bytes.startsWith('504b0304')){await validateContainer(file);return 'mxl'}
- if(file.size<=chunkSize&&/<score-partwise[\s>]/.test(await file.text()))return 'musicxml';
+ if(file.size<=chunkSize&&/<score-partwise[\s>]/.test(await musicText(file)))return 'musicxml';
  throw Error('PDF、PNG、JPEG、MusicXML、MXL を選んでください。');
 }

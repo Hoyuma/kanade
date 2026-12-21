@@ -2,6 +2,7 @@
 from pathlib import Path
 from xml.etree import ElementTree
 import os
+import json
 import subprocess
 import tempfile
 
@@ -68,6 +69,25 @@ def linked_sources(browser, pdf, folder):
     pc.click("#meta .prime")
     pc.locator(".song").filter(has_text="Dual").wait_for()
     tap(pc,"sync")
+    # The initial voice selection was checkpointed and is still cached in
+    # this browser. Corrupt the PC export only, preserving the other copy.
+    def editions():
+        return {p.parent for p in Path(folder,"Editions").glob("e-*/edition.json")
+                if json.loads(p.read_text("utf8"))["score"] and json.loads(p.read_text("utf8"))["score"]["title"]=="Dual"}
+    original, = editions()
+    broken = original/"edited.musicxml"
+    broken.write_text("corrupt",encoding="utf8")
+    with pc.expect_response("**/vault/edition") as saved:
+        pc.click("#editSave")
+    assert saved.value.ok
+    pc.locator("#editSave:enabled").wait_for()
+    new, = editions()-{original}
+    assert broken.read_text("utf8")=="corrupt"
+    assert ElementTree.parse(new/"edited.musicxml").getroot().tag=="score-partwise"
+    pc.click("#editSave")
+    pc.locator("#editSave:enabled").wait_for()
+    assert len(editions())==2
+    print("N4: damaged cached generation retained, fresh save and dedup OK")
     login(pc)
     pc.click("#send0")
     pc.locator("#send0").filter(has_text="再送").wait_for()
@@ -124,12 +144,73 @@ def linked_sources(browser, pdf, folder):
             const db=await openLibrary(),x=(await loadLibrary(db)).find(x=>x.title==='Dual');
             db.close();return !!x.sourceId&&x.notes.some(n=>n.text==='Old branch');
         }""")
+    # Exercise autosave through the actual timer callback, without waiting
+    # a minute. The notice and rescue option must survive reopening the dialog.
+    pc.route("**/vault/edition",lambda r:r.fulfill(status=507))
+    pc.evaluate("""async()=>{
+        const {openLibrary,loadLibrary,transfers}=await import('/storage.mjs');
+        const {journal}=await import('/editions.mjs');
+        const db=await openLibrary(),m=(await transfers(db)).find(m=>m.title==='Dual'&&m.kind==='pdf');
+        const x=(await loadLibrary(db)).find(x=>x.id===m.song);
+        let run;
+        const timeout=window.setTimeout;
+        window.setTimeout=(fn,n,...args)=>n===60000?(run=fn,0):timeout(fn,n,...args);
+        try{
+          let done;
+          const finished=new Promise(resolve=>done=resolve);
+          const j=journal(()=>db,done);
+          j.remember(x);await j.write(m,x);run();
+          await finished;
+          if(!(await j.state(m)).backupFailed)throw Error('missing backup status');
+        }finally{window.setTimeout=timeout;db.close()}
+    }""")
+    pc.unroute("**/vault/edition")
+    pc.reload()
+    pc.locator(".song").filter(has_text="Dual").wait_for()
+    pc.locator(".state").filter(has_text="バックアップ失敗").wait_for()
+    tap(pc,"sync")
+    status(pc,"バックアップ失敗")
+    if os.environ.get("KANADE_RESCUE_SCREEN"):
+        pc.locator("#emergency").scroll_into_view_if_needed()
+        pc.screenshot(path="docs/design/K03-rescue.png")
+    with pc.expect_response("**/vault/rescue") as rescued:
+        pc.click("#emergency")
+    assert rescued.value.ok
+    pc.click("#editSave")
+    pc.locator("#editSave:enabled").wait_for()
+    assert not pc.locator("#emergency").count()
+    tap(pc,"close")
+    # Open just the local snapshot in a fresh browser. It must retain the
+    # actual source revision and never inherit the other browser's grant.
+    other=client(browser,False,1440,900)
+    library(other)
+    assert other.evaluate("""async()=>{
+        const {openLibrary,io}=await import('/storage.mjs');
+        const {journal,localHistory}=await import('/editions.mjs');
+        const {localList}=await import('/sync.mjs');
+        const {readRecord}=await import('/document.mjs');
+        const db=await openLibrary(),m=(await localList()).versions.find(m=>m.title==='Dual'&&m.kind==='pdf');
+        const rows=await localHistory({version:m.version}),last=rows.at(-1);
+        const e=await localHistory({id:last.id}),x=readRecord(e.score);
+        await io(db,s=>s.put(e.score,m.song));
+        const j=journal(()=>db);j.remember(x);
+        await j.receive(m,x,true,true);
+        const d=await j.state(m);
+        db.close();return last.local&&d.base===rows.find(r=>r.head).id&&d.dirty&&!d.grant;
+    }""")
+    other.close()
+    print("M5: autosave backup failure, rescue, retry and PC-only sync ancestor OK")
     # Simulate a missing parent after the outbound snapshot was queued.
     tap(phone,"workspace:correct")
     tap(phone,"select:0:0")
     phone.keyboard.press("ArrowUp")
-    phone.route(cloud+"api/publish/*",lambda r:r.fulfill(status=409))
+    phone.route(cloud+"api/publish/*",lambda r:r.fulfill(status=425))
     tap(phone,"sync")
+    phone.click("#editSync")
+    phone.locator("#receiptMsg").filter(has_text="原本の受付").wait_for()
+    assert not phone.locator("#rescue").count()
+    phone.unroute(cloud+"api/publish/*")
+    phone.route(cloud+"api/publish/*",lambda r:r.fulfill(status=409))
     phone.click("#editSync")
     phone.locator("#rescue").wait_for()
     with phone.expect_download() as saved:

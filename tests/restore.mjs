@@ -181,3 +181,72 @@ test('C1: recover a graph crossing XML and PDF sources, never another song',asyn
    assert.deepEqual((await restored.get(child.id,true)).parents,[parent.id]);
  }finally{restored.close()}
 });
+
+test('N5: interrupted pruning, pinned and automatic metadata, default export repair',async t=>{
+ const {root,backup,target,m,bytes}=await fixture(t,true);
+ const lost=join(root,'lost2'),store=vault(lost),h=history(lost,store,backup);
+ await store.save(m,bytes);
+ const x=createScore({id:m.song,bars:study(),bass:false,title:m.title,part:m.part,genre:'Study',concert:'合成'});
+ Object.assign(x,{sourceId:m.version,sourceHash:m.hash,file:{name:'original.pdf',size:m.size}});
+ const parent=edition(m,x),manual=edition(m,x,[parent.id]),auto=edition(m,x,[parent.id]);
+ await h.save(parent);
+ await h.save(manual,true,true);
+ await h.save(manual,true);
+ const row=await h.save(auto,true,true);
+ h.close();
+ const trash=join(backup,'.trash-'+edition(m,x).id);
+ await mkdir(trash);
+ await writeFile(join(trash,'generation.json'),'incomplete');
+ await mkdir(join(backup,edition(m,x).id));
+ const file=join(backup,auto.id,'edited.musicxml');
+ await rm(file);
+ const cli=(...args)=>spawnSync(process.execPath,['tools/restore.mjs',...args,backup,target],{encoding:'utf8',windowsHide:true});
+ assert.notEqual(cli('--strict').status,0);
+ const result=cli();
+ assert.equal(result.status,0,result.stderr);
+ assert.match(result.stderr,/再生成.*1 世代/);
+ const copy=history(target,vault(target),join(target,'Backup'));
+ try{
+   const rows=await copy.list(m.version);
+   assert.equal(rows.length,3);
+   assert.equal(rows[1].automatic,undefined);
+   assert.equal(rows[2].automatic,row.automatic);
+   assert.deepEqual(rows[2].parents,[parent.id]);
+   assert.deepEqual(await copy.get(auto.id),auto);
+ }finally{copy.close()}
+});
+
+test('N10: adopted XML survives queue loss and independent restore, corruption cannot be repaired from projection',async t=>{
+ const {root,backup,target,m,bytes}=await fixture(t,true);
+ const lost=join(root,'lost2'),store=vault(lost),h=history(lost,store,backup);
+ await store.save(m,bytes);
+ const x=createScore({id:m.song,bars:study(),bass:false,title:m.title,part:m.part,genre:'Study',concert:'合成'});
+ Object.assign(x,{sourceId:m.version,sourceHash:m.hash,file:{name:'original.pdf',size:m.size}});
+ const raw=Buffer.from('<score-partwise><!-- synthetic --></score-partwise>'),hash=createHash('sha256').update(raw).digest('hex');
+ const dir=join(lost,'Yui','j-123-1');
+ await mkdir(dir,{recursive:true});
+ const result=join(dir,'result.musicxml');
+ x.measures[0].recognition={id:'j-123',attempt:1,remote:false,hash};
+ const e=edition(m,x);
+ await writeFile(result,'other');
+ await assert.rejects(h.save(e,true),/認識原文/);
+ await writeFile(result,raw);
+ await h.save(e,true);
+ await rm(result);
+ await h.save(edition(m,x));
+ h.close();
+ await rm(lost,{recursive:true});
+ const file=join(backup,e.id,'recognized.musicxml');
+ assert.deepEqual(await readFile(file),raw);
+ await writeFile(file,'other');
+ await assert.rejects(restore(backup,target,{repair:()=>{}}));
+ await writeFile(file,raw);
+ await restore(backup,target);
+ const copy=history(target,vault(target),join(target,'Backup'));
+ try{
+   assert.deepEqual(await copy.recognition(m.song,hash),raw);
+   await assert.rejects(copy.recognition('other',hash));
+   assert.deepEqual(await readFile(join(target,'Editions',e.id,'recognized.musicxml')),raw);
+   assert.deepEqual(await copy.get(e.id,true),e);
+ }finally{copy.close()}
+});

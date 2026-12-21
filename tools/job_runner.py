@@ -11,6 +11,32 @@ from xml.etree import ElementTree as ET
 
 from yui import transcribe, LIMIT
 
+def watch_cancellation(cancelled, grace=3):
+    """The venv launcher can outlive, or exit before, the actual Python process."""
+    if os.name == "nt":
+        import win32api
+        import win32job
+        job = win32job.CreateJobObject(None, "")
+        kind = win32job.JobObjectExtendedLimitInformation
+        limits = win32job.QueryInformationJobObject(job, kind)
+        limits["BasicLimitInformation"]["LimitFlags"] = win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+        win32job.SetInformationJobObject(job, kind, limits)
+        win32job.AssignProcessToJobObject(job, win32api.GetCurrentProcess())
+        # The kernel closes this non-inheritable handle on process exit,
+        # including forced termination. Only this job's descendants are affected.
+        job.Detach()
+
+    def watch():
+        os.read(sys.stdin.fileno(), 1)
+        cancelled.set()
+        time.sleep(grace)
+        # Give the harness a chance to clean up before ending a blocked worker.
+        # This thread belongs to a single-use worker and never the GUI server.
+        if os.name == "nt":
+            os._exit(1)
+
+    threading.Thread(target=watch, daemon=True).start()
+
 def emit(**data):
     print(json.dumps(data, ensure_ascii=False), flush=True)
 
@@ -118,10 +144,7 @@ if __name__ == "__main__":
         if len(raw) != size:
             raise ValueError
         cancelled = threading.Event()
-        def watch():
-            os.read(sys.stdin.fileno(), 1)
-            cancelled.set()
-        threading.Thread(target=watch, daemon=True).start()
+        watch_cancellation(cancelled)
         result = execute(task, raw, cancelled)
         result["report"] = [" ".join(t.split())[:1024] for t in result["report"] if t]
         emit(result=result)

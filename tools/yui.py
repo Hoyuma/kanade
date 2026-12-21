@@ -40,7 +40,24 @@ def clean_recognition(xml):
     for node in root.iter():
         if node.tag.rsplit("}", 1)[-1] == "identification":
             for child in list(node):
-                if child.tag.rsplit("}", 1)[-1] in ("source", "miscellaneous", "encoding"):
+                tag = child.tag.rsplit("}", 1)[-1]
+                if tag == "encoding":
+                    # Keep MusicXML layout capabilities, but never the
+                    # workstation's encoder name, notes or software metadata.
+                    supports = []
+                    for feature in child:
+                        if feature.tag != "supports" or feature.get("type") not in ("yes", "no"):
+                            continue
+                        fields = {k: v for k, v in feature.attrib.items()
+                                  if k in ("type", "element", "attribute", "value")
+                                  and re.fullmatch(r"[a-zA-Z0-9_.:-]{1,80}", v)}
+                        if "element" in fields:
+                            supports.append(ET.Element("supports", fields))
+                    child.clear()
+                    child.extend(supports)
+                    if supports:
+                        continue
+                if tag in ("source", "miscellaneous", "encoding"):
                     node.remove(child)
     return ET.tostring(root, encoding="unicode")
 

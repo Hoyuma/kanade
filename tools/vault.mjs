@@ -108,12 +108,17 @@ export async function localApi(req,res,origin){
      const target=generations(root,copy,join(root,'Backup'));
      try{
        await copy.save(m,await store.read(m));
-       return res.end(JSON.stringify(await target.save(e,true)));
+       return res.end(JSON.stringify(await target.save(e,true,false,{recognized:await history.adopted(e)})));
      }finally{target.close()}
    }
    if(req.url==='/vault/edition'){
-     const {revision,local,automatic}=JSON.parse((await body(req,4*chunkSize+256)).toString());
-     return res.end(JSON.stringify(await history.save(revision,local===true,automatic===true)));
+     const {revision,local,automatic,recognized}=JSON.parse((await body(req,12*chunkSize+256)).toString());
+     if(recognized!==undefined&&typeof recognized!=='string')throw Error();
+     return res.end(JSON.stringify(await history.save(revision,local===true,automatic===true,{recognized:recognized?Buffer.from(recognized):undefined})));
+   }
+   if(req.url==='/vault/recognition'){
+     const {song,hash}=JSON.parse((await body(req,2048)).toString());
+     return res.end(await history.recognition(song,hash));
    }
    if(req.url==='/vault/history'){
      const {id,version,backup,related}=JSON.parse((await body(req,2048)).toString());
@@ -132,5 +137,5 @@ export async function localApi(req,res,origin){
    const data=JSON.parse((await body(req,32768)).toString());
    if(req.url==='/vault/read')return res.end(await store.read(data));
    return res.writeHead(404).end();
- }catch(e){return res.writeHead(e?.jobStatus===409?409:e?.backupFailed?507:503).end()}
+ }catch(e){return res.writeHead(e?.jobStatus===409?409:e?.backupFailed?507:e?.missingRecognition?424:503).end()}
 }

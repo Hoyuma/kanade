@@ -6,6 +6,16 @@ import unittest
 from yui import HOST, allowed, regions, inspect_score, clean_recognition
 
 class BoundaryTests(unittest.TestCase):
+    def test_keep_layout_capabilities_without_user_metadata(self):
+        value = clean_recognition("""<score-partwise><identification><encoding>
+            <encoder>Synthetic</encoder>
+            <supports element="print" attribute="new-system" type="yes" value="yes"/>
+            <supports element="print" attribute="new-page" type="no" hidden="Synthetic">Synthetic</supports>
+        </encoding></identification></score-partwise>""")
+        self.assertNotIn("Synthetic", value)
+        self.assertIn('attribute="new-system"', value)
+        self.assertIn('attribute="new-page"', value)
+
     def test_remove_workstation_metadata(self):
         xml = r"""<score-partwise>
           <identification>

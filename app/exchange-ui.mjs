@@ -165,7 +165,7 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
      if(!lane.value)return;
      try{
        const result=project(index,lane.value);
-       const {differences,blocked,next}=compareReturn(c,result.music);
+       const {differences,blocked,warnings,next}=compareReturn(c,result.music);
        if(expected&&result.lane!==target)
          blocked.push('元のパート・五線・声部と一致しません。戻す声部を確認してください。');
        if(reference){
@@ -177,10 +177,18 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
        const report=document.createElement('p');
        report.style.whiteSpace='pre-wrap';
        report.textContent=[result.summary,'音・記号の差分 '+differences.length+' 件',...differences,
+         ...warnings.map(s=>'要確認　'+s),
          ...blocked.map(s=>'保留　'+s),'声部外の変更・印刷レイアウトは原文で確認してください。'].join('\n');
        info.append(report);
        if(blocked.length)return;
+       let check;
+       if(warnings.length){
+         const label=document.createElement('label');
+         check=document.createElement('input');check.type='checkbox';
+         label.append(check,'小節の位置と音高の変更を確認しました');info.append(label);
+       }
        action(info,'差分を採用して戻る',async()=>{
+         if(check&&!check.checked)throw Error('対象小節を確認してください');
          // A returned part cannot replace other parts in the original score.
          if(!link)await linkSource({measures:next},file,result,true);
          const hash=await archive(io,c.id,file);
@@ -191,6 +199,11 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
          status.closest('dialog').close();
          edit(()=>{c.measures=next});
        },true);
+       if(check){
+         const accept=info.lastElementChild;
+         accept.disabled=true;
+         check.onchange=()=>{accept.disabled=!check.checked};
+       }
      }catch(e){info.append(document.createTextNode(e.message))}
    };
    lane.onchange();

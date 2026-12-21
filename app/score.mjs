@@ -1,4 +1,4 @@
-import {kinds as types,check,restFill,ticks,meters as lengths,dotted,marksOf,keyAlter,fullRest} from './model.mjs';
+import {kinds as types,check,restFill,ticks,meters as lengths,dotted,marksOf,keyAlter,fullRest,implicitBar} from './model.mjs';
 export {types,check};
 export const tone=(p,d=2,r=false)=>({p,d,r,a:0,art:'',dyn:'',finger:''});
 export function study(bass=false,blank=false,size=8){
@@ -11,13 +11,14 @@ export function study(bass=false,blank=false,size=8){
 export const midi=n=>12*(1+Math.floor(n.p/7))+[0,2,4,5,7,9,11][n.p%7]+n.a;
 export const accidental=a=>['flat-flat','flat','natural','sharp','double-sharp'][a+2];
 export const name=n=>n.r?'休符':['ド','レ','ミ','ファ','ソ','ラ','シ'][n.p%7]+['𝄫','♭','','♯','𝄪'][n.a+2]+Math.floor(n.p/7);
-export function resize(bar,i,d){
+export function resize(bar,i,d,meter){
  if(bar[i].tri)throw Error('連符内の音価は固定です');
  if(!Object.hasOwn(types,d))throw Error('音価が不正です');
  let diff=d-bar[i].d,j=i+1;
  while(diff>0&&bar[j]?.r&&!bar[j].tri)diff-=bar[j++].d;
  if(diff>0)throw Error('後ろの休符が足りません。残す音符は自動で消しません。');
- const r=restFill(-diff,bar[i].p);
+ const offset=bar.slice(0,i).reduce((v,n)=>v+ticks(n),0)/6+d;
+ const r=restFill(-diff,bar[i].p,meter,offset);
  bar.splice(i+1,j-i-1,...r);bar[i].d=d;
 }
 export function rect(a,b){
@@ -31,9 +32,9 @@ const orn={trill:'trill-mark',turn:'turn',mordent:'mordent'};
 const dir=s=>'<direction><direction-type>'+s+'</direction-type></direction>';
 // Earlier generations did not emit accidentals or diatonic transposition.
 // Reproduce those exact bytes only when verifying an old immutable edition.
-export const matchesXml=(c,text)=>xml(c)===text||xml(c,true)===text;
+export const matchesXml=(c,text)=>xml(c)===text||xml(c,false,true)===text||xml(c,true,true)===text;
 export const diatonicSteps=chromatic=>Math.sign(chromatic)*Math.round(Math.abs(chromatic)*7/12);
-export function xml(c,legacy=false){
+export function xml(c,legacy=false,oldNumbering=false){
  if(!check(c.bars,c.meters,c.measures))throw Error('記譜内容を確認してください');
  const factor=c.bars.some(b=>b.some(n=>n.d<.5||n.d===.75))?4:1;
  let s='<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0"><movement-title>'+esc(c.title)+'</movement-title><part-list><score-part id="P1"><part-name>'+esc(c.part)+'</part-name></score-part></part-list><part id="P1">',prev,clef,meter;
@@ -50,7 +51,8 @@ export function xml(c,legacy=false){
    alterations.set(n.p,n.a);
    return n.courtesy||needed&&!legacy?'<accidental'+(n.courtesy?' parentheses="yes"':'')+'>'+accidental(n.a)+'</accidental>':'';
  };
- s+='<measure number="'+esc(measure?.number??i+1)+'"'+(measure?' id="'+esc(measure.id)+'"':'')+(measure?.pickup?' implicit="yes"':'')+'>';
+ const implicit=oldNumbering?measure?.pickup:implicitBar(measure,i,c.measures?.length);
+ s+='<measure number="'+esc(measure?.number??i+1)+'"'+(measure?' id="'+esc(measure.id)+'"':'')+(implicit?' implicit="yes"':'')+'>';
  if(keyChange||transpose||m!==meter||clef!==f){
  s+='<attributes>'+(!i?'<divisions>'+12*factor+'</divisions>':'')+(keyChange?'<key><fifths>'+key+'</fifths></key>':'');
  if(!i||m!==meter){
@@ -61,7 +63,7 @@ export function xml(c,legacy=false){
  if(transpose)s+='<transpose>'+(legacy?'':'<diatonic>'+steps+'</diatonic>')+'<chromatic>'+trans+'</chromatic></transpose>';
  s+='</attributes>';meter=m;clef=f
  }
- if(measure?.repeatStart||measure?.endingStart)s+='<barline location="left">'+(measure.endingStart?'<ending number="'+measure.endingStart+'" type="start"/>':'')+(measure.repeatStart?'<repeat direction="forward"/>':'')+'</barline>';
+ if(measure?.repeatStart||measure?.endingStart!=null)s+='<barline location="left">'+(measure.endingStart!=null?'<ending number="'+measure.endingStart+'" type="start"/>':'')+(measure.repeatStart?'<repeat direction="forward"/>':'')+'</barline>';
  if(measure?.rehearsal)s+=dir('<rehearsal>'+esc(measure.rehearsal)+'</rehearsal>');
  for(const n of bar){
  for(const dynamic of [...(n.extraDynamics??[]),n.dyn])if(dynamic)s+=dir('<dynamics><'+dynamic+'/></dynamics>');
@@ -90,7 +92,10 @@ export function xml(c,legacy=false){
  if(n.wedge)s+=dir('<wedge type="stop"/>');
  }
  for(const dynamic of measure?.endDynamics??[])s+=dir('<dynamics><'+dynamic+'/></dynamics>');
- if(measure?.repeatEnd||measure?.endingStop)s+='<barline location="right">'+(measure.endingStop?'<ending number="'+measure.endingStop+'" type="'+(measure.repeatEnd?'stop':'discontinue')+'"/>':'')+(measure.repeatEnd?'<repeat direction="backward" times="'+measure.repeatEnd+'"/>':'')+'</barline>';
+ if(measure?.repeatEnd||measure?.endingStop!=null){
+   const endType=measure.endingType??(measure.repeatEnd?'stop':'discontinue');
+   s+='<barline location="right">'+(measure.endingStop!=null?'<ending number="'+measure.endingStop+'" type="'+endType+'"/>':'')+(measure.repeatEnd?'<repeat direction="backward" times="'+measure.repeatEnd+'"/>':'')+'</barline>';
+ }
  s+='</measure>';
  });
  return s+'</part></score-partwise>';
@@ -166,10 +171,12 @@ export function parse(text){
  const endings={};
  for(const ending of m.querySelectorAll('barline > ending')){
    const key=ending.getAttribute('type')==='start'?'endingStart':'endingStop';
-   if(endings[key])throw Error('重なる番括弧は MuseScore で確認してください');
+   if(endings[key]!=null)throw Error('重なる番括弧は MuseScore で確認してください');
    endings[key]=(ending.getAttribute('number')||'').replace(/\s/g,'');
+   if(key==='endingStop')endings.endingType=ending.getAttribute('type');
  }
  attributes.push({fifths,chromatic,pickup:partial?size:null,rehearsal:v(m,'rehearsal')||'',
+   ...(partial?{implicit:m.getAttribute('implicit')==='yes'}:{}),
    ...endings,...(diatonic==null?{}:{diatonic}),...(dynamic.length?{endDynamics:dynamic}:{}),
    repeatStart:start,repeatEnd:end?Number(end.getAttribute('times')||2):0});
  meters.push(meter);clefs.push(clef);return b;

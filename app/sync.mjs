@@ -21,7 +21,17 @@ export function label(m){
 }
 export async function post(path,body,headers={}){
  const res=await fetch(path,{method:'POST',body,headers:{'X-Kanade':'1',...headers},redirect:'error',credentials:'omit',cache:'no-store'});
- if(!res.ok)throw Object.assign(Error(res.status===507?'PC のバックアップ先の接続・空き容量を確認し、保存を再試行してください。':res.status===403?'本人確認・端末の許可を確認してください。':res.status===409?'版または転送内容が一致しません。':'接続先・容量を確認し、再試行してください。'),{status:res.status});
+ if(!res.ok){
+   const revoked=res.status===403&&(await res.json().catch(()=>null))?.code==='DEVICE_REVOKED';
+   const messages={
+     401:'本人確認が必要です。ログインを確認してください。',
+     403:revoked?'この端末の登録は失効しました。':'この操作に必要な端末の許可を確認してください。',
+     409:'版または転送内容が一致しません。',
+     425:'原本の受付が完了していません。原本を再送してから再試行してください。',
+     507:'PC のバックアップ先の接続・空き容量を確認し、保存を再試行してください。'
+   };
+   throw Object.assign(Error(messages[res.status]||'接続先・容量を確認し、再試行してください。'),{status:res.status,revoked});
+ }
  return res;
 }
 export async function savePC(m,file){
@@ -72,29 +82,37 @@ async function renew(current){
    body:new URLSearchParams({grant_type:'refresh_token',refresh_token:current.refreshToken})
  });
  if(!res.ok){
-   if(session===current&&[400,401,403].includes(res.status))logout();
+   const reason=(await res.json().catch(()=>null))?.error?.message;
+   if(session===current&&['TOKEN_EXPIRED','USER_DISABLED','USER_NOT_FOUND','INVALID_REFRESH_TOKEN','INVALID_GRANT'].includes(reason))logout();
    throw signedIn()?Error('認証の更新を再試行してください。'):expired();
  }
  const {id_token,refresh_token,expires_in}=await res.json();
  if(session!==current||!id_token||!refresh_token)throw expired();
  Object.assign(current,{idToken:id_token,refreshToken:refresh_token,until:expiry(expires_in)});
 }
+async function refresh(current){
+ current.refreshing??=renew(current).finally(()=>{delete current.refreshing});
+ await current.refreshing;
+ if(current!==session)throw expired();
+}
 export async function cloud(path,body){
  const current=session;
  if(!current)throw expired();
- if(Date.now()>=current.until){
-   current.refreshing??=renew(current).finally(()=>{delete current.refreshing});
-   await current.refreshing;
-   if(current!==session)throw expired();
- }
- const token=current.idToken;
- try{
-   const response=await post('/api/'+path,body,{Authorization:'Bearer '+token,'X-Device':device()});
-   if(current!==session)throw expired();
-   return response;
- }catch(error){
-   if(current===session&&current.idToken===token&&[401,403].includes(error.status))logout();
-   throw error;
+ if(Date.now()>=current.until)await refresh(current);
+ for(let attempt=0;attempt<=1;attempt++){
+   if(session!==current)throw expired();
+   const token=current.idToken;
+   try{
+     const response=await post('/api/'+path,body,{Authorization:'Bearer '+token,'X-Device':device()});
+     if(current!==session)throw expired();
+     return response;
+   }catch(error){
+     if(session!==current)throw expired();
+     if(error.revoked)logout();
+     if(error.status!==401||attempt)throw error;
+     // Another request may have refreshed the same session in the meantime.
+     if(current.idToken===token)await refresh(current);
+   }
  }
 }
 export const cloudList=async()=> (await cloud('list')).json();

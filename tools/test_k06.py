@@ -83,9 +83,59 @@ def score(p):
     p.locator(".song").filter(has_text="Spring").wait_for()
 
 
+def drafts(p,mobile):
+    # Two simultaneous editors and queued input after a conflict.
+    assert p.evaluate("""async()=>{
+      const {openLibrary}=await import('/storage.mjs'),{draftsFor}=await import('/job-drafts.mjs');
+      const db=await openLibrary(),song={id:crypto.randomUUID()};
+      const a=await draftsFor(db,song),b=await draftsFor(db,song);
+      a.state.context='saved';await a.save();
+      const res=await Promise.allSettled([b.save(),b.save()]);
+      res.push(...await Promise.allSettled([b.save()]));
+      const {state}=await draftsFor(db,song);db.close();
+      return res.every(r=>r.status==='rejected')&&state.context==='saved';
+    }""")
+    for index,request in enumerate(["2音目はソ","1音目はファ♯"]):
+        click(p,"select:"+str(index)+":0")
+        p.locator(".draft-editor .draft-add").tap()
+        p.fill(".draft-editor textarea",request)
+    if mobile:
+        p.locator(".draft-editor .draft-send").tap()
+        scope=p.locator("#modal")
+    else:
+        scope=p.locator(".inspector")
+        scope.locator(".draft-item").first.tap()
+        p.locator(".focus").filter(has_text="第1小節").wait_for()
+        p.locator(".draft-editor textarea").wait_for()
+        assert p.input_value(".draft-editor textarea")=="2音目はソ"
+        capture(p,"drafts")
+    scope.locator(".draft-send").tap()
+    cards=p.locator(".batch-layout .draft-card")
+    cards.nth(1).wait_for()
+    cards.first.get_by_text("臨時記号",exact=True).tap()
+    cards.first.locator("textarea").fill("2音目はソ♯")
+    p.fill("#context","1〜2 小節の音を確認してください。")
+    assert p.evaluate("modal.scrollWidth===modal.clientWidth")
+    if not mobile:
+        capture(p,"batch")
+    click(p,"close")
+    if mobile:
+        p.locator(".draft-editor .draft-send").tap()
+    scope.locator(".draft-send").tap()
+    cards.nth(1).wait_for()
+    assert cards.first.locator("textarea").input_value()=="2音目はソ♯"
+    assert p.input_value("#context").startswith("1〜2")
+    cards.first.locator(".draft-remove").tap()
+    p.fill("#context","")
+    click(p,"close")
+    if not mobile:
+        p.locator(".inspector [data-side=reviews]").tap()
+    click(p,"select:1:0")
+
+
 def submit(p, mobile):
     click(p,"workspace:correct")
-    click(p,"select:1:0")
+    drafts(p,mobile)
     click(p,"yui")
     p.fill("#targetText","1音目はファ♯")
     p.click("#addTarget")
@@ -106,7 +156,10 @@ def submit(p, mobile):
         click(p,"yui")
         p.locator("#pendingJobs button").first.click()
     else:
-        p.click("#sendBatch")
+        click(p,"close")
+        p.locator(".inspector [data-side=requests]").tap()
+        p.locator(".inspector .draft-send").tap()
+        p.locator(".batch-layout #sendBatch").tap()
     try:
         p.locator("#jobList section").first.wait_for()
     except Exception:
@@ -322,8 +375,19 @@ def round_trip(pc,mobile,home):
     click(pc,"recent")
     click(pc,"library")
     click(pc,"cloud")
+    sent=[]
+    def missing_archive(route):
+        data=route.request.post_data_json
+        if any(m.get("recognition") for m in (data["revision"]["score"] or {}).get("measures",[])):
+            sent.append(data.get("recognized"))
+            if len(sent)==1:
+                return route.fulfill(status=424,json={})
+        return route.continue_()
+    pc.route("**/vault/edition",missing_archive)
     pc.locator("#versions button").filter(has_text="Morning").filter(has_text="取得").click()
     pc.locator(".song").filter(has_text="Morning").wait_for()
+    pc.unroute("**/vault/edition",missing_archive)
+    assert sent[:2]==[None,contents]
     click(pc,"workspace:correct")
     click(pc,"layout:reflow")
     click(pc,"view:edit")
@@ -333,6 +397,15 @@ def round_trip(pc,mobile,home):
     assert "<pitch>" in score["musicxml"]
     assert score["measures"][0]["recognition"]["remote"]
     assert score["notes"][0]["points"] and score["measures"][0]["events"][0]["manual"]
+    for folder in ("Editions","Backup"):
+        assert any(path.read_text("utf8")==contents for path in Path(home,folder).rglob("recognized.musicxml")), folder
+    click(pc,"more")
+    click(pc,"yui")
+    with pc.expect_response(lambda r:r.url.endswith("/vault/recognition") and r.status==200):
+        with pc.expect_download() as recovered:
+            pc.get_by_text("採用した認識原文を保存",exact=True).click()
+    assert recovered.value.path().read_text("utf8")==contents
+    click(pc,"close")
     print("Mobile PDF → PC OMR → mobile approval, offline edits and ink → PC MusicXML with",len(score["measures"]),"measures and region candidates")
 
 

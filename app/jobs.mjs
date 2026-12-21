@@ -34,7 +34,8 @@ export function progress(value){
 export function resultData(value){
  const {xml,boxes={},holds=[],report=[],skipped=[]}=value;
  ensure(typeof xml==='string'&&xml.includes('<score-partwise')&&!/<!ENTITY|<!\[|\0/i.test(xml));
- ensure(!/<(?:[\w.-]+:)?(?:source|miscellaneous|encoding)(?:[\s/>])/i.test(xml)&&!localPath.test(xml));
+ const withoutCapabilities=xml.replace(/<encoding>\s*(?:<supports(?: (?:type|element|attribute|value)="[a-zA-Z0-9_.:-]{1,80}"){1,4} ?\/>\s*)+<\/encoding>/g,'');
+ ensure(!/<(?:[\w.-]+:)?(?:source|miscellaneous|encoding)(?:[\s/>])/i.test(withoutCapabilities)&&!localPath.test(xml));
  ensure(Array.isArray(report)&&report.length<=512&&report.every(t=>short(t,1024))&&Array.isArray(holds)&&holds.every(i=>Number.isInteger(i)&&i>=0&&i<12000));
  ensure(Array.isArray(skipped)&&skipped.every(i=>Number.isInteger(i)&&i>0&&i<=9999));
  const regions={};

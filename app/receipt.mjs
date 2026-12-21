@@ -13,7 +13,14 @@ import {button as b} from './ui.mjs';
 
 export function receipts({db,items,dialog,render,notice,activate}){
  const data=new Map(),drafts=new Map();
- const edits=journal(db,notice,(m,d)=>drafts.set(m.version,d));
+ const edits=journal(db,notice,(m,d)=>{
+   drafts.set(m.version,d);
+   const marker=document.querySelector('#top .state');
+   if(marker?.dataset.song===m.song){
+     const current=items().find(x=>x.id===m.song);
+     if(current)marker.textContent=status(current);
+   }
+ });
  const primary=x=>list(x).find(m=>x.sourceId?m.version===x.sourceId:isMusic(m.kind));
  async function prepare(x,remote,options){
    let m=primary(x);
@@ -61,6 +68,7 @@ export function receipts({db,items,dialog,render,notice,activate}){
    if(edits.failures.has(x.id))return '端末への保存失敗';
    const all=list(x),m=all.find(m=>m.allowed&&!m.saved)||all.find(m=>!isMusic(m.kind))||all[0];
    const d=drafts.get(primary(x)?.version);
+   if(d?.backupFailed)return 'バックアップ失敗';
    if(d?.conflict)return '編集の競合';
    if(d?.deleted)return '編集は削除済み';
    if(d?.grant&&m?.accepted){
@@ -255,23 +263,26 @@ export function receipts({db,items,dialog,render,notice,activate}){
        await show(x);
      }));
      if($('editStop'))run($('editStop'),async()=>{await change(false);await show(x)});
+     function offerRescue(){
+       if(!$('editSave'))return;
+       $('editSave').closest('.row').querySelector('#emergency')?.remove();
+       const rescue=document.createElement('button');
+       rescue.id='emergency';
+       rescue.textContent='原本と編集を PC 内に退避';
+       $('editSave').after(rescue);
+       run(rescue,async()=>{
+         const revision=edition(target,x);
+         const result=await (await sync.post('/vault/rescue',JSON.stringify(revision))).json();
+         if(result.id!==revision.id)throw Error('退避を確認できません。');
+         rescue.remove();
+         notice('保管庫の Rescue に退避しました。外付けの接続後に PC 保存を再試行してください。');
+       });
+     }
+     if(draft.backupFailed)offerRescue();
      if($('editSave'))run($('editSave'),async()=>{
        try{await prepare(x,false);await show(x)}
        catch(error){
-         if(error.status===507&&$('editSave')){
-           $('editSave').closest('.row').querySelector('#emergency')?.remove();
-           const rescue=document.createElement('button');
-           rescue.id='emergency';
-           rescue.textContent='原本と編集を PC 内に退避';
-           $('editSave').after(rescue);
-           run(rescue,async()=>{
-             const revision=edition(target,x);
-             const result=await (await sync.post('/vault/rescue',JSON.stringify(revision))).json();
-             if(result.id!==revision.id)throw Error('退避を確認できません。');
-             rescue.remove();
-             notice('保管庫の Rescue に退避しました。外付けの接続後に PC 保存を再試行してください。');
-           });
-         }
+         if(error.status===507)offerRescue();
          throw error;
        }
      });

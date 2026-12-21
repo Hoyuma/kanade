@@ -2,6 +2,15 @@
 const limit=4*1024**2;
 const assert=ok=>{if(!ok)throw Error('MXL の形式・展開後の容量を確認してください')};
 const decoder=new TextDecoder('utf-8',{fatal:true});
+// Decode XML members independently from ZIP entry names. The container
+// and the score can use different encodings in the same archive.
+function decodeXml(bytes){
+ const [a,b]=bytes;
+ const encoding=a===0xff&&b===0xfe||a===60&&b===0?'utf-16le':
+   a===0xfe&&b===0xff||a===0&&b===60?'utf-16be':'utf-8';
+ try{return new TextDecoder(encoding,{fatal:true}).decode(bytes)}
+ catch{throw Error('XML の文字コードを確認してください。UTF-8 と UTF-16 に対応しています。')}
+}
 const crcTable=Uint32Array.from({length:256},(_,i)=>{
  for(let j=0;j<8;j++)i=i&1?0xedb88320^(i>>>1):i>>>1;
  return i;
@@ -51,7 +60,7 @@ async function archive(file){
      }
    }finally{await reader.cancel()}
    assert(used===size&&crc32(data)===u32(e+16));
-   return decoder.decode(data);
+   return decodeXml(data);
  };
 }
 export async function isMxl(file){
@@ -60,7 +69,7 @@ export async function isMxl(file){
 }
 export async function musicText(file){
  assert(file.size<=limit);
- if(!await isMxl(file))return decoder.decode(await file.arrayBuffer());
+ if(!await isMxl(file))return decodeXml(new Uint8Array(await file.arrayBuffer()));
  const get=await archive(file);
  const container=await get('META-INF/container.xml',65536);
  assert(!/<!ENTITY|<!DOCTYPE|<!\[|\0/i.test(container));

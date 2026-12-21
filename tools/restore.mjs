@@ -5,7 +5,7 @@ import {basename,dirname,isAbsolute,join,relative,resolve,sep} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {asset} from '../app/asset.mjs';
 import {editId,editionLimit} from '../app/edition.mjs';
-import {backupInfo,history,sourceId} from './history.mjs';
+import {backupInfo,history,sourceId,recognitionRef} from './history.mjs';
 import {vault} from './vault.mjs';
 
 async function unused(target){
@@ -30,7 +30,7 @@ async function manifest(dir,id){
 // exports, too, even though the destination can rebuild them from edition.json.
 async function checkExports(dir,info,deleted){
  const names=deleted?[]:['edited.musicxml','annotated.svg','title.txt'];
- if(Object.keys(info.files).length!==names.length+1)throw Error('編集版の構成が違います。');
+
  for(const name of names){
    const file=join(dir,name);
    if(!(await lstat(file)).isFile())throw Error('通常ファイルが必要です。');
@@ -81,12 +81,18 @@ async function rebuild(source,stage,repair){
  try{
    for(const entry of await readdir(source,{withFileTypes:true})){
      const id=entry.name,dir=join(source,id);
-     if(entry.isDirectory()&&id.startsWith('.incoming-'))continue;
+     if(entry.isDirectory()&&(id.startsWith('.incoming-')||id.startsWith('.trash-')))continue;
      if(!entry.isDirectory()||(!editId(id)&&!/^source-[a-f0-9]{64}$/.test(id)))
        throw Error('Backup の直下に不明な項目があります。');
+     // Older interrupted trims could leave an empty directory. Never
+     // ignore a surviving edition or an original with a missing manifest.
+     if(editId(id)&&!(await readdir(dir)).length){console.warn('空の編集フォルダーを除外　'+id);continue}
      const info=await manifest(dir,id);
      if(editId(id)){
        const e=await revision(dir,info);
+       const recognized=info.files['recognized.musicxml'];
+       if(recognized!==undefined&&(!recognized||recognitionRef(e)?.hash!==recognized))throw Error('認識原文の参照が違います。');
+       if(Object.keys(info.files).length!==(e.deleted?1:4)+Number(!!recognized))throw Error('編集版の構成が違います。');
        try{await checkExports(dir,info,e.deleted)}
        catch(error){
          // Only derived files can be reconstructed. The manifest, original
@@ -110,7 +116,14 @@ async function rebuild(source,stage,repair){
    await h.list(''); // initialize the new index even for an originals-only backup
    for(const {id,info} of ordered(rows)){
      const e=await revision(join(source,id),info);
-     const row=await h.save(e,info.local);
+     const checksum=info.files['recognized.musicxml'];
+     const recognized=checksum?await checkedFile(join(source,id,'recognized.musicxml'),editionLimit,checksum):undefined;
+     let automatic=info.automatic;
+     if(automatic){
+       try{await lstat(join(source,id,'pinned'));automatic=false}
+       catch(err){if(err.code!=='ENOENT')throw err}
+     }
+     const row=await h.save(e,info.local,automatic,{restoring:true,recognized});
      if(row.checksum!==info.files['edition.json']||row.local!==info.local)throw Error('索引が一致しません。');
      await h.get(id);
      if(row.local)local++;
@@ -146,9 +159,9 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).hr
  try{
    const args=process.argv.slice(2);
    let repaired=0;
-   const repair=args[0]==='--repair-exports'?()=>repaired++:null;
-   if(repair)args.shift();
-   if(args.length!==2)throw Error('node tools/restore.mjs [--repair-exports] <Backup> <新しい保管庫>');
+   const repair=args[0]==='--strict'?null:()=>repaired++;
+   if(['--strict','--repair-exports'].includes(args[0]))args.shift();
+   if(args.length!==2)throw Error('node tools/restore.mjs [--strict | --repair-exports] <Backup> <新しい保管庫>');
    const {originals,editions,local}=await restore(...args,{repair});
    if(repaired)console.warn('付随ファイルの再生成　'+repaired+' 世代');
    console.log('復元完了　原本 '+originals+' 件、編集 '+editions+' 世代（うち PC 限定 '+local+' 世代）');

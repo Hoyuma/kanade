@@ -71,12 +71,13 @@ test('H5: refresh once after 26h, retry a transient failure, never revive a logg
      assert.equal(init.body.get('grant_type'),'refresh_token');
      assert.equal(init.body.get('refresh_token'),mode==='delay'?'rotated':'only-memory');
      if(mode==='offline')throw Error('network');
-     if(mode==='revoked')return new Response(null,{status:400});
+     if(mode==='revoked')return Response.json({error:{message:'TOKEN_EXPIRED'}},{status:400});
      if(mode==='delay')await new Promise(r=>release=r);
      return Response.json({refresh_token:'rotated',id_token:'renewed',expires_in:'3600'});
    }
    assert.equal(init.headers.Authorization,'Bearer renewed');
-   return new Response(null,{status:mode==='denied'?403:200});
+   if(mode==='denied')return Response.json({code:'DEVICE_REVOKED'},{status:403});
+   return new Response(null,{status:200});
  };
  const advance=()=>t.mock.timers.tick(26*60*60*1000);
  await login('test','test');advance();
@@ -89,6 +90,34 @@ test('H5: refresh once after 26h, retry a transient failure, never revive a logg
  await assert.rejects(cloud('list'));assert.equal(signedIn(),false);
  await login('test','test');advance();mode='denied';
  await assert.rejects(cloud('list'));assert.equal(signedIn(),false);
+});
+test('N6: service outages and permission failures keep the session, a 401 retries exactly once',async t=>{
+ const fetch=globalThis.fetch,storage=globalThis.localStorage;
+ globalThis.localStorage={getItem:()=>'fixture'};
+ t.after(()=>{logout();globalThis.fetch=fetch;globalThis.localStorage=storage});
+ let status=401,updates=0,sends=0;
+ globalThis.fetch=async(url,init)=>{
+   if(url==='/api/config')return Response.json({apiKey:'test'});
+   if(url.startsWith('https://identitytoolkit.googleapis.com/'))return Response.json({idToken:'first',expiresIn:'3600',refreshToken:'memory'});
+   if(url.startsWith('https://securetoken.googleapis.com/')){
+     updates++;
+     return Response.json({refresh_token:'memory',id_token:'renewed'+updates,expires_in:'3600'});
+   }
+   sends++;
+   assert.equal(init.body,'same payload');
+   return new Response(null,{status:status===401&&init.headers.Authorization==='Bearer renewed1'?200:status});
+ };
+ await login('test','test');
+ await cloud('jobsubmit','same payload');
+ assert.equal(sends,2);assert.equal(updates,1);
+ for(status of [403,503,409,425]){
+   await assert.rejects(cloud('jobsubmit','same payload'),e=>e.status===status&&!e.revoked);
+   assert.ok(signedIn());
+ }
+ assert.equal(updates,1);
+ await login('test','test');status=401;
+ await assert.rejects(cloud('jobsubmit','same payload'),e=>e.status===401);
+ assert.equal(updates,2);assert.equal(sends,8);assert.ok(signedIn());
 });
 test('H6/M6: reject stale indices, retain targets by ID, permit only compatible heads',async()=>{
  const {spec,c,e}=await fixture();
@@ -111,7 +140,7 @@ test('H6/M8: rejected PC request reports failure once, then retry through the au
  t.after(()=>{logout();Object.assign(globalThis,original)});
  globalThis.location={origin:'http://127.0.0.1:5178'};
  globalThis.localStorage={getItem:()=>'fixture'};
- let state='waiting',attempt=1;
+ let state='waiting',attempt=1,blocked=true,notice='';
  const paths=[];
  globalThis.fetch=async(url,options)=>{
    paths.push(url);
@@ -133,12 +162,16 @@ test('H6/M8: rejected PC request reports failure once, then retry through the au
    throw Error('Unexpected path '+url);
  };
  const db={transaction:()=>{
-   const tx={objectStore:()=>({get:()=>({result:undefined})})};
+   const tx={objectStore:()=>({get:()=>({result:blocked?{allowed:false}:undefined})})};
    queueMicrotask(()=>tx.oncomplete());return tx;
  }};
  await login('fixture','test');
- listen(true,()=>{},db);
- await until(()=>state==='failed');
+ listen(true,message=>notice=message,db);
+ await until(()=>notice.includes('1 件は受信許可待ち'));
+ assert.ok(!paths.some(path=>path.startsWith('/api/editions/')||path.startsWith('/vault/')));
+ blocked=false;
+ await receiveJobs(db);
+ assert.equal(state,'failed');
  await receiveJobs(db);
  assert.equal(paths.filter(path=>path==='/vault/jobsubmit').length,1);
  assert.ok(!paths.some(path=>path.startsWith('/api/get/')||path==='/vault/save'));
@@ -151,6 +184,8 @@ test('H10: reject generated PC metadata, redact paths in progress and reports',a
  const {c}=await fixture();
  const path='C:\\Users\\Synthetic\\AppData\\Local\\Temp\\book.png';
  const clean=xml(c);
+ const capability='<encoding><supports type="yes" element="print" attribute="new-system" value="yes" /></encoding>';
+ assert.ok(resultData({xml:clean.replace('<part-list>',capability+'<part-list>')}).xml.includes(capability));
  for(const tag of ['source','miscellaneous','encoding']){
    assert.throws(()=>resultData({xml:clean.replace('<part-list>', '<identification><'+tag+'>x</'+tag+'></identification><part-list>')}));
  }
@@ -261,6 +296,24 @@ test('M7/M8: two queue handles share a claim, interrupted and unstarted jobs rec
    await until(async()=> (await list()).some(r=>r.spec.id===interrupted&&r.state==='done'));
    assert.equal(calls,4);
  }finally{reboot.close()}
+});
+test('N3: re-recognition preserves decisions and accepted pitches or refuses an unmapped measure',async()=>{
+ for(const decision of ['accepted','kept']){
+   const {spec,c}=await fixture();
+   const proposal={bars:structuredClone(c.bars),measureIds:c.measures.map(m=>m.id),numbers:c.measures.map(m=>m.number),
+     meters:c.meters,clefs:c.clefs,bass:c.bass,attributes:c.measures.map(()=>({}))};
+   proposal.bars[1][0].p++;
+   const reviewed=await prepareReview(c,{spec,state:'done'},proposal,{});
+   decide(reviewed,1,decision);
+   if(decision==='accepted')assert.equal(reviewed.bars[1][0].manual,true);
+   const row={spec:{...spec,op:'transcribe',targets:[],base:await jobBase(reviewed)},state:'done'};
+   proposal.bars[1][0].p+=2;
+   const data={boxes:{},holds:[1]};
+   const next=await prepareReview(reviewed,row,proposal,data);
+   assert.deepEqual(next.measures[1],reviewed.measures[1]);
+   proposal.measureIds[1]=uid('m');
+   await assert.rejects(prepareReview(reviewed,row,proposal,data),/確認履歴/);
+ }
 });
 test('S10/S11: review validates the edited range, source version, protected pitches and decision undo snapshots',async()=>{
  const {c,spec}=await fixture();

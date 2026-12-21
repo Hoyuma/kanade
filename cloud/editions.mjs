@@ -39,7 +39,7 @@ export async function editions(lib,req,pc,denied,op,key){
  const length=Number(req.headers.get('content-length')||0);
  if(op==='publish'){
    const file=one('SELECT * FROM uploads WHERE version=? AND accepted=1',key);
-   if(!file)return fail(409);
+   if(!file)return fail(425);
    if(!length||length>editionLimit)return fail(413);
    let e;
    try{e=verifyEdition(JSON.parse(file.metadata),await req.json())}catch{return fail(422)}

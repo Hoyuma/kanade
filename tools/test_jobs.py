@@ -41,6 +41,31 @@ def run(task, raw=b""):
 
 
 class Integration(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Windows converter containment")
+    def test_cancel_stops_grandchild(self):
+        import sys
+        import win32api
+        import win32event
+        script = """
+import subprocess, sys, threading, time
+from job_runner import watch_cancellation
+watch_cancellation(threading.Event(), grace=.2)
+child=subprocess.Popen([sys._base_executable,'-c','import time;time.sleep(8)'],
+                       stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+print(child.pid,flush=True)
+time.sleep(8)
+"""
+        with subprocess.Popen([sys.executable,"-c",script],cwd=ROOT/"tools",stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE,creationflags=subprocess.CREATE_NO_WINDOW) as worker:
+            pid=int(worker.stdout.readline().strip())
+            handle=win32api.OpenProcess(0x100000,False,pid)  # SYNCHRONIZE
+            try:
+                worker.stdin.close()
+                self.assertEqual(worker.wait(timeout=5),1)
+                self.assertEqual(win32event.WaitForSingleObject(handle,3000),win32event.WAIT_OBJECT_0)
+            finally:
+                handle.Close()
+
     def test_correct(self):
         events = run(dict(xml=generated(), spec=dict(op="batch", targets=[
             dict(index=i, kinds=["音高"], text="1音目はファ♯") for i in (1, 3)])))
@@ -55,7 +80,7 @@ class Integration(unittest.TestCase):
         assert "result" in events[-1], events[-1]
         data = events[-1]["result"]
         self.assertIn("<score-partwise", data["xml"])
-        self.assertNotRegex(data["xml"], r'<(?:encoding|miscellaneous|source)\b|[a-zA-Z]:\\Users\\')
+        self.assertNotRegex(data["xml"], r'<(?:encoder|miscellaneous|source|software)\b|[a-zA-Z]:\\Users\\')
         self.assertTrue(any(e.get("count") == 1 for e in events))
         print("PDF - MusicXML", len(data["xml"]), "characters", len(data["boxes"]), "regions", len(data["holds"]), "holds")
         assert not any("png" in key.lower() for key in data)

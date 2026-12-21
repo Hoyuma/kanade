@@ -25,6 +25,7 @@ function issue(extra={}){
 }
 const token=issue(),hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 const [a,b,pc,other]=Array.from({length:4},()=>randomBytes(32).toString('hex'));
+let keyOutage=true;
 const fixture=()=>new Miniflare(convertV4MiniflareOptions({cf:false,
  host:'127.0.0.1',workers:[{name:'kanade',compatibilityDate:'2026-05-01',
  modules:['cloud/worker.mjs','cloud/auth.mjs','app/mxl.mjs','cloud/editions.mjs','app/asset.mjs','cloud/jobs.mjs','app/jobs.mjs','app/edition.mjs','app/document.mjs','app/score.mjs','app/model.mjs','app/alignment.mjs'].map(path=>({path,type:'ESModule',contents:readFileSync(path,'utf8')})),
@@ -33,6 +34,7 @@ const fixture=()=>new Miniflare(convertV4MiniflareOptions({cf:false,
  durableObjects:{LIBRARY:{className:'Library',useSQLite:true}},r2Buckets:['ORIGINALS'],
  outboundService:async req=>{
    assert.equal(req.url,'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com');
+   if(keyOutage)return new Response(null,{status:503});
    return Response.json({keys:[jwk]},{headers:{'cache-control':'max-age=600'}});
  }
 }]}));
@@ -44,8 +46,11 @@ try{
  const data=Buffer.concat([Buffer.from('%PDF-1.7\n'),Buffer.alloc(chunkSize),Buffer.from('%%EOF')]);
  const meta={song:'synthetic',version:'v1',title:'Synthetic',part:'vn',kind:'pdf',size:data.length,hash:hash(data)};
  const file=new Blob([data]);
+ assert.equal((await send('list')).status,503);
+ keyOutage=false;
+ assert.equal((await api(a,issue({iat:now+300}))('list')).status,503);
  for(const jwt of [issue({sub:'other'}),issue({exp:now}),issue({aud:'other'}),token.slice(0,-8)+'abcdefgh']){
-   assert.equal((await api(a,jwt)('list')).status,403);
+   assert.equal((await api(a,jwt)('list')).status,401);
  }
  assert.equal((await api(other)('list')).status,403);
  let partCount=0;
@@ -58,6 +63,7 @@ try{
  await assert.rejects(upload(meta,file,()=>true,interrupt),/disconnected/);
  assert.deepEqual(await list(),[]);
  assert.equal((await send('finish/v1')).status,409);
+ assert.equal((await send('publish/v1','{}')).status,425);
  assert.equal((await send('get/v1/0')).status,404);
  assert.equal((await send('part/v1/1',Buffer.alloc(data.length-chunkSize))).status,422);
  await assert.rejects(upload(meta,file,()=>true,async(path,body)=>{
@@ -73,13 +79,16 @@ try{
  assert.equal((await list()).length,1);
  assert.deepEqual(Buffer.from(await (await retrieve(meta,false,api(b))).arrayBuffer()),data);
  assert.equal((await api(other)('get/v1/0')).status,403);
- assert.equal((await api(b)('ack/v1',meta.hash)).status,403);
+ const forbidden=await api(b)('ack/v1',meta.hash);
+ assert.equal(forbidden.status,403);assert.equal(await forbidden.text(),'');
  assert.equal((await api(pc)('ack/v1','0'.repeat(64))).status,409);
  assert.equal((await api(pc)('ack/v1',meta.hash)).status,200);
  assert.equal((await list())[0].saved,true);
  assert.equal((await api(pc)('revoke/'+hash(b))).status,200);
  assert.equal((await api(b)('get/v1/0')).status,403);
- assert.equal((await api(b)('list')).status,403);
+ const revoked=await api(b)('list');
+ assert.equal(revoked.status,403);
+ assert.deepEqual(await revoked.json(),{code:'DEVICE_REVOKED'});
  const chunks=[hash(data.subarray(0,chunkSize)),hash(data.subarray(chunkSize))];
  assert.equal((await send('begin/v1',JSON.stringify({...meta,title:'changed',chunks}))).status,409);
  const bad={...meta,version:'bad',hash:'0'.repeat(64),chunks};

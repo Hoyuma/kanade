@@ -48,6 +48,62 @@ def capture(p, name):
         p.screenshot(path=f"docs/design/K08-{name}.png")
 
 
+def studio_order(p, folder):
+    """Studio normalizes articulation and chord order and omits trailing dynamics."""
+    for first in (0, 1):
+        raw = p.evaluate("""async first=>{
+            const {study,xml}=await import('/score.mjs');
+            const {createScore}=await import('/document.mjs');
+            const c=createScore({bars:study(false,false,4),title:'Ordering '+first,
+                part:'Violin',genre:'test',concert:'test',bass:false});
+            c.measures.forEach((m,i)=>m.number=String(i+first));
+            for(const [i,len] of [[0,1],[3,3]]){
+              c.measures[i].pickup=len*12;
+              c.measures[i].events.length=len;
+            }
+            const bar=c.measures[1],n=bar.events[0];
+            bar.endDynamics=['p'];
+            n.art='accent';n.extraArts=['staccato'];
+            n.chord=[{id:'low',p:30,a:0}];
+            return xml(c);
+        }""",first)
+        assert "implicit" not in ET.fromstring(raw).findall(".//measure")[-1].attrib
+        before=set(folder.rglob("baseline.musicxml"))
+        attach(p,raw.replace('encoding="UTF-8"','encoding="UTF-16"').encode("utf-16") if first==0 else raw.encode())
+        p.click("#meta .prime")
+        p.locator(".song").filter(has_text=f"Ordering {first}").wait_for()
+        tap(p, "more")
+        tap(p, "muse")
+        p.locator("#xmlActions").get_by_text(".mscz を生成").click()
+        p.locator("#editions").get_by_text("保存済み .mscz から戻す").click(timeout=25000)
+        baseline, = set(folder.rglob("baseline.musicxml"))-before
+        doc=ET.parse(baseline)
+        bars=doc.findall(".//measure")
+        assert bars[-1].get("number")==str(first+3)
+        assert bars[1].findtext("note/pitch/step")=="E"
+        assert not bars[1].findall(".//dynamics")
+        p.locator("#returnInfo p").wait_for(timeout=25000)
+        info=p.inner_text("#returnInfo")
+        assert "差分 0 件" in info and "保留" not in info, info
+        accept=p.locator("#returnInfo").get_by_text("差分を採用して戻る")
+        assert accept.is_enabled()
+        if first==1:
+            bars[0].find("note/pitch/step").text="G"
+            p.set_input_files("#returned",dict(name="one.musicxml",mimeType="application/xml",buffer=ET.tostring(doc.getroot())))
+            check=p.locator("#returnInfo input[type=checkbox]")
+            check.wait_for()
+            assert not accept.is_enabled()
+            check.check()
+            assert accept.is_enabled()
+        accept.click()
+        p.locator("#modal").wait_for(state="hidden")
+        tap(p,"more")
+        tap(p,"muse")
+        p.locator("#xmlActions").get_by_text("戻りの組版で .mscz を再生成").wait_for()
+        tap(p,"close")
+    print("K08: real .mscz chord and articulation order, trailing dynamics, short numbered endings and single-note confirmation OK")
+
+
 def real_part(p, raw, folder):
     """Ask the installed MuseScore to create a violin part and printable score."""
     binary = os.getenv("KANADE_MUSESCORE", r"C:\Program Files\MuseScore 4\bin\MuseScore4.exe")
@@ -221,8 +277,8 @@ def exercise(browser, url, folder):
 
     compressed = io.BytesIO()
     with zipfile.ZipFile(compressed, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("META-INF/container.xml", '<container><rootfiles><rootfile full-path="score.xml"/></rootfiles></container>')
-        z.writestr("score.xml", source().replace("風の小径".encode(), "夕陽の小径".encode()))
+        z.writestr("META-INF/container.xml", '<container><rootfiles><rootfile full-path="score.xml"/></rootfiles></container>'.encode("utf-16"))
+        z.writestr("score.xml", b"\xfe\xff"+source().decode().replace("風の小径", "夕陽の小径").encode("utf-16be"))
     attach(p, compressed.getvalue(), "example.mxl")
     p.locator("#xmlLane").wait_for()
     p.select_option("#xmlLane", index=1)
@@ -325,6 +381,7 @@ def exercise(browser, url, folder):
         tap(p, "close")
     p.set_viewport_size(dict(width=1440,height=900))
     real_part(p,raw,folder)
+    studio_order(p,folder)
     assert not errors, errors
     p.close()
     print("K08: MuseScore CLI, file return, pitch diff, adoption, stale score, undo, four viewports OK")

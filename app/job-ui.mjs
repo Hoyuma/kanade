@@ -1,5 +1,5 @@
 import {isMusic} from './asset.mjs';
-import {desktop,signedIn,onLogout} from './sync.mjs';
+import {desktop,signedIn,onLogout,post} from './sync.mjs';
 import {io,transferKey} from './storage.mjs';
 import {draftKey,index as editionList,fetchEdition} from './editions.mjs';
 import {esc,parse} from './score.mjs';
@@ -8,8 +8,9 @@ import {download} from './transfer.mjs';
 import {staff} from './staff.mjs';
 import {firstReadable,indexMusic} from './exchange.mjs';
 import {topics,jobName,jobBase,ensure,requestSpec,resultData,checkHead,retarget} from './jobs.mjs';
-import {jobApi,listen,listening,retryRemote} from './job-client.mjs';
+import {jobApi,listen,listening,retryRemote,receivingStatus} from './job-client.mjs';
 import {prepareReview,openReview} from './rehearsal.mjs';
+import {draftsFor,batchEditors} from './job-drafts.mjs';
 
 const by=id=>document.getElementById(id);
 const statuses=new Map(),watchers=new Map();
@@ -23,11 +24,9 @@ const description=row=>{
 const range=spec=>spec.op==='transcribe'?'打ち込み ・ '+(spec.pages?spec.pages+' ページ':'全ページ'):
  '校訂 ・ 第 '+spec.targets.map(t=>t.index+1).join('、')+' 小節';
 
-export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt}){
+export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt,batch=false,redraw}){
  const remote=!desktop();
- const key=['jobs',x.id,x.sourceId||'xml'];
- const saveValue=v=>io(db,(s,f,t)=>t.put(v,key));
- const state=await io(db,(s,f,t)=>t.get(key))||{targets:[],context:''};
+ const {state,save:saveValue}=await draftsFor(db,x);
  const version=originals.list(x).find(m=>x.sourceId?m.version===x.sourceId:isMusic(m.kind));
  const grant=async(force=false)=>{
    if(!remote&&!force)return;
@@ -35,13 +34,24 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
    const draft=await io(db,(s,f,t)=>t.get(draftKey(version)));
    if(!original?.allowed||remote&&!draft?.grant||!signedIn())throw Error('「保存と同期」でログインし、原本と編集の同期を許可してください。');
  };
- dialog('結に依頼','<strong>'+esc(x.title)+'</strong> ・ '+esc(x.part)+
+ batch=!!(batch&&version&&!state.pending);
+ if(batch){
+   dialog('結にまとめて依頼','<strong>'+esc(x.title)+'</strong> ・ '+esc(x.part)+
+     '<p role="status" id="jobMessage"></p><div id="pendingJobs"></div><div id="jobList"></div>'+
+     '<section id="jobForm" class="batch-layout"><div id="drafts"></div><aside><h3>依頼内容の確認</h3>'+
+     '<p>'+esc(version.kind.toUpperCase())+' ・ 原本 '+esc(version.hash.slice(0,10))+'…</p>'+
+     '<p>'+(remote?'クラウド経由で自宅 PC に送ります。原本と編集の同期が必要です。':'この PC だけで実行します。')+'</p>'+
+     '<p class="hint">現在の編集譜と指示を使います。定型の音高修正以外は確定した枠と画像対応モデルが必要です。切り抜き画像は保存・送信しません。</p>'+
+     '<label>全体への一言<textarea id="context" maxlength="240" rows="3" placeholder="例　特に臨時記号を確認">'+esc(state.context)+'</textarea></label>'+
+     '<button id="sendBatch" class="prime"></button><p class="hint">下書きはこの端末に自動保存します。送信前にもう一度確認します。</p></aside></section>');
+   by('modal').className='batch-dialog';
+ }else dialog('結に依頼','<strong>'+esc(x.title)+'</strong> ・ '+esc(x.part)+
    '<p class="hint">'+(remote?'送信先はクラウド経由で自宅 PC の結です。同期済みの原本と編集版、対象と指示を使います。画像の切り抜きは送りません。':
    'この PC の保管庫から直接、結へ渡します。遠隔依頼の受信は下から別に開始できます。')+'</p>'+
    '<div class="row"><button id="refreshJobs">依頼を更新</button><button data-do="sync">保存と同期</button>'+
    (!remote?'<button id="listenJobs"></button>':'')+'</div>'+
    (!remote?'<p class="hint">受信中はこのタブで認証を更新し、スマホの依頼を取得します。原本と編集版を PC に保存して結を実行し、結果の XML・位置・指摘を返します。ログアウトやタブ終了で受信を停止します。</p>':'')+
-   '<div id="recognized"></div>'+
+   '<div id="recognized"></div>'+(!remote?'<p id="receivingStatus" role="status"></p>':'')+
    '<p role="status" id="jobMessage"></p><div id="pendingJobs"></div><div id="jobList"></div>'+
    (version?'<section id="jobForm">'+(x.file?'<h3>原譜から打ち込み</h3><div class="row"><input id="requestPages" aria-label="対象ページ" placeholder="全ページ または 2-4"><button id="sendScore">打ち込みを依頼</button></div>':'')+
    '<h3>第 '+(index+1)+' 小節の校訂</h3><div class="row" id="topics">'+topics.map((t,i)=>'<label><input type="checkbox" value="'+i+'" '+(!i?'checked':'')+'>'+t+'</label>').join('')+'</div>'+
@@ -52,6 +62,14 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
    '<p><button id="manualJob">手元の XML・依頼文のコピー</button></p>');
  const msg=by('jobMessage'),list=by('jobList'),pending=by('pendingJobs');
  const active=()=>msg.isConnected&&by('modal').open;
+ const modal=by('modal');
+ const closed=()=>{
+   if(active())return;
+   modal.removeEventListener('close',closed);redraw();
+ };
+ modal.addEventListener('close',closed);
+ const saveDraft=()=>saveValue().catch(e=>msg.textContent=e.message);
+ if(by('context'))by('context').oninput=e=>{state.context=e.target.value;saveDraft()};
  let busy=false;
  const action=(el,fn)=>{
    if(el)el.onclick=async()=>{
@@ -69,14 +87,22 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
  // user's K05/K08 reference file with the editable single-voice projection.
  const archiveKey=hash=>['job-xml',x.id,hash];
  const ref=x.measures.find(m=>m.recognition)?.recognition;
- if(ref)button(by('recognized'),'採用した認識原文を保存',async()=>{
+ if(ref&&by('recognized'))button(by('recognized'),'採用した認識原文を保存',async()=>{
    let blob=await io(db,(s,f)=>f.get(archiveKey(ref.hash)));
    if(!blob){
      if(remote&&!ref.remote)throw Error('この結果は依頼元の PC にあります。');
-     await grant();
-     const body={id:ref.id,attempt:ref.attempt,remote:ref.remote};
-     const data=resultData(await jobApi(remote,'result',body,ref.id));
-     blob=new Blob([data.xml]);
+     if(!remote){
+       try{
+         const saved=await (await post('/vault/recognition',JSON.stringify({song:x.id,hash:ref.hash}))).blob();
+         if(await digest(saved)===ref.hash)blob=saved;
+       }catch{} // Older vaults may have only the original Yui task.
+     }
+     if(!blob){
+       await grant();
+       const body={id:ref.id,attempt:ref.attempt,remote:ref.remote};
+       const data=resultData(await jobApi(remote,'result',body,ref.id));
+       blob=new Blob([data.xml]);
+     }
      ensure(await digest(blob)===ref.hash);
      await io(db,(s,f)=>f.put(blob,archiveKey(ref.hash)));
    }
@@ -90,6 +116,15 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
  function drafts(){
    if(!by('drafts')||!active())return;
    const target=by('drafts');target.replaceChildren();
+   if(batch){
+     const send=by('sendBatch');
+     const count=()=>{
+       send.disabled=!state.targets.length;
+       send.textContent=state.targets.length+' 小節を結に送る';
+     };
+     batchEditors(target,x,state,()=>{count();saveDraft()});
+     count();return;
+   }
    state.targets.forEach((item,i)=>button(target,targetName(item)+' ・ '+item.kinds.join('、')+'　'+item.text+'　×',async()=>{
      state.targets.splice(i,1);await saveValue(state);drafts();
    }));
@@ -121,6 +156,7 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
    watch(rows);
    if(!active())return;
    list.replaceChildren();
+   list.dataset.running=String(rows.some(r=>r.state==='waiting'||r.state==='running'));
    msg.textContent=rows.length?'最新の状態です':'この版への依頼はありません。';
    for(const row of rows){
      const {spec,attempt}=row;
@@ -141,7 +177,7 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
          await retryRemote(row);
          if(!active())return;
          if(!listening())listen(true,notice,db);
-         by('listenJobs').textContent='遠隔受信を停止';
+         if(by('listenJobs'))by('listenJobs').textContent='遠隔受信を停止';
          msg.textContent='再試行を受け付けました。このタブで遠隔受信を続けます。';
        });
        if(row.state!=='done')continue;
@@ -251,6 +287,7 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
    if(!active())return;
    showPending();drafts();
    if(spec.op==='batch')by('context').value='';
+   if(batch)by('jobForm').hidden=true;
    await refresh();
    msg.textContent=remote?'クラウド受付済み。閉じて構いません。':'PC で受け付けました。画面を閉じても処理を続けます。';
  }
@@ -259,6 +296,7 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
    if(!full&&x.bars.some(b=>b.some(n=>n.chord?.length)))throw Error('小節ごとの依頼は単旋律に対応しています。');
    const pages=full?by('requestPages').value.trim():'';
    if(!full&&!state.targets.length)throw Error('対象の小節を追加してください。');
+   if(!full&&state.targets.some(t=>!t.text.trim()||!t.kinds.length))throw Error('すべての小節に種類と依頼文を入力してください。');
    state.context=by('context').value;
    const spec=requestSpec({id:uid('job'),song:x.id,version:version.version,hash:version.hash,revision:'pending',
      base:await jobBase(x),op,pages,targets:full?[]:retarget(x,state.targets),context:full?'':state.context});
@@ -283,7 +321,7 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
  action(by('sendScore'),()=>send('transcribe'));
  action(by('manualJob'),legacy);
  action(by('refreshJobs'),refresh);
- if(!remote){
+ if(!remote&&!batch){
    const button=by('listenJobs');
    const update=()=>button.textContent=listening()?'遠隔受信を停止':'遠隔依頼を受信';
    action(button,async()=>{
@@ -294,11 +332,16 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
    update();
  }
  drafts();showPending();
- if(version&&(!remote||signedIn()))await refresh().catch(e=>msg.textContent=e.message);
+ if(!remote&&!batch)by('receivingStatus').textContent=receivingStatus;
+ if(!batch&&version&&(!remote||signedIn()))await refresh().catch(e=>msg.textContent=e.message);
  if(!active())return;
  const stop=setInterval(()=>{
    if(!active()){clearInterval(stop);return}
-   if(!busy&&!list.querySelector('.compare')&&list.textContent.match(/処理中|待ち/))
+   if(!remote&&!batch){
+     by('receivingStatus').textContent=receivingStatus;
+     by('listenJobs').textContent=listening()?'遠隔受信を停止':'遠隔依頼を受信';
+   }
+   if(!busy&&!list.querySelector('.compare')&&list.dataset.running==='true')
      refresh().catch(e=>msg.textContent=e.message);
  },5000);
 }

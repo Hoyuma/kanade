@@ -200,6 +200,8 @@ def exercise(browser, width, height, label):
     tap("more")
     tap("stand")
     p.locator(".standbar").wait_for()
+    marker="1–2 / 3" if width>height else "1 / 3"
+    assert marker in p.inner_text(".standbar small")
     assert p.evaluate("locks.length") == 1
     p.evaluate("""async()=>{
       await locks[0].release();
@@ -214,13 +216,18 @@ def exercise(browser, width, height, label):
     p.keyboard.press("PageDown")
     num=3 if width>height else 2
     p.locator(f'.original[data-page-number="{num}"]').wait_for()
+    assert f"{num} / 3" in p.inner_text(".standbar small")
     p.touchscreen.tap(40,100)
     p.locator('.original[data-page-number="1"]').wait_for()
-    p.once("dialog", lambda d:d.dismiss())
+    full=p.evaluate("!!document.fullscreenElement")
     tap("unlock")
+    p.keyboard.press("Enter")
+    p.locator(".stand-confirm[open]").wait_for()
+    assert p.evaluate("!!document.fullscreenElement")==full
+    tap("keepStand")
     p.locator(".standbar").wait_for()
-    p.once("dialog", lambda d:d.accept())
     tap("unlock")
+    tap("leaveStand")
     p.wait_for_function("()=>locks[1].released")
     if label=="SP":
         tap("more")
@@ -312,6 +319,38 @@ def verify_switch(p,tap,choose):
     assert "別版" not in p.inner_text(".song")
     assert p.evaluate("document.querySelector('.original').toDataURL()===window.originalPage")
     assert p.locator(".page-ink text").count()==2
+    # A failed overlay should not be reported as a missing source image.
+    p.evaluate("""()=>{
+      const descriptor=Object.getOwnPropertyDescriptor(Element.prototype,'innerHTML');
+      Object.defineProperty(SVGSVGElement.prototype,'innerHTML',{configurable:true,get:descriptor.get,set(v){
+        if(this.classList.contains('page-ink')){
+          delete SVGSVGElement.prototype.innerHTML;
+          throw Error('synthetic ink failure');
+        }
+        descriptor.set.call(this,v);
+      }});
+    }""")
+    tap("visible")
+    p.locator(".ink-error").filter(has_text="synthetic ink failure").wait_for()
+    assert "書き込み" in p.inner_text(".ink-error")
+    tap("visible")
+    p.locator(".page-ink path").first.wait_for()
+    # Unexpected exceptions during activation must leave the shelf usable.
+    tap("recent")
+    p.evaluate("""()=>{
+      const toggle=DOMTokenList.prototype.toggle;
+      DOMTokenList.prototype.toggle=function(name,...args){
+        if(name==='editing'){
+          DOMTokenList.prototype.toggle=toggle;
+          throw Error('synthetic opening failure');
+        }
+        return toggle.call(this,name,...args);
+      };
+    }""")
+    p.locator(".mini button:first-child").filter(has_text="別版").first.tap()
+    p.locator("#notice").filter(has_text="synthetic opening failure").wait_for()
+    open_score(False)
+    p.locator(".page-ink path").first.wait_for()
     tap("practicePlan")
     p.fill('#practicePlan [name="bpm"]','112')
     p.locator("#practicePlan .prime").tap()

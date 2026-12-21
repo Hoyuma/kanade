@@ -11,6 +11,30 @@ import time
 
 from playwright.sync_api import sync_playwright
 
+def wait_stopped():
+    deadline=time.monotonic()+8
+    while True:
+        with socket.socket() as sock:
+            try:
+                sock.bind(("127.0.0.1",15182))
+                return
+            except OSError:
+                if time.monotonic()>=deadline:
+                    raise AssertionError("The desktop Node server still owns its test port")
+        time.sleep(.1)
+
+
+def wait_ready(process):
+    deadline=time.monotonic()+20
+    while time.monotonic()<deadline:
+        assert process.poll() is None, "Tauri stopped at startup"
+        with socket.socket() as sock:
+            if sock.connect_ex(("127.0.0.1",15182))==0:
+                return
+        time.sleep(.1)
+    raise AssertionError("Desktop server did not start")
+
+
 def close_window(process):
     user=ctypes.WinDLL("user32",use_last_error=True)
     found=[]
@@ -28,8 +52,7 @@ def close_window(process):
     assert len(found)==1, found
     assert user.PostMessageW(wintypes.HWND(found[0]),0x0010,0,0)
     assert process.wait(timeout=12)==0
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1",15182))
+    wait_stopped()
 
 
 exe = Path("desktop/target/debug/kanade-desktop.exe").resolve()
@@ -77,14 +100,16 @@ with tempfile.TemporaryDirectory(prefix="kanade-webview-") as tmp, sync_playwrig
         assert next((home/"backup").glob("e-*/edited.musicxml")).is_file()
         close_window(process)
         process = subprocess.Popen([exe], env=env, creationflags=subprocess.CREATE_NO_WINDOW)
-        deadline=time.monotonic()+20
-        while time.monotonic()<deadline:
-            assert process.poll() is None
-            with socket.socket() as s:
-                if s.connect_ex(("127.0.0.1",15182))==0: break
+        wait_ready(process)
+        # Terminate the GUI alone, bypassing Drop and the Tauri exit event.
+        process.kill()
+        process.wait(timeout=8)
+        wait_stopped()
+        process = subprocess.Popen([exe], env=env, creationflags=subprocess.CREATE_NO_WINDOW)
+        wait_ready(process)
         time.sleep(1)
         close_window(process)
-        print("Windows Tauri 2 + WebView2: edit, SQLite, backup, close, same-port restart OK")
+        print("Windows Tauri 2 + WebView2: edit, SQLite, backup, close, forced termination, same-port restarts OK")
     finally:
         if process.poll() is None:
             # Terminate only this disposable process tree, including the loopback server.

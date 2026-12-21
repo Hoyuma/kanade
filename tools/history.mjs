@@ -1,5 +1,7 @@
 import {DatabaseSync} from 'node:sqlite';
 import {createHash} from 'node:crypto';
+import {renameSync,lstatSync} from 'node:fs';
+import {randomUUID} from 'node:crypto';
 import {join} from 'node:path';
 import {mkdir,open,readFile,mkdtemp,rename,access,stat,rm,rmdir} from 'node:fs/promises';
 import {verifyEdition,describe,editId,editionLimit} from '../app/edition.mjs';
@@ -7,17 +9,23 @@ import {readRecord} from '../app/document.mjs';
 import {annotatedSvg} from '../app/transfer.mjs';
 
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+export const recognitionRef=e=>e.score?.measures.find(m=>m.recognition)?.recognition;
+function checkedXml(bytes,expected){
+ if(!bytes||bytes.length>editionLimit||hash(bytes)!==expected)throw Error('認識原文が一致しません。');
+ return bytes;
+}
 const asRow=row=>({...JSON.parse(row.metadata),head:!!row.head,local:!!row.local});
 let lastOrder=0;
 export const sourceId=m=>'source-'+hash(JSON.stringify([m.song,m.version]));
-function generation(id,local,files,order){
+function generation(id,local,files,order,automatic){
  const sums=Object.fromEntries(Object.keys(files).sort().map(name=>[name,hash(files[name])]));
- const info={schema:1,id,local,order,files:sums};
+ const info={schema:1,id,local,order,files:sums,automatic};
  return JSON.stringify({...info,checksum:hash(JSON.stringify(info))});
 }
 export function backupInfo(data,id){
  const {checksum,...info}=JSON.parse(data);
  if(info.schema!==1||info.id!==id||!Number.isSafeInteger(info.order)||info.order<0||
+    (info.automatic!==undefined&&(!info.local||!Number.isSafeInteger(info.automatic)||info.automatic<=0))||
     (editId(id)?typeof info.local!=='boolean':info.local!==null)||
     checksum!==hash(JSON.stringify(info)))throw Error('バックアップの世代情報が一致しません。');
  return info;
@@ -26,14 +34,14 @@ async function durable(path,bytes){
  const f=await open(path,'wx',0o600);
  try{await f.writeFile(bytes);await f.sync()}finally{await f.close()}
 }
-async function commit(parent,name,files,local){
+async function commit(parent,name,files,local,automatic){
  await mkdir(parent,{recursive:true,mode:0o700});
  const folder=join(parent,name);
  const check=async dir=>{
    if(local!==undefined){
      const data=await readFile(join(dir,'generation.json'),'utf8');
-     const {order}=backupInfo(data,name);
-     if(data!==generation(name,local,files,order))throw Error('バックアップの保存内容が一致しません。');
+     const {order,automatic}=backupInfo(data,name);
+     if(data!==generation(name,local,files,order,automatic))throw Error('バックアップの保存内容が一致しません。');
    }
    for(const [path,bytes] of Object.entries(files)){
      if(hash(await readFile(join(dir,path)))!==hash(bytes))throw Error('保管庫の編集版が一致しません。');
@@ -46,7 +54,7 @@ async function commit(parent,name,files,local){
      for(const [path,bytes] of Object.entries(files))await durable(join(temp,path),bytes);
      if(local!==undefined){
        lastOrder=Math.max(lastOrder+1,Date.now());
-       await durable(join(temp,'generation.json'),generation(name,local,files,lastOrder));
+       await durable(join(temp,'generation.json'),generation(name,local,files,lastOrder,automatic));
      }
      await check(temp);
      try{await rename(temp,folder)}catch(err){if(!['EEXIST','ENOTEMPTY','EPERM'].includes(err.code))throw err}
@@ -91,7 +99,26 @@ export function history(root,store,backup=process.env.KANADE_BACKUP||join(root,'
    const m=await assetFor(e);
    verifyEdition(m,e);
    if(e.score&&hash(await readFile(join(dir,'edited.musicxml')))!==hash(e.score.musicxml))throw Error('編集譜が一致しません。');
+   if(asRow(row).recognition)checkedXml(await readFile(join(dir,'recognized.musicxml')),recognitionRef(e).hash);
    return e;
+ }
+ // An adopted result can outlive the local queue and its browser cache.
+ // Look up only indexed editions of the same song, and verify every copy.
+ async function recognition(song,digest){
+   if(typeof song!=='string'||typeof digest!=='string'||!/^[a-f0-9]{64}$/.test(digest))throw Error();
+   const rows=(await connect()).prepare("SELECT id FROM generations WHERE json_extract(metadata,'$.song')=? AND json_extract(metadata,'$.recognition')=? ORDER BY rowid DESC").all(song,digest);
+   for(const {id} of rows)if(editId(id))for(const parent of [library,backup]){
+     try{return checkedXml(await readFile(join(parent,id,'recognized.musicxml')),digest)}catch{}
+   }
+   throw Error('保存済みの認識原文がありません。');
+ }
+ async function adopted(e){
+   const ref=recognitionRef(e);
+   if(!ref)return;
+   try{return await recognition(e.song,ref.hash)}catch{}
+   if(typeof ref.id!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(ref.id)||!Number.isSafeInteger(ref.attempt)||ref.attempt<1)throw Error();
+   try{return checkedXml(await readFile(join(root,'Yui',ref.id+'-'+ref.attempt,'result.musicxml')),ref.hash)}
+   catch(error){throw Object.assign(error,{missingRecognition:true})}
  }
  async function list(version,related=false){
    const sql=await connect();
@@ -134,18 +161,40 @@ export function history(root,store,backup=process.env.KANADE_BACKUP||join(root,'
      const day=Math.floor(r.automatic/86400000);
      if(i<12||day>=today-13&&!days.has(day)){days.add(day);continue}
      if(!editId(r.id))continue;
-     const retired=sql.prepare("DELETE FROM generations WHERE id=? AND local=1 AND json_extract(metadata,'$.automatic')=?").run(r.id,r.automatic);
-     if(!retired.changes)continue;
-     for(const parent of [library,backup]){
-       const dir=join(parent,r.id);
-       if(hash(await readFile(join(dir,'edition.json')))!==r.checksum)continue;
-       for(const name of ['edited.musicxml','annotated.svg','title.txt','edition.json','generation.json'])
-         await rm(join(dir,name),{force:true});
-       await rmdir(dir).catch(()=>{});
-     }
+     // A locked or damaged directory must not prevent other eligible
+     // generations from being retired on this pass.
+     await retire(sql,r).catch(()=>{});
    }
  }
- async function save(input,local=false,automatic=false){
+ async function retire(sql,r){
+   const paths=[library,backup].map(parent=>[join(parent,r.id),join(parent,'.trash-'+r.id+'-'+randomUUID())]);
+   for(const [dir] of paths){
+     if(!lstatSync(dir).isDirectory()||hash(await readFile(join(dir,'edition.json')))!==r.checksum)
+       throw Error('整理対象が一致しません。');
+   }
+   // No await between checking eligibility, retiring both directories
+   // and committing the index. A partial cleanup never looks restorable.
+   const moved=[];
+   sql.exec('BEGIN IMMEDIATE');
+   try{
+     const retired=sql.prepare("DELETE FROM generations WHERE id=? AND local=1 AND json_extract(metadata,'$.automatic')=?").run(r.id,r.automatic);
+     if(retired.changes){
+       if(lstatSync(join(backup,r.id,'pinned'),{throwIfNoEntry:false}))throw Error('手動保存済みです。');
+       for(const [dir,temp] of paths){renameSync(dir,temp);moved.push([dir,temp])}
+     }
+     sql.exec('COMMIT');
+   }catch(error){
+     sql.exec('ROLLBACK');
+     for(const [dir,temp] of moved.reverse())renameSync(temp,dir);
+     throw error;
+   }
+   for(const [,temp] of moved){
+     for(const name of ['edited.musicxml','recognized.musicxml','annotated.svg','title.txt','edition.json','generation.json'])
+       await rm(join(temp,name),{force:true}).catch(()=>{});
+     await rmdir(temp).catch(()=>{});
+   }
+ }
+ async function save(input,local=false,automatic=false,{restoring=false,recognized}={}){
    const m=await assetFor(input);
    const e=verifyEdition(m,input),data=JSON.stringify(e);
    if(Buffer.byteLength(data)>editionLimit)throw Error('編集版の容量を確認してください。');
@@ -164,12 +213,23 @@ export function history(root,store,backup=process.env.KANADE_BACKUP||join(root,'
      files['annotated.svg']=annotatedSvg(readRecord(e.score));
      files['title.txt']=[e.score.title,e.score.part,e.score.concert].join('\n');
    }
+   const ref=recognitionRef(e);
+   if(ref&&(!restoring||recognized))files['recognized.musicxml']=recognized?checkedXml(recognized,ref.hash):await adopted(e);
+   const when=local&&automatic?(restoring?automatic:Date.now()):undefined;
    await backupOriginal(m);
-   try{await commit(backup,e.id,files,local)}
+   try{
+     await commit(backup,e.id,files,local,when);
+     // Pinning is monotonic. Keep the original manifest immutable even
+     // when the same snapshot is subsequently selected for a Yui request.
+     if(local&&!automatic&&backupInfo(await readFile(join(backup,e.id,'generation.json')),e.id).automatic){
+       try{await durable(join(backup,e.id,'pinned'),'1')}catch(err){if(err.code!=='EEXIST')throw err}
+     }
+   }
    catch(error){throw Object.assign(error,{backupFailed:true})}
    await commit(library,e.id,files);
    const meta=describe(e,checksum,Buffer.byteLength(data));
-   if(local&&automatic)meta.automatic=Date.now();
+   if(when)meta.automatic=when;
+   if(files['recognized.musicxml'])meta.recognition=ref.hash;
    sql.exec('BEGIN IMMEDIATE');
    try{
      const exists=one.get(e.id);
@@ -181,8 +241,8 @@ export function history(root,store,backup=process.env.KANADE_BACKUP||join(root,'
        sql.prepare('UPDATE generations SET metadata=? WHERE id=?').run(JSON.stringify(meta),e.id);
      sql.exec('COMMIT');
    }catch(error){sql.exec('ROLLBACK');throw error}
-   if(local&&automatic)await trim(e.version).catch(()=>{});
+   if(local&&automatic&&!restoring)await trim(e.version).catch(()=>{});
    return asRow(one.get(e.id));
  }
- return {get,save,list,backupOriginal,close:()=>{db?.close();db=null}};
+ return {get,save,list,recognition,adopted,backupOriginal,close:()=>{db?.close();db=null}};
 }

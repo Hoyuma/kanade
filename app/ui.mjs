@@ -38,7 +38,7 @@ export function palette(c,u,at,j){
  const beat=+(1+sum(c.bars[at].slice(0,j))/2).toFixed(2);
  return '<aside class="palette"><div class="focus"><small>第'+(at+1)+'小節　'+beat+'拍目'+(c.sourceHash&&n.u==null?'　横位置は推定':'')+'</small><div class="row between"><strong>'+name(n)+'</strong>'+b('step:-1','‹',false,'前の音')+b('step:1','›',false,'次の音')+b('palette','×',false,'校訂欄を閉じる')+'</div></div>'+
  group('音高 ・ 臨時記号','<div class="cells sym">'+b('semi:-1','↓',false,'半音下げる')+b('semi:1','↑',false,'半音上げる')+b('respell','異名')+'</div>'+grid('alt',[[-1,'♭','フラット'],[0,'♮','ナチュラル'],[1,'♯','シャープ']],n.r?null:n.a,'sym'))+
- decisions+actions+group('音価','<div class="cells">'+lengths.slice().reverse().map(([d,t])=>b('dur:'+d,icon(d),d===(u.mode==='input'?u.duration:n.d),t)).join('')+b('rest','休',n.r,'休符と音符を切り替え')+'</div>')+
+ decisions+actions+'<div class="draft-editor"></div>'+group('音価','<div class="cells">'+lengths.slice().reverse().map(([d,t])=>b('dur:'+d,icon(d),d===(u.mode==='input'?u.duration:n.d),t)).join('')+b('rest','休',n.r,'休符と音符を切り替え')+'</div>')+
  group('つながり ・ 入力','<div class="cells wide">'+b('tie','タイ',n.tie)+b('slur','スラー',!!n.slur||!!u.from)+b('triplet','3連符',!!n.tri)+b('mode:input','音符入力',u.mode==='input')+'</div>')+
  group('強弱記号',grid('dyn',dynamics.slice(1).map(t=>[t,t]),n.dyn,'dynamics')+grid('wedge',[['crescendo','＜','クレッシェンド'],['diminuendo','＞','ディミヌエンド']],n.wedge,'wide'))+
  group('アーティキュレーション',grid('art',[['staccato','•','スタッカート'],['tenuto','–','テヌート'],['accent','>','アクセント'],['strong-accent','∧','マルカート'],['staccatissimo','▾','スタッカティッシモ'],['fermata','𝄐','フェルマータ']],n.art,'sym'))+
@@ -51,6 +51,13 @@ export function palette(c,u,at,j){
 }
 export function board(c,u,at,j,start,view,ready){
  const list=[],cuts=[],staves=groups(start,c.bars.length,u.cols,u.rows);
+ function highlight(i,x,y,w,h){
+   const selected=u.highlight?.has(i),pick=u.workspace==='practice'&&u.pick!=null;
+   if(!selected&&!pick)return '';
+   const style='left:'+x*100+'%;top:'+y*100+'%;width:'+w*100+'%;height:'+h*100+'%';
+   if(pick)return '<button type="button" data-do="pickBar:'+i+'" class="range-pick'+(selected?' chosen':'')+'" style="'+style+'" aria-label="第 '+(i+1)+' 小節を選ぶ"></button>';
+   return '<span class="range-highlight" data-range="'+i+'" style="'+style+'"></span>';
+ }
  function row(ids,source){
  const layer=source?'source':'edit',raw=source&&(!!c.file||ids.some(i=>c.measures[i].regions.length||!c.ref?.[c.measures[i].sampleIndex]));
  const sheet=source&&!raw?{measures:c.measures,bars:c.measures.map(m=>c.ref[m.sampleIndex]??m.events),meters:c.measures.map(()=>'4/4'),clefs:c.measures.map(()=>c.bass)}:c;
@@ -77,6 +84,7 @@ export function board(c,u,at,j,start,view,ready){
  svg='<div class="slices">'+pieces+'</div><svg class="system overlay" viewBox="0 0 '+g.w+' '+g.h+'"><g fill="#7261bb" font-family="Georgia,serif" text-anchor="middle" class="prefix">'+prefix+'</g><g class="marks"></g></svg>';
  }
  list.push({g,layer});
+ if(view!=='overlay'||!source)svg+=g.bars.map(bar=>highlight(bar.i,bar.x/g.w,.04,bar.w/g.w,.92)).join('');
  const minimum=g.w-g.bars.reduce((delta,b)=>delta+b.width-b.natural,0);
  return '<div class="line '+layer+(raw?' raw':'')+'" style="max-width:'+Math.round(g.w*1.65*(u.zoom||1))+'px;min-width:'+Math.round(minimum*.64*(u.zoom||1))+'px">'+(view==='both'?'<span class="rowtag">'+(source?'原譜':'編集譜')+'</span>':'')+svg+'</div>'
  }
@@ -87,6 +95,7 @@ export function board(c,u,at,j,start,view,ready){
        const regions=m.regions.length?m.regions:m.sampleIndex!=null?[region(sampleBox(m.sampleIndex),'sample')]:[];
        for(const {region:r,start,end} of fragments(regions)){
          if(r.page!==page)continue;
+         bars+=highlight(i,r.x,r.y,r.w,r.h);
          const g=layout(c,[i],1),bar=g.bars[0];
          const box=[bar.left+start*bar.width,g.line-40+(r.y-r.staffTop)*10/r.staffSpace,bar.width*(end-start),r.h*10/r.staffSpace].join(' ');
          const svg=layer==='edit'?system(c,g,at,j):'<svg class="system"><g class="marks"></g></svg>';
@@ -110,5 +119,12 @@ export function steppers(u){
 }
 export function transport(c,u,start,count,bpm,loop,tick){
  const end=Math.min(start+count,c.bars.length);
- return '<div class="transport row">'+b('play','▶ 再生',false,'再生と停止','play')+b('loop','反復',loop)+(u.rehearse?b('unpin',u.rehearse.label+' ×',true,'再生範囲の固定を解除'):b('hear','前後を聴く'))+b('practicePlan','範囲・テンポ'+(u.rehearse?.id?' '+u.rehearse.completed+' 回':''))+b('tick','拍音',tick)+'<label><span id="tempo">♩ = '+bpm+'</span><input id="speed" type="range" min="36" max="192" aria-label="テンポ" value="'+bpm+'"></label><span class="push"></span><div class="row unit">送り'+tabs('unit',[['bar','小節'],['row','行'],['page','ページ']],u.unit)+'</div><div class="row jump">'+b('prev','前へ')+'<input id="jump" aria-label="開始小節" type="number" value="'+(start+1)+'" min="1" max="'+c.bars.length+'"> 〜 '+end+' / '+c.bars.length+b('next','次へ')+'</div></div>'
+ const range=u.workspace==='practice'?b('pick',u.pick==null?u.rehearse?.label||'範囲選択':u.pick<0?'始点を押す':'終点を押す',u.pick!=null,'譜面で反復範囲を選ぶ','pick-range'):'';
+ const goal=u.rehearse?.target;
+ const tempo='<div class="tempo-buttons">'+b('bpm:-2','−',false,'テンポを下げる')+'<b id="tempo">♩ = '+bpm+'</b>'+
+   (goal?'<small>目標 '+goal+' の '+Math.round(100*bpm/goal)+'%</small>':'')+b('bpm:2','＋',false,'テンポを上げる')+'</div>';
+ return '<div class="transport row">'+b('play','▶ 再生',false,'再生と停止','play')+range+tempo+
+   b('loop','反復',loop)+(u.rehearse?b('unpin',range?'固定を解除':u.rehearse.label+' ×',true,'再生範囲の固定を解除'):b('hear','前後を聴く'))+
+   b('practicePlan','範囲・テンポ'+(u.rehearse?.id?' '+u.rehearse.completed+' 回':''))+b('tick','拍音',tick)+
+   '<input id="speed" type="range" min="36" max="192" aria-label="テンポ" value="'+bpm+'"><span class="push"></span><div class="row unit">送り'+tabs('unit',[['bar','小節'],['row','行'],['page','ページ']],u.unit)+'</div><div class="row jump">'+b('prev','前へ')+'<input id="jump" aria-label="開始小節" type="number" value="'+(start+1)+'" min="1" max="'+c.bars.length+'"> 〜 '+end+' / '+c.bars.length+b('next','次へ')+'</div></div>'
 }

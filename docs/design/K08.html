@@ -20,17 +20,20 @@ h1{font-size:21px}h2{font-size:17px}button[disabled]{opacity:.55;pointer-events:
 <section><button id="layout" class="active" hidden>戻りの組版で .mscz を再生成</button><button id="build">.mscz を生成・再生成</button><button id="open" disabled>MuseScore で開く</button>
 <p id="file">生成した版はありません。</p></section>
 <h2>戻りの差分を確認</h2>
-<button id="one">1 音変わった場合</button><button id="stop">手修正と重なる場合</button><button id="shift">小節がずれた場合</button>
+<button id="one">1 音変わった場合</button><button id="frame">枠のある小節</button><button id="stop">手修正と重なる場合</button><button id="shift">小節がずれた場合</button>
 <p role="status" id="report">戻りの MusicXML を選ぶと差分が出ます。</p>
+<p id="verify" hidden><label><input id="checked" type="checkbox">小節の位置と音高の変更を確認しました</label></p>
 <button id="yes" class="active" disabled>差分を採用して戻る</button><button id="undo" disabled>取り消す</button>
 <p><small>見本はファイルを開いたり保存したりしません。<a href="../K08.md">実際の操作と検証結果</a></small></p>
 </main>
 <script>
 const el=id=>document.getElementById(id);
-const show=(s,allow=false)=>{el('report').textContent=s;el('yes').disabled=!allow};
+const show=(s,allow=false)=>{el('verify').hidden=true;el('checked').checked=false;el('report').textContent=s;el('yes').disabled=!allow};
 el('build').onclick=()=>{el('file').textContent='生成元が一致　·　春のデュオ';el('open').disabled=false};
 el('open').onclick=()=>show('MuseScore で保存後、取り込む声部の差分を確認します。');
 el('one').onclick=()=>show('第 1 小節 2 音目　ソ4 → レ4　·　小節と音の対応を維持できます。',true);
+el('frame').onclick=()=>{show('要確認　第 1 小節 2 音目　ソ4 → レ4　·　原譜の枠が残ります。');el('verify').hidden=false};
+el('checked').onchange=()=>{el('yes').disabled=!el('checked').checked};
 el('stop').onclick=()=>show('保留　第 1 小節 2 音目は手修正済みです。必要なら戻りの原文を保存してください。');
 el('shift').onclick=()=>show('保留　第 3 小節の内容が隣の小節と一致します。第 3 小節には弓のメモがあります。');
 el('layout').onclick=()=>{el('file').textContent='生成元が一致　·　戻りの組版を使用';el('open').disabled=false};

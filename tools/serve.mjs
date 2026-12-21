@@ -14,6 +14,12 @@ const guard={'content-security-policy':"frame-ancestors 'none'",'x-frame-options
 const port=Number(process.env.KANADE_TEST_PORT||(process.env.KANADE_DESKTOP==='1'?5179:5178));
 if(process.env.KANADE_TEST_PORT&&(!process.env.KANADE_VAULT||!process.env.KANADE_DIST))throw Error('Use isolated test storage');
 const host='127.0.0.1:'+port;
+// The desktop launcher holds the write end. A regular browser server runs
+// independently, even with stdin closed.
+if(process.env.KANADE_DESKTOP==='1'){
+ const exit=()=>process.exit(0);
+ process.stdin.once('end',exit).once('error',exit).resume();
+}
 http.createServer(async(req,res)=>{
  if(req.headers.host===host&&/^\/(vault|api)\//.test(req.url))return localApi(req,res,'http://'+host);
  const f=req.url==='/'?'index.html':req.url.slice(1);
