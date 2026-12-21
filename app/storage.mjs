@@ -27,7 +27,7 @@ function transaction(db,keys,mode,action) {
   });
 }
 
-export const io=(db,action)=>transaction(db,['scores','files'],'readwrite',action);
+export const io=(db,action)=>transaction(db,['scores','files','state'],'readwrite',action);
 const read=(db,key,action)=>transaction(db,[key],'readonly',action);
 
 // Keep the original items untouched. Hash outside the IDB transaction, then
@@ -66,3 +66,8 @@ export async function loadLibrary(db,onSkip=()=>{}) {
   if (skipped) onSkip(skipped);
   return items;
 }
+
+// Explicit grants are kept outside scores and portable copies.
+export const transfers=db=>read(db,'state',s=>s.getAll(IDBKeyRange.bound(['original'],['original',[]])));
+export const transferKey=m=>['original',m.song,m.version];
+export const fileKey=m=>m.kind==='musicxml'?['xml',m.song,m.version]:m.song;

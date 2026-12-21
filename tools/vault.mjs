@@ -1,0 +1,96 @@
+import {createHash} from 'node:crypto';
+import {open,readFile,mkdir,mkdtemp,rename,readdir} from 'node:fs/promises';
+import {join} from 'node:path';
+import {homedir} from 'node:os';
+import {asset,identify,same,chunkSize} from '../app/asset.mjs';
+
+const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
+const home=process.env.KANADE_VAULT||join(process.env.LOCALAPPDATA||homedir(),'Kanade','Vault');
+const folder=m=>hash(JSON.stringify([m.song,m.version]));
+async function durable(path,bytes){
+ const f=await open(path,'wx',0o600);
+ try{await f.writeFile(bytes);await f.sync()}finally{await f.close()}
+}
+
+export function vault(root=home){
+ async function info(dir){
+   return asset(JSON.parse(await readFile(join(dir,'version.json'),'utf8')));
+ }
+ async function read(input){
+   const m=asset(input),dir=join(root,folder(m));
+   if(!same(await info(dir),m))throw Error('異なる原本です');
+   const bytes=await readFile(join(dir,'original.'+m.kind));
+   if(bytes.length!==m.size||hash(bytes)!==m.hash)throw Error('保管庫の原本を確認してください');
+   return bytes;
+ }
+ async function save(input,bytes){
+   const m=asset(input);
+   if(bytes.length!==m.size||hash(bytes)!==m.hash||await identify(new Blob([bytes]))!==m.kind)
+     throw Error('原本が一致しません');
+   await mkdir(root,{recursive:true,mode:0o700});
+   const dest=join(root,folder(m));
+   try{await info(dest)}catch(error){
+     if(error.code!=='ENOENT')throw error;
+     // A crash leaves a recoverable staging directory, never a published partial version.
+     const tmp=await mkdtemp(join(root,'.incoming-'));
+     await durable(join(tmp,'original.'+m.kind),bytes);
+     await durable(join(tmp,'version.json'),JSON.stringify(m,null,2));
+     if(hash(await readFile(join(tmp,'original.'+m.kind)))!==m.hash)throw Error('検証に失敗しました');
+     try{await rename(tmp,dest)}catch(e){
+       // A concurrent writer may have committed this version. Never replace it.
+       if(!same(await info(dest),m))throw e;
+     }
+   }
+   await read(m);
+   return info(dest);
+ }
+ async function list(){
+   let entries;
+   try{entries=await readdir(root,{withFileTypes:true})}catch(e){if(e.code==='ENOENT')return [];throw e}
+   const versions=[];
+   for(const e of entries){
+     if(!e.isDirectory()||!/^([0-9a-f]{64})$/.test(e.name))continue;
+     const m=await info(join(root,e.name));
+     if(folder(m)!==e.name)throw Error('保管庫の索引が一致しません');
+     versions.push(m);
+   }
+   return versions;
+ }
+ return {save,read,list};
+}
+
+const store=vault();
+export async function body(req,max){
+ const length=Number(req.headers['content-length']||0);
+ if(!Number.isSafeInteger(length)||length<0||length>max)throw Error();
+ const parts=[];let n=0;
+ for await(const data of req){n+=data.length;if(n>max)throw Error();parts.push(data)}
+ return Buffer.concat(parts,n);
+}
+export async function localApi(req,res,origin){
+ res.setHeader('cache-control','no-store');
+ res.setHeader('x-content-type-options','nosniff');
+ if(req.method!=='POST'||req.headers.origin!==origin||req.headers['x-kanade']!=='1')return res.writeHead(403).end();
+ try{
+   if(req.url.startsWith('/api/')){
+     // Only a fixed administrator-configured destination, with no redirects or cookies.
+     const target=new URL(process.env.KANADE_CLOUD);
+     if(target.protocol!=='https:'&&!(target.protocol==='http:'&&target.hostname==='127.0.0.1'))throw Error();
+     if(!/^\/api\/[a-z0-9_-]+(?:\/[a-zA-Z0-9_-]+){0,2}$/.test(req.url))throw Error();
+     const headers={authorization:req.headers.authorization||'','x-device':req.headers['x-device']||''};
+     const reply=await fetch(target.origin+req.url,{method:'POST',body:await body(req,chunkSize),headers,redirect:'error'});
+     return res.writeHead(reply.status,{'content-type':'application/octet-stream'}).end(Buffer.from(await reply.arrayBuffer()));
+   }
+   if(req.url==='/vault/list')return res.end(JSON.stringify(await store.list()));
+   if(req.url==='/vault/save'){
+     const data=await body(req,24*chunkSize+32768);
+     const length=data.readUInt32BE();
+     if(length>32764)throw Error();
+     const meta=JSON.parse(data.subarray(4,4+length).toString());
+     return res.end(JSON.stringify(await store.save(meta,data.subarray(4+length))));
+   }
+   const data=JSON.parse((await body(req,32768)).toString());
+   if(req.url==='/vault/read')return res.end(await store.read(data));
+   return res.writeHead(404).end();
+ }catch{return res.writeHead(503).end()}
+}

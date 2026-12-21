@@ -5,6 +5,7 @@ import './build.mjs';
 const dir='mobile/';
 mkdirSync(dir,{recursive:true});
 const app=readdirSync('app').filter(s=>/\.(css|mjs|html|txt)$/.test(s));
+app.push('catalog.mjs');
 const assets=[...app,'pdf.min.mjs','pdf.worker.min.mjs','PDFJS-LICENSE.txt','standard_fonts','cmaps'];
 for(const file of assets)cpSync('dist/'+file,dir+file,{recursive:true});
 writeFileSync(dir+'icon.svg','<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect fill="#164e46" width="100" height="100" rx="22"/><text text-anchor="middle" x="50" y="75" font-size="72" fill="#fff9de">奏</text></svg>');
@@ -12,7 +13,7 @@ writeFileSync(dir+'app.webmanifest',JSON.stringify({name:'奏 - kanade -',short_
 writeFileSync(dir+'index.html',readFileSync('app/index.html','utf8').replace('</head>','<link rel="manifest" href="./app.webmanifest"><script type="module" src="./offline.mjs"></script></head>'));
 writeFileSync(dir+'offline.mjs',`
 const badge=document.createElement('small');
-badge.style.cssText='display:block;text-align:center';
+badge.id='offlineStatus';badge.hidden=true;
 document.body.append(badge);
 badge.textContent='オフライン準備中';
 try {

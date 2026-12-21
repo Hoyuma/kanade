@@ -539,6 +539,14 @@ function shelfView() {
     <div class="shelf-body">
       <div class="shelf-grid">${list.map(([sc, i]) => scoreItem(sc, i, 'card')).join('')}</div>
       <aside class="shelf-side">
+        ${location.search === '?k02' ? `<h3>K02　保存と同期の操作見本</h3>
+          <p>風の小径 · 原本 PDF のみ。校訂・枠・書き込みはこの端末に残ります。</p>
+          <p role="status">${['端末に保存・ローカル限定','端末に保存・送信待ち','クラウド受付済み・PC 未反映','原本 PC 保存済み'][s.receipt || 0]}</p>
+          ${btn('receipt:1','クラウド同期を許可して送る','ghost')}
+          ${btn('receipt:2','中断後に再送する','ghost')}
+          ${btn('receipt:3','PC で原本を検証・保存','ghost')}
+          ${btn('receipt:0','見本を初期化','ghost')}
+          <p class="hint">通信と保存は行いません。実装画面では端末登録とログインが必要です。</p>` : ''}
         ${location.search === '?k01' ? `<h3>持ち出し・復元の操作見本</h3>
           <p class="hint">風の小径 · 第 17 小節　原譜なしの持ち出しを別の曲として開きました。</p>
           ${btn('toast:元の原譜と一致しました。枠を再表示します', '同じ PDF を選ぶ', 'ghost')}
@@ -675,6 +683,7 @@ function act(a, ev) {
     case 'drawer': s.drawer = !s.drawer; if (!s.drawer) s.drawerYui = -1; break;
     case 'shelf': s.top = true; if (s.mode !== 'shelf') s.back = s.mode; s.mode = 'shelf'; s.drawer = false; s.drawerYui = -1; break;
     case 'open': s.drawer = false; s.drawerYui = -1; if (s.mode === 'shelf') { s.mode = s.back; s.scrollTo = focusBar(); } break;
+    case 'receipt': if (location.search === '?k02') s.receipt = +v; break;
     case 'shelfF': s.shelfF = v; break;
     case 'dyui': s.drawerYui = s.drawerYui === +v ? -1 : +v; break;
     case 'ltab': s.leftTab = v; break;

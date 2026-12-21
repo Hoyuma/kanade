@@ -92,3 +92,11 @@ export async function sample(staves){
  canvas.getContext('2d').drawImage(a,0,0);
  cache={page:1,canvas};return true;
 }
+
+export const pages=()=>doc?.numPages||1;
+export async function full(canvas,page){
+ const src=await load(page);
+ if(!canvas.isConnected)return;
+ canvas.width=src.width;canvas.height=src.height;
+ canvas.getContext('2d').drawImage(src,0,0)
+}

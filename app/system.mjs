@@ -8,7 +8,7 @@ const text=(x,y,size,label,extra='')=>'<text x="'+x+'" y="'+y+'" font-size="'+si
 const dot=(x,y,r)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'"/>';
 const head=(x,y,open=false)=>'<ellipse cx="'+x+'" cy="'+y+'" rx="5.8" ry="3.85" transform="rotate(-20 '+x+' '+y+')" stroke="currentColor" stroke-width="1.65" fill="'+(open?'#fffefb':'currentColor')+'"/>';
 const bow=(k,x,y)=>path(k==='up-bow'?'M'+(x-5)+' '+(y-10)+'l5 11 5 -11':'M'+(x-5)+' '+y+'v-10h10v10',1.65)+(k==='down-bow'?path('M'+(x-5)+' '+(y-9)+'h10',3):'');
-export function layout(c,ids,cols){
+export function layout(c,ids,cols,options={}){
  const bars=[],notes=[],baseIndex=c.bars.slice(0,ids[0]).reduce((s,b)=>s+b.length,0);
  let min=0,max=8;
  for(const i of ids)for(const n of c.bars[i]){
@@ -19,7 +19,7 @@ export function layout(c,ids,cols){
  const line=99+(max-8)*5,h=line+53-min*5;
  let x=3;
  ids.forEach((i,idx)=>{
- const f=c.clefs[i],clef=!idx||f!==c.clefs[i-1],meter=!i||c.meters[i]!==c.meters[i-1];
+ const f=c.clefs[i],clef=(!idx&&options.prefix!==false)||(!!i&&f!==c.clefs[i-1]),meter=(!idx&&options.prefix&&options.prefixTime)||(!i&&options.prefix!==false)||(!!i&&c.meters[i]!==c.meters[i-1]);
  const prefix=(clef?36:0)+(meter?23:0),b=c.bars[i],base=f?18:30;
  const width=Math.max(182,b.length*(b.some(n=>n.grace)?58:b.some(n=>n.a)?38:30)+16);
  const left=x+prefix,step=width/b.length;

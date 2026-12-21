@@ -59,12 +59,14 @@ def screen(browser, width, height):
     page.context.set_offline(True)
 
     def tap(op):
-        page.locator(f'[data-do="{op}"]').first.tap()
+        page.locator(f'[data-do="{op}"]:visible').first.tap()
 
+    tap("workspace:correct")
     hit = page.locator('[data-do="select:1:1"]').first
     hit.tap()
     size = hit.bounding_box()
     tap("alt:1")
+    tap("workspace:ink")
     tap("mode:text")
     hit.tap()
     page.fill("#memo", "Synthetic")
@@ -97,10 +99,12 @@ def screen(browser, width, height):
     page.set_viewport_size({"width": height, "height": width})
     assert page.locator(".marks path").count() == 4
     page.set_viewport_size({"width": width, "height": height})
+    tap("more")
     for _ in range(3):
         tap("size:cols:-1")
     for _ in range(6):
         tap("size:rows:1")
+    tap("close")
     scroll = page.locator(".folio").evaluate("""el=>{
       el.scrollLeft=50; el.scrollTop=50;
       document.scrollingElement.scrollTop=50;
@@ -110,6 +114,8 @@ def screen(browser, width, height):
     page.context.set_offline(False)
     page.reload()
     page.locator(".marks text").first.wait_for()
+    assert page.locator(".marks path").count() == 4
+    tap("view:edit")
     assert page.locator(".marks path").count() == 2
     tap("view:both")
     page.locator("canvas[data-cut]").first.wait_for()
@@ -145,32 +151,35 @@ def pdf_restore(browser):
     pdf=page.pdf()
     page.goto(URL)
     page.locator('.hit').first.wait_for()
-    page.locator('[data-page=shelf]').click()
+    page.locator('[data-do=recent]:visible').click()
+    page.locator('[data-do=library]').click()
     def choose(op,name,data):
         with page.expect_file_chooser() as fc: page.locator('[data-do="'+op+'"]').click()
         fc.value.set_files(dict(name=name,mimeType="application/pdf" if name.endswith("pdf") else "application/octet-stream",buffer=data))
+    page.locator('[data-do=import]').click()
     choose("pdf","test.pdf",pdf)
-    page.locator("#modal[open]").wait_for()
-    page.locator('[data-do=close]').click()
+    page.locator('.original').wait_for()
+    page.locator('.viewbar [data-do="layout:reflow"]').click()
     page.locator('[data-do="map:0"]').first.click()
     page.locator("#bind:enabled").wait_for()
     page.locator("#bind").click()
     page.locator('canvas[data-cut]').first.wait_for()
+    page.locator('[data-do=more]').click()
     page.locator('[data-do=travel]').click()
     with page.expect_download() as dl:page.locator('#take').click()
     backup=Path(dl.value.path()).read_bytes()
     assert b'%PDF' not in backup and b'test.pdf' not in backup
-    page.locator('[data-page=shelf]').click()
+    page.locator('[data-do=recent]:visible').click()
+    page.locator('[data-do=library]').click()
     choose('receive','bad.kanade',backup[:-1])
     page.locator("#notice").filter(has_text="形式").wait_for()
     assert page.locator(".album").count()==4
     choose('receive','test.kanade',backup)
-    page.locator('[data-do=file]').wait_for()
+    page.locator('[data-do=more]').click()
     choose('file','test.pdf',pdf+b' ')
     page.locator("#notice").filter(has_text="一致").wait_for()
+    page.locator('[data-do=more]').click()
     choose('file','test.pdf',pdf)
-    page.locator('#modal[open]').wait_for()
-    page.locator('[data-do=close]').click()
     page.locator('canvas[data-cut]').first.wait_for()
     page.reload()
     page.locator('[data-do="view:both"]').click()
