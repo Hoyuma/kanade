@@ -28,8 +28,10 @@ export function proposePitch(score,spec,p){
      const incoming=p.bars[i][j];
      ensure(n.id===incoming.id&&equal(symbols(n),symbols(incoming)));
      if(n.r||n.p===incoming.p&&n.a===incoming.a)continue;
-     ensure(t?.measure===m.id&&t.kinds.some(k=>k==='音高'||k==='臨時記号')&&!n.manual);
-     changes.push({id:n.id,from:[n.p,n.a],to:[incoming.p,incoming.a]});
+     ensure(t?.measure===m.id&&t.kinds.some(k=>k==='音高'||k==='臨時記号'));
+     const change={id:n.id,from:[n.p,n.a],to:[incoming.p,incoming.a]};
+     if(n.manual)change.manualBefore=JSON.stringify(n);
+     changes.push(change);
    }
    if(t){
      ensure(t.measure===m.id&&changes.length<=1);
@@ -38,19 +40,22 @@ export function proposePitch(score,spec,p){
  }
  // Test the resulting ties and range before offering individual adoptions.
  const trial=hydrate(structuredClone(next));
- for(const t of spec.targets)decide(trial,t.index,'accepted');
+ for(const t of spec.targets)decide(trial,t.index,'accepted',{confirmManual:true});
  validate(trial);
  return validate(next);
 }
 
-export function decide(c,index,decision){
+export function decide(c,index,decision,{confirmManual=false}={}){
  const m=c.measures[index],r=m.review;
  ensure(openReview(m)&&['accepted','kept','held'].includes(decision));
  if(decision==='accepted'){
    ensure((!c.sourceId||c.sourceId===r.version)&&Array.isArray(r.changes)&&r.changes.length<=1);
    for(const change of r.changes){
      const n=m.events.find(n=>n.id===change.id);
-     ensure(n&&!n.manual&&!n.r&&equal([n.p,n.a],change.from));
+     if(!n||n.r||!equal([n.p,n.a],change.from)||
+        (n.manual||change.manualBefore!=null)&&change.manualBefore!==JSON.stringify(n))
+       throw Error('候補の作成後に音符が変わりました。「このまま」で閉じ、もう一度依頼してください。');
+     if(n.manual&&!confirmManual)throw Error('手修正した音の変更には確認が必要です。');
      [n.p,n.a]=change.to;
      n.manual=true;
    }
@@ -63,7 +68,8 @@ export function summary(m){
  if(!m.review||!Object.hasOwn(reviewState,m.review.decision))return '';
  const change=m.review.changes?.[0];
  const pitch=pair=>Array.isArray(pair)&&pair.every(Number.isInteger)?name({p:pair[0],a:pair[1]}):'要確認';
- return reviewState[m.review.decision]+(change?'　'+pitch(change.from)+' → '+pitch(change.to):'');
+ return reviewState[m.review.decision]+(change?.manualBefore?' ・ 手修正した音':'')+
+   (change?'　'+pitch(change.from)+' → '+pitch(change.to):'');
 }
 
 export async function prepareReview(c,row,p,data){

@@ -325,6 +325,8 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
          stateLine.textContent=result.xml.includes('<multiple-rest')?'長休符はまとめて表示し、再生は実際の小節数で進みます。':'採用するまで編集譜は変わりません。';
          const i=spec.targets[0]?.index||0;
          offer();
+         if(!full&&spec.targets.some(t=>next.measures[t.index].review.changes[0]?.manualBefore))
+           view.append('手修正した音は「採用」を押して音高の変更を確認した場合だけ変わります。');
          const candidate=full?next:parsed;
          const pane=document.createElement('div');pane.className='compare';
          pane.innerHTML='<div>現在'+staff(x.bars[i],x.clefs[i],i,-1,true,x.meters[i])+'</div><div>候補'+staff(candidate.bars[i],candidate.clefs[i],i,-1,true,candidate.meters[i])+'</div>';

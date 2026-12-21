@@ -69,7 +69,8 @@ export function validate(c) {
       const {job,version,revision,decision,changes}=m.review;
       const pitch=v=>Array.isArray(v)&&v.length===2&&Number.isInteger(v[0])&&v[0]>=7&&v[0]<=56&&[-2,-1,0,1,2].includes(v[1]);
       requireValid([job,version,revision].every(identifier)&&['new','held','accepted','kept'].includes(decision)&&
-        Array.isArray(changes)&&changes.length<=1&&changes.every(k=>xmlId(k?.id)&&pitch(k.from)&&pitch(k.to)));
+        Array.isArray(changes)&&changes.length<=1&&changes.every(k=>xmlId(k?.id)&&pitch(k.from)&&pitch(k.to)&&
+          (k.manualBefore===undefined||typeof k.manualBefore==='string'&&k.manualBefore.length>0&&k.manualBefore.length<=16384)));
     }
     if(m.xmlLink!=null){
       const {hash,lane,summary,returned,ids}=m.xmlLink;
