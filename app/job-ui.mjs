@@ -11,7 +11,7 @@ import {staff} from './staff.mjs';
 import {firstReadable,indexMusic} from './exchange.mjs';
 import {topics,jobName,jobBase,ensure,requestSpec,resultData,checkHead,retarget} from './jobs.mjs';
 import {jobApi,listen,listening,retryRemote,receivingStatus} from './job-client.mjs';
-import {prepareReview,openReview,pitchChoices} from './rehearsal.mjs';
+import {prepareReview,openReview,pitchChoices,adoptedPitch} from './rehearsal.mjs';
 import {draftsFor,batchEditors} from './job-drafts.mjs';
 
 const by=id=>document.getElementById(id);
@@ -208,7 +208,7 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
      const body={id:spec.id,attempt,remote:!!row.remote};
      const section=document.createElement('section');section.className='panel';list.append(section);
      const line=document.createElement('p');
-     line.textContent=range(spec)+'　'+description(row);section.append(line);
+     line.textContent=range(spec)+'　'+(adoptedPitch(x,row)?'採用済み':description(row));section.append(line);
      const run=async op=>{
        await grant();
        await jobApi(remote,op,body,spec.id);
@@ -299,6 +299,11 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
        try{
          if(result.xml.length>4194304)throw Error('譜面の表示上限を超えています。');
          showReview(preview,result,source&&x.sourceId===spec.version&&x.sourceHash===spec.hash,spec.targets[0]?.index||0);
+         if(adoptedPitch(x,row)){
+           stateLine.textContent='採用済み ・ この結果は編集譜に反映されています。';
+           if(active()&&view.isConnected)view.scrollIntoView({block:'nearest'});
+           return;
+         }
          stateLine.textContent='採用できるか確認中…';
          if(full)await current();
          if(!active()||!view.isConnected)return;
@@ -348,6 +353,11 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
            if(!active()||!view.isConnected)return;
            for(const choice of choices){
              const box=document.createElement('section');box.className='panel pitch-compare';
+             if(choice.matched){
+               box.textContent='第 '+(choice.index+1)+' 小節　'+choice.pitch+' ・ '+(choice.accepted?'採用済み':'現在の音高と一致しています。');
+               preview.before(box);
+               continue;
+             }
              const title=document.createElement('strong');title.textContent=choice.label;
              box.append(title);
              if(choice.pending)box.append('　確認リストにある同じ候補です。ここで採用できます。');
@@ -375,7 +385,11 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
            }
            if(choices.length){
              stateLine.textContent='現在の譜面と比べて、変更する音を選んでください。ほかの音や書き込みは残ります。';
-             if(choices[0].changed||choices.some(c=>c.pending))return;
+             if(choices.every(c=>c.matched))stateLine.textContent='現在の音高は結の結果と一致しています。';
+             if(choices.some(c=>c.matched||c.changed||c.pending)){
+               view.scrollIntoView({block:'nearest'});
+               return;
+             }
            }
          }
          if(!full)await current();

@@ -5,6 +5,21 @@ import {name} from './score.mjs';
 
 export const reviewState={new:'結・要確認',held:'保留',accepted:'採用済み',kept:'現状を維持'};
 export const openReview=m=>m.review?.decision==='new'||m.review?.decision==='held';
+// A completed job remains available after adoption. Its original base will
+// no longer match, so resolve its receipt before checking a fresh proposal.
+export function adoptedPitch(c,row){
+ const {spec}=row;
+ if(row.state!=='done'||spec.op!=='batch'||spec.song!==c.id||!spec.targets.length||
+    c.sourceId&&(c.sourceId!==spec.version||c.sourceHash!==spec.hash))return false;
+ return spec.targets.every(t=>{
+   const m=c.measures.find(v=>v.id===t.measure),r=m?.review;
+   if(r?.decision!=='accepted'||r.job!==spec.id||r.revision!==spec.revision||r.version!==spec.version)return false;
+   return r.changes.every(change=>{
+     const n=m.events.find(v=>v.id===change.id);
+     return n&&!n.r&&n.p===change.to[0]&&n.a===change.to[1];
+   });
+ });
+}
 const attr=m=>[m.fifths??0,m.chromatic??0,m.pickup??null,m.rehearsal||'',!!m.repeatStart,m.repeatEnd||0];
 const symbols=n=>[n.d,n.r,n.tri||0,n.art,n.dyn,n.finger,n.bow||'',n.slur||'',!!n.tie,n.wedge||'',n.grace||0,n.tremolo||0,!!n.courtesy];
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
@@ -52,7 +67,10 @@ export async function pitchChoices(c,row,p,readRequest){
    if(pending&&!sameRequest)
      fail('第 '+(i+1)+' 小節に別の確認候補があります。校訂画面で先に採否を決めてください。');
    const identical=n.p===y.p&&n.a===y.a;
-   if(identical&&!pending)continue;
+   if(identical&&!pending){
+     choices.push({index:i,matched:true,accepted:sameRequest&&r.decision==='accepted',pitch:name(n)});
+     continue;
+   }
    const changed=base!==spec.base;
    const label='第 '+(i+1)+' 小節　'+(j+1)+' 番目（休符を含む）　現在 '+name(n)+' → 結 '+name(y);
    const apply=()=>{
@@ -64,7 +82,8 @@ export async function pitchChoices(c,row,p,readRequest){
      }
      // Resolve the exact pending candidate atomically with the note. Keep
      // unrelated history and never apply the old snapshot to today's score.
-     if(sameRequest){
+     if(!r)review(next.measures[i],spec,[{id:n.id,from:[n.p,n.a],to:[y.p,y.a]}]);
+     if(!r||sameRequest){
        const review=next.measures[i].review;
        review.decision='accepted';
        review.changes[0]={id:n.id,from:[n.p,n.a],to:[y.p,y.a],

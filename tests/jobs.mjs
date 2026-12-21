@@ -11,7 +11,7 @@ import {study,xml} from '../app/score.mjs';
 import {edition,combineInk} from '../app/edition.mjs';
 import {pageNote} from '../app/page-ink.mjs';
 import {requestSpec,jobBase,resultData,retarget,checkScore,checkHead,progress} from '../app/jobs.mjs';
-import {prepareReview,decide,pitchChoices} from '../app/rehearsal.mjs';
+import {prepareReview,decide,pitchChoices,adoptedPitch} from '../app/rehearsal.mjs';
 import {plans,position,selectPlan,csv} from '../app/practice.mjs';
 import {region} from '../app/alignment.mjs';
 import {login,logout,cloud,signedIn} from '../app/sync.mjs';
@@ -100,6 +100,23 @@ test('Reopen the same queued or held correction after sync, including a subseque
    m.review.job=uid('job');
    await assert.rejects(pitchChoices(current,row,p,async()=>e),/別の確認候補/);
  }
+});
+test('Reopening an adopted job distinguishes the exact receipt from a matching pitch',async()=>{
+ const {c,e,spec}=await fixture(),row={state:'done',spec},p=pitchResult(c);
+ const [choice]=await pitchChoices(c,row,p);
+ const next=choice.apply();
+ assert.equal(adoptedPitch(c,row),false);
+ assert.equal(adoptedPitch(next,row),true);
+ assert.equal(adoptedPitch(next,{...row,spec:{...spec,id:uid('job')}}),false);
+ assert.equal(adoptedPitch(next,{...row,state:'removed'}),false);
+ const copy=hydrate(structuredClone(next));
+ assert.equal(adoptedPitch(copy,row),true);
+ copy.bars[1][0].a=0;
+ assert.equal(adoptedPitch(copy,row),false);
+ delete next.measures[1].review;
+ assert.equal(adoptedPitch(next,row),false);
+ const [matched]=await pitchChoices(next,row,p,async()=>e);
+ assert.ok(matched.matched&&!matched.accepted&&!matched.apply);
 });
 async function spool(t,run){
  const home=await mkdtemp(join(tmpdir(),'kanade-jobs-'));
