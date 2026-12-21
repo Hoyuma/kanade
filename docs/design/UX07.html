@@ -16,7 +16,7 @@ dialog{height:min(90dvh,720px);width:min(94vw,800px);margin:auto}dialog[open]{di
 <path d="M500 104Q535 125 560 106" stroke="#cf4134" fill="none"/></svg>
 <p>紫は再生中の音、赤は書き込み。長休符の小節数を変えると後続の番号が変わります。</p>
 <aside id="pitch">第1小節　現在 ファ4 → 結 ファ♯4<br>確認リストにある同じ候補です。ここで採用できます。
-<button onclick="if(confirm('第1小節　現在 ファ4 → 結 ファ♯4　この音の音高だけを上書きしますか？'))this.parentElement.textContent='上書き済み　ファ♯4'">この音だけ上書き</button>
+<button onclick="if(confirm('第1小節　現在 ファ4 → 結 ファ♯4　この音の音高だけを上書きしますか？'))this.parentElement.textContent='採用済み ・ この結果は編集譜に反映されています。　ファ♯4'">この音だけ上書き</button>
 <br>確認リスト ・ 手修正した音　ファ4 → ファ♯4
 <button onclick="if(confirm('第1小節　ファ4 → ファ♯4　この音の音高だけを変更しますか？'))this.parentElement.textContent='採用済み　ファ♯4'">採用</button>
 <button onclick="this.parentElement.firstChild.textContent='保留 ・ 手修正した音　ファ4 → ファ♯4'">保留</button>

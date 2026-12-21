@@ -1,7 +1,7 @@
 import {isMusic} from './asset.mjs';
 // This is the entire request envelope. Device capabilities and rendered images never travel with it.
 export const topics=['音高','リズム','音価','臨時記号','奏法記号','強弱','スラー・タイ','装飾音','運指・弓','連符','繰り返し','文字'];
-export const jobName={waiting:'受付済み・自宅 PC 待ち',running:'処理中',failed:'中断・再試行可',done:'完了・要確認',cancelled:'取消済み',removed:'クラウドの結果を削除済み'};
+export const jobName={waiting:'受付済み・自宅 PC 待ち',running:'処理中',failed:'中断・再試行可',done:'結果あり',cancelled:'取消済み',removed:'クラウドの結果を削除済み'};
 const key=s=>typeof s==='string'&&/^[\w-]{1,128}$/.test(s);
 const short=(s,n=240)=>typeof s==='string'&&s.length<=n&&!/[\u0000-\u0008\u000b-\u001f]/.test(s);
 const hex=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
