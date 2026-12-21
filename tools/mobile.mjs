@@ -4,6 +4,10 @@ import {createHash} from 'node:crypto';
 import {output} from './build.mjs';
 const dir='mobile/';
 mkdirSync(dir,{recursive:true});
+// Opt-in synthetic display study at /p14/. Keep it outside the offline app.
+mkdirSync(dir+'p14',{recursive:true});
+cpSync('docs/design/UX04.html',dir+'p14/index.html');
+cpSync('docs/design/UX04.js',dir+'p14/UX04.js');
 const app=readdirSync('app').filter(s=>/\.(css|mjs|html|txt)$/.test(s));
 app.push('catalog.mjs');
 const icon=size=>`kanade-${size}.png`;
