@@ -4,6 +4,11 @@
 
 ## 現在地と次のセッションへの引き継ぎ
 
+### UX04　外部モニターの比較用モック
+
+- [UX03](https://github.com/Hoyuma/kanade/pull/10) を統合。K10 は保留。[P14 の試し方と比較条件](UX04.md) を追加。実譜を扱う仕様は実機で読みやすさを確認してから決定する。
+- npm test 114 件、通常・モバイルのビルド、tools/test_p14.py 相当の Edge 6 画面サイズで回転、範囲、タッチ、外部リクエストなしを確認。iPhone・モニター接続時の表示寸法と配信反映は未確認。
+
 ### UX03　ユーザー・端末管理　0.4.1
 
 - [UX01](https://github.com/Hoyuma/kanade/pull/8) と [UX02](https://github.com/Hoyuma/kanade/pull/9) を統合。Windows 手動ビルドと試験、v0.4.0 の公開が成功。K10 は引き続き保留。

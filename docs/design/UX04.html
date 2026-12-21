@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101915">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>奏｜譜面台の試し読み</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101915;color:#20251f;font:16px/1.45 system-ui,sans-serif}
+button{font:inherit;cursor:pointer;touch-action:manipulation;border:none;border-radius:10px;min-height:45px;color:inherit;background:#eeeDE8;font-weight:650}
+button[aria-pressed=true]{background:#dbebe4;box-shadow:inset 0 0 0 2px #186048;color:#144c3c}
+:focus-visible{outline:3px solid #604abd;outline-offset:2px}
+#stage,#zones{position:fixed;inset:0;display:grid}
+#stage{place-items:center;overflow:hidden}
+#paper{position:absolute;background:#fffef9}
+#zones{grid-template-columns:38fr 24fr 38fr}
+#zones button{background:transparent;border-radius:0;-webkit-tap-highlight-color:transparent}
+#zones button:focus-visible{outline-offset:-4px}
+dialog{border:0;padding:0;border-radius:18px;width:min(94vw,680px);max-height:92vh;max-height:92dvh;background:#fffef9;color:inherit}
+dialog::backdrop{background:#091811a6}
+article{display:grid;gap:18px;padding:22px}
+h1{font-size:23px;letter-spacing:.02em;margin:4px 0 10px}
+small{font-size:13px;font-weight:700;letter-spacing:.08em;color:#21614e}
+p{margin:8px 0;font-size:14px;color:#535950}
+fieldset{margin:0 0 10px;padding:0;border:0;min-width:0}
+legend{font-size:13px;margin-bottom:6px;font-weight:700}
+.row{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;font-size:14px}
+#start{width:100%;background:#15614d;color:white;min-height:48px}
+#keys{background:#ecece4;padding:12px 4px;border-radius:9px;font-size:14px;display:flex;justify-content:space-around}
+#keys b{color:#186048}
+#info{font-size:13px;font-variant-numeric:tabular-nums}
+@media(min-width:620px){article{grid-template-columns:1fr 1.1fr;align-items:center;gap:22px;padding:18px}}
+@media(max-height:360px){article{padding:12px}h1{font-size:19px}p{font-size:13px;margin:5px 0}}
+</style>
+</head>
+<body>
+<main id="stage"><svg id="paper" role="img" aria-label="試し読み用に作成した譜面"></svg></main>
+<nav id="zones" aria-label="譜めくり"><button aria-label="前へ"></button><button aria-label="表示設定"></button><button aria-label="次へ"></button></nav>
+<dialog aria-labelledby="title">
+<article>
+<section>
+<small>奏　／　譜面台の試し読み</small>
+<h1 id="title">縦置きで読み比べる</h1>
+<p>スマホは横向き、モニターは縦置きに。譜面の上が逆なら回転を切り替えます。</p>
+<div id="keys"><b>‹ 戻る</b><span>設定</span><b>進む ›</b></div>
+<p>スマホの左・中央・右をタップ。両方に同じ画面が映ります。合成譜のみ、保存なし。</p>
+</section>
+<section>
+<fieldset><legend>譜面の向き</legend><div class="row" id="angle"><button>左 90°</button><button>そのまま</button><button>右 90°</button></div></fieldset>
+<fieldset><legend>表示範囲</legend><div class="row" id="view"><button>A4 全体</button><button>余白小</button><button>1段2小節</button></div></fieldset>
+<p id="info" aria-live="polite"></p>
+<button id="start">試し読みを始める</button>
+</section>
+</article>
+</dialog>
+<script src="UX04.js"></script>
+</body></html>
