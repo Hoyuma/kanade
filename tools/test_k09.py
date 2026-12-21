@@ -1,7 +1,79 @@
 """Only run against a disposable local server and Edge's synthetic audio source."""
 import os
+import struct
+import wave
 from playwright.sync_api import sync_playwright
 from test_k01 import URL
+
+
+def interrupted_take(browser, width, height, label):
+    """Inject two known PCM blocks and a processorerror on a real worklet node."""
+    p = browser.new_page(viewport=dict(width=width, height=height), has_touch=True)
+    p.set_default_timeout(15000)
+    p.add_init_script("""{
+      const get=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia=async options=>{
+        const stream=await get(options);
+        window.track=stream.getAudioTracks()[0];
+        return stream;
+      };
+      window.AudioWorkletNode=class extends AudioWorkletNode {
+        constructor(...args){
+          super(...args);
+          this.port.close(); // exclude the virtual microphone's nondeterministic input
+          window.mic=this;
+        }
+      };
+    }""")
+    p.goto(URL)
+    p.locator(".hit").first.wait_for()
+    p.locator('[data-do="workspace:practice"]:visible').first.tap()
+    p.locator('[data-do="study:0"]:visible').first.tap()
+    p.tap('[data-study="2"]')
+    p.tap("#recordTake")
+    panel=p.locator(".record-bar")
+    panel.locator("strong").filter(has_text="録音中").wait_for()
+    rate,block_size=p.evaluate("""short=>{
+      const rate=mic.context.sampleRate;
+      const size=short?128:rate/2;
+      for(const v of [123,-456]){
+        mic.port.dispatchEvent(new MessageEvent('message',{data:new Int16Array(size).fill(v)}));
+      }
+      if(short)document.querySelector('.record-bar button').click();
+      mic.dispatchEvent(new Event('processorerror'));
+      mic.port.dispatchEvent(new MessageEvent('message',{data:null}));
+      return [rate,size];
+    }""",label.startswith("TAB"))
+    panel.get_by_text("閉じる", exact=True).wait_for()
+    assert p.evaluate("track.readyState==='ended' && mic.context.state==='closed'")
+    assert panel.get_by_text("WAV を保存", exact=True).is_visible(), panel.inner_text()
+    assert panel.evaluate("el=>el.scrollWidth<=el.clientWidth+1")
+    if label=="SP" and os.getenv("KANADE_RECOVERY_SCREEN"):
+        p.screenshot(path="docs/design/K09-interrupted.png")
+    with p.expect_download() as info:
+        panel.get_by_text("WAV を保存", exact=True).tap()
+    with wave.open(str(info.value.path()),"rb") as audio:
+        assert (audio.getnchannels(),audio.getsampwidth(),audio.getframerate())==(1,2,rate)
+        assert audio.getnframes()==2*block_size
+        assert audio.readframes(rate)==b"".join(struct.pack("<h",v)*block_size for v in (123,-456))
+    panel.get_by_text("閉じる", exact=True).tap()
+    p.locator('[data-do="study:0"]:visible').first.tap()
+    p.tap('[data-study="2"]')
+    assert "まだ録音がありません" in p.inner_text(".take-pair")
+    p.tap("#recordTake")
+    panel.locator("strong").filter(has_text="録音中").wait_for()
+    p.evaluate("mic.dispatchEvent(new Event('processorerror'))")
+    assert not panel.get_by_text("WAV を保存", exact=True).count()
+    panel.get_by_text("閉じる", exact=True).tap()
+    p.locator('[data-do="study:0"]:visible').first.tap()
+    p.tap('[data-study="2"]')
+    p.evaluate("()=>{navigator.mediaDevices.getUserMedia=async()=>{throw new DOMException('denied','NotAllowedError')}}")
+    p.tap("#recordTake")
+    panel.locator("strong").filter(has_text="開始できません").wait_for()
+    assert not panel.get_by_text("WAV を保存", exact=True).count()
+    panel.get_by_text("閉じる", exact=True).tap()
+    p.close()
+    print(label,"processorerror, track release, exact WAV recovery and permission denial OK")
 
 
 def exercise(browser, width, height, label):
@@ -178,5 +250,6 @@ if __name__=="__main__":
         browser=pw.chromium.launch(channel="msedge", headless=True, args=[
             "--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream"])
         for size in [(1440,900,"PC"),(390,844,"SP"),(820,1180,"TAB-V"),(1180,820,"TAB-H")]:
+            interrupted_take(browser,*size)
             exercise(browser,*size)
         browser.close()
