@@ -3,6 +3,10 @@
 !/app/
 !/app/*.mjs
 !/app/*.html
+!/app/kanade-32.png
+!/app/kanade-180.png
+!/app/kanade-192.png
+!/app/kanade-512.png
 !/app/*.css
 !/app/NOTO-LICENSE.txt
 !/docs/
@@ -39,6 +43,7 @@
 !/README.md
 !/AGENTS.md
 !/package.json
+!/package-lock.json
 
 !/cloud/
 !/cloud/*.mjs

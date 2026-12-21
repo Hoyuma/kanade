@@ -11,6 +11,7 @@
     "test": "node --test tests/*.mjs",
     "start": "node tools/serve.mjs",
     "build:mobile": "node tools/mobile.mjs",
+    "build:cloud": "npm test && npm run build:mobile",
     "start:yui": "python tools/yui.py"
   },
   "dependencies": {
