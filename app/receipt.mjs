@@ -12,7 +12,7 @@ import {devices} from './devices.mjs';
 import * as sync from './sync.mjs';
 import {button as b} from './ui.mjs';
 
-import {updateControls} from './updates.mjs';
+import {help,tabs} from './preferences.mjs';
 export function receipts({db,items,dialog,render,notice,activate}){
  const data=new Map(),drafts=new Map();
  const edits=journal(db,notice,(m,d)=>{
@@ -205,10 +205,12 @@ export function receipts({db,items,dialog,render,notice,activate}){
  function run(button,fn){
    button.onclick=async()=>{
      const msg=$('receiptMsg');
+     const picker=$('syncSong');
+     if(picker)picker.disabled=true;
      button.disabled=true;msg.textContent='処理中…';
      try{await fn();msg.textContent=''}
      catch(e){msg.textContent='失敗・再試行待ち　'+e.message}
-     finally{button.disabled=false;render()}
+     finally{button.disabled=false;if(picker)picker.disabled=false;render()}
    };
  }
  function access(callback){
@@ -232,23 +234,41 @@ export function receipts({db,items,dialog,render,notice,activate}){
    });
  }
  const footer='<div id="access"></div><p role="status" id="receiptMsg"></p>';
- async function show(x){
+ async function show(x,fromPicker){
    if(!db())throw Error('一時モードです。');
-   if(x.file&&!list(x).some(m=>!isMusic(m.kind))){
+   if(x?.file&&!list(x).some(m=>!isMusic(m.kind))){
      // K01 imports stay local. Merely viewing the dialog must not copy them out.
      const m=await sync.original(x,await io(db(),(s,f)=>f.get(x.id)));
      await io(db(),(s,f,t)=>t.add(m,transferKey(m)));
      data.set(key(m),m);edits.remember(x);
    }
-   const records=list(x),target=primary(x),draft=target&&await edits.state(target);
-   dialog('保存と同期','<h3>'+esc(x.title)+'</h3><p>原本の送信には曲名、パートと版情報を含みます。</p>'+
+   const records=x?list(x):[],target=x&&primary(x),draft=target&&await edits.state(target);
+   if(fromPicker&&(!fromPicker.isConnected||!$('modal').open))return;
+   dialog('設定',tabs(true)+
+     '<section class="pref-row"><div><h3>アカウントと受け取り</h3><p>この端末の登録や、ほかの端末で保存した曲の取得はこちらです。</p></div>'+
+     help('保存先','クラウド受付は自宅 PC への保存待ちです。PC 保存済みになるまで、手元のデータを残してください。')+
+     footer+'<div class="row">'+b('cloud','クラウドから取得')+(sync.desktop()?b('vault','PC 保管庫を見る')+b('pcSettings','この PC の設定・接続診断'):'')+'</div></section>'+
+     (x?'<label class="song-picker">同期する楽譜<select id="syncSong">'+items().map(y=>'<option value="'+esc(y.id)+'" '+(x.id===y.id?'selected':'')+'>'+esc(y.title)+' ・ '+esc(y.part)+'</option>').join('')+'</select></label>':'<p>楽譜を取り込むと、この下で曲ごとに同期を許可できます。</p>')+
+     (x?'<section class="pref-row"><div><h3>原本</h3><p>元のファイルと曲名、パート、版情報を送ります。編集譜の送受信は下で別に許可します。</p></div>'+
+     help('原本','PC 保管庫への保存・検証はこの PC 内で行います。クラウドに送ると、許可したほかの端末でも取得できます。再送では保存状況も確認します。')+
      (records.map((m,i)=>'<section class="panel"><small>'+esc(m.title)+' · '+esc(m.part)+'</small><br><b>'+m.kind.toUpperCase()+' ・ '+size(m)+'</b><p>'+sync.label(m)+'</p><div class="row">'+
        (sync.desktop()?'<button id="pc'+i+'">PC 保管庫に保存・検証</button>':'')+
        '<button id="send'+i+'">'+(m.allowed?'再送・保存確認':'クラウド同期を許可して送る')+'</button>'+
        (m.allowed?'<button id="cancel'+i+'">同期を解除</button>':'')+'</div></section>').join('')||'<p>同期できる受領原本はありません。</p>')+
-       controls(target,draft)+'<p class="hint">同期解除後も受付済みの複製は残ります。取得済みの端末からも消えません。</p>'+footer+
-       '<div class="row">'+b('cloud','クラウドから取得')+(sync.desktop()?b('vault','PC 保管庫を見る'):'')+'</div>');
-   updateControls($('modal'),beforeUpgrade);
+       '</section>'+controls(target,draft)+'<p class="hint">同期を解除すると以後の同期が止まります。受付済みの複製と、取得した端末のデータは残ります。</p>':''));
+   $('modal').className='preferences';
+   const picker=$('syncSong');
+   if(picker)picker.onchange=async()=>{
+     const next=items().find(y=>y.id===picker.value);
+     // Never leave active buttons bound to the previous song under a new label.
+     picker.value=x.id;
+     if(!next)return;
+     const panel=$('modal');
+     panel.inert=true;
+     try{await show(next,picker)}
+     catch(e){notice(e.message)}
+     finally{panel.inert=false}
+   };
    access(()=>show(x));
    if(target){
      const change=grant=>edits.update(target,d=>({...d,grant}));
@@ -433,6 +453,7 @@ export function receipts({db,items,dialog,render,notice,activate}){
        s.delete(x.id);f.delete(x.id);
        f.delete(IDBKeyRange.bound(['job-xml',x.id],['job-xml',x.id,[]]));
        t.delete(['practice',x.id]);
+       t.delete(IDBKeyRange.bound(['recognition-draft',x.id],['recognition-draft',x.id,[]]));
        t.delete(IDBKeyRange.bound(['journal',x.id],['journal',x.id,[]]));
        t.delete(IDBKeyRange.bound(['journal-pending',x.id],['journal-pending',x.id,[]]));
        f.delete(IDBKeyRange.bound(['take',x.id],['take',x.id,[]]));

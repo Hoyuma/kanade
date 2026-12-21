@@ -112,7 +112,8 @@ with tempfile.TemporaryDirectory(prefix="kanade-webview-") as tmp, sync_playwrig
         p.wait_for_url("http://127.0.0.1:15182/**", timeout=6000)
         p.set_default_timeout(8000)
         p.locator(".hit").first.wait_for()
-        p.locator('[data-do="recent"]:visible').first.click()
+        p.locator('[data-do="preferences"]:visible').first.click()
+        p.click('[data-do="sync"]')
         p.click('[data-do="pcSettings"]')
         p.locator('#pcVault').filter(has_text='件を確認').wait_for()
         assert len(p.inner_text('#pcId')) == 64
@@ -133,14 +134,16 @@ with tempfile.TemporaryDirectory(prefix="kanade-webview-") as tmp, sync_playwrig
         with p.expect_response(lambda r:r.url.endswith("/api/joblisten") and r.ok):
             p.reload()
         assert Cloud.polls == 2
-        p.locator('[data-do="recent"]:visible').first.click()
+        p.locator('[data-do="preferences"]:visible').first.click()
+        p.click('[data-do="sync"]')
         p.click('[data-do="pcSettings"]')
         p.locator('#pcListen').filter(has_text='受信を停止').wait_for()
         p.click('#manageDevices')
         p.locator('#directory').filter(has_text='照合して承認').wait_for()
         assert 'registered-PC' in p.inner_text('#directory')
         p.click('[data-do="close"]')
-        p.locator('[data-do="recent"]:visible').first.click()
+        p.locator('[data-do="preferences"]:visible').first.click()
+        p.click('[data-do="sync"]')
         p.click('[data-do="pcSettings"]')
         p.click('#logout')
         p.locator('#access summary').wait_for()

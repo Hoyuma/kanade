@@ -1,6 +1,7 @@
 import {indexMusic,project,linkSource,preserve,compareReturn} from '/exchange.mjs';
 import {createScore,record,readRecord} from '/document.mjs';
 import {expandRepeats} from '/model.mjs';
+import {recognitionDraft,inspect,adjust,readyScore} from '/recognition-draft.mjs';
 import {xml,parse} from '/score.mjs';
 
 const check=(ok,message)=>{if(!ok)throw Error(message)};
@@ -74,6 +75,30 @@ async function exercise(){
    try{parse(invalid)}catch{stopped=true}
    check(stopped,'invalid rest span must never erase a note or create time');
  }
+ const mismatch=doc(grouped+measure(2,note(192))+measure(3,note(192)));
+ const draft=recognitionDraft(mismatch);
+ const blocked=d=>{try{readyScore(d);return false}catch{return true}};
+ check(inspect(draft).issues.size===2&&blocked(draft),'mismatched group and sounding measure flagged');
+ adjust(draft,0,0,'count',2);
+ check(blocked(draft),'confirmation cannot hide an occupied measure');
+ adjust(draft,0,0,'count',1);
+ const edited=readyScore(draft);
+ check(edited.bars.length===3&&edited.bars[1][0].p===32,'correct rest count, preserve note and position');
+ adjust(draft,0,0,'restore');
+ check(blocked(draft),'restore also restores conflict');
+ adjust(draft,0,0,'count',0);
+ check(readyScore(draft).bars.length===3,'ungroup keeps all measures');
+ const gap=recognitionDraft(doc(measure(1,attrs()+note(192))+measure(2,note(96))+measure(3,note(192))));
+ check(blocked(gap)&&inspect(gap).issues.has(1),'incomplete middle measure remains provisional');
+ adjust(gap,1,0,'silence');
+ adjust(gap,1,0,'length',2);
+ adjust(gap,1,0,'rest');
+ check(readyScore(gap).bars[1][0].manual&&readyScore(gap).bars[2][0].p===32,'manual replacement leaves later notes intact');
+ check(readyScore(recognitionDraft(silent)).bars.length===3,'consistent original group');
+ const large=recognitionDraft(doc(grouped+Array.from({length:84},(_,i)=>measure(i+2,note(192))).join('')));
+ check(blocked(large)&&large.music.bars.length===85,'preserve all 85 recognized bars while blocked');
+ adjust(large,0,0,'count',1);
+ check(readyScore(large).bars[84][0].p===32,'preserve last pitch after correction');
  const extra=doc(measure(1,attrs()+note(192))+measure(2,note(192)).repeat(512));
  let message;
  try{score(extra)}catch(e){message=e.message}

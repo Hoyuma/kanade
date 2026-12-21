@@ -125,7 +125,8 @@ body:not(.editing) #top button{max-width:40vw;overflow:hidden;text-overflow:elli
 .scan canvas{display:block;width:100%}
 .scan span{position:absolute;outline:1px solid var(--accent);color:#372992;background:#4a3cc01f;font-weight:700;font-size:.8rem}
 .scan .skip{background:#0a987325;outline-color:var(--practice);color:var(--practice)}
-.slices .staff-break{border-left:1.5px dashed #806ebd}
+.slices .staff-break::before{content:"";position:absolute;inset:0 auto 0 0;border-left:1.5px dashed #806ebd;pointer-events:none}
+.line.raw .slices canvas{object-fit:contain}
 .stacked .source .prefix{visibility:hidden}
 .page-ink{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;user-select:none;-webkit-user-select:none}
 .page-ink.draw,.studio[data-mode="text"] .page-ink,.studio[data-mode="stamp"] .page-ink,.studio[data-mode="erase"] .page-ink{pointer-events:auto}
@@ -176,6 +177,9 @@ body.locked #top{display:none}
 .stand .original-page{width:fit-content;max-width:100%;margin:auto}
 .stand .original-page .system{display:none}
 .spread{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center}
+.stand .spread{column-gap:4px}
+.stand .spread>.original-page{margin:0;min-width:0;justify-self:start;border-top:none}
+.stand .spread>.original-page:first-child{justify-self:end}
 .standbar{display:flex;gap:4px;align-items:center;justify-content:space-between;background:var(--panel);padding:5px;flex:none}
 .standbar button{min-height:50px;min-width:54px;border-color:var(--line);background:white}
 .standbar small{white-space:nowrap}
@@ -311,3 +315,67 @@ body.editing:not(.locked) #notice{bottom:calc(84px + env(safe-area-inset-bottom)
 .identity-card button{margin:4px 6px 4px 0;min-height:44px}
 .identity-card input{width:100%;min-width:0;padding:10px}
 .identity-card small{display:block;margin-top:8px}
+
+/* Settings and per-score tools */
+#top .state{max-width:135px;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+#modal.preferences{width:min(94vw,800px)}
+#modal.song-tools{margin:0 0 0 auto;width:min(95vw,460px);height:100dvh;max-height:none;border-radius:0}
+#modal.song-tools h2{overflow-wrap:anywhere;flex:1;min-width:0}
+.pref-tabs{border-bottom:1px solid var(--line);margin:12px 0 16px;padding-bottom:10px}
+.pref-tabs button.on,.pref-columns nav button.on{background:var(--soft);color:var(--accent)}
+.pref-columns{display:grid;grid-template-columns:170px minmax(0,1fr);gap:25px}
+.pref-columns nav{order:0;display:flex;align-items:stretch;flex-direction:column;border-right:1px solid var(--line);padding-right:10px}
+.pref-columns nav button{text-align:left}
+.pref-row,.preferences .edits{position:relative;border-top:1px solid var(--line);padding:17px 0}
+.pref-row>div:first-child,.preferences .edits>h3{padding-right:44px}
+.pref-row h3,.preferences .edits h3{margin:0}
+.pref-row p:not([role]),.why p{font-size:.88rem;color:var(--dim);margin:5px 0 12px}
+.pref-row>.row,.song-picker select{margin-top:10px}
+.pref-row .row,.repair .row{gap:6px}
+.pref-row button,.repair button,.preferences button,#modal.preferences nav button{min-height:44px}
+#modal.preferences .pref-tabs{margin-bottom:12px}
+#modal.preferences .pref-tabs+.pref-row{border-top:0}
+.pref-row [role=status]:empty{margin:0}
+.repair .repair-notes rect{cursor:pointer}
+.repair-notes .staff{touch-action:manipulation}
+.why summary{position:absolute;right:6px;top:10px;width:44px;height:44px;display:grid;place-items:center;border:1px solid var(--line);border-radius:50%;cursor:pointer;font-weight:bold;color:var(--accent);background:white;list-style:none}
+.why summary::-webkit-details-marker{display:none}
+.why[open] summary{background:var(--accent);color:white}
+.why p{padding:12px;border-radius:10px;background:#eeeffb}
+.song-picker,.song-picker select{display:block;width:100%}
+.song-picker{background:#f1f0fc;padding:14px;border-radius:12px;margin:6px 0 14px;font-weight:bold}
+.studio .palette .focus [data-do=more]{white-space:nowrap;min-height:38px;color:var(--accent);font-size:13px}
+/* When repairing, expose only the local editor and the close button. */
+#modal:has(.repair){width:min(97vw,1200px);max-height:96dvh}
+#modal:has(.repair)>:not(:first-child):not(#jobList),
+#jobList:has(.repair)>:not(:has(.repair)),
+#jobList .panel:has(.repair)>:not(.job-result),
+.job-result:has(.repair)>:not(.repair){display:none}
+#jobList .panel:has(.repair){padding:0;border:none}
+.repair-body{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(310px,1fr);gap:18px}
+.repair-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(178px,100%),1fr));max-height:64dvh;overflow:auto;gap:6px;align-content:start;padding:3px;overscroll-behavior:contain}
+.repair-grid button{padding:7px;min-width:0}
+.repair-grid button.issue,.repair-warning{background:#ffefec;border-color:#c04e38;color:#912d1b}
+.repair-grid .issue small{color:inherit}
+.repair-grid .chosen{outline:2px solid var(--accent)}
+.repair-grid .sounding{box-shadow:inset 0 0 0 3px #1e9476}
+.repair-panel{max-height:64dvh;overflow:auto;padding:3px}
+.repair-panel canvas{display:block;width:100%;max-height:140px;object-fit:contain}
+.repair-notes{overflow:auto}
+.repair-notes svg{width:100%;min-width:280px;display:block}
+.repair-panel .row{margin:7px 0}
+.repair-count,.repair-warning{padding:10px;border-radius:9px;margin:6px 0;font-size:.88rem}
+.repair-count{background:#f1f0fc}
+.repair-count input{width:80px}
+.repair-count small{display:block;margin-top:6px}
+.repair-message{font-size:.89rem;color:var(--accent);overflow-wrap:anywhere}
+@media(max-width:750px){
+ #top .state{display:none}
+ .pref-columns,.repair-body{grid-template-columns:minmax(0,1fr);gap:8px}
+ .pref-columns nav{flex-direction:row;flex-wrap:wrap;border:none;padding:0}
+ .pref-columns nav button,.pref-row button,.preferences button,.repair button{font-size:13px;padding:7px}
+ .repair-grid{max-height:23dvh;grid-template-columns:repeat(2,minmax(0,1fr))}
+ .repair-panel{max-height:none;overflow:visible}
+ #modal:has(.repair){padding:12px}
+ #modal.song-tools{margin:auto 0 0;width:100%;height:auto;max-height:86dvh;border-radius:18px 18px 0 0}
+}

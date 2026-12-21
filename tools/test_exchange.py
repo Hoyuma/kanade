@@ -310,7 +310,7 @@ def exercise(browser, url, folder):
     restored.set_default_timeout(6000)
     restored.goto(url)
     restored.locator(".hit").first.wait_for()
-    for op in ("recent", "library", "vault"):
+    for op in ("recent", "library", "preferences", "sync", "vault"):
         tap(restored, op)
     restored.locator("#versions button").filter(has_text="夕陽の小径").first.click()
     restored.locator(".song").filter(has_text="夕陽の小径").wait_for()

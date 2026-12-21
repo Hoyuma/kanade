@@ -34,7 +34,10 @@ export function layout(c,ids,cols,options={}){
  const natural=Math.max(182,b.length*(b.some(n=>n.grace)?58:b.some(n=>n.a)?38:30)+16);
  const regions=c.measures?.[i]?.regions;
  const measured=regions?.length&&regions.every(r=>r.pageRatio)?regions.reduce((w,r)=>w+10*r.w*r.pageRatio/r.staffSpace,0):0;
- const width=measured?Math.max(natural,Math.min(460,measured)):natural;
+ // The bitmap and its overlay share the same staff-space units. Natural
+ // spacing limits apply only to engraving, never to a scanned measure.
+ const sourceWidth=options.sourceWidths?.get(i);
+ const width=sourceWidth??(measured?Math.max(natural,Math.min(460,measured)):natural);
  const left=x+prefix,step=width/b.length;
  const bar={x,left,i,id:c.measures?.[i].id,w:width+prefix,width,clef,f,meter,step,base,signature,cancel,natural};
  bars.push(bar);

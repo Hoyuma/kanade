@@ -3,7 +3,7 @@ import {jobLabel} from './job-ui.mjs';
 import {tabs as draftTabs} from './job-drafts.mjs';
 import {openReview,summary} from './rehearsal.mjs';
 import {esc,midi} from './score.mjs';
-import {button as b,inkTools,steppers} from './ui.mjs';
+import {button as b,inkTools} from './ui.mjs';
 import {dynamics,meters} from './model.mjs';
 import {staff} from './staff.mjs';
 import {spread} from './reader.mjs';
@@ -15,10 +15,10 @@ const brand=b('recent','奏',false,'最近開いた楽譜','seal');
 
 export function top(c,u,at,tab,status){
  if(tab!=='desk')return brand+'<strong>棚</strong><div class="push"></div>'+
-   (c?b('back','‹ '+esc(c.title)+'に戻る'):'')+b('library','音楽棚')+b('marks','書き込み一覧')+b('storage','端末の保存');
+   (c?b('back','‹ '+esc(c.title)+'に戻る'):'')+b('library','音楽棚')+b('marks','書き込み一覧')+b('preferences','設定');
  return brand+'<div class="song"><strong>'+esc(c.title)+'</strong><small>'+esc(c.part)+' · 第 '+(at+1)+' 小節</small></div>'+
    nav(u.workspace)+'<div class="actions">'+b('checks','要確認 '+reviews(c).length,false,'確認リスト','checks')+
-   b('sync',esc(status),false,'保存と同期','state')+b('commands','⌕ <span>コマンド</span>',false,'コマンド Ctrl+Shift+K')+b('more','•••',false,'曲の操作')+'</div>';
+   '<small class="state">'+esc(status)+'</small>'+b('commands','⌕ <span>コマンド</span>',false,'コマンド Ctrl+Shift+K')+b('preferences','設定')+'</div>';
 }
 export function workspace(c,u,at,view,ready,pages,body,tools,transport,practicePanel=''){
  if(u.stand){
@@ -29,7 +29,7 @@ export function workspace(c,u,at,view,ready,pages,body,tools,transport,practiceP
      '<div class="standbar">'+b('prev','‹ 前へ')+'<small>'+marker+'</small>'+b('unlock','編集ロックを解除')+b('next','次へ ›')+'</div></div>';
  }
  const page=u.layout==='page', layer=(key,t)=>b('view:'+key,t,key===view);
- const bar='<div class="command viewbar"><small>配置</small><div class="segment">'+b('layout:page','原譜どおり',page)+b('layout:reflow','小節で組む',!page)+'</div>'+
+ const bar='<div class="command viewbar">'+(u.workspace==='correct'&&u.palette?'':b('more','この楽譜'))+'<small>配置</small><div class="segment">'+b('layout:page','原譜どおり',page)+b('layout:reflow','小節で組む',!page)+'</div>'+
  (page?b('turn:-1','‹',false,'前の原譜ページ')+u.page+' / '+pages+b('turn:1','›',false,'次の原譜ページ'):
  '<div class="segment">'+[1,2,3,4,6].map(n=>b('cols:'+n,n,!u.auto&&n===u.cols)).join('')+b('cols:auto','自動',u.auto)+'</div><small>小節/行</small>')+
  (!page&&ready?b('margin','余白＋',!!u.margin,'上下の余白を広げる・戻す'):'')+
@@ -46,9 +46,6 @@ export function workspace(c,u,at,view,ready,pages,body,tools,transport,practiceP
  (page?'':'<div class="parthead"><span>'+esc(c.part)+'</span><strong>'+esc(c.title)+'</strong><span>'+esc(c.concert)+'</span></div>')+body+
  '</div></div></section>'+tools+'</div><div class="playerbar">'+transport+
  '<div class="history">'+b('undo','↶',false,'元に戻す')+b('redo','↷',false,'やり直す')+'</div></div>'+nav(u.workspace,true)+'</div>';
-}
-export function more(u){
- return '<div class="row">'+b('meta','曲の情報')+b('file','PDF・画像')+b('append','小節追加')+b('bars','小節を編集')+b('yui','結に依頼')+b('travel','持ち出し')+b('export','MusicXML')+b('muse','MuseScore と往復')+b('sync','保存と同期')+b('marks','書き込み一覧')+b('checks','確認リスト')+'</div><h3>編集譜の表示</h3>'+steppers(u)+'<h3>譜読み</h3><div class="row">'+b('stand','譜面台')+b('practicePlan','反復範囲とテンポ段階')+b('tablet',u.tablet?'表示を自動に戻す':'タブレット表示に固定',u.tablet)+b('scan','枠を検出')+b('replaceSource','別版の原譜を追加')+b('inkGroup','書き込みの組')+'</div>';
 }
 export function recent(items,status){
  return '<div class="row">'+b('library','棚をすべて見る　'+items.length+' 件')+b('import','＋ 取り込む',false,'','prime')+'</div>'+

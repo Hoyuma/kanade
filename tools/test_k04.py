@@ -85,6 +85,14 @@ def exercise(browser, width, height, label):
     p.locator("button[value=bind]").tap()
     p.locator("canvas[data-cut]").first.wait_for()
     tap("cols:2")
+    # Source and overlay share one undistorted staff scale across rows.
+    p.wait_for_function('''()=>[...document.querySelectorAll("canvas[data-cut]")].every(c=>c.width!==300)''')
+    assert p.evaluate('''()=>{
+      const cuts=[...document.querySelectorAll("canvas[data-cut]")];
+      const ratios=cuts.map(c=>{const r=c.getBoundingClientRect();return r.width/r.height/(c.width/c.height)});
+      const units=[...document.querySelectorAll(".raw .system")].map(s=>s.getBoundingClientRect().width/s.viewBox.baseVal.width);
+      return cuts.length>=2&&ratios.every(n=>Math.abs(n-1)<.015)&&Math.max(...units)-Math.min(...units)<.01;
+    }''')
     tap("margin")
     tap("workspace:ink")
     tap("inkGroup")
@@ -211,7 +219,18 @@ def exercise(browser, width, height, label):
     assert not p.locator(".inktools:visible").count()
     p.keyboard.press("Control+z")
     p.locator(".page-ink path").first.wait_for()
+    if width>height:
+        if label=="PC":
+            p.set_viewport_size(dict(width=2048,height=1105))
+        p.wait_for_function('''()=>document.querySelectorAll(".spread canvas.original[width]").length===2''')
+        assert p.evaluate('''()=>{
+          const [a,b]=[...document.querySelectorAll(".spread canvas.original")].map(c=>c.getBoundingClientRect());
+          const gap=b.left-a.right;
+          return gap>=0&&gap<=5&&a.left>=-1&&b.right<=innerWidth+1&&Math.abs(a.width/a.height-.75)<.01;
+        }''')
     if label in ("PC","TAB-H"):
+        if label=="PC":
+            p.set_viewport_size(dict(width=width,height=height))
         capture(label)
     p.keyboard.press("PageDown")
     num=3 if width>height else 2
@@ -230,14 +249,16 @@ def exercise(browser, width, height, label):
     tap("leaveStand")
     p.wait_for_function("()=>locks[1].released")
     if label=="SP":
-        tap("more")
+        tap("preferences")
         tap("tablet")
+        tap("close")
         p.reload()
         p.locator("body.tablet").wait_for()
         tap("workspace:correct")
         assert p.locator(".palette").bounding_box()["width"] < width/2
-        tap("more")
+        tap("preferences")
         tap("tablet")
+        tap("close")
     tap("turn:1")
     tap("scan")
     assert p.input_value("input[name=first]")=="9"
