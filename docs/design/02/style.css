@@ -362,3 +362,22 @@ dialog#palette { width: min(780px, 96vw); }
 .is-phone .batch-side { border-left: 0; border-top: 1px solid var(--line); }
 .is-phone .chip.yui span { display: none; }
 .is-tablet .chip.yui span { display: none; }
+
+/* 最近開いた楽譜と棚の全画面 */
+.seen { font-size: 11px; color: var(--faint); margin: 2px 2px -4px; }
+.to-shelf { justify-content: flex-start; }
+.to-shelf small { margin-left: auto; color: var(--faint); }
+.dr-actions .grow { flex: 1; }
+.shelf { max-width: 1280px; }
+.shelf-head { flex-wrap: wrap; gap: 10px; justify-content: flex-start; margin-bottom: 12px; }
+.shelf-head h2 { margin: 0 6px 0 0; }
+.shelf-head .dr-search { width: 260px; }
+.shelf-body { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+.shelf-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+.shelf-side { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.shelf-side h3 { margin: 0 0 8px; }
+.shelf-side h3 + .kv, .shelf-side .jobs + h3 { margin-top: 14px; }
+.is-tablet .shelf-body, .is-phone .shelf-body { grid-template-columns: 1fr; }
+.is-phone .shelf-head .dr-search { width: 100%; }
+.is-phone .shelf-grid { grid-template-columns: 1fr; }
+.app.m-shelf main { grid-template-columns: minmax(0, 1fr) !important; }

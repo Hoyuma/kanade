@@ -53,7 +53,7 @@ const s = {
   sel: 'm17n0', reviews: { m6: 'open', m17: 'open', m24: 'open' }, revFilter: 'open',
   range: { a: 16, b: 18 }, pick: 0, bpm: 76, target: 96, playing: false, cursor: 16, beat: 0, metro: true, count: true,
   tool: 'pencil', stamp: '2', undo: [], redo: [], sheet: false, panel: null, palette: '', palCat: '', scrollTo: 17, toast: '',
-  prefixTime: true, drawer: false, drawerYui: -1, leftTab: 'review', batchOpen: false,
+  prefixTime: true, shelfF: 'all', back: 'correct', drawer: false, drawerYui: -1, leftTab: 'review', batchOpen: false,
   // 結への小節ごとの依頼（校訂の「依頼」にたまり、まとめて送る）
   yuiReq: {
     11: { kinds: ['リズム'], text: '2 拍目の 8 分音符が 1 つ抜けている。原譜どおり 8 分 4 つに組み直してほしい。' },
@@ -80,7 +80,8 @@ function applyPreset() {
     'sp-one': { mode: 'practice', layout: 'reflow', per: 1, layer: 'orig', sel: null, cursor: 17, range: { a: 17, b: 18 }, scrollTo: 17 },
     'sp-correct': { mode: 'correct', layout: 'reflow', per: 1, layer: 'overlay', sel: 'm17n0', sheet: true, scrollTo: 17 },
     'sp-review': { mode: 'correct', layout: 'reflow', per: 2, layer: 'overlay', sel: null, panel: 'review', scrollTo: 5 },
-    'shelf': { drawer: true, drawerYui: 0 },
+    'recent': { drawer: true, drawerYui: 0 },
+    'shelf': { mode: 'shelf', back: 'correct' },
     'sp-shelf': { mode: 'practice', layout: 'reflow', per: 2, layer: 'orig', sel: null, drawer: true, scrollTo: 17 },
     'pc-yui': { mode: 'correct', layout: 'page', layer: 'overlay', sel: 'm17n0', leftTab: 'yui', scrollTo: 17 },
     'pc-batch': { mode: 'correct', layout: 'page', layer: 'overlay', sel: 'm17n0', leftTab: 'yui', batchOpen: true, scrollTo: 17 },
@@ -286,8 +287,8 @@ function topbar() {
   const where = s.mode === 'practice' ? `第 ${s.cursor} 小節` : sel ? `第 ${sel.bar.n} 小節` : 'p.1–2';
   return `<header class="top">
     ${btn('drawer', `<b class="brand">奏</b>`, 'brand-btn' + (s.drawer ? ' on' : ''), '棚を開く', `aria-expanded="${s.drawer}"`)}
-    <div class="title"><strong>風の小径</strong><span>Violin I · ${where}</span></div>
-    ${seg(MODES, s.mode, 'mode', 'modes')}
+    ${s.mode === 'shelf' ? `<div class="title"><strong>棚</strong><span>この PC · 楽譜 ${SCORES.length} 件</span></div><span class="grow"></span>${btn('open', icon('left', 16) + '風の小径に戻る', 'ghost')}` : `<div class="title"><strong>風の小径</strong><span>Violin I · ${where}</span></div>
+    ${seg(MODES, s.mode, 'mode', 'modes')}`}
     <div class="status">
       ${btn('panel:review', icon('yui', 16) + `<span>要確認 ${open}</span>`, 'chip ' + (open ? 'warn' : ''), 'Yui と奏の検査で見つかった要確認箇所')}
       ${reqCount() ? btn('batch', icon('yui', 16) + `<span>結へ依頼 ${reqCount()}</span>`, 'chip yui', '小節ごとの依頼をまとめて結に送る') : ''}
@@ -483,35 +484,64 @@ function batchDialog() {
     </div></section>`;
 }
 
-// ---------- 棚（奏を押すと開く横の欄） ----------
+// ---------- 棚（奏を押すと「最近開いた楽譜」の横欄、そこから棚の全画面へ） ----------
 const SCORES = [
-  { t: '風の小径', sub: 'Violin I · 12/20 合奏', tags: () => ['編集譜あり', '要確認 ' + openItems().length, 'この端末に保存'], cur: true },
-  { t: '朝の庭', sub: 'Violin I · 1/18 本番', tags: () => ['原譜のみ', '結で打ち込み中'] },
-  { t: '架空の舞曲', sub: 'Trombone 1', tags: () => ['編集譜あり', 'ローカル限定'] },
-  { t: '練習曲 第 3 番', sub: 'Violin', tags: () => ['編集譜あり', '要確認 5'] }
+  { t: '風の小径', sub: 'Violin I · 12/20 合奏', seen: '開いている', tags: () => ['編集譜あり', '要確認 ' + openItems().length, 'この端末に保存'], cur: true, f: ['concert', 'review'] },
+  { t: '朝の庭', sub: 'Violin I · 1/18 本番', seen: '今日 07:40', tags: () => ['原譜のみ', '結で打ち込み中'], f: ['concert', 'yui'] },
+  { t: '架空の舞曲', sub: 'Trombone 1', seen: '昨日', tags: () => ['編集譜あり', 'ローカル限定'], f: [] },
+  { t: '練習曲 第 3 番', sub: 'Violin', seen: '12/19', tags: () => ['編集譜あり', '要確認 5'], f: ['review'] },
+  { t: '小さな行進曲', sub: 'Violin I · 1/18 本番', seen: '12/15', tags: () => ['編集譜あり'], f: ['concert'] },
+  { t: '冬の夜想', sub: 'Violin · 独奏', seen: '12/10', tags: () => ['原譜のみ'], f: [] },
+  { t: '音階の練習帳', sub: 'Violin · 基礎', seen: '12/08', tags: () => ['編集譜あり', 'この端末に保存'], f: [] },
+  { t: '川辺の歌', sub: 'Violin II · 2/22 合奏', seen: '12/01', tags: () => ['原譜のみ', '結の結果待ち'], f: ['yui'] },
+  { t: '序曲 第 1 番', sub: 'Violin I · 2/22 合奏', seen: '11/28', tags: () => ['編集譜あり', '要確認 2'], f: ['review'] },
+  { t: '古い舞曲集', sub: 'Viola', seen: '11/20', tags: () => ['編集譜あり'], f: [] },
+  { t: 'エチュード 12', sub: 'Violin', seen: '11/02', tags: () => ['原譜のみ'], f: [] },
+  { t: '三つの小品', sub: 'Violin · 独奏', seen: '10/30', tags: () => ['編集譜あり', 'ローカル限定'], f: [] }
 ];
-function drawer() {
-  if (!s.drawer) return '';
-  const yuiMenu = i => s.drawerYui !== i ? '' : `<div class="dr-yui">
+const RECENT = 4;
+const thumb = cls => `<svg viewBox="0 0 120 64" class="${cls}"><svg viewBox="60 260 880 470" width="120" height="64" preserveAspectRatio="xMidYMin slice"><use href="#orig-1"/></svg></svg>`;
+function yuiMenu(i) {
+  if (s.drawerYui !== i) return '';
+  return `<div class="dr-yui">
     ${btn('toast:原譜全体を結に渡し、MusicXML と小節の枠を作ってもらう（モックでは表示のみ）', '<b>打ち込み</b><small>原譜 → 編集譜と小節の枠</small>')}
     ${btn('toast:選んだページだけ認識し直す。手修正した枠と音は上書きしない（モックでは表示のみ）', '<b>ページを読み直す</b><small>枠と音の再認識。手修正は残す</small>')}
     ${btn('toast:原譜と編集譜を突き合わせ、違いを確認リストに出してもらう（モックでは表示のみ）', '<b>校正</b><small>原譜と照合して要確認を出す</small>')}
     ${SCORES[i].cur ? btn('batch', `<b>校訂の依頼を送る</b><small>小節ごとの依頼 ${reqCount()} 件</small>`) : ''}
   </div>`;
-  return `<div class="scrim" data-act="drawer"></div><aside class="drawer" aria-label="棚">
-    <div class="dr-head">${btn('drawer', '<b class="brand">奏</b>', 'brand-btn on', '棚を閉じる')}<div class="title"><strong>棚</strong><span>この PC · 楽譜 ${SCORES.length} 件</span></div>${btn('drawer', icon('close'), 'icon', '閉じる')}</div>
-    <div class="dr-search">${icon('search', 16)}<input placeholder="曲名・パートで探す" aria-label="棚を探す"></div>
-    <div class="dr-actions">${btn('toast:PDF・画像を取り込む。受領原本は変えずに版として保管する（取り込み画面は案 01 を継続）', icon('plus', 16) + '取り込む', 'primary')}</div>
-    <div class="dr-list">${SCORES.map((sc, i) => `<div class="dr-item ${sc.cur ? 'cur' : ''}">
-      <button type="button" class="dr-open" data-act="${sc.cur ? 'drawer' : 'toast:この版では「風の小径」だけ開けます'}">
-        <svg viewBox="0 0 120 64" class="dr-thumb"><svg viewBox="60 260 880 470" width="120" height="64" preserveAspectRatio="xMidYMin slice"><use href="#orig-1"/></svg></svg>
-        <span class="dr-body"><strong>${sc.t}</strong><small>${sc.sub}</small><span class="tags">${sc.tags().map(x => `<em>${x}</em>`).join('')}</span></span></button>
-      ${btn('dyui:' + i, icon('yui', 16) + '<span>結へ</span>', 'dr-yui-btn ' + (s.drawerYui === i ? 'on' : ''), '結に渡す', `aria-expanded="${s.drawerYui === i}"`)}
-      ${yuiMenu(i)}</div>`).join('')}</div>
-    <h4>結への依頼</h4>
-    <div class="jobs">${s.jobs.map(j => `<div class="job ${j.cls}"><span class="dot"></span><div><b>${j.score}</b><small>${j.what}</small><em>${j.state}</em></div></div>`).join('')}</div>
-    <p class="hint">結は PC に保存済みの版を読む。スマホからの依頼はクラウドで受け付け、PC が起動したときに取得する。同期と持ち出しは <a href="../index.html#shelf">案 01</a> の画面を継続。</p>
+}
+function scoreItem(sc, i, cls) {
+  return `<div class="dr-item ${cls} ${sc.cur ? 'cur' : ''}">
+    <button type="button" class="dr-open" data-act="${sc.cur ? 'open' : 'toast:この版では「風の小径」だけ開けます'}">${thumb('dr-thumb')}
+      <span class="dr-body"><strong>${sc.t}</strong><small>${sc.sub}</small><span class="tags">${sc.tags().map(x => `<em>${x}</em>`).join('')}</span></span></button>
+    ${btn('dyui:' + i, icon('yui', 16) + '<span>結へ</span>', 'dr-yui-btn ' + (s.drawerYui === i ? 'on' : ''), '結に渡す', `aria-expanded="${s.drawerYui === i}"`)}
+    ${yuiMenu(i)}</div>`;
+}
+const jobsList = () => `<div class="jobs">${s.jobs.map(j => `<div class="job ${j.cls}"><span class="dot"></span><div><b>${j.score}</b><small>${j.what}</small><em>${j.state}</em></div></div>`).join('')}</div>`;
+function drawer() {
+  if (!s.drawer) return '';
+  return `<div class="scrim" data-act="drawer"></div><aside class="drawer" aria-label="最近開いた楽譜">
+    <div class="dr-head">${btn('drawer', '<b class="brand">奏</b>', 'brand-btn on', '閉じる')}<div class="title"><strong>最近開いた楽譜</strong><span>この PC · 棚に ${SCORES.length} 件</span></div>${btn('drawer', icon('close'), 'icon', '閉じる')}</div>
+    <div class="dr-actions">${btn('shelf', icon('shelf', 16) + `棚をすべて見る<small>${SCORES.length} 件</small>`, 'ghost grow to-shelf')}${btn('toast:PDF・画像を取り込む。受領原本は変えずに版として保管する（取り込み画面は案 01 を継続）', icon('plus', 16) + '取り込む', 'primary')}</div>
+    <div class="dr-list">${SCORES.slice(0, RECENT).map((sc, i) => `<span class="seen">${sc.seen}</span>${scoreItem(sc, i, '')}`).join('')}</div>
+    <h4>結への依頼</h4>${jobsList()}
+    <p class="hint">結は PC に保存済みの版を読む。スマホからの依頼はクラウドで受け付け、PC が起動したときに取得する。</p>
   </aside>`;
+}
+function shelfView() {
+  const F = [['all', 'すべて'], ['concert', '演奏会が近い'], ['review', '要確認あり'], ['yui', '結で処理中']];
+  const list = SCORES.map((sc, i) => [sc, i]).filter(([sc]) => s.shelfF === 'all' || sc.f.includes(s.shelfF));
+  return `<div class="shelf">
+    <div class="shelf-head"><h2>棚</h2>
+      <div class="dr-search">${icon('search', 16)}<input placeholder="曲名・パート・演奏会で探す" aria-label="棚を探す"></div>
+      ${seg(F, s.shelfF, 'shelfF', 'mini')}<span class="grow"></span>
+      ${btn('toast:PDF・画像を取り込む。受領原本は変えずに版として保管する（取り込み画面は案 01 を継続）', icon('plus', 16) + '取り込む', 'primary')}</div>
+    <div class="shelf-body">
+      <div class="shelf-grid">${list.map(([sc, i]) => scoreItem(sc, i, 'card')).join('')}</div>
+      <aside class="shelf-side"><h3>結への依頼</h3>${jobsList()}
+        <h3>演奏会</h3><div class="kv"><span>1/18 本番</span><b>2 曲 · この端末に保存</b></div><div class="kv"><span>2/22 合奏</span><b>2 曲</b></div>
+        <p class="hint">同期と持ち出しは <a href="../index.html#shelf">案 01</a> の画面を継続。結は PC に保存済みの版を読む。</p></aside>
+    </div></div>`;
 }
 
 function rightPanel() {
@@ -541,7 +571,7 @@ function transport() {
 
 function bottomNav() {
   const items = [['drawer', icon('shelf', 22), '棚'], ['practice', icon('music', 22), '練習'], ['correct', icon('correct', 22), '校訂'], ['ink', icon('ink', 22), '書く']];
-  return `<nav class="bottom">${items.map(([k, ic, t]) => btn(k === 'drawer' ? 'drawer' : 'mode:' + k, ic + `<span>${t}</span>`, (k === 'drawer' ? s.drawer : s.mode === k) ? 'on' : '')).join('')}</nav>`;
+  return `<nav class="bottom">${items.map(([k, ic, t]) => btn(k === 'drawer' ? 'drawer' : 'mode:' + k, ic + `<span>${t}</span>`, (k === 'drawer' ? s.drawer || s.mode === 'shelf' : s.mode === k) ? 'on' : '')).join('')}</nav>`;
 }
 
 function sheet() {
@@ -563,7 +593,7 @@ function render() {
     ${transport()}${sheet()}${phone() && !land() ? bottomNav() : ''}${drawer()}${batchDialog()}<div class="toast" role="status"></div>`;
   paintToast();
   const canvas = app.querySelector('.canvas');
-  canvas.innerHTML = scoreView();   // 幅が決まってから組む
+  canvas.innerHTML = s.mode === 'shelf' ? shelfView() : scoreView();   // 幅が決まってから組む
   if (s.scrollTo) {
     const el = canvas.querySelector(`.hit-bar[data-bar="${s.scrollTo}"]`);
     s.scrollTo = null;
@@ -572,7 +602,7 @@ function render() {
       canvas.scrollTop += r.top - c.top - c.height * (phone() ? .06 : .3);
     };
     if (el) { go(); requestAnimationFrame(go); }
-  } else if (keep) { canvas.scrollTop = keep[0]; canvas.scrollLeft = keep[1]; }
+  } else if (s.top) { s.top = false; } else if (keep) { canvas.scrollTop = keep[0]; canvas.scrollLeft = keep[1]; }
   bindInk();
 }
 
@@ -635,6 +665,9 @@ function act(a, ev) {
       break;
     }
     case 'drawer': s.drawer = !s.drawer; if (!s.drawer) s.drawerYui = -1; break;
+    case 'shelf': s.top = true; if (s.mode !== 'shelf') s.back = s.mode; s.mode = 'shelf'; s.drawer = false; s.drawerYui = -1; break;
+    case 'open': s.drawer = false; s.drawerYui = -1; if (s.mode === 'shelf') { s.mode = s.back; s.scrollTo = focusBar(); } break;
+    case 'shelfF': s.shelfF = v; break;
     case 'dyui': s.drawerYui = s.drawerYui === +v ? -1 : +v; break;
     case 'ltab': s.leftTab = v; break;
     case 'batch':
