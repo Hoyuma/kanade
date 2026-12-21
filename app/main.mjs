@@ -334,7 +334,7 @@ page.onchange=e=>{
 async function init(){
  try{
  db=await openLibrary();
- items=await loadLibrary(db);
+ items=await loadLibrary(db,n=>setTimeout(()=>notice(n+' 曲を読み込めませんでした。元のデータは端末に残しています。'),0));
  if(!items.length&&!localStorage.getItem('ka-welcome')){
  items=[0,1,2].map(demo);
  await io(s=>{for(const x of items)s.add(record(x),x.id)});localStorage.setItem('ka-welcome','1');

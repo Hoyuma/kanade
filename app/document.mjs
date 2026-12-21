@@ -85,9 +85,10 @@ export function record(c) {
 
 export function readRecord(value) {
   const {musicxml,...data}=value;
-  const c=validate(hydrate(data));
-  requireValid(typeof musicxml==='string' && musicxml===xml(c));
-  return c;
+  // musicxml is an exported copy for tools outside 奏. The measures are the
+  // source of truth, so a change in how xml() writes never locks a score out.
+  requireValid(typeof musicxml==='string');
+  return validate(hydrate(data));
 }
 
 export function newMeasure(events,number,meter,clef,id=uid('m')) {

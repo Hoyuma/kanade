@@ -4,6 +4,7 @@ import {study,xml,resize} from '../app/score.mjs';
 import {region,splitStroke,pageStroke,onPage,fromPage,notePoint} from '../app/alignment.mjs';
 import {createScore,insertMeasure,playOrder,validate,migrate,resolveMark,finishEdit,hydrate,record,readRecord,annotation} from '../app/document.mjs';
 import {applyProposal,matchMissingIds} from '../app/proposal.mjs';
+import {loadLibrary} from '../app/storage.mjs';
 import {unpack,portable,attachSource,annotatedSvg} from '../app/transfer.mjs';
 import {pos,drawMarks} from '../app/ink.mjs';
 import {layout,locate} from '../app/system.mjs';
@@ -142,11 +143,11 @@ test('detached backup retains hash, classification, notes and regions, rejects w
   await assert.rejects(unpack(new Blob([(await packet.text()).replace('test','TEST')])));
 });
 
-test('dangling IDs, invalid points, broken region order and mismatched MusicXML are rejected',async()=>{
+test('dangling IDs, invalid points, broken region order and a missing MusicXML copy are rejected',async()=>{
   const c=await migrate(old());
   for(const corrupt of [
     x=>x.measures[0].id=x.measures[1].id,x=>x.notes[0].noteId=x.measures[0].events[0].id,
-    x=>x.notes[0].u=2,x=>x.measures[1].regions[0].order=1,x=>x.musicxml+='!',
+    x=>x.notes[0].u=2,x=>x.measures[1].regions[0].order=1,x=>x.musicxml=5,
     x=>x.measures[1].regions[0].staffSpace=0,x=>x.sourceId=null
   ]){
     const x=structuredClone(record(c));corrupt(x);assert.throws(()=>readRecord(x));
@@ -207,4 +208,40 @@ test('playback with repeated IDs is independent of score order and printed label
   assert.deepEqual(playOrder(c,[b.id,a.id,b.id]),[b,a,b]);
   assert.equal(c.measures[0],a);
   assert.throws(()=>playOrder(c,['missing']));
+});
+// Minimal IndexedDB stand-in: enough for loadLibrary's reads and its one write.
+function fakeDb(stores) {
+  const data=Object.fromEntries(Object.entries(stores).map(([k,v])=>[k,new Map(Object.entries(v))]));
+  const request=(value,tx)=>{const r={result:value};tx.pending++;queueMicrotask(()=>{r.onsuccess?.();if(!--tx.pending)tx.oncomplete?.()});return r};
+  return {data,transaction(keys){
+    const tx={pending:0,objectStore:k=>({
+      get:key=>request(data[k].get(key),tx),getKey:key=>request(data[k].has(key)?key:undefined,tx),
+      getAll:()=>request([...data[k].values()],tx),getAllKeys:()=>request([...data[k].keys()],tx),
+      add:(v,key)=>{if(data[k].has(key))throw Error('exists');data[k].set(key,v);return request(key,tx)},
+      put:(v,key)=>{data[k].set(key,v);return request(key,tx)}})};
+    queueMicrotask(()=>{if(!tx.pending)tx.oncomplete?.()});
+    return tx;
+  }};
+}
+
+test('one unreadable song never hides the rest of the shelf',async()=>{
+  const broken={...old(),id:'lost-file',file:{name:'p.pdf',size:9}};      // its original is missing
+  const db=fakeDb({items:{'old-piece':old(),'lost-file':broken},files:{},scores:{},state:{}});
+  let skipped=0;
+  const first=await loadLibrary(db,n=>skipped=n);
+  assert.deepEqual(first.map(x=>x.id),['old-piece']);
+  assert.equal(skipped,1);
+  assert.equal(db.data.state.get('migrated'),undefined);                    // retried next start
+  assert.ok(db.data.items.has('lost-file'));                                // original kept
+  // A song edited after the first start is not overwritten by the retry.
+  const row=db.data.scores.get('old-piece');row.title='edited';
+  const second=await loadLibrary(db,n=>skipped=n);
+  assert.equal(second[0].title,'edited');
+  // A damaged record and a MusicXML copy written by an older xml() are both tolerated per song.
+  db.data.scores.set('bad',{...row,id:'bad',measures:'x'});
+  db.data.scores.get('old-piece').musicxml='<older/>';
+  skipped=0;
+  const third=await loadLibrary(db,n=>skipped=n);
+  assert.deepEqual(third.map(x=>x.id),['old-piece']);
+  assert.equal(skipped,2);                                                  // lost-file retry + bad
 });

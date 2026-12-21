@@ -6,7 +6,7 @@ const glyph=(k,x,y,s)=>'<path transform="translate('+x+' '+y+') scale('+s+' -'+s
 const path=(d,size=1)=>'<path d="'+d+'" stroke="currentColor" stroke-width="'+size+'" fill="none"/>';
 const text=(x,y,size,label,extra='')=>'<text x="'+x+'" y="'+y+'" font-size="'+size+'" '+extra+'>'+esc(label)+'</text>';
 const dot=(x,y,r)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'"/>';
-const head=(x,y,open=false)=>'<ellipse cx="'+x+'" cy="'+y+'" rx="5.8" ry="3.85" transform="rotate(-20 '+x+' '+y+')" stroke="currentColor" stroke-width="1.65" fill="'+(open?'white':'currentColor')+'"/>';
+const head=(x,y,open=false)=>'<ellipse cx="'+x+'" cy="'+y+'" rx="5.8" ry="3.85" transform="rotate(-20 '+x+' '+y+')" stroke="currentColor" stroke-width="1.65" fill="'+(open?'#fffefb':'currentColor')+'"/>';
 const bow=(k,x,y)=>path(k==='up-bow'?'M'+(x-5)+' '+(y-10)+'l5 11 5 -11':'M'+(x-5)+' '+y+'v-10h10v10',1.65)+(k==='down-bow'?path('M'+(x-5)+' '+(y-9)+'h10',3):'');
 export function layout(c,ids,cols){
  const bars=[],notes=[],baseIndex=c.bars.slice(0,ids[0]).reduce((s,b)=>s+b.length,0);
@@ -47,8 +47,8 @@ export function locate(g,x,y){
 }
 function note(pos,line,prev,active,beam){
  const {n,x,y,level:l,step}=pos,sgn=beam?.sgn??(l<4?1:-1),tx=x+5.25*sgn,ty=beam?.ty??y-31*sgn;
- let s=active?'<rect x="'+(x-step*.46)+'" y="'+(line-54)+'" width="'+step*.92+'" height="68" rx="4" fill="#138e8720"/>':'';
- s+='<g'+(active?' color="#087b75"':'')+'>';
+ let s=active?'<rect x="'+(x-step*.46)+'" y="'+(line-54)+'" width="'+step*.92+'" height="68" rx="4" fill="#4a3cc01a"/>':'';
+ s+='<g'+(active?' color="#4a3cc0"':'')+'>';
  if(n.r){
  s+=n.d<4?glyph(n.d<=1?'shortrest':'rest',x-6,line,.04):'<rect x="'+(x-6)+'" y="'+(line-(n.d===8?30:24))+'" width="12" height="4"/>';
  if(n.d===.5)s+=dot(x-2,y+6,2.7)
@@ -62,7 +62,7 @@ function note(pos,line,prev,active,beam){
  s+='<g transform="translate('+gx+' '+gy+') scale(.63)">'+head(0,0)+path('M5 0v-30q14 7 7 18M-3 -8l17 -16',1.8)+'</g>';
  }
  s+=head(x,y,n.d>=4);
- if(n.d<8)s+=path('M'+tx+' '+y+'V'+ty,1.4);
+ if(n.d<8)s+=path('M'+tx+' '+y+'V'+ty,1.3);
  if(n.d<=1&&!beam)for(let k=0;k<(n.d===1?1:2);k++)s+='<path d="M'+tx+' '+(ty+k*sgn*7)+'q14 '+(9*sgn)+' 7 '+(21*sgn)+' q3 '+(-9*sgn)+' -7 '+(-15*sgn)+'Z"/>';
  let t=Math.min(line-47,y-10,n.d===8?y:ty)-3-(n.tri?14:0);
  if(n.art){
@@ -92,22 +92,22 @@ function beams(notes){
  const sgn=group.reduce((v,e)=>v+e.level,0)/group.length<4?1:-1;
  const ty=(sgn===1?Math.min:Math.max)(...group.map(p=>p.y))-29*sgn;
  group.forEach(p=>groups.set(p.k,{sgn,ty}));
- for(let r=0;r<(t.n.d===.5?2:1);r++)s+=path('M'+(t.x+sgn*5.25)+' '+(ty+sgn*r*7)+'h'+(group.at(-1).x-t.x),4);
+ for(let r=0;r<(t.n.d===.5?2:1);r++)s+=path('M'+(t.x+sgn*5.25)+' '+(ty+sgn*r*7)+'h'+(group.at(-1).x-t.x),4.6);
  q+=group.length-1
  }
  return {groups,s}
 }
 export function system(c,g,at,j,source=false){
  const {w,h,bars,notes,line,end}=g,top=line-40;
- let s='<svg class="system" viewBox="0 0 '+w+' '+h+'" font-family="Georgia,serif" fill="currentColor" text-anchor="middle" aria-label="第'+(bars[0].i+1)+'小節からの'+(source?'原譜':'編集譜')+'">';
- for(let k=0;k<5;k++)s+=path('M3 '+(top+k*10)+'H'+end,.93);
+ let s='<svg class="system" viewBox="0 0 '+w+' '+h+'" font-family="Times New Roman,Georgia,serif" fill="currentColor" text-anchor="middle" aria-label="第'+(bars[0].i+1)+'小節からの'+(source?'原譜':'編集譜')+'">';
+ for(let k=0;k<5;k++)s+=path('M3 '+(top+k*10)+'H'+end,.85);
  for(const b of bars){
  const {i,x,w,clef,f,meter}=b;
  s+=path('M'+(x+w)+' '+top+'v40',i===c.bars.length-1?3:1.2);
  if(i===c.bars.length-1)s+=path('M'+(x+w-5)+' '+top+'v40');
  if(clef)s+=glyph(f?'F':'G',x+1,line,.04);
- if(meter)for(const [k,n] of c.meters[i].split('/').entries())s+=text(x+(clef?45:11),top+19+k*20,23,n,'font-weight="bold"');
- if(!source)s+='<g class="bar-number" data-do="select:'+i+':0"><rect x="'+x+'" y="1" width="28" height="22" rx="5" fill="'+(i===at?'#d9eee8':'transparent')+'"/>'+text(x+14,17,12,i+1,'font-family="system-ui" fill="'+(i===at?'#006e60':'#6c7976')+'"')+'</g>';
+ if(meter)for(const [k,n] of c.meters[i].split('/').entries())s+=text(x+(clef?45:11),top+18.5+k*20,26,n,'font-weight="bold"');
+ if(!source)s+='<g class="bar-number" data-do="select:'+i+':0"><rect x="'+x+'" y="1" width="28" height="22" rx="5" fill="'+(i===at?'#ebe8fb':'transparent')+'"/>'+text(x+14,17,12,i+1,'font-family="Yu Gothic UI,system-ui,sans-serif" fill="'+(i===at?'#4a3cc0':'#a39d92')+'"'+(i===at?' font-weight="700"':''))+'</g>';
  }
  const beam=beams(notes);s+=beam.s;let prev;
  for(const [k,p] of notes.entries()){

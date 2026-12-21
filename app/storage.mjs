@@ -31,22 +31,38 @@ export const io=(db,action)=>transaction(db,['scores','files'],'readwrite',actio
 const read=(db,key,action)=>transaction(db,[key],'readonly',action);
 
 // Keep the original items untouched. Hash outside the IDB transaction, then
-// commit all scores and the completion flag together, even for an empty shelf.
-export async function loadLibrary(db) {
+// commit the scores and the completion flag together, even for an empty shelf.
+// A legacy item or record that cannot be read is skipped, never the whole
+// shelf: the rest stays usable, and the original item is kept for a retry.
+export async function loadLibrary(db,onSkip=()=>{}) {
+  let skipped=0;
   if (!await read(db,'state',s=>s.get('migrated'))) {
     const legacy=await read(db,'items',s=>s.getAll()), records=[];
+    const done=new Set(await read(db,'scores',s=>s.getAllKeys()));
     for (const old of legacy) {
-      const file=old.file ? await read(db,'files',s=>s.get(old.id)) : null;
-      records.push(record(await migrate(old,file)));
+      if (done.has(old?.id)) continue;
+      try {
+        const file=old.file ? await read(db,'files',s=>s.get(old.id)) : null;
+        records.push(record(await migrate(old,file)));
+      } catch { skipped++; }
     }
     await transaction(db,['scores','state'],'readwrite',(scores,state)=>{
       const check=state.get('migrated');
       check.onsuccess=()=>{
         if (check.result) return;
-        for (const row of records) scores.add(row,row.id);
-        state.put(true,'migrated');
+        for (const row of records) {
+          const exists=scores.getKey(row.id);
+          exists.onsuccess=()=>{ if (exists.result===undefined) scores.add(row,row.id); };
+        }
+        // Retry the skipped items on the next start instead of dropping them.
+        if (!skipped) state.put(true,'migrated');
       };
     });
   }
-  return (await read(db,'scores',s=>s.getAll())).map(readRecord);
+  const items=[];
+  for (const row of await read(db,'scores',s=>s.getAll())) {
+    try { items.push(readRecord(row)); } catch { skipped++; }
+  }
+  if (skipped) onSkip(skipped);
+  return items;
 }
