@@ -19,7 +19,7 @@ const jwk={...publicKey.export({format:'jwk'}),kid:'synthetic'};
 const b64=data=>Buffer.from(JSON.stringify(data)).toString('base64url');
 const now=Math.floor(Date.now()/1000);
 function issue(extra={}){
- const body={iat:now,auth_time:now,exp:now+3600,sub:'fixture',aud:'fixture',iss:'https://securetoken.google.com/fixture',...extra};
+ const body={iat:now,auth_time:now,exp:now+3600,sub:'fixture',firebase:{sign_in_provider:'password'},aud:'fixture',iss:'https://securetoken.google.com/fixture',...extra};
  const value=b64({alg:'RS256',kid:jwk.kid})+'.'+b64(body);
  return value+'.'+sign('RSA-SHA256',Buffer.from(value),privateKey).toString('base64url');
 }
@@ -28,7 +28,7 @@ const [a,b,pc,other]=Array.from({length:4},()=>randomBytes(32).toString('hex'));
 let keyOutage=true;
 const fixture=()=>new Miniflare(convertV4MiniflareOptions({cf:false,
  host:'127.0.0.1',workers:[{name:'kanade',compatibilityDate:'2026-05-01',
- modules:['cloud/worker.mjs','cloud/auth.mjs','app/mxl.mjs','cloud/editions.mjs','app/asset.mjs','cloud/jobs.mjs','app/jobs.mjs','app/edition.mjs','app/document.mjs','app/score.mjs','app/model.mjs','app/alignment.mjs'].map(path=>({path,type:'ESModule',contents:readFileSync(path,'utf8')})),
+ modules:['cloud/worker.mjs','cloud/registry.mjs','cloud/auth.mjs','app/mxl.mjs','cloud/editions.mjs','app/asset.mjs','cloud/jobs.mjs','app/jobs.mjs','app/edition.mjs','app/document.mjs','app/score.mjs','app/model.mjs','app/alignment.mjs'].map(path=>({path,type:'ESModule',contents:readFileSync(path,'utf8')})),
  bindings:{FIREBASE_PROJECT_ID:'fixture',FIREBASE_WEB_API_KEY:'fixture',OWNER_UID:'fixture',
    DEVICES:JSON.stringify({[hash(a)]:'mobile',[hash(b)]:'mobile',[hash(pc)]:'pc'})},
  durableObjects:{LIBRARY:{className:'Library',useSQLite:true}},r2Buckets:['ORIGINALS'],
@@ -53,6 +53,17 @@ try{
    assert.equal((await api(a,jwt)('list')).status,401);
  }
  assert.equal((await api(other)('list')).status,403);
+ const guest=api(other,issue({sub:'guest'})),pair={id:hash(other),uid:'guest',kind:'mobile'};
+ assert.equal((await guest('who')).status,200);
+ assert.equal((await guest('devices')).status,403);
+ assert.equal((await send('adduser',JSON.stringify({uid:'guest'}))).status,200);
+ assert.equal((await guest('apply',JSON.stringify({kind:'mobile'}))).status,200);
+ assert.equal((await guest('approve',JSON.stringify(pair))).status,403);
+ assert.equal((await send('approve',JSON.stringify(pair))).status,200);
+ assert.equal((await guest('list')).status,200);
+ assert.equal((await guest('joblist')).status,403);
+ assert.equal((await guest('adduser',JSON.stringify({uid:'malicious'}))).status,403);
+ assert.equal((await api(a,issue({sub:'guest'}))('list')).status,403);
  let partCount=0;
  const interrupt=async(path,body)=>{
    if(path==='part/v1/1')throw Error('disconnected');
@@ -84,6 +95,9 @@ try{
  assert.equal((await api(pc)('ack/v1','0'.repeat(64))).status,409);
  assert.equal((await api(pc)('ack/v1',meta.hash)).status,200);
  assert.equal((await list())[0].saved,true);
+ assert.deepEqual(await (await guest('list')).json(),[]);
+ assert.equal((await send('remove',JSON.stringify(pair))).status,200);
+ assert.equal((await guest('list')).status,403);
  assert.equal((await api(pc)('revoke/'+hash(b))).status,200);
  assert.equal((await api(b)('get/v1/0')).status,403);
  const revoked=await api(b)('list');

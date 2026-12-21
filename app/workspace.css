@@ -305,3 +305,9 @@ body.editing:not(.locked) #notice{bottom:calc(84px + env(safe-area-inset-bottom)
  .mini button:last-child{width:100%;border-radius:0 0 10px 10px;white-space:normal}
  .mini button span{min-width:0}
 }
+
+.identity-card{margin:12px 0;padding:16px}
+.identity-card code{display:block;overflow-wrap:anywhere;user-select:all;margin:4px 0 12px;padding:8px;background:#f6f5fc;border-radius:6px}
+.identity-card button{margin:4px 6px 4px 0;min-height:44px}
+.identity-card input{width:100%;min-width:0;padding:10px}
+.identity-card small{display:block;margin-top:8px}

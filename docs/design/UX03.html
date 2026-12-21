@@ -1,0 +1,10 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>奏｜端末登録の操作例</title>
+<link rel="stylesheet" href="../../app/style.css"><link rel="stylesheet" href="../../app/workspace.css">
+<dialog open style="margin:4vh auto;width:min(94vw,520px);padding:24px"><small>奏　／　操作例・合成データ</small>
+<h2>ユーザーと端末</h2>
+<section class="panel identity-card"><h3>この端末</h3><small>ユーザー ID</small><code>example-owner</code>
+<small>端末 ID</small><code>example-phone</code>閲覧・同期端末 ・ 管理者</section>
+<section class="panel identity-card"><h3>ユーザーを追加</h3><input placeholder="Firebase UID" disabled><button disabled>追加</button></section>
+<section class="panel identity-card"><h3 id="state">承認待ち ・ PC</h3><small>ユーザー ID</small><code>example-owner</code><small>端末 ID</small><code>example-desktop</code>
+<button class="prime" id="approve">照合して承認</button><button id="reset">最初に戻る</button></section>
+<script>document.querySelector('#approve').onclick=()=>{document.querySelector('#state').textContent='登録済み ・ PC'};document.querySelector('#reset').onclick=()=>location.reload()</script></dialog></html>
