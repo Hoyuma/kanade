@@ -10,7 +10,7 @@ import {history,sourceId} from '../tools/history.mjs';
 import {restore} from '../tools/restore.mjs';
 import {createScore,digest} from '../app/document.mjs';
 import {edition} from '../app/edition.mjs';
-import {study} from '../app/score.mjs';
+import {study,xml} from '../app/score.mjs';
 
 async function fixture(t,originalOnly=false){
  const root=await mkdtemp(join(tmpdir(),'kanade-restore-'));
@@ -91,7 +91,21 @@ test('S08: interrupted backup on direct PC import only succeeds after replay',as
  `;
  const save=()=>spawnSync(process.execPath,['--input-type=module','-e',child],{env,encoding:'utf8',windowsHide:true});
  await writeFile(env.KANADE_BACKUP,'unavailable');
- assert.equal(save().stdout.trim(),'503');
+ assert.equal(save().stdout.trim(),'507');
+ const x=createScore({id:m.song,bars:study(),bass:false,title:m.title,part:m.part,genre:'Study',concert:'演奏会'});
+ Object.assign(x,{sourceId:m.version,sourceHash:m.hash,file:{name:'copy.pdf',size:m.size}});
+ const e=edition(m,x);
+ const rescue=spawnSync(process.execPath,['--input-type=module','-e',`
+   import {localApi} from './tools/vault.mjs';
+   import {Readable} from 'node:stream';
+   const req=Readable.from([Buffer.from(process.env.SYNTHETIC)]);
+   const origin='http://127.0.0.1';
+   Object.assign(req,{url:'/vault/rescue',method:'POST',headers:{origin,'x-kanade':'1'}});
+   await localApi(req,{setHeader(){},writeHead(n){throw Error(String(n))},end(body){console.log(JSON.parse(body).id)}},origin);
+ `],{env:{...env,SYNTHETIC:JSON.stringify(e)},encoding:'utf8',windowsHide:true});
+ assert.equal(rescue.stdout.trim(),e.id,rescue.stderr);
+ assert.deepEqual(await restore(join(env.KANADE_VAULT,'Rescue','Backup'),join(root,'isolated')),{originals:1,editions:1,local:1});
+ await assert.rejects(access(join(env.KANADE_VAULT,'Editions',e.id)));
  await rm(env.KANADE_BACKUP);
  assert.equal(save().stdout.trim(),'200');
  assert.deepEqual(await restore(env.KANADE_BACKUP,join(root,'saved')),{originals:1,editions:0,local:0});
@@ -125,10 +139,45 @@ test('S08: damaged sources, generation data, side files or missing parents never
    await writeFile(file,damage);
    await assert.rejects(restore(backup,target));
    await assert.rejects(access(target));
+   const repaired=[],repair=id=>repaired.push(id);
+   const dest=join(root,'repair');
+   if(['edited.musicxml','annotated.svg','title.txt'].some(name=>file===join(dir,name))){
+     await restore(backup,dest,{repair});
+     assert.deepEqual(repaired,[all[0].id]);
+     assert.deepEqual(await readFile(file.replace(backup,join(dest,'Backup'))),bytes);
+     await rm(dest,{recursive:true});
+   }else await assert.rejects(restore(backup,dest,{repair}));
    assert.equal(await readFile(file,'utf8'),damage);
    await writeFile(file,bytes);
  }
  await rm(dir,{recursive:true});
  await assert.rejects(restore(backup,target),/親世代/);
  assert.deepEqual(await readdir(root),['Backup']);
+});
+
+test('C1: recover a graph crossing XML and PDF sources, never another song',async t=>{
+ const {root,backup,target,m,bytes}=await fixture(t,true);
+ const lost=join(root,'second'),store=vault(lost),h=history(lost,store,backup);
+ const x=createScore({id:m.song,bars:study(),bass:false,title:m.title,part:m.part,genre:'Study',concert:'合成'});
+ const raw=Buffer.from(xml(x));
+ const source={...m,kind:'musicxml',version:'sheet',size:raw.length,hash:await digest(new Blob([raw]))};
+ const parent=edition(source,x);
+ await store.save(source,raw);
+ await h.save(parent);
+ const foreign={...source,version:'other',song:'different'};
+ await store.save(foreign,raw);
+ await assert.rejects(h.save(edition(foreign,createScore({id:foreign.song,bars:study(),bass:false,title:m.title,part:m.part,genre:'Study',concert:'合成'}),[parent.id])),/変更元/);
+ await store.save(m,bytes);
+ Object.assign(x,{sourceId:m.version,sourceHash:m.hash,file:{name:'score.pdf',size:m.size}});
+ const child=edition(m,x,[parent.id]);
+ await h.save(child);
+ h.close();
+ await rm(lost,{recursive:true});
+ await restore(backup,target);
+ const restored=history(target,vault(target),join(target,'Backup'));
+ try{
+   const rows=await restored.list(source.version,true);
+   assert.deepEqual(rows.map(r=>[r.id,r.head]),[[parent.id,false],[child.id,true]]);
+   assert.deepEqual((await restored.get(child.id,true)).parents,[parent.id]);
+ }finally{restored.close()}
 });

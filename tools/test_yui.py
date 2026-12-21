@@ -3,9 +3,23 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from yui import HOST, allowed, regions, inspect_score
+from yui import HOST, allowed, regions, inspect_score, clean_recognition
 
 class BoundaryTests(unittest.TestCase):
+    def test_remove_workstation_metadata(self):
+        xml = r"""<score-partwise>
+          <identification>
+            <creator>Composer</creator>
+            <source>C:\Users\Synthetic\Temp\book.png</source>
+            <miscellaneous><miscellaneous-field>file:///tmp/score</miscellaneous-field></miscellaneous>
+            <encoding><encoder>PC account</encoder></encoding>
+          </identification>
+          <part-list/>
+        </score-partwise>"""
+        clean = clean_recognition(xml)
+        self.assertNotRegex(clean, "Synthetic|source|miscellaneous|encoding|PC account")
+        self.assertIn("Composer", clean)
+
     def test_origin(self):
         headers={"Host":HOST,"Origin":"http://"+HOST,"X-Kanade":"1"}
         self.assertTrue(allowed(headers))

@@ -15,6 +15,7 @@ button{cursor:pointer}button.primary{background:#5542b5;color:white}small{color:
 <h1>結に依頼</h1>
 <select id="entry" aria-label="処理先"><option>スマホから自宅 PC へ</option><option>この PC の結へ</option></select>
 <p id="scope">クラウド経由で、許可した原本と編集版を使います。</p>
+<small>PC の遠隔受信中はこのタブで認証を更新します。ログアウト・タブ終了で停止します。</small>
 <h2>第 2 小節の校訂</h2>
 <label><input type="checkbox" checked> 音高</label>
 <input value="1音目はファ♯" readonly aria-label="依頼文">
@@ -23,6 +24,15 @@ button{cursor:pointer}button.primary{background:#5542b5;color:white}small{color:
 <p id="status" role="status"></p>
 <button hidden id="next">見本を進める</button>
 <button id="stop" hidden>取り消す</button>
+<details><summary>圏外で保存した依頼・PC 中断時の操作</summary>
+<article>
+<p>端末に保存・送信待ち　校訂対象が第 2 → 3 小節へ移動しました。</p>
+<button id="retry">現在の編集版で再送</button>
+<p>遠隔依頼 ・ PC の実行が中断しました。原本から再試行できます。</p>
+<button id="restart">PC から再試行</button>
+<p id="retryState" role="status"></p>
+</article>
+</details>
 </section>
 <section hidden id="review">
 <h2>校訂　｜　第 2 小節 ・ 確認リスト</h2>
@@ -47,9 +57,20 @@ button{cursor:pointer}button.primary{background:#5542b5;color:white}small{color:
 </article>
 </details>
 </section>
+<section>
+<h2>打ち込みを採用した曲</h2>
+<p>編集譜と認識原文を分けて保存します。再認識で原譜の位置・番号が一意に対応した手修正小節を残します。</p>
+<button id="result">採用した認識原文を保存</button>
+<button id="discard">クラウドの結果を削除</button>
+<p id="resultState" role="status"></p>
+</section>
 <button onclick="location.reload()">最初に戻る</button>
 <script>
 const $=id=>document.getElementById(id);
+$('retry').onclick=()=>$('retryState').textContent='第 3 小節で再送 ・ 受付済み';
+$('restart').onclick=()=>$('retryState').textContent='PC 受付済み・未着手';
+$('result').onclick=()=>$('resultState').textContent='採用時の原文をこの端末から取得できます。';
+$('discard').onclick=()=>$('resultState').textContent='削除の確認を表示します。PC 保管庫と端末の原文は残ります。';
 $('entry').onchange=()=>{$('scope').textContent=$('entry').selectedIndex?'PC 保管庫に直接保存して実行します。':'クラウド経由で、許可した原本と編集版を使います。'};
 $('add').onclick=()=>$('draft').hidden=false;
 let states=[];

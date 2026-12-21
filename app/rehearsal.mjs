@@ -1,4 +1,4 @@
-import {applyProposal,matchMissingIds} from './proposal.mjs';
+import {applyProposal,matchMissingIds,preservedRecognition} from './proposal.mjs';
 import {validate,hydrate} from './document.mjs';
 import {ensure,jobBase} from './jobs.mjs';
 import {name} from './score.mjs';
@@ -75,9 +75,12 @@ export async function prepareReview(c,row,p,data){
    throw Error('指定ページだけの認識で曲全体を置き換えられません。結果の XML を別の曲で開いてください。');
  await matchMissingIds(next,p);
  const holds=new Set(data.holds);
- if(next.measures.some(openReview))throw Error('前回の要確認・保留があります。先に採否を決めてください。');
- applyProposal(next,p,null,data.boxes);
+ const preserve=preservedRecognition(next,p,data.boxes);
+ const kept=new Set(preserve.values());
+ if(next.measures.some(m=>openReview(m)&&!kept.has(m)))throw Error('前回の要確認・保留があります。先に採否を決めてください。');
+ applyProposal(next,p,null,data.boxes,preserve);
  for(const [i,m] of next.measures.entries()){
+   if(preserve.has(i))continue;
    const anchors=data.boxes[i]?.anchors;
    if(anchors?.length===m.events.length&&!m.regions.length&&!m.events.some(n=>n.manual||n.u!=null)){
      m.events.forEach((n,j)=>n.u=anchors[j]);

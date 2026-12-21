@@ -9,7 +9,7 @@ body{margin:0;background:#e9e6df;color:#24201b;font:15px/1.5 system-ui,sans-seri
 header,nav,footer{display:flex;align-items:center;gap:8px;overflow:auto;padding:9px;background:#fbfaf7;border-bottom:1px solid #dcd7cc}
 b{font:600 21px serif;padding:2px 9px;color:white;background:#24201b;border-radius:9px}
 header span{margin-right:auto;white-space:nowrap}
-button{background:white;white-space:nowrap;padding:8px 12px;border-radius:9px;border:1px solid #dcd7cc;font:inherit;color:inherit;cursor:pointer}
+button{background:white;white-space:nowrap;padding:8px 12px;border-radius:9px;border:1px solid #dcd7cc;font:inherit;color:inherit;cursor:pointer;min-width:44px;min-height:44px}
 button[aria-pressed=true]{border-color:#b7b0ea;color:#4a3cc0;background:#ebe8fb}
 main{max-width:980px;padding:18px 12px;margin:auto}
 article{background:white;padding:14px;box-shadow:0 3px 8px #1913131a}
@@ -28,7 +28,7 @@ a{color:#4a3cc0}
 </nav>
 <main>
 <article><h2>Spring Study</h2><div id="bars"></div></article>
-<section>合成譜を使った操作見本です。譜面を押して合奏用の印を付け、「小節で組む」「余白＋」「合奏だけ」を切り替えてください。譜面台では印を付けずに左右でページを送れます。保存・通信は行いません。</section>
+<section>合成譜を使った操作見本です。譜面を押して合奏用の印を付け、「小節で組む」「余白＋」「合奏だけ」を切り替えてください。譜面台では左右でページを送れます。編集に戻るときは解除を確認します。保存・通信は行いません。</section>
 <section>実装画面　<a href="K04-scan.png">枠の確認</a>　<a href="K04-reflow.png">小節で組む</a>　<a href="K04-nav.png">移動</a>　<a href="K04-SP.png">スマホ</a>　<a href="K04-TAB-H.png">譜面台</a></section>
 </main>
 <footer><button id="prev">‹ 前へ</button><span></span><button id="next">次へ ›</button></footer>
@@ -63,7 +63,10 @@ $('#bars').onclick=e=>{
   const {x,y}=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse());
   marks.push({x,y,number:+svg.dataset.number,marker});draw();
 };
-$('#lock').onclick=()=>{locked=!locked;draw()};
+$('#lock').onclick=()=>{
+  if(locked&&!confirm('譜面台を閉じて編集ロックを解除しますか？'))return;
+  locked=!locked;draw();
+};
 $('#source').onclick=()=>{wide=false;draw()};
 $('#reflow').onclick=()=>{wide=true;draw()};
 $('#pad').onclick=()=>{pad=!pad;draw()};

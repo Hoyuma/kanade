@@ -91,7 +91,7 @@ def correct(service, raw, task, cancelled):
 def execute(task, raw, cancelled):
     from qwen_local_harness.service import Service
     from qwen_local_harness import runtime
-    with tempfile.TemporaryDirectory(prefix="kanade-task-") as temp:
+    with tempfile.TemporaryDirectory(prefix="kanade-task-", ignore_cleanup_errors=True) as temp:
         class Sources:
             home = Path(temp).resolve()
             def config(self):

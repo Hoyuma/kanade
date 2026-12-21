@@ -4,7 +4,7 @@ import {region} from './alignment.mjs';
 
 // Re-recognition can change bar counts. Never move existing annotations by
 // guessing a correspondence from the new array index.
-export function applyProposal(c,proposal,target,boxes={}) {
+export function applyProposal(c,proposal,target,boxes={},preserve=new Map()) {
   const full=target===null;
   const byId=new Map(c.measures.map(m=>[m.id,m]));
   const protectedBars=new Set(c.notes.map(a=>a.measureId));
@@ -12,6 +12,10 @@ export function applyProposal(c,proposal,target,boxes={}) {
   const conflict=()=>{throw Error('手修正または小節の対応を保てません。結果の XML を別の曲として開いてください。')};
   const indices=full?proposal.bars.keys():[target];
   for (const i of indices) {
+    if(full&&preserve.has(i)){
+      next[i]=preserve.get(i);
+      continue;
+    }
     const id=proposal.measureIds[i];
     const old=full?byId.get(id):c.measures[i];
     if (!full && id && id!==old.id) conflict();
@@ -39,6 +43,31 @@ export function applyProposal(c,proposal,target,boxes={}) {
   }
   c.measures=next;
   if (full) c.bass=proposal.bass;
+}
+
+// A repeated OMR pass usually regenerates every XML ID. Keep a protected bar
+// whole only if the original page and its unique printed bar still agree.
+// Never transplant notes by ordinal position across unrelated measures.
+export function preservedRecognition(c,p,boxes){
+  const preserved=new Map();
+  const overlaps=(a,b)=>{
+    if(!a||!b||a.page!==b.page)return false;
+    const w=Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x);
+    const h=Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y);
+    return w>0&&h>0&&w*h>=.85*Math.max(a.w*a.h,b.w*b.h);
+  };
+  const marks=new Set(c.notes.map(a=>a.measureId));
+  for(const m of c.measures){
+    if(!m.events.some(n=>n.manual)&&!m.regions.length&&!marks.has(m.id)&&!m.review)continue;
+    const sources=m.regions.length?m.regions:m.candidates;
+    if(sources.length!==1||!m.number||c.measures.filter(n=>n.number===m.number).length!==1)continue;
+    const i=p.numbers.indexOf(m.number);
+    if(i<0||p.numbers.lastIndexOf(m.number)!==i||!overlaps(sources[0],boxes[i]))continue;
+    if(Object.values(boxes).filter(b=>overlaps(sources[0],b)).length!==1)continue;
+    if(p.measureIds[i]&&c.measures.some(n=>n.id===p.measureIds[i]&&n!==m))continue;
+    preserved.set(i,m);
+  }
+  return preserved;
 }
 
 

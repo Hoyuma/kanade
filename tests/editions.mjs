@@ -22,6 +22,9 @@ test('S04: version binding and merge only independent ink additions',async()=>{
  const {m,x}=await fixture();
  const base=edition(m,x);
  assert.ok(!JSON.stringify(base).includes('private.pdf'));
+ const detached=readRecord({...base.score,file:null});
+ assert.deepEqual(edition(m,detached).score,base.score);
+ assert.equal(detached.file,null);
  const child=(text)=>{
    const y=readRecord(structuredClone(base.score));
    y.notes.push(...annotation(y,{at:0,j:0,bpm:80,text}));
@@ -76,4 +79,33 @@ test('S05/S08: failed backup, interrupted staging, replay, standard files and in
  assert.deepEqual(await h.get(a.id,true),a);
  const source=(await readdir(backup)).find(n=>n.startsWith('source-'));
  assert.deepEqual(await readFile(join(backup,source,'original.pdf')),bytes);
+});
+
+test('H1: trim only auto revisions, pin manual saves, invalidate checked originals on change',async t=>{
+ const {m,x,bytes}=await fixture();
+ const root=await mkdtemp(join(tmpdir(),'kanade-auto-'));
+ const v=vault(root),backup=join(root,'Backup');
+ let reads=0;
+ const h=history(root,{...v,read:m=>{reads++;return v.read(m)}},backup);
+ t.after(async()=>{h.close();await rm(root,{recursive:true,force:true})});
+ await v.save(m,bytes);
+ const head=edition(m,x);
+ await h.save(head);
+ const initial=edition(m,x);
+ await h.save(initial,true,true);
+ await h.save(initial,true,false);
+ for(let n=0;n<16;n++){
+   x.title='Auto '+n;
+   await h.save(edition(m,x),true,true);
+ }
+ assert.equal(reads,1);
+ const rows=await h.list(m.version);
+ assert.equal(rows.filter(r=>r.automatic).length,12);
+ assert.deepEqual(rows.filter(r=>!r.automatic).map(r=>r.id),[head.id,initial.id]);
+ for(const dir of ['Editions','Backup'])
+   assert.equal((await readdir(join(root,dir))).filter(id=>id.startsWith('e-')).length,14);
+ const original=(await readdir(root)).find(s=>s.length===64);
+ await writeFile(join(root,original,'original.pdf'),'bad');
+ await assert.rejects(h.save(edition(m,x),true));
+ assert.equal(reads,2);
 });

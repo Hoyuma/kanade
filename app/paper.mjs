@@ -1,33 +1,64 @@
 import {rect,valid} from './score.mjs';
-let doc,img,cache,queue=Promise.resolve(),epoch=0;
-export function drop(){epoch++;doc?.loadingTask.destroy().catch(()=>{});img?.close();doc=img=cache=null}
+let doc,img,queue=Promise.resolve(),epoch=0;
+const cache=new Map();
+function release(canvas){canvas.width=canvas.height=1}
+export function drop(){
+ epoch++;
+ doc?.loadingTask.destroy().catch(()=>{});
+ img?.close();doc=img=null;
+ for(const canvas of cache.values())release(canvas);
+ cache.clear();
+}
 export async function openFile(file){
  if(!file||file.size>96*1024*1024)throw Error('PDF・画像は96 MiB以内です');
+ const id=++epoch;
  if(file.type==='application/pdf'||/\.pdf$/i.test(file.name)){
  const lib=await import('./pdf.min.mjs');
+ if(id!==epoch)return false;
  lib.GlobalWorkerOptions.workerSrc=new URL('./pdf.worker.min.mjs',import.meta.url).href;
- const next=await lib.getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false,enableXfa:false,useWasm:false,useWorkerFetch:false,
+ const data=new Uint8Array(await file.arrayBuffer());
+ if(id!==epoch)return false;
+ const next=await lib.getDocument({data,isEvalSupported:false,enableXfa:false,useWasm:false,useWorkerFetch:false,
  standardFontDataUrl:new URL('./standard_fonts/',import.meta.url).href,
  cMapUrl:new URL('./cmaps/',import.meta.url).href,cMapPacked:true,maxImageSize:25000000}).promise;
+ if(id!==epoch){await next.destroy().catch(()=>{});return false}
  drop();doc=next;
  }else{
  const next=await createImageBitmap(file);
+ if(id!==epoch){next.close();return false}
  if(next.width*next.height>25000000){next.close();throw Error('画像は2500万画素以内です')}
  drop();img=next;
  }
+ return true;
+}
+// Two pages cover a spread or a reflow across a page break. Evict before
+// rendering so detached high-resolution canvases do not wait for GC.
+function reserve(){
+ if(cache.size<2)return;
+ const [key,old]=cache.entries().next().value;
+ cache.delete(key);
+ if(!old.isConnected)release(old);
 }
 export function load(page){
  const id=epoch;
  const job=queue.then(async()=>{
  if(id!==epoch)throw Error('中断');
  if(img)return img;
- if(cache?.page===page)return cache.canvas;
+ if(cache.has(page)){
+   const canvas=cache.get(page);cache.delete(page);cache.set(page,canvas);
+   return canvas;
+ }
  const p=await doc.getPage(page),v=p.getViewport({scale:1});
+ if(id!==epoch)throw Error('中断');
+ reserve();
  const viewport=p.getViewport({scale:Math.min(3,2450/Math.max(v.width,v.height))});
  const canvas=document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
- await p.render({canvasContext:canvas.getContext('2d'),viewport}).promise;
- if(epoch!==id)throw Error('中断');
- cache={page,canvas};return canvas;
+ try{
+   await p.render({canvasContext:canvas.getContext('2d'),viewport}).promise;
+   if(epoch!==id)throw Error('中断');
+   cache.set(page,canvas);return canvas;
+ }catch(e){release(canvas);throw e}
+ finally{p.cleanup()}
  });
  queue=job.catch(()=>{});return job;
 }
@@ -90,13 +121,33 @@ export async function sample(staves){
  await a.decode();if(id!==epoch)return false;
  const canvas=document.createElement('canvas');canvas.width=a.naturalWidth;canvas.height=a.naturalHeight;
  canvas.getContext('2d').drawImage(a,0,0);
- cache={page:1,canvas};return true;
+ cache.set(1,canvas);return true;
 }
 
 export const pages=()=>doc?.numPages||1;
+export function unmount(pane){
+ // A cached DOM canvas must not retain the old score and its event handlers.
+ for(const canvas of pane.querySelectorAll('canvas.original')){
+   canvas.remove();
+   if(![...cache.values()].includes(canvas))release(canvas);
+ }
+}
 export async function full(canvas,page){
- const src=await load(page);
- if(!canvas.isConnected)return;
- canvas.width=src.width;canvas.height=src.height;
- canvas.getContext('2d').drawImage(src,0,0)
+ const id=epoch,src=await load(page);
+ if(!canvas.isConnected||id!==epoch)return;
+ if(canvas.matches('.both-view .edit canvas,.edit-view .edit canvas')){
+   // Hidden source beneath the edited layer only reserves page geometry.
+   canvas.style.aspectRatio=src.width+' / '+src.height;
+   return canvas;
+ }
+ if(src===img&&!cache.has(page)){
+   const display=document.createElement('canvas'),k=Math.min(1,2450/Math.max(src.width,src.height));
+   display.width=Math.max(1,Math.round(src.width*k));display.height=Math.max(1,Math.round(src.height*k));
+   display.getContext('2d').drawImage(src,0,0,display.width,display.height);
+   cache.set(page,display);
+ }
+ const display=cache.get(page);
+ display.className=canvas.className;display.dataset.pageNumber=page;
+ canvas.replaceWith(display);
+ return display;
 }

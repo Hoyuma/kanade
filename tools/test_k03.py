@@ -55,6 +55,100 @@ def revise(p, duration):
     assert read(p)[1] == duration
 
 
+def linked_sources(browser, pdf, folder):
+    pc = client(browser,False,1440,900)
+    phone = client(browser,True,390,844)
+    for page in [pc,phone]:
+        page.on("dialog",lambda d:d.accept())
+    library(pc)
+    tap(pc,"new")
+    xml = pc.evaluate("""async()=>{const {xml,study}=await import('/score.mjs');
+       return xml({title:'Dual',part:'vn',bars:study(),bass:false})}""").encode()
+    pc.set_input_files("input[name=xml]",dict(name="dual.musicxml",mimeType="application/xml",buffer=xml))
+    pc.click("#meta .prime")
+    pc.locator(".song").filter(has_text="Dual").wait_for()
+    tap(pc,"sync")
+    login(pc)
+    pc.click("#send0")
+    pc.locator("#send0").filter(has_text="再送").wait_for()
+    sync(pc,"PC 保存済み")
+    tap(pc,"close")
+    library(phone)
+    tap(phone,"cloud")
+    login(phone)
+    phone.locator("#versions button").filter(has_text="Dual").click()
+    phone.locator(".song").filter(has_text="Dual").wait_for()
+    tap(pc,"more")
+    with pc.expect_file_chooser() as picker:
+        tap(pc,"file")
+    picker.value.set_files(dict(name="dual.pdf",mimeType="application/pdf",buffer=pdf))
+    pc.locator("#top:not([inert]) .song").wait_for()
+    tap(pc,"sync")
+    pc.click("#send1")
+    pc.locator("#send1").filter(has_text="再送").wait_for()
+    sync(pc,"PC 保存済み")
+    tap(pc,"close")
+    tap(phone,"workspace:ink")
+    tap(phone,"mode:text")
+    tap(phone,"select:1:1")
+    phone.fill("#memo","Old branch")
+    tap(phone,"memo")
+    tap(phone,"sync")
+    sync(phone,"競合")
+    tap(phone,"close")
+    # Even requesting the XML row on the PC must mirror the late annotation.
+    for page,kind in [(pc,"musicxml"),(phone,"pdf")]:
+        library(page)
+        tap(page,"cloud")
+        row=page.locator("#versions button").filter(has_text="Dual").filter(has_text=kind)
+        if page==pc:
+            row.filter(has_text="編集 競合・PC 未反映").wait_for()
+        row.click()
+        page.locator(".state").filter(has_text="編集の競合").wait_for()
+    assert any("Old branch" in f.read_text("utf8") for f in Path(folder,"Editions").rglob("edition.json"))
+    tap(pc,"sync")
+    pc.click("#editHistory")
+    rows=pc.locator("#historyRows section")
+    rows.first.wait_for()
+    assert rows.count()==3, rows.all_inner_texts()
+    rows.first.filter(has_text="MUSICXML").get_by_text("差分・復元").click()
+    pc.get_by_text("この版を採用").click()
+    pc.locator("#modal").wait_for(state="hidden")
+    pc.locator(".song").filter(has_text="Dual").wait_for()
+    tap(phone,"sync")
+    sync(phone,"PC 保存済み")
+    tap(phone,"close")
+    for page in [pc,phone]:
+        assert page.evaluate("""async()=>{
+            const {openLibrary,loadLibrary}=await import('/storage.mjs');
+            const db=await openLibrary(),x=(await loadLibrary(db)).find(x=>x.title==='Dual');
+            db.close();return !!x.sourceId&&x.notes.some(n=>n.text==='Old branch');
+        }""")
+    # Simulate a missing parent after the outbound snapshot was queued.
+    tap(phone,"workspace:correct")
+    tap(phone,"select:0:0")
+    phone.keyboard.press("ArrowUp")
+    phone.route(cloud+"api/publish/*",lambda r:r.fulfill(status=409))
+    tap(phone,"sync")
+    phone.click("#editSync")
+    phone.locator("#rescue").wait_for()
+    with phone.expect_download() as saved:
+        phone.click("#rescue")
+    assert saved.value.suggested_filename.endswith(".kanade")
+    phone.locator("#rescue").wait_for(state="hidden")
+    assert phone.evaluate("""async()=>{
+       const {openLibrary,transfers,io}=await import('/storage.mjs');
+       const {draftKey}=await import('/editions.mjs');
+       const db=await openLibrary(),m=(await transfers(db)).find(m=>m.kind==='pdf');
+       const d=await io(db,(s,f,t)=>t.get(draftKey(m)));
+       db.close();return !d.pending&&!d.grant&&d.dirty&&d.archivedSerial===d.serial;
+    }""")
+    pc.close()
+    phone.close()
+    print("M3: export of rejected edition before clearing the blocked queue OK")
+    print("C1: XML → PDF parent, late XML memo, PC mirror, both heads and resolution OK")
+
+
 def exercise(browser, folder):
     phone = client(browser, True, 390, 844)
     phone.on("dialog", lambda d: d.accept())
@@ -121,6 +215,11 @@ def exercise(browser, folder):
         y.concert='Stale';
         try{await b.write(m,y);throw Error('stale tab')}catch(e){if(!e.message.includes('別タブ'))throw e}
         if((await open()).concert!=='Local edit'||(await a.state(m)).serial!==prior.serial)throw Error('lost draft');
+        x.concert='First retry';
+        const pending=a.write(m,x);
+        x.concert='Newer edit';
+        await Promise.all([pending,a.write(m,x)]);
+        if((await open()).concert!=='Newer edit'||a.failures.size)throw Error('retry lost');
         db.close();
     }""")
     tablet.close()
@@ -198,6 +297,8 @@ def exercise(browser, folder):
         assert read(pc) == read(phone)
         assert not errors, errors
         print("S07/S08: deletion vs pending edit, restore from independent PC copy OK")
+        pc.locator(".hit").first.wait_for()
+        linked_sources(browser,pdf,folder)
         # Switch only the disposable PC relay to a second, entirely empty DO + R2.
         tap(pc, "sync")
         pc.click("#pcHistory")

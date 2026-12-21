@@ -6,7 +6,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
-import {requestSpec,resultData,progress,requiresVersion,ensure,jobBase} from '../app/jobs.mjs';
+import {requestSpec,resultData,progress,requiresVersion,ensure,checkScore,checkHead,safeMessage} from '../app/jobs.mjs';
 
 const hash=buf=>createHash('sha256').update(buf).digest('hex');
 const runner=fileURLToPath(new URL('./job_runner.py',import.meta.url));
@@ -22,18 +22,26 @@ async function python(task,bytes,update,signal){
  child.stdin.write(JSON.stringify({...task,size:bytes.length})+'\n');
  child.stdin.write(bytes);
  // Closing stdin requests a cooperative stop, including in the OMR subprocesses.
- signal.addEventListener('abort',()=>child.stdin.end(),{once:true});
+ const cancel=()=>{
+   child.stdin.end();
+   const timer=setTimeout(()=>child.kill(),4000);
+   timer.unref();
+   exit.then(()=>clearTimeout(timer));
+ };
+ signal.addEventListener('abort',cancel,{once:true});
  let result,reason;
  try{
    for await(const line of createInterface({input:child.stdout,crlfDelay:Infinity})){
-     const event=JSON.parse(line);
+     let event;
+     try{event=JSON.parse(line)}catch{continue}
+     if(!event||typeof event!=='object')continue;
      if(event.result)result=event.result;
      else if(event.error)reason=event.error;
-     else update(progress(event));
+     else update(event);
    }
    if(await exit!==0||!result)throw Error(reason||'結の Python 環境を確認してください');
    return result;
- }finally{child.stdin.end()}
+ }finally{signal.removeEventListener('abort',cancel);child.stdin.end()}
 }
 
 // The renderer supplies only a version reference. Always reopen both immutable
@@ -44,12 +52,8 @@ export async function resolveTask(spec,remote,store,history){
  const bytes=await store.read(m);
  const e=await history.get(spec.revision);
  requiresVersion(spec,m,e);
- ensure(await jobBase(e.score)===spec.base);
- ensure(spec.op!=='batch'||e.score.measures.every(m=>m.events.every(n=>!n.chord?.length)));
- if(remote){
-   const heads=(await history.list(spec.version)).filter(r=>r.head);
-   ensure(heads.length===1&&heads[0].id===spec.revision&&!heads[0].local);
- }
+ await checkScore(spec,e.score);
+ if(remote)await checkHead(spec,await history.list(spec.version,true),r=>history.get(r.id));
  const targets=spec.targets.map(t=>{
    const measure=e.score.measures[t.index];
    ensure(measure?.id===t.measure);
@@ -62,30 +66,57 @@ export async function queue(store,home,history,run=python){
  const root=join(home,'Yui');
  await mkdir(root,{recursive:true,mode:0o700});
  const db=new DatabaseSync(join(root,'queue.sqlite'));
- db.exec("PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, version TEXT, spec TEXT, attempt INTEGER, remote INTEGER, state TEXT, info TEXT, digest TEXT)");
+ db.exec("PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, version TEXT, spec TEXT, attempt INTEGER, remote INTEGER, state TEXT, info TEXT, digest TEXT)");
+ // Keep the worker lock on a dedicated file. The OS releases it even after
+ // a crash. Other servers can still list, cancel or enqueue in queue.sqlite.
+ const worker=new DatabaseSync(join(root,'runner.sqlite'));
  const get=id=>db.prepare('SELECT * FROM tasks WHERE id=?').get(id);
  const publicRow=r=>({spec:JSON.parse(r.spec),state:r.state,attempt:r.attempt,remote:!!r.remote,...JSON.parse(r.info)});
  const path=r=>join(root,r.id+'-'+r.attempt);
  const transition=(r,state,info,digest=null)=>db.prepare("UPDATE tasks SET state=?,info=?,digest=? WHERE id=? AND attempt=? AND state IN ('waiting','running')")
    .run(state,JSON.stringify(info),digest,r.id,r.attempt);
- for(const r of db.prepare("SELECT * FROM tasks WHERE state IN ('running','waiting')").all()){
-   transition(r,'failed',{...JSON.parse(r.info),reason:'PC の実行が中断しました。原本から再試行できます'});
+ const interrupted=r=>transition(r,'failed',{...JSON.parse(r.info),reason:'PC の実行が中断しました。原本から再試行できます'});
+ function claim(){
+   worker.exec('BEGIN IMMEDIATE');
+   try{
+     db.exec('BEGIN IMMEDIATE');
+     for(const r of db.prepare("SELECT * FROM tasks WHERE state='running'").all())interrupted(r);
+     const row=db.prepare("UPDATE tasks SET state='running' WHERE id=(SELECT id FROM tasks WHERE state='waiting' ORDER BY rowid LIMIT 1) RETURNING *").get();
+     db.exec('COMMIT');
+     if(!row)worker.exec('ROLLBACK');
+     return row;
+   }catch(e){
+     try{db.exec('ROLLBACK')}catch{} // BEGIN itself may have failed.
+     worker.exec('ROLLBACK');
+     throw e;
+   }
  }
- let current;
+ let current,closed=false;
  async function pump(){
-   if(current)return;
-   const row=db.prepare("SELECT * FROM tasks WHERE state='waiting' ORDER BY rowid LIMIT 1").get();
+   if(closed)return;
+   if(current){
+     if(get(current.row.id)?.state!=='running')current.controller.abort();
+     return;
+   }
+   let row;
+   try{row=claim()}catch{return}
    if(!row)return;
    const controller=new AbortController();
-   current={id:row.id,controller};
+   current={row,controller};
    const active=()=>!controller.signal.aborted;
    let info={};
    try{
      const spec=JSON.parse(row.spec);
      const {task,bytes}=await resolveTask(spec,row.remote,store,history);
      if(!active())return;
-     transition(row,'running',{stage:'結を起動中'});
-     const data=await run(task,bytes,p=>{info=p;transition(row,'running',p)},controller.signal);
+     if(!transition(row,'running',{stage:'結を起動中'}).changes)return;
+     const update=p=>{
+       if(!active())return;
+       try{info=progress(p)}catch{return}
+       if(!transition(row,'running',info).changes)controller.abort();
+     };
+     const aborted=new Promise(resolve=>controller.signal.addEventListener('abort',()=>resolve(null),{once:true}));
+     const data=await Promise.race([run(task,bytes,update,controller.signal),aborted]);
      if(!active())return;
      const result=resultData(data);
      const dir=path(row);
@@ -98,8 +129,11 @@ export async function queue(store,home,history,run=python){
      }
      if(active())transition(row,'done',{...info,stage:'要確認'},hash(JSON.stringify(result)));
    }catch(e){
-     if(active())transition(row,'failed',{...info,reason:e.code?'PC の容量・保存状態を確認してください':e.message.slice(0,300)});
-   }finally{current=null;setImmediate(pump)}
+     if(active())transition(row,'failed',{...info,reason:e.code?'PC の容量・保存状態を確認してください':safeMessage(e.message.slice(0,300))});
+   }finally{
+     current=null;
+     if(!closed){worker.exec('ROLLBACK');setImmediate(pump)}
+   }
  }
  async function dispatch(pathname,data){
    const {id,attempt=1,remote=false}=data;
@@ -126,7 +160,7 @@ export async function queue(store,home,history,run=python){
    ensure(row?.attempt===attempt);
    if(pathname==='/vault/jobcancel'){
      transition(row,'cancelled',{});
-     if(current?.id===id)current.controller.abort();
+     if(current?.row.id===id)current.controller.abort();
      return publicRow(get(id));
    }
    if(pathname==='/vault/jobretry'){
@@ -140,7 +174,12 @@ export async function queue(store,home,history,run=python){
    ensure(hash(JSON.stringify(result))===row.digest);
    return result;
  }
- return {dispatch,close:()=>db.close()};
+ const timer=setInterval(pump,1500);timer.unref();setImmediate(pump);
+ return {dispatch,close:()=>{
+   closed=true;clearInterval(timer);
+   if(current){interrupted(current.row);current.controller.abort()}
+   worker.close();db.close();
+ }};
 }
 
 let pending;

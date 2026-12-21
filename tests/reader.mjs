@@ -8,15 +8,17 @@ import {jumpMatches,locations} from '../app/navigator.mjs';
 import {layout,prefixGlyphs} from '../app/system.mjs';
 import {pdfDocument} from '../app/annotated-pdf.mjs';
 import {region} from '../app/alignment.mjs';
+import {allowPen,captureInk} from '../app/ink.mjs';
+import * as paper from '../app/paper.mjs';
 
 function fixture(){
  const c=createScore({title:'Test',part:'vn',genre:'test',concert:'A',bars:study(false,true,1),bass:false});
  c.sourceId='prev';c.sourceHash='a'.repeat(64);
  return c;
 }
-function scan(){
+function scan(tops=[100,300]){
  const width=1000,height=500,data=new Uint8ClampedArray(width*height*4).fill(255);
- for(const top of [100,300])for(let x=40;x<=960;x++)for(let y=top;y<=top+40;y++){
+ for(const top of tops)for(let x=40;x<=960;x++)for(let y=top;y<=top+40;y++){
    if([40,340,650,960].includes(x)||y%10===0)data.fill(0,(y*width+x)*4,(y*width+x)*4+3);
  }
  return detect({width,height,data},1);
@@ -38,6 +40,53 @@ test('Reader detects two systems, preserves manual geometry and keeps display pa
  const larger=padded(manual,4);
  assert.ok(larger.h>manual.h);assert.equal(larger.staffTop,manual.staffTop);
  assert.equal(larger.staffSpace,manual.staffSpace);
+});
+
+test('H2: overlapping margins bind bowing and fast lines to the nearest staff, including reassignment',()=>{
+ const c=fixture(),style={layer:'source',color:0,bpm:80};
+ const point={x:.2,y:.36};
+ c.notes=[pageNote(c,1,point,{...style,text:'Π'})];
+ assignBoxes(c,0,scan([100,200]),true);
+ const upper=c.measures[0].id,lower=c.measures[3].id;
+ assert.equal(pageNote(c,1,point,{...style,text:'Π'}).measureId,lower);
+ const stroke=pageLine(c,1,[point,{x:.24,y:.37}],style);
+ assert.deepEqual(stroke.map(n=>n.measureId),[lower]);
+ const crossing=pageLine(c,1,[{x:.19,y:.32},point],style);
+ assert.deepEqual(crossing.map(n=>n.measureId),[upper,lower]);
+ assert.ok(Math.abs(crossing[0].points.at(-1).v-7)<1e-8);
+ assert.ok(Math.abs(crossing[1].points[0].v+3)<1e-8);
+ bindPageInk(c,1);
+ assert.equal(c.notes[0].measureId,lower);
+ validate(c);
+});
+
+test('H3: an older completed image decode cannot replace the current paper',async t=>{
+ let finish,closed=false;
+ const old=globalThis.createImageBitmap;
+ globalThis.createImageBitmap=f=>f.bitmap;
+ t.after(()=>{paper.drop();if(old)globalThis.createImageBitmap=old;else delete globalThis.createImageBitmap});
+ const late=paper.openFile({bitmap:new Promise(resolve=>finish=resolve)});
+ const newer={width:40,height:40,close(){}};
+ assert.equal(await paper.openFile({bitmap:newer}),true);
+ finish({width:20,height:20,close(){closed=true}});
+ assert.equal(await late,false);
+ assert.equal(closed,true);
+ assert.equal(await paper.load(1),newer);
+});
+
+test('M16: a palm cannot scroll the next system during a stroke, including cancellation',()=>{
+ const pane={classList:{add(){},remove(){}},scrollLeft:0,scrollTop:0,scrollTo(x,y){this.scrollTop=y}};
+ const surface=()=>Object.assign(new EventTarget(),{closest:()=>pane,setPointerCapture(){}});
+ const pen=surface(),neighbor=surface(),event=(type,pointerId,clientY)=>Object.assign(new Event(type),{pointerId,clientY,clientX:0});
+ const touch={pointerId:3,pointerType:'touch',isPrimary:true,button:0,clientX:0,clientY:60};
+ captureInk(pen,event('pointerdown',2,50));
+ assert.equal(allowPen(neighbor,{stylus:true},touch),false);
+ neighbor.dispatchEvent(event('pointermove',3,10));
+ assert.equal(pane.scrollTop,0);
+ pen.dispatchEvent(event('pointercancel',2,50));
+ allowPen(neighbor,{stylus:true},touch);
+ neighbor.dispatchEvent(event('pointermove',3,10));
+ assert.equal(pane.scrollTop,50);
 });
 
 test('Page ink splits at a shared edge and survives export with grouped margin text',()=>{

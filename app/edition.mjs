@@ -1,11 +1,13 @@
 import {readRecord,record,uid} from './document.mjs';
+import {matchesXml} from './score.mjs';
 import {isMusic,chunkSize} from './asset.mjs';
 
 export const editionLimit=4*chunkSize;
 export const editId=id=>typeof id==='string'&&/^e-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id);
 export function edition(m,c,parents=[],deleted=false,id=uid('e')){
  const score=deleted?null:record(c);
- if(score?.file)score.file={name:'original.'+m.kind,size:m.size};
+ // Removing the local page cache never detaches the verified source from a revision.
+ if(score&&!isMusic(m.kind)&&score.sourceId===m.version&&score.sourceHash===m.hash)score.file={name:'original.'+m.kind,size:m.size};
  return verifyEdition(m,{id,song:m.song,version:m.version,hash:m.hash,parents,deleted,score});
 }
 export function verifyEdition(m,e){
@@ -20,7 +22,7 @@ export function verifyEdition(m,e){
    const c=readRecord(score);
    if(c.id!==song||c.ref||c.sourceId!==(isMusic(m.kind)?null:version)||
       c.sourceHash!==(isMusic(m.kind)?null:hash)||c.file?.size!==(isMusic(m.kind)?undefined:m.size)||
-      record(c).musicxml!==score.musicxml)throw Error('編集譜と受領原本を確認してください。');
+      !matchesXml(c,score.musicxml))throw Error('編集譜と受領原本を確認してください。');
  }
  return {id,song,version,hash,parents,deleted,score};
 }

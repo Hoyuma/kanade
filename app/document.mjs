@@ -51,6 +51,10 @@ export function validate(c) {
   }
   for (const m of c.measures) {
     unique(m.id);
+    if(m.recognition!=null){
+      const {id,attempt,hash,remote}=m.recognition;
+      requireValid(identifier(id)&&Number.isSafeInteger(attempt)&&attempt>0&&bool(remote)&&/^[a-f0-9]{64}$/.test(hash));
+    }
     if(m.review!=null){
       const {job,version,revision,decision,changes}=m.review;
       const pitch=v=>Array.isArray(v)&&v.length===2&&Number.isInteger(v[0])&&v[0]>=7&&v[0]<=56&&[-2,-1,0,1,2].includes(v[1]);
@@ -62,6 +66,8 @@ export function validate(c) {
       requireValid(typeof hash==='string'&&/^[0-9a-f]{64}$/.test(hash)&&short(lane)&&short(summary)&&
         bool(returned)&&Array.isArray(ids)&&ids.length<=512&&ids.every(row=>Array.isArray(row)&&row.length<=145&&row.every(xmlId)));
     }
+    if(m.returnHash!=null)requireValid(typeof m.returnHash==='string'&&/^[0-9a-f]{64}$/.test(m.returnHash));
+    if(m.returnIds!=null)requireValid(typeof m.returnIds==='string'&&/^[0-9a-f]{64}$/.test(m.returnIds)&&short(m.returnLane));
     requireValid(short(m.number) && bool(m.clef) && typeof m.meter==='string' && Object.hasOwn(meters,m.meter) &&
       Array.isArray(m.events) && Array.isArray(m.regions) && Array.isArray(m.candidates) &&
       (c.sourceId || !(m.regions.length || m.candidates.length)) &&
@@ -134,6 +140,7 @@ export function insertMeasure(c,index,events) {
   const m=newMeasure(events.map(n=>({...n,id:uid('n')})),c.measures.length+1,prev.meter,prev.clef);
   if(prev.fifths)m.fifths=prev.fifths;
   if(prev.chromatic)m.chromatic=prev.chromatic;
+  if(prev.diatonic!=null)m.diatonic=prev.diatonic;
   c.measures.splice(index,0,m);
   try { validate(c); } catch (e) { c.measures.splice(index,1); throw e; }
   return m;

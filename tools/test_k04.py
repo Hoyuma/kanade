@@ -46,8 +46,8 @@ def exercise(browser, width, height, label):
         with p.expect_file_chooser() as fc:
             tap(action)
         fc.value.set_files(dict(name=title+".pdf", mimeType="application/pdf", buffer=synthetic_pdf(title)))
-        p.locator(".original").first.wait_for()
-        p.wait_for_function("document.querySelector('.original')?.width > 1000")
+        p.locator(".original[width]").first.wait_for()
+        assert p.locator(".original").first.evaluate("el=>el.width>1000")
 
     def capture(suffix):
         if os.environ.get("KANADE_READER_SCREENS"):
@@ -66,6 +66,14 @@ def exercise(browser, width, height, label):
     choose("pdf", "Spring Study")
     tap("workspace:ink")
     tap("mode:text")
+    if label.startswith("TAB"):
+        small = p.locator(".studio button:visible, #top button:visible").evaluate_all("""buttons=>buttons
+          .filter(b=>b.offsetWidth<43||b.offsetHeight<43).map(b=>[b.dataset.do,b.offsetWidth,b.offsetHeight])""")
+        assert not small, small
+    assert p.evaluate("""async()=>{
+      const paper=await import('/paper.mjs'), one=await paper.load(1), two=await paper.load(2);
+      return one===document.querySelector('.original') && await paper.load(1)===one && await paper.load(2)===two;
+    }""")
     mark(.24,.09)
     p.fill("#memo", "合奏はここから")
     tap("memo")
@@ -120,7 +128,19 @@ def exercise(browser, width, height, label):
     tap("layout:page")
     p.locator(".page-ink text").filter(has_text="∨").wait_for()
     assert p.locator(".page-ink text").count()==2
+    def center():
+        return p.locator(".folio").evaluate("""el=>{
+          const page=el.querySelector('.original-page').getBoundingClientRect(),rect=el.getBoundingClientRect();
+          return [(rect.left+el.clientWidth/2-page.left)/page.width,(rect.top+el.clientHeight/2-page.top)/page.height]
+        }""")
+    p.locator(".folio").evaluate("el=>el.scrollTop=(el.scrollHeight-el.clientHeight)/2")
+    initial=center()
     tap("zoom:1")
+    p.locator(".page-ink path").first.wait_for()
+    after=center()
+    assert abs(initial[0]-after[0]) < .004,(initial,after)
+    if label in ("PC","TAB-H"):
+        assert abs(initial[1]-after[1]) < .004,(initial,after)
     assert p.locator(".folio").evaluate("el=>el.scrollWidth>el.clientWidth")
     tap("zoom:0")
     p.set_viewport_size({"width":height,"height":width})
@@ -147,18 +167,14 @@ def exercise(browser, width, height, label):
     tap("stylus")
     tap("zoom:1")
     p.locator(".page-ink path").first.wait_for()
-    before=p.locator(".page-ink path").count()
     pane=p.locator(".folio")
     pane.evaluate("el=>el.scrollTo(0,0)")
-    session=p.context.new_cdp_session(p)
-    for event,x in [("touchStart",220),("touchMove",180),("touchMove",110),("touchEnd",None)]:
-        points=[dict(x=x,y=350)] if x else []
-        session.send("Input.dispatchTouchEvent",dict(type=event,touchPoints=points))
-    session.detach()
-    assert pane.evaluate("el=>el.scrollLeft>0")
-    assert p.locator(".page-ink path").count()==before
-    tap("zoom:0")
+    p.locator('[data-do="zoom:0"]').click()
+    assert p.inner_text('[data-do="zoom:0"]')=="100%"
     if label in ("SP","TAB-V"):
+        p.locator(".viewbar").evaluate("el=>el.scrollLeft=0")
+        p.locator(".inktools").evaluate("el=>el.scrollLeft=0")
+        pane.evaluate("el=>el.scrollTo(0,0)")
         capture(label)
     tap("more")
     tap("travel")
@@ -173,9 +189,23 @@ def exercise(browser, width, height, label):
         return sum(r>g+50 for r,g in zip(rgb[::3],rgb[1::3]))
     assert red(output[0])>10 and red(output[1])==red(output[2])==0
     tap("close")
+    p.evaluate("""()=>{
+      window.locks=[];
+      Object.defineProperty(navigator,'wakeLock',{value:{async request(){
+        const lock={released:false,async release(){this.released=true}};
+        locks.push(lock);
+        return lock;
+      }}});
+    }""")
     tap("more")
     tap("stand")
     p.locator(".standbar").wait_for()
+    assert p.evaluate("locks.length") == 1
+    p.evaluate("""async()=>{
+      await locks[0].release();
+      document.dispatchEvent(new Event('visibilitychange'));
+    }""")
+    p.wait_for_function("()=>locks.length===2")
     assert not p.locator(".inktools:visible").count()
     p.keyboard.press("Control+z")
     p.locator(".page-ink path").first.wait_for()
@@ -186,7 +216,12 @@ def exercise(browser, width, height, label):
     p.locator(f'.original[data-page-number="{num}"]').wait_for()
     p.touchscreen.tap(40,100)
     p.locator('.original[data-page-number="1"]').wait_for()
+    p.once("dialog", lambda d:d.dismiss())
     tap("unlock")
+    p.locator(".standbar").wait_for()
+    p.once("dialog", lambda d:d.accept())
+    tap("unlock")
+    p.wait_for_function("()=>locks[1].released")
     if label=="SP":
         tap("more")
         tap("tablet")
@@ -214,9 +249,91 @@ def exercise(browser, width, height, label):
     p.locator(".mini button:first-child").filter(has_text="Spring Study").filter(has_not_text="別版").tap()
     p.locator(".page-ink path").first.wait_for()
     assert p.locator(".page-ink text").count()==2
+    if label=="PC":
+        verify_switch(p,tap,choose)
+    tap("workspace:ink")
+    tap("mode:pen")
+    tap("zoom:1")
+    verify_palm(p)
     assert not errors,errors
     print(label,"scan, page + reflow ink, margin, PDF, lock, S09 OK")
     p.close()
+
+
+def verify_palm(p):
+    p.locator(".page-ink.draw").first.wait_for()
+    pane=p.locator(".folio")
+    pane.evaluate("el=>el.scrollTo(0,0)")
+    session=p.context.new_cdp_session(p)
+    def drag_finger():
+        for event,x in [("touchStart",220),("touchMove",180),("touchMove",110),("touchEnd",None)]:
+            points=[dict(x=x,y=350)] if x else []
+            session.send("Input.dispatchTouchEvent",dict(type=event,touchPoints=points))
+    session.send("Input.dispatchMouseEvent",dict(type="mousePressed",pointerType="pen",button="left",buttons=1,x=155,y=310,clickCount=1))
+    p.locator(".folio.inking").wait_for()
+    drag_finger()
+    assert pane.evaluate("el=>el.scrollLeft===0")
+    session.send("Input.dispatchMouseEvent",dict(type="mouseReleased",pointerType="pen",button="left",buttons=0,x=180,y=315,clickCount=1))
+    p.locator(".folio.inking").wait_for(state="hidden")
+    p.locator(".page-ink path").first.wait_for()
+    before=p.locator(".page-ink path").count()
+    drag_finger()
+    session.detach()
+    assert pane.evaluate("el=>el.scrollLeft>0")
+    assert p.locator(".page-ink path").count()==before
+
+
+def verify_switch(p,tap,choose):
+    # Stall file verification, open a second score, then let the first finish.
+    p.evaluate("window.originalPage=document.querySelector('.original').toDataURL()")
+    tap("recent")
+    tap("library")
+    p.evaluate("""()=>{
+      const digest=crypto.subtle.digest.bind(crypto.subtle);
+      crypto.subtle.digest=async(...args)=>{
+        crypto.subtle.digest=digest;
+        await new Promise(ok=>window.resumeA=ok);
+        const value=await digest(...args);
+        window.doneA=true;
+        return value;
+      };
+    }""")
+    def open_score(replacement):
+        album=p.locator(".album").filter(has_text="Spring Study")
+        album=album.filter(has_text="別版") if replacement else album.filter(has_not_text="別版")
+        album.locator('[data-do^="open:"]').tap()
+    open_score(True)
+    p.wait_for_function("()=>Boolean(window.resumeA)")
+    open_score(False)
+    p.locator(".page-ink path").first.wait_for()
+    p.evaluate("resumeA()")
+    p.wait_for_function("()=>window.doneA")
+    p.locator(".original[width]").first.wait_for()
+    assert "別版" not in p.inner_text(".song")
+    assert p.evaluate("document.querySelector('.original').toDataURL()===window.originalPage")
+    assert p.locator(".page-ink text").count()==2
+    tap("practicePlan")
+    p.fill('#practicePlan [name="bpm"]','112')
+    p.locator("#practicePlan .prime").tap()
+    tap("practicePlan")
+    p.once("dialog", lambda d:d.accept())
+    p.locator("#plans button").filter(has_text="削除").tap()
+    assert "112" in p.inner_text("#tempo")
+    tap("recent")
+    tap("library")
+    p.locator(".album").filter(has_text="低音のエチュード").locator('[data-do^="open:"]').tap()
+    p.locator(".song").filter(has_text="低音のエチュード").wait_for()
+    p.once("dialog", lambda d:d.accept())
+    tap("more")
+    choose("replaceSource","Bass")
+    p.locator(".song").filter(has_text="低音のエチュード（別版）").wait_for()
+    assert p.evaluate("""async()=>{
+      const {openLibrary,loadLibrary}=await import('/storage.mjs');
+      const db=await openLibrary();
+      const score=(await loadLibrary(db)).find(x=>x.title==='低音のエチュード（別版）');
+      db.close();
+      return score.bass&&score.measures.every(m=>m.clef);
+    }""")
 
 
 if __name__=="__main__":

@@ -74,7 +74,7 @@ function ordered(rows){
  return result;
 }
 
-async function rebuild(source,stage){
+async function rebuild(source,stage,repair){
  const store=vault(stage),h=history(stage,store,join(stage,'Backup'));
  const rows=new Map();
  let originals=0,local=0;
@@ -87,7 +87,13 @@ async function rebuild(source,stage){
      const info=await manifest(dir,id);
      if(editId(id)){
        const e=await revision(dir,info);
-       await checkExports(dir,info,e.deleted);
+       try{await checkExports(dir,info,e.deleted)}
+       catch(error){
+         // Only derived files can be reconstructed. The manifest, original
+         // and edition.json are always checked, even in recovery mode.
+         if(!repair)throw error;
+         repair(id);
+       }
        rows.set(id,{id,order:info.order,info,parents:e.parents,local:info.local});
      }else{
        const files=info.files;
@@ -113,7 +119,7 @@ async function rebuild(source,stage){
  }finally{h.close()}
 }
 
-export async function restore(backup,destination){
+export async function restore(backup,destination,{repair}={}){
  if(!backup||!destination)throw Error('node tools/restore.mjs <Backup> <新しい保管庫>');
  const source=await realpath(resolve(backup));
  const requested=resolve(destination);
@@ -125,7 +131,7 @@ export async function restore(backup,destination){
  await unused(target);
  const stage=await mkdtemp(join(parent,'.kanade-restore-'));
  try{
-   const counts=await rebuild(source,stage);
+   const counts=await rebuild(source,stage,repair);
    await unused(target);
    await rename(stage,target);
    return counts;
@@ -138,8 +144,13 @@ export async function restore(backup,destination){
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
  try{
-   if(process.argv.length!==4)throw Error('node tools/restore.mjs <Backup> <新しい保管庫>');
-   const {originals,editions,local}=await restore(...process.argv.slice(2));
+   const args=process.argv.slice(2);
+   let repaired=0;
+   const repair=args[0]==='--repair-exports'?()=>repaired++:null;
+   if(repair)args.shift();
+   if(args.length!==2)throw Error('node tools/restore.mjs [--repair-exports] <Backup> <新しい保管庫>');
+   const {originals,editions,local}=await restore(...args,{repair});
+   if(repaired)console.warn('付随ファイルの再生成　'+repaired+' 世代');
    console.log('復元完了　原本 '+originals+' 件、編集 '+editions+' 世代（うち PC 限定 '+local+' 世代）');
  }catch(e){
    console.error('復元できませんでした。'+e.message);

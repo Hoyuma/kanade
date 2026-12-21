@@ -3,11 +3,12 @@ import {xml,esc} from './score.mjs';
 import {digest} from './document.mjs';
 import {desktop,post} from './sync.mjs';
 import {download} from './transfer.mjs';
-import {indexMusic,project,linkSource,preserve,compareReturn,sourceFile} from './exchange.mjs';
+import {indexMusic,project,linkSource,preserve,compareReturn,sourceFile,matchingLane} from './exchange.mjs';
 
 const $=id=>document.getElementById(id);
 const limit=4*1024**2;
 const key=(song,hash)=>['xml-archive',song,hash];
+const idHash=c=>digest(sourceFile(JSON.stringify(c.measures.map(m=>[m.id,...m.events.map(n=>n.id)]))));
 const archive=async(io,song,file)=>{
  if(!file?.size||file.size>64*1024**2)throw Error('退避上限は 64 MiB です。元のファイルを別途保管してください');
  const hash=await digest(file);
@@ -38,6 +39,25 @@ export function prepareImport(form,io){
        else status.textContent='原文を照合できません';
      };
      list.append(b);
+     if(k[1]!=='only'){
+       const remove=document.createElement('button');remove.type='button';
+       remove.textContent='退避分を削除';
+       remove.onclick=async()=>{
+         if(!confirm('未使用の戻り原文をこの端末から削除しますか？ 過去の編集版を復元したとき組版を再利用できなくなります。'))return;
+         let inUse=false;
+         await io((s,f)=>{
+           const score=s.get(k[1]);
+           score.onsuccess=()=>{
+             const m=score.result?.measures[0];
+             inUse=m?.returnHash===k[2]||m?.xmlLink?.hash===k[2];
+             if(!inUse)f.delete(k);
+           };
+         });
+         status.textContent=inUse?'編集中の楽譜が参照しているので残しました。':'端末内の退避分を削除しました。';
+         await refresh();
+       };
+       list.append(remove);
+     }
    }
  }
  file.onchange=async()=>{
@@ -51,7 +71,12 @@ export function prepareImport(form,io){
      const index=indexMusic(await musicText(f));
      if(f!==file.files[0])return;
      voices(lane,index);
-     status.textContent='全 '+index.parts.length+' パート、'+index.lanes.size+' 声部。和音の追加音 '+index.events.filter(e=>e.chord).length+' 音は原文に残します。';
+     const report=()=>{
+       try{status.textContent=project(index,lane.value).summary}
+       catch(e){status.textContent=e.message}
+     };
+     lane.onchange=report;
+     report();
    }catch(e){if(f===file.files[0])status.textContent=e.message}
    finally{if(f===file.files[0])submit.disabled=false}
  };
@@ -118,25 +143,37 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
    el.append(b);
  };
  let revision=0;
- async function preview(file){
+ async function preview(file,baseline,expected=link?.lane){
    const token=++revision;
    info.replaceChildren();lane.hidden=true;
    if(!file)return;
    if(file.size>limit)throw Error('4 MiB を超えています。原文を別途保管してください');
-   const hash=await archive(io,c.id,file);
    const index=indexMusic(await musicText(file));
+   const target=matchingLane(index,expected,sourceIndex);
+   const reference=baseline&&indexMusic(baseline);
    if(!stillCurrent()||token!==revision)return;
    voices(lane,index);
-   if(index.lanes.has(link?.lane))lane.value=link.lane;
-   status.textContent='戻りの原文を端末に退避しました。新しい楽譜の「退避した XML」からも取得できます。';
+   if(target)lane.value=target;
+   else if(!expected&&index.lanes.size>1){
+     lane.add(new Option('戻す声部を選択してください',''),0);
+     lane.value='';
+   }
+   status.textContent='採用時に戻りの原文を端末に退避します。'+(reference?'生成直後の MuseScore 出力とも照合します。':'');
    lane.onchange=()=>{
      info.replaceChildren();
      action(info,'戻りの原文を保存',async()=>download(file,c.title+(await isMxl(file)?'-return.mxl':'-return.musicxml')));
+     if(!lane.value)return;
      try{
        const result=project(index,lane.value);
        const {differences,blocked,next}=compareReturn(c,result.music);
-       if(index.lanes.has(link?.lane)&&result.lane!==link.lane)
-         blocked.push('元の声部と異なります。対応する声部を選択してください。');
+       if(expected&&result.lane!==target)
+         blocked.push('元のパート・五線・声部と一致しません。戻す声部を確認してください。');
+       if(reference){
+         const base=project(reference,matchingLane(reference,expected,sourceIndex)||result.lane);
+         const prior=compareReturn(c,base.music);
+         if(prior.blocked.length||prior.differences.length||base.lane!==result.lane)
+           blocked.push('生成直後の MuseScore 出力にすでに差があります。変換結果を確認してください。');
+       }
        const report=document.createElement('p');
        report.style.whiteSpace='pre-wrap';
        report.textContent=[result.summary,'音・記号の差分 '+differences.length+' 件',...differences,
@@ -146,6 +183,9 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
        action(info,'差分を採用して戻る',async()=>{
          // A returned part cannot replace other parts in the original score.
          if(!link)await linkSource({measures:next},file,result,true);
+         const hash=await archive(io,c.id,file);
+         next[0].returnIds=await idHash(c);
+         next[0].returnLane=result.lane;
          if(!stillCurrent()||token!==revision||lane.value!==result.lane||!report.isConnected)throw Error('対象が変わりました。再度照合してください');
          next[0].returnHash=hash;
          status.closest('dialog').close();
@@ -158,7 +198,7 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
  $('returned').onchange=e=>preview(e.target.files[0]).catch(e=>status.textContent=e.message);
  action(actions,'MusicXML を書き出す',()=>exportMusic(c,io,originals));
  const copy=xml(c);
- let full=copy;
+ let full=copy,sourceIndex;
  try{
    const raw=await original(c,io,originals);
    if(link&&(!raw||await digest(raw)!==link.hash))throw Error('XML 原文がありません。元の端末で確認してください。');
@@ -166,6 +206,7 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
    if(raw){
      action(actions,'XML 原文を保存',async()=>download(raw,c.title+(await isMxl(raw)?'-original.mxl':'-original.musicxml')));
      const index=indexMusic(await musicText(raw));
+     sourceIndex=index;
      if(!present())return;
      $('xmlInfo').hidden=false;
      $('xmlInfo').querySelector('pre').textContent=xmlReport(index.events,at);
@@ -178,19 +219,39 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
  }
  if(!desktop()||!present())return;
  const current=full??copy,hash=await digest(sourceFile(current));
+ let layout,layoutHash;
+ const first=c.measures[0];
+ if(first.returnIds){
+   try{
+     if(first.returnIds!==await idHash(c))throw Error('小節・音の構成が変わりました。');
+     const file=await io((s,f)=>f.get(key(c.id,first.returnHash)));
+     if(!file||await digest(file)!==first.returnHash)throw Error('この端末に戻りの原文がありません。');
+     const index=indexMusic(await musicText(file));
+     if(sourceIndex&&[...sourceIndex.lanes.keys()].some(lane=>!matchingLane(index,lane,sourceIndex)))
+       throw Error('戻りのパート・声部構成が異なります。');
+     const result=project(index,first.returnLane),snapshot={measures:[{...first},...c.measures.slice(1)]};
+     await linkSource(snapshot,file,result,true);
+     layout=await preserve(snapshot,file);
+     layoutHash=await digest(sourceFile(layout));
+   }catch(e){
+     if(!present())return;
+     $('xmlLimit').textContent+='　戻りの組版の引き継ぎを保留しました。'+e.message;
+   }
+ }
+ if(!stillCurrent())return;
  async function list(){
    const items=(await api('status')).filter(r=>r.mscz);
    editions.replaceChildren();
    for(const item of items){
      const row=document.createElement('section');row.className='panel';
-     const match=item.hash===hash;
+     const match=item.hash===hash||!!layoutHash&&item.hash===layoutHash;
      row.textContent=(match?'生成元が一致':'古い版・再生成してください')+'　'+new Date(+item.edition.split('-')[0]).toLocaleString('ja-JP');
      const ref={edition:item.edition};
      action(row,'MuseScore で開く',()=>api('open',ref));
      if(match)action(row,'保存済み .mscz から戻す',async()=>{
        const returned=await api('read',ref);
-       if(returned.hash!==hash)throw Error('生成元が異なります');
-       await preview(sourceFile(returned.xml));
+       if(returned.hash!==item.hash)throw Error('生成元が異なります');
+       await preview(sourceFile(returned.xml),returned.baseline,item.hash===layoutHash?first.returnLane:full?link?.lane:'[0,"1","1"]');
      });
      editions.append(row);
    }
@@ -198,8 +259,11 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
  if(full)action(actions,'編集版を PC に保存',async()=>{
    await api('save',{xml:full});status.textContent='PC 保管庫の MuseScore に MusicXML を保存しました。';
  });
- action(actions,(full?'':'選択声部版の ')+'.mscz を生成・再生成',async()=>{
-   await api('make',{xml:current});await list();
+ if(layout)action(actions,'戻りの組版で .mscz を再生成',async()=>{
+   await api('make',{xml:layout});await list();
  },true);
+ action(actions,(full?'':'選択声部版の ')+'.mscz を生成・再生成'+(layout?'（組版をリセット）':''),async()=>{
+   await api('make',{xml:current});await list();
+ },!layout);
  try{await list()}catch{status.textContent='PC 保管庫の一覧を取得できませんでした。'}
 }

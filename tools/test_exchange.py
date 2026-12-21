@@ -54,6 +54,36 @@ def real_part(p, raw, folder):
     def convert(*args):
         subprocess.run([binary, *args], cwd=folder, check=True, capture_output=True, timeout=60)
 
+    # Studio renumbers short split bars and can move a lone second-staff voice 2 to voice 5.
+    split = p.evaluate("""async()=>{
+       const {study,xml}=await import('/score.mjs');
+       const {createScore}=await import('/document.mjs');
+       const {splitMeasure}=await import('/bar-ops.mjs');
+       const score=createScore({bars:study(false,false,4),bass:false,part:'Violin',title:'Split',genre:'test',concert:'test'});
+       splitMeasure(score,1,1);
+       return xml(score);
+    }""")
+    for stem, text, lane in [("split", split, 0), ("voice", source().decode(), 1)]:
+        (folder/(stem+".musicxml")).write_text(text, encoding="utf-8")
+        convert("-o",stem+".mscz",stem+".musicxml")
+        convert("-o",stem+"-back.musicxml",stem+".mscz")
+        back = (folder/(stem+"-back.musicxml")).read_text(encoding="utf-8")
+        result = p.evaluate("""async ([text,lane,back])=>{
+           const {createScore}=await import('/document.mjs');
+           const {project,indexMusic,matchingLane,compareReturn}=await import('/exchange.mjs');
+           const input=indexMusic(text),key=[...input.lanes.keys()][lane],part=project(input,key);
+           const score=createScore({...part.music,genre:'test',concert:'test'});
+           const returned=indexMusic(back),target=matchingLane(returned,key,input);
+           const {differences,blocked}=compareReturn(score,project(returned,target).music);
+           return {target,differences,blocked};
+        }""", [text, lane, back])
+        assert not result["differences"] and not result["blocked"], result
+        if lane:
+            assert json.loads(result["target"]) == [0,"2","5"]
+        else:
+            assert 'number="X1"' in back and 'number="X2"' in back
+    print("K08: split X1, X2 and second staff renumbered voice 5 via CLI OK")
+
     # Verify that a hand-corrected pitch and text anchor survive ID loss.
     tap(p, "select:0:0")
     p.keyboard.press("ArrowDown")
@@ -98,6 +128,7 @@ def real_part(p, raw, folder):
     tap(p,"muse")
     p.set_input_files("#returned",folder/"violin.musicxml")
     p.locator("#returnInfo").get_by_text("差分を採用して戻る").click()
+    p.locator("#modal").wait_for(state="hidden")
     after=state()
     assert before[:5]==after[:5] and after[5]!=before[5]
     p.reload()
@@ -107,6 +138,12 @@ def real_part(p, raw, folder):
 
 
 def correction(p):
+    for key, value in [("4","1.5"),("3","0.75")]:
+        p.keyboard.press(key)
+        p.keyboard.press(".")
+        p.locator('[data-do="dur:'+value+'"].on').wait_for()
+        p.keyboard.press("Control+z")
+        p.keyboard.press("Control+z")
     p.keyboard.press("1")
     assert p.locator(".hit").count() > 8
     p.keyboard.press("Control+z")
@@ -240,12 +277,17 @@ def exercise(browser, url, folder):
     p.locator("#returnInfo").get_by_text("差分を採用して戻る").wait_for(timeout=25000)
     assert "差分 0 件" in p.inner_text("#returnInfo")
     p.locator("#returnInfo").get_by_text("差分を採用して戻る").click()
+    p.locator("#modal").wait_for(state="hidden")
     assert next(folder.rglob("score.mscz")).stat().st_size
     tap(p, "more")
     tap(p, "muse")
-    returned = next(folder.rglob("return-*/score.musicxml"))
+    assert not list(folder.rglob("return-*"))
+    returned = next(folder.rglob("baseline.musicxml"))
     tree = ET.parse(returned)
     tree.getroot().findall(".//note/pitch/step")[1].text = "D"
+    layout = tree.find(".//page-layout/page-width")
+    assert layout is not None
+    layout.text = "1820"
     changed = ET.tostring(tree.getroot(), encoding="utf-8")
     p.set_input_files("#returned", dict(name="back.musicxml", mimeType="application/xml", buffer=changed))
     p.locator("#returnInfo").get_by_text("差分を採用して戻る").wait_for()
@@ -253,11 +295,23 @@ def exercise(browser, url, folder):
     capture(p, "PC")
     before = p.locator(".hit").nth(1).get_attribute("aria-label")
     p.locator("#returnInfo").get_by_text("差分を採用して戻る").click()
+    p.locator("#modal").wait_for(state="hidden")
     assert p.locator(".hit").nth(1).get_attribute("aria-label") != before
     tap(p, "more")
     tap(p, "muse")
     p.locator("#editions").filter(has_text="古い版").wait_for()
     tap(p, "close")
+    p.keyboard.press("ArrowUp")
+    tap(p, "more")
+    tap(p, "muse")
+    p.locator("#xmlActions").get_by_text("戻りの組版で .mscz を再生成").click()
+    p.locator("#editions").filter(has_text="生成元が一致").wait_for(timeout=25000)
+    layouts = [f for f in folder.rglob("score.musicxml") if ET.parse(f).findtext(".//page-layout/page-width") == "1820"]
+    assert len(layouts) == 1
+    assert ET.parse(layouts[0]).findall(".//note")[1].findtext("pitch/alter") == "1"
+    assert abs(float(ET.parse(layouts[0].with_name("baseline.musicxml")).findtext(".//page-layout/page-width"))-1820)<1
+    tap(p, "close")
+    p.keyboard.press("Control+z")
     p.keyboard.press("Control+z")
     assert p.locator(".hit").nth(1).get_attribute("aria-label") == before
     for w, h in [(820,1180),(1180,820),(390,844)]:

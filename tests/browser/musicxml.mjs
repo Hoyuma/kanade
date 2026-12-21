@@ -1,0 +1,50 @@
+import {indexMusic,project,linkSource,preserve,compareReturn} from '/exchange.mjs';
+import {createScore,record,readRecord} from '/document.mjs';
+import {expandRepeats} from '/model.mjs';
+import {xml} from '/score.mjs';
+
+const check=(ok,message)=>{if(!ok)throw Error(message)};
+const note=(d,other='')=>'<note><pitch><step>G</step><octave>4</octave></pitch><duration>'+d+'</duration>'+other+'</note>';
+const measure=(number,content)=>'<measure number="'+number+'">'+content+'</measure>';
+const doc=bars=>'<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Vn</part-name></score-part></part-list><part id="P1">'+bars+'</part></score-partwise>';
+const attrs=(count=4,beat=4)=>'<attributes><divisions>48</divisions><time><beats>'+count+'</beats><beat-type>'+beat+'</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>';
+const score=raw=>project(indexMusic(raw));
+const create=part=>createScore({...part.music,title:'Synthetic',genre:'Test',concert:'Test'});
+const triplet=note(12,'<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>');
+async function exercise(){
+ const first=attrs()+'<barline location="left"><repeat direction="forward"/></barline>'+
+   note(36,'<notations><articulations><accent/><staccato/></articulations></notations><lyric><text>keep</text></lyric>')+
+   '<note><chord/><pitch><step>G</step><alter>-1</alter><octave>4</octave></pitch><duration>36</duration></note>'+
+   note(12)+note(18)+note(6)+triplet.repeat(3)+note(48)+note(36)+
+   '<direction><direction-type><dynamics><ff/></dynamics></direction-type></direction>'+
+   '<backup><duration>192</duration></backup><note><rest measure="yes"/><duration>192</duration><voice>2</voice><unknown/></note>';
+ const volta=(n,end)=>'<barline location="left"><ending number="'+n+'" type="start"/></barline>'+note(192)+
+   '<barline location="right"><ending number="'+n+'" type="stop"/>'+end+'</barline>';
+ const text=doc(measure(1,first)+measure(2,volta(1,'<repeat direction="backward"/>'))+measure(3,volta(2,''))+measure(4,note(48)));
+ const part=score(text),c=create(part);
+ await linkSource(c,new Blob([text]),part);
+ const m=c.measures[0],n=m.events[0];
+ check(n.d===1.5&&m.events[2].d===.75&&m.events[4].tri===1,'dotted rhythm');
+ check(n.art==='accent'&&n.extraArts[0]==='staccato'&&m.endDynamics[0]==='ff','multiple marks');
+ check(n.chord[0].p===n.p&&n.chord[0].a===-1,'same staff position chord');
+ check(c.measures[3].pickup===12,'short final measure');
+ check(expandRepeats(c.measures).map(m=>m.number).join()==='1,2,1,3,4','repeat endings');
+ const copy=score(xml(c));
+ check(compareReturn(c,copy.music).differences.length===0&&!compareReturn(c,copy.music).blocked.length,'copy round trip');
+ n.a=1;
+ const restored=readRecord(structuredClone(record(c)));
+ const out=await preserve(restored,new Blob([text]));
+ check(out.includes('<accidental>sharp</accidental>')&&out.includes('keep')&&out.includes('<unknown'),'lossless export');
+ check(score(out).music.bars[0][0].a===1,'pitch');
+ for(const [num,den] of [[12,8],[9,8],[5,4],[3,2],[7,8]]){
+   const raw=doc(measure(1,attrs(num,den)+'<note><rest measure="yes"/><duration>'+192*num/den+'</duration></note>'));
+   const full=create(score(raw)),out=xml(full);
+   check(out.includes('<rest measure="yes"/>')&&score(out).music.bars[0][0].d===8*num/den,'full rest '+num+'/'+den);
+ }
+ const extra=doc(measure(1,attrs()+note(192))+measure(2,note(192)).repeat(512));
+ let message;
+ try{score(extra)}catch(e){message=e.message}
+ check(message?.includes('512'),'clear measure limit');
+}
+try{await exercise();document.body.textContent='MusicXML OK'}
+catch(e){document.body.textContent=e.message+'\n'+e.stack}

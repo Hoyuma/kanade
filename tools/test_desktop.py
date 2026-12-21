@@ -1,4 +1,7 @@
 """Run after cargo build and npm run build. Only a temporary, hidden WebView2 profile."""
+import ctypes
+from ctypes import wintypes
+import socket
 import os
 import sqlite3
 import subprocess
@@ -7,6 +10,27 @@ import tempfile
 import time
 
 from playwright.sync_api import sync_playwright
+
+def close_window(process):
+    user=ctypes.WinDLL("user32",use_last_error=True)
+    found=[]
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def collect(hwnd, _):
+        pid=wintypes.DWORD()
+        user.GetWindowThreadProcessId(wintypes.HWND(hwnd),ctypes.byref(pid))
+        if pid.value==process.pid:
+            title=ctypes.create_unicode_buffer(256)
+            user.GetWindowTextW(wintypes.HWND(hwnd),title,len(title))
+            if title.value=="奏":
+                found.append(hwnd)
+        return True
+    user.EnumWindows(collect,0)
+    assert len(found)==1, found
+    assert user.PostMessageW(wintypes.HWND(found[0]),0x0010,0,0)
+    assert process.wait(timeout=12)==0
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1",15182))
+
 
 exe = Path("desktop/target/debug/kanade-desktop.exe").resolve()
 with tempfile.TemporaryDirectory(prefix="kanade-webview-") as tmp, sync_playwright() as pw:
@@ -51,7 +75,16 @@ with tempfile.TemporaryDirectory(prefix="kanade-webview-") as tmp, sync_playwrig
             assert db.execute("SELECT count(*) FROM generations").fetchone()[0] >= 1
         db.close()
         assert next((home/"backup").glob("e-*/edited.musicxml")).is_file()
-        print("Windows Tauri 2 + WebView2: XML import, note edit, PC SQLite + backup OK")
+        close_window(process)
+        process = subprocess.Popen([exe], env=env, creationflags=subprocess.CREATE_NO_WINDOW)
+        deadline=time.monotonic()+20
+        while time.monotonic()<deadline:
+            assert process.poll() is None
+            with socket.socket() as s:
+                if s.connect_ex(("127.0.0.1",15182))==0: break
+        time.sleep(1)
+        close_window(process)
+        print("Windows Tauri 2 + WebView2: edit, SQLite, backup, close, same-port restart OK")
     finally:
         if process.poll() is None:
             # Terminate only this disposable process tree, including the loopback server.

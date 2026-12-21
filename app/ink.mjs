@@ -12,19 +12,43 @@ export function strokeStyle(a){
 }
 export const penAttributes=a=>Object.entries(strokeStyle(a)).map(([k,v])=>k+'="'+v+'"').join(' ');
 
+// A pen and a palm can both be primary pointers. Lock the entire folio for
+// the stroke, including other systems and the space between them.
+const activeInk=new WeakMap();
+export function captureInk(svg,e){
+ const pane=svg.closest('.folio');
+ e.preventDefault();
+ svg.setPointerCapture(e.pointerId);
+ activeInk.set(pane,e.pointerId);
+ pane.classList.add('inking');
+ const events=['pointerup','pointercancel','lostpointercapture'];
+ const end=ev=>{
+   if(ev.pointerId!==e.pointerId)return;
+   events.forEach(name=>svg.removeEventListener(name,end));
+   activeInk.delete(pane);
+   pane.classList.remove('inking');
+ };
+ events.forEach(name=>svg.addEventListener(name,end));
+}
+
 // touch-action is fixed before pointerdown. Scroll manually in pen-only mode
 // so a stylus can still draw without native panning cancelling its stroke.
 export function allowPen(svg,ui,e){
- if(!e.isPrimary||e.button!==0)return false;
+ const pane=svg.closest('.folio');
+ if(!e.isPrimary||e.button!==0||activeInk.has(pane))return false;
  if(e.pointerType==='pen'&&!ui.stylus){
    ui.stylus=true;
    const control=document.querySelector('[data-do="stylus"]');
    control?.classList.add('on');
  }
  if(e.pointerType!=='touch'||!ui.stylus)return true;
- const pane=svg.closest('.folio'),x=pane.scrollLeft,y=pane.scrollTop;
+ const x=pane.scrollLeft,y=pane.scrollTop;
  svg.setPointerCapture(e.pointerId);
- const scroll=ev=>{if(ev.pointerId===e.pointerId)pane.scrollTo(x+e.clientX-ev.clientX,y+e.clientY-ev.clientY)};
+ const scroll=ev=>{
+   if(ev.pointerId!==e.pointerId)return;
+   if(activeInk.has(pane))return end(ev);
+   pane.scrollTo(x+e.clientX-ev.clientX,y+e.clientY-ev.clientY);
+ };
  const end=ev=>{
    if(ev.pointerId!==e.pointerId)return;
    svg.removeEventListener('pointermove',scroll);
@@ -84,9 +108,9 @@ export function wire(svg,g,layer,c,ui,commit,note,input){
  if(mode==='pen'&&ui.layout!=='page'){
  let draft,id,stroke;
  svg.onpointerdown=e=>{
- if(!allowPen(svg,ui,e)||id!=null)return;
+ if(id!=null||!allowPen(svg,ui,e))return;
  const p=point(e);if(!p)return;
- e.preventDefault();id=e.pointerId;svg.setPointerCapture(id);draft=[p];
+ captureInk(svg,e);id=e.pointerId;draft=[p];
  stroke=document.createElementNS(svg.namespaceURI,'path');
  for(const [k,v] of Object.entries({fill:'none',...strokeStyle(ui),'stroke-linecap':'round','stroke-linejoin':'round',d:trace(g,draft)}))stroke.setAttribute(k,v);
  target.append(stroke)
@@ -98,7 +122,7 @@ export function wire(svg,g,layer,c,ui,commit,note,input){
  if(last.at===p.at&&Math.abs(p.x-last.x)<.001&&Math.abs(p.y-last.y)<.25)return;
  draft.push(p);stroke.setAttribute('d',trace(g,draft));
  };
- svg.onpointercancel=e=>{if(id===e.pointerId){id=null;stroke?.remove()}};
+ svg.onlostpointercapture=svg.onpointercancel=e=>{if(id===e.pointerId){id=null;stroke?.remove()}};
  svg.onpointerup=e=>{if(e.pointerId!==id)return;const end=point(e);if(end)draft.push(end);id=null;commit({at:draft[0].at,j:draft[0].j,layer,points:draft,color:ui.color,thick:ui.thick})};
  }
  svg.onclick=e=>{

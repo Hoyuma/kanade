@@ -55,6 +55,7 @@ class Integration(unittest.TestCase):
         assert "result" in events[-1], events[-1]
         data = events[-1]["result"]
         self.assertIn("<score-partwise", data["xml"])
+        self.assertNotRegex(data["xml"], r'<(?:encoding|miscellaneous|source)\b|[a-zA-Z]:\\Users\\')
         self.assertTrue(any(e.get("count") == 1 for e in events))
         print("PDF - MusicXML", len(data["xml"]), "characters", len(data["boxes"]), "regions", len(data["holds"]), "holds")
         assert not any("png" in key.lower() for key in data)

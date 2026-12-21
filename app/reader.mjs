@@ -107,15 +107,38 @@ export function spread(u){
  return u.stand&&u.layout==='page'&&innerWidth>innerHeight?2:1;
 }
 
+// Keep the same point of the closest system/page at the viewport center,
+// including when the heading above the music does not scale with the score.
+export function zoomAnchor(pane){
+ const layers='.original-page,.line',rect=pane.getBoundingClientRect();
+ const x=rect.left+pane.clientWidth/2,y=rect.top+pane.clientHeight/2;
+ let nearest;
+ pane.querySelectorAll(layers).forEach((el,index)=>{
+   const r=el.getBoundingClientRect();
+   if(!r.width||!r.height)return;
+   const d=Math.max(0,r.top-y,y-r.bottom);
+   if(!nearest||d<nearest.d)nearest={index,d,u:(x-r.left)/r.width,v:(y-r.top)/r.height};
+ });
+ if(!nearest)return;
+ return next=>{
+   const area=next.getBoundingClientRect(),r=next.querySelectorAll(layers)[nearest.index]?.getBoundingClientRect();
+   if(!r)return;
+   next.scrollBy(r.left+nearest.u*r.width-area.left-next.clientWidth/2,r.top+nearest.v*r.height-area.top-next.clientHeight/2);
+ };
+}
+
 let wake,active=0;
-export async function standPower(on){
+export async function standPower(on,fullscreen=true){
  const id=++active;
  if(!on){
-   await wake?.release().catch(()=>{});wake=null;
+   const prior=wake;wake=null;
+   await prior?.release().catch(()=>{});
+   if(id!==active)return;
    if(document.fullscreenElement)await document.exitFullscreen().catch(()=>{});
    return;
  }
- document.documentElement.requestFullscreen?.().catch(()=>{});
+ if(fullscreen)document.documentElement.requestFullscreen?.().catch(()=>{});
+ if(wake&&!wake.released)return true;
  try{
    const lock=await navigator.wakeLock.request('screen');
    if(id!==active)await lock.release();

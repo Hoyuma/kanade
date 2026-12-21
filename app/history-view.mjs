@@ -1,6 +1,6 @@
 import {name,esc} from './score.mjs';
 import {readRecord} from './document.mjs';
-import {localHistory,index,fetchEdition,summary} from './editions.mjs';
+import {boundScore,localHistory,index,fetchEdition,summary} from './editions.mjs';
 import {download,portable} from './transfer.mjs';
 import {desktop} from './sync.mjs';
 
@@ -10,6 +10,7 @@ export function controls(m,d){
  return '<section class="panel edits"><h3>編集譜・書き込み</h3><p id="editStatus">'+esc(summary(d))+'</p>'+
    '<p class="hint">校訂・枠・全ての書き込み・分類を含みます。原本とは別に許可し、同期ボタンで送受信します。</p><div class="row">'+
    '<button id="editSync" class="prime">'+(d.grant?'編集を同期・再送':'編集の同期も許可して送受信')+'</button>'+
+   (d.rejected&&d.pending?'<button id="rescue">送信待ちを持ち出して解除</button>':'')+
    (d.grant?'<button id="editStop">編集の同期を解除</button><button id="editHistory">同期履歴・競合</button>':'')+
    (desktop()?'<button id="editSave">PC に編集を保存</button><button id="pcHistory">世代別バックアップ</button>':'')+'</div></section>';
 }
@@ -18,7 +19,7 @@ function diff(x,c){
  const previous=new Map(x.notes.map(a=>[a.id,JSON.stringify(a)]));
  const notes=c.notes.filter(n=>previous.get(n.id)!==JSON.stringify(n)).length;
  const events=bar=>bar?.events.map(n=>name(n)+' '+(n.tri?'3連・':'')+
-   ({0.125:'64分',0.25:'32分',0.5:'16分',1:'8分',2:'4分',3:'付点4分',4:'2分',6:'付点2分',8:'全'}[n.d]||'')).join('、')||'なし';
+   ({1.5:'付点8分',0.75:'付点16分',0.125:'64分',0.25:'32分',0.5:'16分',1:'8分',2:'4分',3:'付点4分',4:'2分',6:'付点2分',8:'全'}[n.d]||'')).join('、')||'なし';
  const example=changed.slice(0,3).map(i=>'第 '+i+' 小節\n端末　'+events(x.measures[i-1])+'\nこの版　'+events(c.measures[i-1]));
  return (changed.length?'変更小節 '+changed.slice(0,12).join('、')+(changed.length>12?'…':''):'共通範囲は同じ')+
    '　全 '+c.measures.length+' 小節・書き込み '+c.notes.length+' 件（追加・変更 '+notes+' 件）\n'+example.join('\n');
@@ -46,7 +47,7 @@ export async function historyView({journal,m,x,local,dialog,activate,rebuild}){
  for(const [i,row] of [...rows.entries()].reverse()){
    const box=document.createElement('section');box.className='panel';
    box.innerHTML='<strong>第 '+(i+1)+' 版 · '+(row.deleted?'削除記録':esc(row.title))+'</strong><p class="hint">'+
-     (row.local?'PC 限定 ':row.head?'現行版 <span>·</span> ':'')+(row.id===d.base?'端末の基準 ':'')+(local||row.saved?'PC 保存済み':'PC 未反映')+'</p>';
+     (row.source?esc(row.source.kind.toUpperCase())+' · ':'')+(row.local?'PC 限定 ':row.head?'現行版 <span>·</span> ':'')+(row.id===d.base?'端末の基準 ':'')+(local||row.saved?'PC 保存済み':'PC 未反映')+'</p>';
    pane.append(box);
    if(!row.deleted)action(box,'差分・復元',async()=>{
      if(!local)await journal.permit(m);
@@ -61,8 +62,9 @@ export async function historyView({journal,m,x,local,dialog,activate,rebuild}){
        if(local){
          const now=await journal.state(m);
          if(now.pending||now.dirty&&!now.pc)throw Error('端末の編集を PC に保存してから復元してください。');
-         await journal.write(m,c,x);
-         Object.assign(x,c);
+         const restored=boundScore(m,x,e);
+         await journal.write(m,restored,x);
+         Object.assign(x,restored);
        }else await journal.exclusive(m,()=>journal.resolve(m,x,e,heads));
        $('modal').close();await activate(x);
      });

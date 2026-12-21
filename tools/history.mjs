@@ -1,7 +1,7 @@
 import {DatabaseSync} from 'node:sqlite';
 import {createHash} from 'node:crypto';
 import {join} from 'node:path';
-import {mkdir,open,readFile,mkdtemp,rename,access} from 'node:fs/promises';
+import {mkdir,open,readFile,mkdtemp,rename,access,stat,rm,rmdir} from 'node:fs/promises';
 import {verifyEdition,describe,editId,editionLimit} from '../app/edition.mjs';
 import {readRecord} from '../app/document.mjs';
 import {annotatedSvg} from '../app/transfer.mjs';
@@ -42,13 +42,15 @@ async function commit(parent,name,files,local){
  try{await access(folder)}catch(e){
    if(e.code!=='ENOENT')throw e;
    const temp=await mkdtemp(join(parent,'.incoming-'));
-   for(const [path,bytes] of Object.entries(files))await durable(join(temp,path),bytes);
-   if(local!==undefined){
-     lastOrder=Math.max(lastOrder+1,Date.now());
-     await durable(join(temp,'generation.json'),generation(name,local,files,lastOrder));
-   }
-   await check(temp);
-   try{await rename(temp,folder)}catch(err){if(!['EEXIST','ENOTEMPTY','EPERM'].includes(err.code))throw err}
+   try{
+     for(const [path,bytes] of Object.entries(files))await durable(join(temp,path),bytes);
+     if(local!==undefined){
+       lastOrder=Math.max(lastOrder+1,Date.now());
+       await durable(join(temp,'generation.json'),generation(name,local,files,lastOrder));
+     }
+     await check(temp);
+     try{await rename(temp,folder)}catch(err){if(!['EEXIST','ENOTEMPTY','EPERM'].includes(err.code))throw err}
+   }finally{await rm(temp,{recursive:true,force:true}).catch(()=>{})}
  }
  await check(folder);
 }
@@ -57,6 +59,7 @@ async function commit(parent,name,files,local){
 // have been flushed and read back. A replay can complete an interrupted save.
 export function history(root,store,backup=process.env.KANADE_BACKUP||join(root,'Backup')){
  let db;
+ const verified=new Map();
  const library=join(root,'Editions');
  async function connect(){
    if(db)return db;
@@ -90,16 +93,59 @@ export function history(root,store,backup=process.env.KANADE_BACKUP||join(root,'
    if(e.score&&hash(await readFile(join(dir,'edited.musicxml')))!==hash(e.score.musicxml))throw Error('編集譜が一致しません。');
    return e;
  }
- async function list(version){
-   return (await connect()).prepare('SELECT * FROM generations WHERE version=? ORDER BY rowid').all(version).map(asRow);
+ async function list(version,related=false){
+   const sql=await connect();
+   if(!related)return sql.prepare('SELECT * FROM generations WHERE version=? ORDER BY rowid').all(version).map(asRow);
+   const sources=(await store.list()).versions;
+   const song=sources.find(m=>m.version===version)?.song;
+   if(!song)return [];
+   const byVersion=new Map(sources.filter(m=>m.song===song).map(m=>[m.version,m]));
+   return sql.prepare("SELECT * FROM generations WHERE json_extract(metadata,'$.song')=? ORDER BY rowid")
+     .all(song).map(r=>({...asRow(r),source:byVersion.get(r.version)}));
+ }
+ async function stamp(m){
+   if(!store.stamp)return;
+   const marks=[await store.stamp(m)];
+   for(const name of ['original.'+m.kind,'generation.json','version.json']){
+     const s=await stat(join(backup,sourceId(m),name),{bigint:true});
+     marks.push(s.ino,s.size,s.ctimeNs,s.mtimeNs);
+   }
+   return marks.join(':');
  }
  async function backupOriginal(m){
+   const key=sourceId(m);
+   if(verified.has(key)&&verified.get(key)===await stamp(m).catch(()=>null))return;
    const bytes=await store.read(m);
-   await commit(backup,sourceId(m),{
-     ['original.'+m.kind]:bytes,'version.json':JSON.stringify(m,null,2)
-   },null);
+   try{
+     await commit(backup,key,{
+       ['original.'+m.kind]:bytes,'version.json':JSON.stringify(m,null,2)
+     },null);
+     const mark=await stamp(m);
+     if(mark)verified.set(key,mark);
+   }catch(error){throw Object.assign(error,{backupFailed:true})}
  }
- async function save(input,local=false){
+ // Only disposable autosaves are eligible. A manual save / Yui request pins
+ // its generation before use. Never remove originals, synced or legacy files.
+ async function trim(version){
+   const sql=await connect();
+   const autos=(await list(version)).filter(r=>r.local&&r.automatic).reverse();
+   const days=new Set(),today=Math.floor(Date.now()/86400000);
+   for(const [i,r] of autos.entries()){
+     const day=Math.floor(r.automatic/86400000);
+     if(i<12||day>=today-13&&!days.has(day)){days.add(day);continue}
+     if(!editId(r.id))continue;
+     const retired=sql.prepare("DELETE FROM generations WHERE id=? AND local=1 AND json_extract(metadata,'$.automatic')=?").run(r.id,r.automatic);
+     if(!retired.changes)continue;
+     for(const parent of [library,backup]){
+       const dir=join(parent,r.id);
+       if(hash(await readFile(join(dir,'edition.json')))!==r.checksum)continue;
+       for(const name of ['edited.musicxml','annotated.svg','title.txt','edition.json','generation.json'])
+         await rm(join(dir,name),{force:true});
+       await rmdir(dir).catch(()=>{});
+     }
+   }
+ }
+ async function save(input,local=false,automatic=false){
    const m=await assetFor(input);
    const e=verifyEdition(m,input),data=JSON.stringify(e);
    if(Buffer.byteLength(data)>editionLimit)throw Error('編集版の容量を確認してください。');
@@ -110,7 +156,7 @@ export function history(root,store,backup=process.env.KANADE_BACKUP||join(root,'
    if(previous&&(previous.checksum!==checksum||!!previous.local!==local))throw Error('同じ ID の別版です。');
    for(const id of e.parents){
      const p=one.get(id);
-     if(!p||p.version!==e.version||p.local)throw Error('先に変更元を保存してください。');
+     if(!p||asRow(p).song!==e.song||p.local)throw Error('先に変更元を保存してください。');
    }
    const files={'edition.json':data};
    if(e.score){
@@ -119,9 +165,11 @@ export function history(root,store,backup=process.env.KANADE_BACKUP||join(root,'
      files['title.txt']=[e.score.title,e.score.part,e.score.concert].join('\n');
    }
    await backupOriginal(m);
-   await commit(backup,e.id,files,local);
+   try{await commit(backup,e.id,files,local)}
+   catch(error){throw Object.assign(error,{backupFailed:true})}
    await commit(library,e.id,files);
    const meta=describe(e,checksum,Buffer.byteLength(data));
+   if(local&&automatic)meta.automatic=Date.now();
    sql.exec('BEGIN IMMEDIATE');
    try{
      const exists=one.get(e.id);
@@ -129,8 +177,11 @@ export function history(root,store,backup=process.env.KANADE_BACKUP||join(root,'
        sql.prepare('INSERT INTO generations VALUES(?,?,?,?,?,?)').run(e.id,e.version,checksum,JSON.stringify(meta),+!local,+local);
        if(!local)for(const p of e.parents)sql.prepare('UPDATE generations SET head=0 WHERE id=?').run(p);
      }else if(exists.checksum!==checksum||!!exists.local!==local)throw Error();
+     else if(local&&!automatic&&asRow(exists).automatic)
+       sql.prepare('UPDATE generations SET metadata=? WHERE id=?').run(JSON.stringify(meta),e.id);
      sql.exec('COMMIT');
    }catch(error){sql.exec('ROLLBACK');throw error}
+   if(local&&automatic)await trim(e.version).catch(()=>{});
    return asRow(one.get(e.id));
  }
  return {get,save,list,backupOriginal,close:()=>{db?.close();db=null}};

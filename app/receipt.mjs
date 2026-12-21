@@ -1,9 +1,11 @@
+import {edition} from './edition.mjs';
 import {musicText} from './mxl.mjs';
 import {journal,draftKey,shelf} from './editions.mjs';
 import {controls,historyView} from './history-view.mjs';
 import {isMusic,asset,same} from './asset.mjs';
 import {io,transfers,transferKey,fileKey} from './storage.mjs';
-import {record,createScore,hydrate,validate} from './document.mjs';
+import {portable,download} from './transfer.mjs';
+import {record,readRecord,createScore,hydrate,validate} from './document.mjs';
 import {study,esc} from './score.mjs';
 import {indexMusic,firstReadable,linkSource} from './exchange.mjs';
 import * as sync from './sync.mjs';
@@ -28,7 +30,7 @@ export function receipts({db,items,dialog,render,notice,activate}){
        return {m,revision};
      }
      if(!sync.desktop())throw Error('PC の通常版で実行してください。');
-     m=await save(m,await read(m));
+     if(!m.pc)m=await save(m,await originalFile(m));
      return {m,revision:await edits.checkpoint(m,x)};
    });
  }
@@ -36,7 +38,7 @@ export function receipts({db,items,dialog,render,notice,activate}){
    await edits.current(x);
    for(const m of list(x)){
      const d=await edits.state(m);
-     if(d.pending||d.conflict||d.dirty&&(!d.pc||d.grant)||m.allowed&&!m.accepted)
+     if(d.pending||d.conflict||d.dirty&&d.archivedSerial!==d.serial&&(!d.pc||d.grant)||m.allowed&&!m.accepted)
        throw Error('未送信の変更または競合があります。保存と同期で確認してください。');
    }
  }
@@ -47,6 +49,13 @@ export function receipts({db,items,dialog,render,notice,activate}){
  const list=x=>[...data.values()].filter(m=>m.song===x.id);
  const state=m=>io(db(),(s,f,t)=>t.get(transferKey(m)));
  const read=m=>io(db(),(s,f)=>f.get(fileKey(m)));
+ async function originalFile(m){
+   const file=await read(m);
+   if(file)return file;
+   if(sync.desktop()&&m.pc)return sync.retrieve(m,true);
+   if(m.accepted&&m.allowed)return sync.retrieve(m);
+   throw Error('原譜を再取得してください。');
+ }
  const status=x=>{
    if(!db())return '一時モード';
    if(edits.failures.has(x.id))return '端末への保存失敗';
@@ -80,23 +89,41 @@ export function receipts({db,items,dialog,render,notice,activate}){
  }
  async function store(x,file,meta,fresh){
    const previous=list(x).find(v=>isMusic(v.kind));
-   if(previous&&isMusic(previous.kind)&&x.sourceId){
-     const draft=await edits.state(previous);
-     if(draft.pending||draft.conflict||draft.grant&&draft.dirty)throw Error('先に MusicXML の未送信・競合を解決してください。');
-   }
    let m=meta||await sync.original(x,file);
    const existing=await state(m);
    if(existing&&!same(existing,m))throw Error('同じ版の別原本があります。');
    m={...m,...existing};
+   let inherited;
+   const linking=previous&&x.sourceId&&!existing&&!isMusic(m.kind);
+   if(linking){
+     const draft=await edits.state(previous);
+     if(draft.pending||draft.dirty&&(draft.grant||meta)||!meta&&draft.conflict)
+       throw Error('先に MusicXML の未送信・競合を解決してください。');
+     // The PDF inherits the observed XML base, never the newest unseen head.
+     // Attaching a local original is itself a new, separately granted edit.
+     inherited={version:m.version,serial:0,grant:false,base:draft.base,dirty:!meta,
+       received:!!meta,conflict:!!draft.conflict};
+   }
    await io(db(),(s,f,t)=>{
+     if(!fresh)edits.guardSong(s,x.id);
+     if(inherited){
+       const check=t.get(draftKey(previous));
+       check.onsuccess=()=>{
+         const d=check.result;
+         if(d?.pending||d?.base!==inherited.base||d?.dirty&&(meta||d.grant))return s.transaction.abort();
+         t.delete(draftKey(previous));
+         t.add(inherited,draftKey(m));
+       };
+     }
      f.put(file,fileKey(m));
      if(fresh)s.add(record(x),x.id);else s.put(record(x),x.id);
      t.put(m,transferKey(m));
    });
    data.set(key(m),m);
+   if(inherited){drafts.delete(previous.version);drafts.set(m.version,inherited)}
    edits.remember(x);
    if(sync.desktop()){
-     try{m=await save(m,file)}catch{notice('端末に保存しました。PC 保管庫は「保存と同期」から再試行してください。')}
+     try{m=await save(m,file)}catch(e){notice('端末に保存しました。'+e.message)}
      // The chosen staff and voice are local edition data, absent from the immutable original.
      if(fresh&&!meta&&m.pc&&isMusic(m.kind)&&x.measures[0].xmlLink){
        try{await edits.exclusive(m,()=>edits.checkpoint(m,x))}
@@ -107,7 +134,7 @@ export function receipts({db,items,dialog,render,notice,activate}){
  }
  async function send(m){
    if(!m.allowed)m=await update(m,{allowed:true});
-   const file=await read(m);
+   const file=await originalFile(m);
    if(sync.desktop())m=await save(m,file);
    const reply=await sync.upload(m,file,async current=>{
      const row=await state(current);
@@ -128,7 +155,7 @@ export function receipts({db,items,dialog,render,notice,activate}){
    if(old&&!same(known,m)&&!attach)throw Error('同じ曲の別の版があります。既存の編集は置き換えません。');
    if(attach){
      const prev=await edits.state(primary(old));
-     if(prev.dirty||prev.conflict||prev.pending)throw Error('MusicXML の変更を先に保存・同期してください。');
+     if(prev.dirty||prev.pending)throw Error('MusicXML の変更を先に保存・同期してください。');
    }
    const file=await sync.retrieve(m,fromPC);
    const meta={...m,accepted:!fromPC,saved:!!row.saved,allowed:!fromPC};
@@ -158,8 +185,9 @@ export function receipts({db,items,dialog,render,notice,activate}){
        }
      }
    }
-   if(primary(x)?.version===m.version&&(fromPC||!known||known.allowed)){
-     await edits.receive(m,x,fromPC,!old||attach);
+   const target=primary(x);
+   if(target&&(fromPC||!known||known.allowed)&&(target.version===m.version||fromPC||target.allowed)){
+     await edits.receive(target,x,fromPC,!old||attach);
    }
    if(open){$('modal').close();await activate(x)}
    return x;
@@ -212,8 +240,41 @@ export function receipts({db,items,dialog,render,notice,activate}){
    access(()=>show(x));
    if(target){
      const change=grant=>edits.update(target,d=>({...d,grant}));
+     if($('rescue'))run($('rescue'),()=>edits.exclusive(target,async()=>{
+       const d=await edits.state(target),pending=d.pending?.revision;
+       if(!pending||!d.rejected)return;
+       if(!confirm('送信を拒否された版を持ち出し、送信待ちを解除しますか？ 端末の編集は保持し、再同期時は別の版として送ります。'))return;
+       const copy=pending.score?readRecord(pending.score):x;
+       download(await portable(copy,null),x.title+'-未送信.kanade');
+       if(!confirm('持ち出しの保存先とファイルを確認できましたか？ キャンセルすると送信待ちを残します。'))return;
+       await edits.update(target,now=>{
+         if(now.pending?.revision.id!==pending.id||!now.rejected)throw Error('履歴を開き直してください。');
+         return {...now,pending:null,base:null,dirty:true,conflict:false,rejected:false,grant:false,
+           archivedSerial:now.serial===d.pending.serial&&!d.pending.replacing?now.serial:null};
+       });
+       await show(x);
+     }));
      if($('editStop'))run($('editStop'),async()=>{await change(false);await show(x)});
-     if($('editSave'))run($('editSave'),async()=>{await prepare(x,false);await show(x)});
+     if($('editSave'))run($('editSave'),async()=>{
+       try{await prepare(x,false);await show(x)}
+       catch(error){
+         if(error.status===507&&$('editSave')){
+           $('editSave').closest('.row').querySelector('#emergency')?.remove();
+           const rescue=document.createElement('button');
+           rescue.id='emergency';
+           rescue.textContent='原本と編集を PC 内に退避';
+           $('editSave').after(rescue);
+           run(rescue,async()=>{
+             const revision=edition(target,x);
+             const result=await (await sync.post('/vault/rescue',JSON.stringify(revision))).json();
+             if(result.id!==revision.id)throw Error('退避を確認できません。');
+             rescue.remove();
+             notice('保管庫の Rescue に退避しました。外付けの接続後に PC 保存を再試行してください。');
+           });
+         }
+         throw error;
+       }
+     });
      run($('editSync'),async()=>{
        const granted=await state(target);
        if(!granted?.allowed)throw Error('先に原本の同期を許可してください。');
@@ -233,11 +294,15 @@ export function receipts({db,items,dialog,render,notice,activate}){
      for(const local of [true,false]){
        const button=$(local?'pcHistory':'editHistory');
        if(button)run(button,()=>historyView({journal:edits,m:target,x,local,dialog,activate,
-         rebuild:()=>edits.exclusive(target,async()=>{await send(target);await edits.rebuild(target)})}));
+         rebuild:()=>edits.exclusive(target,async()=>{await send(target);await edits.rebuild(target,async source=>{
+           const other=await state(source);
+           if(!other?.allowed||!same(other,source))throw Error('親の原本の同期を許可してから再構築してください。');
+           await send(other);
+         })})}));
      }
    }
    records.forEach((m,i)=>{
-     if($('pc'+i))run($('pc'+i),async()=>{await save(m,await read(m));await show(x)});
+     if($('pc'+i))run($('pc'+i),async()=>{await save(m,await originalFile(m));await show(x)});
      run($('send'+i),async()=>{
        const current=$('send'+i);
        try{await send(m)}catch(e){
@@ -266,7 +331,7 @@ export function receipts({db,items,dialog,render,notice,activate}){
      $('concerts').replaceChildren();
      const groups=new Map(),ready=new Set(),amount=new Map();
      for(const row of rows){
-       const versions=heads.filter(h=>h.version===row.version);
+       const versions=heads.filter(h=>h.song===row.song);
        const lead=versions.find(h=>!h.deleted);
        const m=asset(row),d=await edits.state(m);
        if(same(data.get(key(m)),m)&&(await read(m))?.size===m.size&&
@@ -304,8 +369,11 @@ export function receipts({db,items,dialog,render,notice,activate}){
        if(!fromPC&&same(data.get(key(m)),m))await update(m,{accepted:true,saved:!!row.saved});
        const button=document.createElement('button');
        const lead=heads.find(h=>h.version===m.version);
+       const editsForSong=heads.filter(h=>h.song===m.song);
+       const editState=editsForSong.length?' · 編集 '+(editsForSong.length>1?'競合・':'')+
+         (editsForSong.every(h=>h.saved)?'PC 保存済み':'PC 未反映'):'';
        button.textContent=(lead?.title||m.title)+' · '+(lead?.part||m.part)+' · '+m.kind+' · '+size({size:amount.get(m.version)})+
-         (ready.has(m.version)?' · 端末に保存済み':'')+(lead?.deleted?' · 編集は削除済み':'')+'　'+(fromPC||row.saved?'PC 保存済み':'クラウド受付済み・PC 未反映')+'　取得';
+         (ready.has(m.version)?' · 端末に保存済み':'')+(lead?.deleted?' · 編集は削除済み':'')+'　'+'原本 '+(fromPC||row.saved?'PC 保存済み':'クラウド受付済み・PC 未反映')+editState+'　取得';
        if(!isMusic(m.kind)&&!items().some(x=>x.id===m.song)&&rows.some(r=>r.song===m.song&&isMusic(r.kind))){
          button.disabled=true;
          button.textContent+='（先に MusicXML を取得）';
@@ -344,7 +412,9 @@ export function receipts({db,items,dialog,render,notice,activate}){
      await removable(x);
      const all=list(x);
      await io(db(),(s,f,t)=>{
+       edits.guardSong(s,x.id);
        s.delete(x.id);f.delete(x.id);
+       f.delete(IDBKeyRange.bound(['job-xml',x.id],['job-xml',x.id,[]]));
        t.delete(['practice',x.id]);
        t.delete(['jobs',x.id,'xml']);
        if(x.sourceId)t.delete(['jobs',x.id,x.sourceId]);

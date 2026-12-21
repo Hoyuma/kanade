@@ -131,6 +131,7 @@ body:not(.editing) #top button{max-width:40vw;overflow:hidden;text-overflow:elli
 .page-ink.draw,.studio[data-mode="text"] .page-ink,.studio[data-mode="stamp"] .page-ink,.studio[data-mode="erase"] .page-ink{pointer-events:auto}
 .studio[data-mode="stamp"] .overlay{pointer-events:auto;cursor:copy}
 .page-ink.draw{touch-action:none;cursor:crosshair}
+.folio.inking{touch-action:none}
 .page-ink>*{pointer-events:visiblePainted}
 .studio[data-workspace="practice"] .playerbar button{min-height:46px;min-width:46px}
 body.locked #top{display:none}
@@ -183,3 +184,11 @@ body.locked #top{display:none}
 #jobForm #topics label{display:inline-flex;align-items:center;min-height:36px}
 #jobForm .prime{justify-self:start}
 #jobList .panel{overflow-wrap:anywhere}
+@media(any-pointer:coarse){
+ #top button,#top .seal,.editing .studio button,.editing .studio .segment button,.editing .studio .command button,.editing .studio .palette .cells button,.editing .studio .transport input{min-height:44px;min-width:44px}
+ .editing .studio .standbar button{min-height:50px;min-width:54px}
+ .editing .studio[data-workspace="practice"] .playerbar button{min-height:46px;min-width:46px}
+ .studio .palette summary{line-height:44px}
+ .studio .viewbar button,.studio .inktools button,.studio .transport button{flex-shrink:0}
+ #top{overflow-x:auto;scrollbar-width:none}
+}

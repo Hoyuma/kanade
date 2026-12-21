@@ -53,7 +53,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .build()?;
             Ok(())
         })
-        .run(tauri::generate_context!())?;
-    drop(server);
+        .build(tauri::generate_context!())?
+        .run(move |_, event| {
+            // Tauri may terminate the process without unwinding main.
+            if matches!(event, tauri::RunEvent::Exit) {
+                let _ = server.0.kill();
+                let _ = server.0.wait();
+            }
+        });
     Ok(())
 }

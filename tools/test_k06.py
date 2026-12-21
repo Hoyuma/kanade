@@ -15,6 +15,7 @@ DIST = Path(os.environ["KANADE_DIST"])
 os.environ.pop("KANADE_RUNTIME", None)
 assert os.environ["KANADE_TEST_PORT"] != '5178' and Path(os.environ["KANADE_PYTHON"]).is_file()
 errors = []
+renewals = []
 
 
 def page(context, mobile=False):
@@ -28,8 +29,13 @@ def page(context, mobile=False):
     def intercept(route):
         url = route.request.url
         if url.startswith("https://identitytoolkit.googleapis.com/"):
-            return route.fulfill(json={"idToken":os.environ["TEST_JWT"]},
+            return route.fulfill(json={"idToken":os.environ["TEST_JWT"],"expiresIn":"30","refreshToken":"fixture"},
                                  headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"content-type"})
+        if url.startswith("https://securetoken.googleapis.com/"):
+            assert "refresh_token=fixture" in route.request.post_data
+            renewals.append(mobile)
+            return route.fulfill(json={"id_token":os.environ["TEST_JWT"],"expires_in":"3600","refresh_token":"rotated"},
+                                 headers={"Access-Control-Allow-Origin":"*"})
         if mobile and url.startswith(CLOUD) and not url.startswith(CLOUD+"api/"):
             file = DIST / (urlsplit(url).path[1:] or "index.html")
             mime = "text/javascript" if file.suffix == ".mjs" else mimetypes.guess_type(file)[0]
@@ -50,6 +56,7 @@ def click(p, op):
 
 
 def login(p):
+    p.locator(".transport").wait_for()
     click(p,"sync")
     p.locator("#access summary").click()
     p.fill("#email","fixture@example.invalid")
@@ -88,6 +95,9 @@ def submit(p, mobile):
         p.context.set_offline(True)
         p.click("#sendBatch")
         p.locator("#pendingJobs button").first.wait_for()
+        click(p,"close")
+        click(p,"select:0:0")
+        click(p,"semi:1")
         p.context.set_offline(False)
         p.reload()
         login(p)
@@ -130,6 +140,20 @@ def decisions(p):
     click(p,"workspace:correct")
     assert '採用済み' in p.inner_text(".palette")
     practice(p)
+
+
+def sync_mark(p):
+    """Move the cloud head while a request waits, without changing its music."""
+    click(p,"workspace:ink")
+    click(p,"mode:text")
+    click(p,"select:0:0")
+    p.fill("#memo","Practice")
+    click(p,"memo")
+    click(p,"sync")
+    with p.expect_response(lambda r:"/api/publish/" in r.url and r.status==200):
+        p.click("#editSync")
+    p.locator("#editSync:enabled").wait_for()
+    click(p,"close")
 
 
 def practice(p):
@@ -261,6 +285,14 @@ def round_trip(pc,mobile,home):
     # Reopen the local fixture without access to the sync API.
     p.context.set_offline(True)
     p.reload()
+    p.locator(".transport").wait_for()
+    click(p,"more")
+    click(p,"yui")
+    with p.expect_download() as original:
+        p.get_by_text("採用した認識原文を保存",exact=True).click()
+    contents=original.value.path().read_text("utf8")
+    assert "<score-partwise" in contents and "<source>" not in contents and "kanade-task-" not in contents
+    click(p,"close")
     click(p,"workspace:correct")
     click(p,"layout:reflow")
     click(p,"view:edit")
@@ -299,6 +331,7 @@ def round_trip(pc,mobile,home):
     score = next(s for s in (json.loads(path.read_text("utf8"))["score"] for path in Path(home,"Editions").rglob("edition.json"))
                  if s and s["title"]=="Morning" and s["measures"][0]["candidates"])
     assert "<pitch>" in score["musicxml"]
+    assert score["measures"][0]["recognition"]["remote"]
     assert score["notes"][0]["points"] and score["measures"][0]["events"][0]["manual"]
     print("Mobile PDF → PC OMR → mobile approval, offline edits and ink → PC MusicXML with",len(score["measures"]),"measures and region candidates")
 
@@ -315,8 +348,9 @@ def exercise(browser):
     click(phone,"close")
     submit(phone,True)
     assert "PC 待ち" in phone.inner_text("#jobList")
+    click(phone,"close")
+    sync_mark(phone)
     if os.environ.get("KANADE_JOB_OMR"):
-        click(phone,"close")
         send_pdf(phone)
     else:
         phone.close()
@@ -359,6 +393,7 @@ def exercise(browser):
                 original(pc)
             print("K06 + K07: local and remote real pitch corrections, offline queue, closed phone, PC recovery, review, undo and playback OK")
             assert not errors, errors
+            assert True in renewals and False in renewals
         finally:
             server.terminate()
             server.wait()

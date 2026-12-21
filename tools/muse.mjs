@@ -1,7 +1,7 @@
 // Called only behind the loopback origin / X-Kanade checks in vault.mjs.
 // The browser never supplies a file path, command line or executable.
 import {createHash} from 'node:crypto';
-import {mkdir,mkdtemp,readFile,writeFile,readdir,stat} from 'node:fs/promises';
+import {mkdir,mkdtemp,readFile,writeFile,readdir,stat,rm} from 'node:fs/promises';
 import {join,isAbsolute} from 'node:path';
 import {spawn,execFile} from 'node:child_process';
 import {promisify} from 'node:util';
@@ -20,6 +20,13 @@ function valid(xml){
     /<!ENTITY|<!\[|<image[\s>]|<credit-image[\s>]|\x00|<\?xml-stylesheet/i.test(xml)||
     /<!DOCTYPE/i.test(xml.replace(/<!DOCTYPE\s+score-partwise\s+PUBLIC\s+"[^"]+"\s+"https?:\/\/www.musicxml.org\/dtds\/partwise.dtd"\s*>/i,'')))
    throw Error('受け渡しできない XML です');
+}
+async function fromStudio(file,dest){
+ await convert(file,dest);
+ if((await stat(dest)).size>limit)throw Error('戻り XML が 4 MiB を超えました。MuseScore から別途保存してください');
+ const xml=await readFile(dest,'utf8');
+ valid(xml);
+ return xml;
 }
 export async function muse(home,{song,mode,xml,edition}){
  if(typeof song!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(song))throw Error('曲 ID が不正です');
@@ -45,12 +52,14 @@ export async function muse(home,{song,mode,xml,edition}){
    await writeFile(path,xml,{flag:'wx',mode:0o600});
    const digest=hash(xml);
    if(hash(await readFile(path))!==digest)throw Error('書き込みを確認できません');
+   let baseline;
    if(mode==='make'){
      const out=join(dir,'score.mscz');
      await convert(path,out);
      if(!(await stat(out)).size)throw Error('変換失敗');
+     baseline=hash(await fromStudio(out,join(dir,'baseline.musicxml')));
    }
-   const item={song,hash:digest,edition:dir.slice(folder.length+1),mscz:mode==='make'};
+   const item={song,hash:digest,edition:dir.slice(folder.length+1),mscz:mode==='make',baseline};
    await writeFile(join(dir,'version.json'),JSON.stringify(item,null,2),{flag:'wx',mode:0o600});
    return item;
  }
@@ -67,12 +76,13 @@ export async function muse(home,{song,mode,xml,edition}){
    return {opened:true};
  }
  if(mode==='read'){
-   const dest=join(await mkdtemp(join(dir,'return-')),'score.musicxml');
-   await convert(file,dest);
-   if((await stat(dest)).size>limit)throw Error('4 MiB を超えました。戻り先に原文を保管しました');
-   const xml=await readFile(dest,'utf8');
-   valid(xml);
-   return {hash:item.hash,xml};
+   const baseline=item.baseline&&await readFile(join(dir,'baseline.musicxml'),'utf8');
+   if(item.baseline&&hash(baseline)!==item.baseline)throw Error('生成時の XML と一致しません');
+   const temp=await mkdtemp(join(dir,'return-'));
+   try{
+     const xml=await fromStudio(file,join(temp,'score.musicxml'));
+     return {hash:item.hash,xml,baseline};
+   }finally{await rm(temp,{recursive:true,force:true,maxRetries:3})}
  }
  throw Error('未知の操作です');
 }

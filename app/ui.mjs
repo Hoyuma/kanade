@@ -3,17 +3,18 @@ import {openReview,summary} from './rehearsal.mjs';
 import {padded,spread} from './reader.mjs';
 import {region,fragments} from './alignment.mjs';
 import {esc,name} from './score.mjs';
-import {sum,groups,dynamics,meters} from './model.mjs';
+import {sum,groups,dynamics,meters,dotted,baseDuration,marksOf} from './model.mjs';
 import {system,layout,prefixGlyphs} from './system.mjs';
 import {colors,inkGroups,shown,strokeStyle} from './ink.mjs';
 export const button=(op,s,on=false,title='',cls='')=>'<button type="button" data-do="'+op+'" class="'+cls+(on?' on':'')+'" '+(title?'aria-label="'+esc(title)+'" title="'+esc(title)+'"':'')+'>'+s+'</button>';
 const b=button;
 function icon(d){
- const dot=[3,6].includes(d)?'<circle cx="22" cy="18" r="1.6"/>':'';
+ const dot=dotted(d)?'<circle cx="22" cy="18" r="1.6"/>':'';
+ d=baseDuration(d);
  const lines=d<=1?Array.from({length:1+Math.log2(1/d)},(_,k)=>'<path d="M15 '+(2+4*k)+'q12 6 5 13q1 -5 -5 -6Z"/>').join(''):'';
  return '<svg viewBox="0 0 26 28" width="24" height="27" fill="currentColor" aria-hidden="true"><ellipse cx="10" cy="'+(d===8?15:21)+'" rx="5.3" ry="3.5" fill="'+(d>=4?'none':'currentColor')+'" stroke="currentColor" stroke-width="1.7" transform="rotate(-20 10 '+(d===8?15:21)+')"/>'+(d===8?'':'<path d="M15 20V2" stroke="currentColor" stroke-width="1.7"/>')+lines+dot+'</svg>'
 }
-export const lengths=[[8,'全音符'],[6,'付点二分音符'],[4,'二分音符'],[3,'付点四分音符'],[2,'四分音符'],[1,'八分音符'],[.5,'十六分音符'],[.25,'三十二分音符'],[.125,'六十四分音符']];
+export const lengths=[[8,'全音符'],[6,'付点二分音符'],[4,'二分音符'],[3,'付点四分音符'],[2,'四分音符'],[1.5,'付点八分音符'],[1,'八分音符'],[.75,'付点十六分音符'],[.5,'十六分音符'],[.25,'三十二分音符'],[.125,'六十四分音符']];
 const tabs=(key,list,now)=>list.map(([v,s])=>b(key+':'+v,s,v===now)).join('');
 export function inkTools(u){
  const brush=u.mode==='pen'?u.tool:'';
@@ -32,7 +33,7 @@ export function palette(c,u,at,j){
    (measure.candidates?.length?'<div class="row review-tools">'+(!measure.regions.length?b('useFrame','候補枠を採用'):'')+b('skipFrame','候補枠を外す')+'</div>':'');
  const decisions=measure.review?'<div class="review-tools">'+esc(summary(measure))+(openReview(measure)?
    '<div class="row">'+b('decision:accepted','採用')+b('decision:held','保留')+b('decision:kept','このまま')+'</div>':'')+'</div>':'';
- const grid=(key,list,now,cls='')=>'<div class="cells '+cls+'">'+list.map(([v,s,t])=>b(key+':'+v,s,v===now,t||'')).join('')+'</div>';
+ const grid=(key,list,now,cls='')=>'<div class="cells '+cls+'">'+list.map(([v,s,t])=>b(key+':'+v,s,key==='art'?marksOf(n).includes(v):v===now,t||'')).join('')+'</div>';
  const group=(label,body,open=true)=>'<details '+(open?'open':'')+'><summary>'+label+'</summary>'+body+'</details>';
  const beat=+(1+sum(c.bars[at].slice(0,j))/2).toFixed(2);
  return '<aside class="palette"><div class="focus"><small>第'+(at+1)+'小節　'+beat+'拍目'+(c.sourceHash&&n.u==null?'　横位置は推定':'')+'</small><div class="row between"><strong>'+name(n)+'</strong>'+b('step:-1','‹',false,'前の音')+b('step:1','›',false,'次の音')+b('palette','×',false,'校訂欄を閉じる')+'</div></div>'+

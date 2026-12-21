@@ -1,22 +1,24 @@
 import {isMusic} from './asset.mjs';
-import {desktop,signedIn} from './sync.mjs';
+import {desktop,signedIn,onLogout} from './sync.mjs';
 import {io,transferKey} from './storage.mjs';
-import {draftKey,index as editionList} from './editions.mjs';
+import {draftKey,index as editionList,fetchEdition} from './editions.mjs';
 import {esc,parse} from './score.mjs';
-import {uid} from './document.mjs';
+import {uid,digest} from './document.mjs';
 import {download} from './transfer.mjs';
 import {staff} from './staff.mjs';
 import {firstReadable,indexMusic} from './exchange.mjs';
-import {topics,jobName,jobBase,ensure,requestSpec,resultData} from './jobs.mjs';
-import {jobApi,listen,listening} from './job-client.mjs';
+import {topics,jobName,jobBase,ensure,requestSpec,resultData,checkHead,retarget} from './jobs.mjs';
+import {jobApi,listen,listening,retryRemote} from './job-client.mjs';
 import {prepareReview,openReview} from './rehearsal.mjs';
 
 const by=id=>document.getElementById(id);
 const statuses=new Map(),watchers=new Map();
+onLogout(()=>{for(const t of watchers.values())clearTimeout(t);watchers.clear();statuses.clear()});
 export const jobLabel=x=>statuses.get(x.id)||'結へ';
 const description=row=>{
  const progress=row.total?' ・ '+row.count+' / '+row.total+(row.spec.op==='batch'?' 小節':' ページ'):'';
- return [jobName[row.state]+progress,row.stage,row.span,row.reason].filter(Boolean).join('　');
+ const name=!row.remote&&desktop()&&row.state==='waiting'?'PC 受付済み・未着手':jobName[row.state];
+ return [name+progress,row.stage,row.span,row.reason].filter(Boolean).join('　');
 };
 const range=spec=>spec.op==='transcribe'?'打ち込み ・ '+(spec.pages?spec.pages+' ページ':'全ページ'):
  '校訂 ・ 第 '+spec.targets.map(t=>t.index+1).join('、')+' 小節';
@@ -27,18 +29,19 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
  const saveValue=v=>io(db,(s,f,t)=>t.put(v,key));
  const state=await io(db,(s,f,t)=>t.get(key))||{targets:[],context:''};
  const version=originals.list(x).find(m=>x.sourceId?m.version===x.sourceId:isMusic(m.kind));
- const grant=async()=>{
-   if(!remote)return;
+ const grant=async(force=false)=>{
+   if(!remote&&!force)return;
    const original=await io(db,(s,f,t)=>t.get(transferKey(version)));
    const draft=await io(db,(s,f,t)=>t.get(draftKey(version)));
-   if(!original?.allowed||!draft?.grant||!signedIn())throw Error('「保存と同期」でログインし、原本と編集の同期を許可してください。');
+   if(!original?.allowed||remote&&!draft?.grant||!signedIn())throw Error('「保存と同期」でログインし、原本と編集の同期を許可してください。');
  };
  dialog('結に依頼','<strong>'+esc(x.title)+'</strong> ・ '+esc(x.part)+
    '<p class="hint">'+(remote?'送信先はクラウド経由で自宅 PC の結です。同期済みの原本と編集版、対象と指示を使います。画像の切り抜きは送りません。':
    'この PC の保管庫から直接、結へ渡します。遠隔依頼の受信は下から別に開始できます。')+'</p>'+
    '<div class="row"><button id="refreshJobs">依頼を更新</button><button data-do="sync">保存と同期</button>'+
    (!remote?'<button id="listenJobs"></button>':'')+'</div>'+
-   (!remote?'<p class="hint">受信中はログインしたこのタブでスマホからの依頼を取得し、対象の原本と編集版を PC に保存して結を実行します。結果の XML・位置・指摘を返します。</p>':'')+
+   (!remote?'<p class="hint">受信中はこのタブで認証を更新し、スマホの依頼を取得します。原本と編集版を PC に保存して結を実行し、結果の XML・位置・指摘を返します。ログアウトやタブ終了で受信を停止します。</p>':'')+
+   '<div id="recognized"></div>'+
    '<p role="status" id="jobMessage"></p><div id="pendingJobs"></div><div id="jobList"></div>'+
    (version?'<section id="jobForm">'+(x.file?'<h3>原譜から打ち込み</h3><div class="row"><input id="requestPages" aria-label="対象ページ" placeholder="全ページ または 2-4"><button id="sendScore">打ち込みを依頼</button></div>':'')+
    '<h3>第 '+(index+1)+' 小節の校訂</h3><div class="row" id="topics">'+topics.map((t,i)=>'<label><input type="checkbox" value="'+i+'" '+(!i?'checked':'')+'>'+t+'</label>').join('')+'</div>'+
@@ -62,10 +65,32 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
  const button=(parent,text,fn)=>{
    const el=document.createElement('button');el.textContent=text;parent.append(el);action(el,fn);
  };
+ // The generated MusicXML is a separate, immutable asset. Never replace the
+ // user's K05/K08 reference file with the editable single-voice projection.
+ const archiveKey=hash=>['job-xml',x.id,hash];
+ const ref=x.measures.find(m=>m.recognition)?.recognition;
+ if(ref)button(by('recognized'),'採用した認識原文を保存',async()=>{
+   let blob=await io(db,(s,f)=>f.get(archiveKey(ref.hash)));
+   if(!blob){
+     if(remote&&!ref.remote)throw Error('この結果は依頼元の PC にあります。');
+     await grant();
+     const body={id:ref.id,attempt:ref.attempt,remote:ref.remote};
+     const data=resultData(await jobApi(remote,'result',body,ref.id));
+     blob=new Blob([data.xml]);
+     ensure(await digest(blob)===ref.hash);
+     await io(db,(s,f)=>f.put(blob,archiveKey(ref.hash)));
+   }
+   ensure(await digest(blob)===ref.hash);
+   download(blob,x.title+'-recognition.musicxml');
+ });
+ const targetName=item=>{
+   const at=x.measures.findIndex(m=>m.id===item.measure);
+   return at<0?'小節がありません':at===item.index?'第 '+(at+1)+' 小節':'第 '+(item.index+1)+' → '+(at+1)+' 小節';
+ };
  function drafts(){
    if(!by('drafts')||!active())return;
    const target=by('drafts');target.replaceChildren();
-   state.targets.forEach((item,i)=>button(target,'第 '+(item.index+1)+' 小節 ・ '+item.kinds.join('、')+'　'+item.text+'　×',async()=>{
+   state.targets.forEach((item,i)=>button(target,targetName(item)+' ・ '+item.kinds.join('、')+'　'+item.text+'　×',async()=>{
      state.targets.splice(i,1);await saveValue(state);drafts();
    }));
  }
@@ -109,7 +134,16 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
        await refresh();
      };
      if(!remote&&row.remote){
-       section.append('遠隔依頼 ・ 取消や再試行はスマホから');
+       section.append('遠隔依頼 ・ 取消はスマホから');
+       if(row.state==='failed')button(section,'PC から再試行',async()=>{
+         await grant(true);
+         if(!listening()&&!confirm('再試行し、このタブでスマホからの遠隔依頼を受信しますか？'))return;
+         await retryRemote(row);
+         if(!active())return;
+         if(!listening())listen(true,notice,db);
+         by('listenJobs').textContent='遠隔受信を停止';
+         msg.textContent='再試行を受け付けました。このタブで遠隔受信を続けます。';
+       });
        if(row.state!=='done')continue;
      }
      const current=async()=>{
@@ -120,11 +154,13 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
          const tasks=await jobApi(true,'list',{},version.version);
          ensure(tasks.some(r=>r.spec.id===spec.id&&r.attempt===attempt&&r.state==='done'));
        }else await grant();
-       const heads=(await editionList(version)).filter(e=>e.head);
-       ensure(heads.length===1&&heads[0].id===spec.revision&&!heads[0].deleted);
+       await checkHead(spec,await editionList(version),r=>fetchEdition(version,r));
      };
      if(['waiting','running'].includes(row.state))button(section,'取り消す',()=>run('cancel'));
      if(row.state==='failed')button(section,'再試行',()=>run('retry'));
+     if(remote&&row.state==='done')button(section,'クラウドの結果を削除',async()=>{
+       if(confirm('クラウドの結果 XML・位置・指摘を削除しますか？ PC 保管庫と採用済みの端末内の原文、依頼履歴は残ります。'))await run('discard');
+     });
      if(row.state==='done')button(section,row.remote?'クラウドの状態と結果を確認':'結果を確認',async()=>{
        await grant();
        const result=resultData(await jobApi(remote,'result',body,spec.id));
@@ -147,13 +183,25 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
        const next=await prepareReview(x,row,parsed,result);
        if(!active())return;
        const i=spec.targets[0]?.index||0;
-       const pane=document.createElement('div');pane.className='compare';
-       pane.innerHTML='<div>現在'+staff(x.bars[i],x.clefs[i],i,-1,true)+'</div><div>候補'+staff(parsed.bars[i],parsed.clefs[i],i,-1,true)+'</div>';
-       section.append(pane);
        const full=spec.op==='transcribe';
-       section.append(full?'全 '+next.measures.length+' 小節で編集譜を置き換えます。原文の細かな記号が省略されることがあります。':'まだ音符は変更されません。確認リストから採否を決めてください。');
+       const candidate=full?next:parsed;
+       const pane=document.createElement('div');pane.className='compare';
+       pane.innerHTML='<div>現在'+staff(x.bars[i],x.clefs[i],i,-1,true)+'</div><div>候補'+staff(candidate.bars[i],candidate.clefs[i],i,-1,true)+'</div>';
+       section.append(pane);
+       section.append(full?'全 '+next.measures.length+' 小節で編集譜を置き換えます。手修正済みの音と枠は保持します。採用時に認識原文をこの端末に保存します。':'まだ音符は変更されません。確認リストから採否を決めてください。');
+       if(full){
+         const kept=next.measures.flatMap((m,j)=>x.measures.some(n=>n.id===m.id&&JSON.stringify(n)===JSON.stringify(m))?[j+1]:[]);
+         if(kept.length)section.append(' 変更しない小節　'+kept.join('、'));
+       }
        button(section,full?'全小節を採用':'確認リストに追加',async()=>{
          await current();
+         if(full){
+           const blob=new Blob([result.xml]),hash=await digest(blob);
+           await io(db,(s,f)=>f.put(blob,archiveKey(hash)));
+           ensure(hash===await digest(await io(db,(s,f)=>f.get(archiveKey(hash)))));
+           for(const m of next.measures)delete m.recognition;
+           next.measures[0].recognition={id:spec.id,attempt,remote:remote||!!row.remote,hash};
+         }
          ensure(await jobBase(x)===spec.base&&active());
          adopt(next,Math.max(0,next.measures.findIndex(openReview)));
        });
@@ -173,7 +221,19 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
  }
  async function submit(){
    const p=state.pending;
-   ensure(await jobBase(x)===p.base);
+   const base=await jobBase(x);
+   if(base!==p.base){
+     const targets=retarget(x,p.targets);
+     const changed={...p,base,targets};
+     delete changed.revision;
+     if(!confirm('保存後に編集がありました。現在の編集版と以下の対象で送り直しますか？\n'+range(changed)+'\n'+targets.map(t=>targetName(t)+'　'+t.text).join('\n')))return;
+     await grant();
+     if(p.revision){
+       const rows=await jobApi(remote,'list',{version:p.version},p.version);
+       if(rows.some(r=>r.spec.id===p.id))throw Error('変更前の依頼は受付済みです。「送信待ちを解除」し、必要ならその依頼を取り消してください。');
+     }
+     state.pending=changed;await saveValue(state);showPending();return submit();
+   }
    await grant();
    if(!p.revision){
      const {revision,m}=await originals.prepare(x,remote,{forJob:true});
@@ -201,7 +261,7 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
    if(!full&&!state.targets.length)throw Error('対象の小節を追加してください。');
    state.context=by('context').value;
    const spec=requestSpec({id:uid('job'),song:x.id,version:version.version,hash:version.hash,revision:'pending',
-     base:await jobBase(x),op,pages,targets:full?[]:state.targets,context:full?'':state.context});
+     base:await jobBase(x),op,pages,targets:full?[]:retarget(x,state.targets),context:full?'':state.context});
    if(!confirm(range(spec)+'\n'+(remote?'クラウド経由で自宅 PC へ送信':'この PC だけで実行')+'\n'+
      (full?'選んだ原譜を渡します。':'編集譜と依頼文、画像相談は対象小節の原譜を使います。')+'\n依頼しますか？'))return;
    delete spec.revision;state.pending=spec;
@@ -213,7 +273,7 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
    const kinds=Array.from(document.querySelectorAll('#topics input:checked'),i=>topics[+i.value]);
    const text=by('targetText').value.trim();
    if(!kinds.length||!text)throw Error('種類と依頼文を入力してください。');
-   const targets=state.targets.filter(t=>t.index!==index);
+   const targets=state.targets.filter(t=>t.measure!==x.measures[index].id);
    if(targets.length>=32)throw Error('一括依頼は 32 小節までです。');
    state.targets=[...targets,{index,measure:x.measures[index].id,kinds,text}];
    state.context=by('context').value;

@@ -24,11 +24,14 @@ article{background:#fbfaf8;border:1px solid #ded6ca;padding:14px;margin:10px 0;b
 <nav><button id="edit" class="primary">編集の同期も許可して送受信</button><button id="conflict">競合を試す</button></nav>
 <section hidden id="history">
 <p>同じ小節に異なる修正があります。採用しなかった版も履歴に残ります。</p>
-<article>第 3 版　·　PC 保存済み<p>第 1 小節　ファ♯　2分音符</p><button data-version="3">この版を採用</button></article>
-<article>第 2 版　·　PC 未反映<p>第 1 小節　ファ♯　8分音符</p><button data-version="2">この版を採用</button></article>
+<article>第 3 版　·　PDF　·　PC 保存済み<p>第 1 小節　ファ♯　2分音符</p><button data-version="3">この版を採用</button></article>
+<article>第 2 版　·　MusicXML　·　PC 未反映<p>第 1 小節　ファ♯　8分音符</p><button data-version="2">この版を採用</button></article>
 </section>
 </article>
-<h2>クラウドから取得</h2><p>空き目安 1.4 GiB</p>
+<details><summary>失敗したとき</summary>
+<p>同期先の基準版が見つかりません。</p><button id="recover">送信待ちを持ち出して解除</button>
+<p>外付けの複製先を確認してください。</p><button id="emergency">原本と編集を PC 内に退避</button></details>
+<h2>クラウドから取得</h2><p>夜の合奏　·　原本 PC 保存済み　·　編集 PC 未反映</p><p>空き目安 1.4 GiB</p>
 <button id="batch">冬の演奏会　·　3 曲　·　残り 8 MiB　まとめて保存</button>
 </main>
 <aside>合成例です。通信も保存も行いません。<button id="reset">最初に戻る</button></aside>
@@ -46,6 +49,8 @@ find('edit').onclick=()=>{
 find('conflict').onclick=()=>{state.textContent='競合・両版を保管';historyBox.hidden=false}
 historyBox.onclick=e=>{if(e.target.dataset.version){state.textContent='第 '+e.target.dataset.version+' 版を採用・両版を履歴に保管';historyBox.hidden=true}}
 find('batch').onclick=e=>{e.target.textContent='冬の演奏会　·　3 曲　端末に保存済み'}
+find('recover').onclick=()=>{if(confirm('持ち出しを確認しましたか？（合成例ではダウンロードしません）'))state.textContent='端末に保持・編集の同期を解除'}
+find('emergency').onclick=e=>{e.target.textContent='PC 内に退避済み。接続後に再試行してください。'}
 find('reset').onclick=()=>location.reload()
 </script>
 </html>

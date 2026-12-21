@@ -10,9 +10,12 @@ import {createScore,digest,uid,hydrate,validate} from '../app/document.mjs';
 import {study,xml} from '../app/score.mjs';
 import {edition,combineInk} from '../app/edition.mjs';
 import {pageNote} from '../app/page-ink.mjs';
-import {requestSpec,jobBase,resultData} from '../app/jobs.mjs';
+import {requestSpec,jobBase,resultData,retarget,checkScore,checkHead,progress} from '../app/jobs.mjs';
 import {prepareReview,decide} from '../app/rehearsal.mjs';
 import {plans,position,selectPlan,csv} from '../app/practice.mjs';
+import {region} from '../app/alignment.mjs';
+import {login,logout,cloud,signedIn} from '../app/sync.mjs';
+import {listen,listening,receiveJobs,retryRemote} from '../app/job-client.mjs';
 
 async function fixture(){
  const c=createScore({title:'Synthetic',concert:'D',genre:'test',part:'vn',bass:false,bars:study()});
@@ -53,6 +56,121 @@ test('K07: stored ranges follow measure IDs and never silently include inserted 
  assert.throws(()=>selectPlan(c,prefs,3,2,params));
  plan.bpm=Number.NaN;
  assert.deepEqual(plans(prefs),{active:null,plans:[]});
+});
+test('H5: refresh once after 26h, retry a transient failure, never revive a logged-out or revoked session',async t=>{
+ const fetch=globalThis.fetch,storage=globalThis.localStorage;
+ globalThis.localStorage={getItem:key=>{assert.equal(key,'kanade-device');return 'fixture'}};
+ t.after(()=>{logout();globalThis.fetch=fetch;globalThis.localStorage=storage});
+ t.mock.timers.enable({apis:['Date'],now:Date.now()});
+ let requests=0,mode='offline',release;
+ globalThis.fetch=async(url,init)=>{
+   if(url==='/api/config')return Response.json({apiKey:'test'});
+   if(url.startsWith('https://identitytoolkit.googleapis.com/'))return Response.json({idToken:'first',expiresIn:'3600',refreshToken:'only-memory'});
+   if(url.startsWith('https://securetoken.googleapis.com/')){
+     requests++;
+     assert.equal(init.body.get('grant_type'),'refresh_token');
+     assert.equal(init.body.get('refresh_token'),mode==='delay'?'rotated':'only-memory');
+     if(mode==='offline')throw Error('network');
+     if(mode==='revoked')return new Response(null,{status:400});
+     if(mode==='delay')await new Promise(r=>release=r);
+     return Response.json({refresh_token:'rotated',id_token:'renewed',expires_in:'3600'});
+   }
+   assert.equal(init.headers.Authorization,'Bearer renewed');
+   return new Response(null,{status:mode==='denied'?403:200});
+ };
+ const advance=()=>t.mock.timers.tick(26*60*60*1000);
+ await login('test','test');advance();
+ await assert.rejects(cloud('list'),/network/);assert.ok(signedIn());
+ mode='ok';await Promise.all([cloud('list'),cloud('joblist')]);assert.equal(requests,2);
+ advance();mode='delay';
+ const pending=cloud('joblist');logout();release();
+ await assert.rejects(pending);assert.equal(signedIn(),false);
+ await login('test','test');advance();mode='revoked';
+ await assert.rejects(cloud('list'));assert.equal(signedIn(),false);
+ await login('test','test');advance();mode='denied';
+ await assert.rejects(cloud('list'));assert.equal(signedIn(),false);
+});
+test('H6/M6: reject stale indices, retain targets by ID, permit only compatible heads',async()=>{
+ const {spec,c,e}=await fixture();
+ const head={...e,head:true,id:uid('e')};
+ c.notes.push(pageNote(c,1,{x:.3,y:.4},{text:'mark',color:1,bpm:60,layer:'source'}));
+ assert.equal(await checkHead(spec,[head],async()=>({score:c})),head);
+ await assert.rejects(checkHead(spec,[head,{...head,version:uid('s')}],async()=>head));
+ const target=c.measures.splice(1,1)[0];
+ await assert.rejects(checkScore(spec,c));
+ assert.throws(()=>retarget(c,spec.targets),/小節/);
+ c.measures.push(target);
+ assert.equal(retarget(c,spec.targets)[0].index,c.measures.length-1);
+ await assert.rejects(checkHead(spec,[head],async()=>({score:c})));
+});
+test('H6/M8: rejected PC request reports failure once, then retry through the authoritative cloud attempt',async t=>{
+ const {m,spec,e}=await fixture();
+ const saved={...m,saved:true};
+ const row={...e,head:true,saved:true,checksum:await digest(new Blob([JSON.stringify(e)]))};
+ const original={location:globalThis.location,localStorage:globalThis.localStorage,fetch:globalThis.fetch};
+ t.after(()=>{logout();Object.assign(globalThis,original)});
+ globalThis.location={origin:'http://127.0.0.1:5178'};
+ globalThis.localStorage={getItem:()=>'fixture'};
+ let state='waiting',attempt=1;
+ const paths=[];
+ globalThis.fetch=async(url,options)=>{
+   paths.push(url);
+   if(url.startsWith('https://identitytoolkit.googleapis.com/'))return Response.json({idToken:'fixture'});
+   const json=Response.json.bind(Response);
+   if(url==='/api/config')return json({apiKey:'fixture'});
+   if(url==='/api/joblist')return json(state==='failed'?[]:[{spec,attempt,state}]);
+   if(url==='/api/joblist/'+m.version)return json([{spec,attempt,state}]);
+   if(url==='/api/list')return json([saved]);
+   if(url==='/api/editions/'+m.version)return json([row]);
+   if(url==='/vault/list')return json({versions:[m]});
+   if(url==='/vault/history')return json(JSON.parse(options.body).id?e:[row]);
+   if(url==='/api/jobclaim/'+spec.id){state='running';return json({state})}
+   if(url==='/vault/jobsubmit')return new Response(null,{status:409});
+   if(url==='/api/jobfail/'+spec.id){
+     assert.ok(JSON.parse(options.body).reason);state='failed';return json({state});
+   }
+   if(url==='/api/jobretry/'+spec.id){state='waiting';attempt++;return json({state,attempt})}
+   throw Error('Unexpected path '+url);
+ };
+ const db={transaction:()=>{
+   const tx={objectStore:()=>({get:()=>({result:undefined})})};
+   queueMicrotask(()=>tx.oncomplete());return tx;
+ }};
+ await login('fixture','test');
+ listen(true,()=>{},db);
+ await until(()=>state==='failed');
+ await receiveJobs(db);
+ assert.equal(paths.filter(path=>path==='/vault/jobsubmit').length,1);
+ assert.ok(!paths.some(path=>path.startsWith('/api/get/')||path==='/vault/save'));
+ const retry=await retryRemote({spec,attempt,state});
+ assert.equal(retry.attempt,2);
+ await assert.rejects(retryRemote({spec,attempt:1,state:'failed'}));
+ logout();assert.equal(listening(),false);
+});
+test('H10: reject generated PC metadata, redact paths in progress and reports',async()=>{
+ const {c}=await fixture();
+ const path='C:\\Users\\Synthetic\\AppData\\Local\\Temp\\book.png';
+ const clean=xml(c);
+ for(const tag of ['source','miscellaneous','encoding']){
+   assert.throws(()=>resultData({xml:clean.replace('<part-list>', '<identification><'+tag+'>x</'+tag+'></identification><part-list>')}));
+ }
+ assert.throws(()=>resultData({xml:clean.replace('<part-list>',path+'<part-list>')}));
+ assert.ok(!progress({reason:path}).reason.includes('Synthetic'));
+ assert.ok(!resultData({xml:clean,report:[path]}).report[0].includes('Synthetic'));
+});
+test('M21: re-recognize a matching page while retaining a manually corrected measure with regenerated IDs',async()=>{
+ const {spec,c}=await fixture();
+ const m=c.measures[0],box={page:1,x:.05,y:.05,w:.19,h:.2};
+ m.events[0].manual=true;m.regions=[region(box)];
+ const proposal={bars:structuredClone(c.bars),measureIds:c.measures.map(()=>uid('m')),numbers:c.measures.map(m=>m.number),
+   meters:c.meters,clefs:c.clefs,bass:c.bass,attributes:c.measures.map(()=>({}))};
+ for(const bar of proposal.bars)for(const n of bar)n.id=uid('n');
+ proposal.bars[0][0].p++;proposal.bars[1][0].p++;
+ const row={state:'done',spec:{...spec,op:'transcribe',base:await jobBase(c),targets:[]}};
+ const result=await prepareReview(c,row,proposal,{boxes:{0:box},holds:[]});
+ assert.deepEqual(result.measures[0],m);assert.equal(result.bars[1][0].p,c.bars[1][0].p+1);
+ await assert.rejects(prepareReview(c,row,proposal,{boxes:{0:{...box,page:2}},holds:[]}));
+ await assert.rejects(prepareReview(c,row,proposal,{boxes:{0:box,1:box},holds:[]}));
 });
 test('S10: job requires verified PC source + edition, replays exactly once and saves a standard file',async t=>{
  const {raw,m,c,e,id,spec}=await fixture();
@@ -98,6 +216,51 @@ test('S10: failed attempts retain progress and cancellation wins over a delayed 
  await pause();await pause();
  await assert.rejects(dispatch('result',body));
  assert.equal((await dispatch('list',{version:m.version}))[0].state,'cancelled');
+});
+test('M7/M8: two queue handles share a claim, interrupted and unstarted jobs recover differently',async t=>{
+ const {DatabaseSync}=await import('node:sqlite');
+ const {raw,m,e,id,spec}=await fixture();
+ let calls=0;
+ const run=async(task,bytes,update)=>{
+   calls++;
+   update({count:3,total:2}); // Ignore a malformed progress event.
+   if(calls===1)return new Promise(()=>{}); // Uncooperative adapter.
+   return {xml:task.xml};
+ };
+ const {home,store,revisions,dispatch}=await spool(t,run);
+ await store.save(m,raw);await revisions.save(e);
+ const list=()=>dispatch('list',{version:m.version});
+ await dispatch('submit',{id,spec});
+ await until(()=>calls===1);
+ const other=await queue(store,home,revisions,run);
+ const pending=uid('job');
+ try{
+   await other.dispatch('/vault/jobsubmit',{id:pending,spec:{...spec,id:pending}});
+   await pause();
+   const rows=await list();
+   assert.equal(calls,1);
+   assert.equal(rows.find(r=>r.spec.id===id).state,'running');
+   assert.equal(rows.find(r=>r.spec.id===pending).state,'waiting');
+   await dispatch('cancel',{id});
+   await until(async()=> (await list()).some(r=>r.spec.id===pending&&r.state==='done'));
+ }finally{other.close()}
+ assert.equal(calls,2);
+ const db=new DatabaseSync(join(home,'Yui','queue.sqlite'));
+ const interrupted=uid('job'),queued=uid('job');
+ for(const [task,state] of [[interrupted,'running'],[queued,'waiting']]){
+   db.prepare("INSERT INTO tasks VALUES(?,?,?,1,1,?,'{}',NULL)").run(task,m.version,JSON.stringify({...spec,id:task}),state);
+ }
+ db.close();
+ const reboot=await queue(store,home,revisions,run);
+ try{
+   await until(async()=> (await list()).some(r=>r.spec.id===queued&&r.state==='done'));
+   const failed=(await list()).find(r=>r.spec.id===interrupted);
+   assert.equal(failed.state,'failed');assert.match(failed.reason,/中断/);
+   assert.equal(calls,3);
+   await dispatch('submit',{id:interrupted,remote:true,attempt:2,spec:failed.spec});
+   await until(async()=> (await list()).some(r=>r.spec.id===interrupted&&r.state==='done'));
+   assert.equal(calls,4);
+ }finally{reboot.close()}
 });
 test('S10/S11: review validates the edited range, source version, protected pitches and decision undo snapshots',async()=>{
  const {c,spec}=await fixture();
@@ -150,16 +313,26 @@ test('Cloud S10: queued beyond 24h, no claim before PC verification, no result a
  const {m,spec,id,e}=await fixture();
  const db=new DatabaseSync(':memory:');
  t.after(()=>db.close());
- db.exec('CREATE TABLE uploads(version,metadata,saved,accepted); CREATE TABLE edits(id,song,version,hash,deleted,head,saved)');
+ db.exec('CREATE TABLE uploads(version,metadata,saved,accepted); CREATE TABLE edits(id,song,version,hash,deleted,head,saved,checksum)');
  db.prepare('INSERT INTO uploads VALUES(?,?,0,1)').run(m.version,JSON.stringify(m));
- db.prepare('INSERT INTO edits VALUES(?,?,?,?,0,1,0)').run(e.id,m.song,m.version,m.hash);
+ const objects=new Map();
+ async function publish(source){
+   const blob=new Blob([JSON.stringify(source)]);
+   const sum=await digest(blob);
+   objects.set('test/edits/'+source.id+'/'+sum,blob);
+   db.exec('UPDATE edits SET head=0');
+   db.prepare('INSERT INTO edits VALUES(?,?,?,?,0,1,0,?)').run(source.id,m.song,m.version,m.hash,sum);
+ }
+ await publish(e);
  const sql={exec(q,...args){
    const rows=db.prepare(q).all(...args);
    rows.toArray=()=>rows;
    return rows;
  }};
  let cancel;
- const bucket={put:async()=>{if(cancel)await cancel()}};
+ const bucket={get:async key=>objects.get(key),delete:async key=>objects.delete(key),put:async(key,bytes)=>{
+   objects.set(key,new Blob([bytes]));if(cancel)await cancel();
+ }};
  function request(op,data,pc=true,version=id){
    const body=JSON.stringify(data);
    return jobs({req:new Request('https://example.invalid/',{method:'POST',body,headers:{'content-length':String(Buffer.byteLength(body))}}),
@@ -167,6 +340,8 @@ test('Cloud S10: queued beyond 24h, no claim before PC verification, no result a
  }
  const attempt={attempt:1};
  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+ assert.equal((await request('submit',{...spec,targets:[{...spec.targets[0],index:0}]},false)).status,409);
+ assert.equal((await request('submit',{...spec,base:'0'.repeat(64)},false)).status,409);
  assert.equal((await request('submit',spec,false)).status,200);
  assert.equal((await request('submit',{...spec,context:'other'},false)).status,409);
  t.mock.timers.tick(26*60*60*1000);
@@ -175,6 +350,8 @@ test('Cloud S10: queued beyond 24h, no claim before PC verification, no result a
  db.exec('UPDATE uploads SET saved=1');
  assert.equal((await request('claim',attempt)).status,409);
  db.exec('UPDATE edits SET saved=1');
+ const note=pageNote(e.score,1,{x:.5,y:.3},{text:'late mark',color:1,bpm:72,layer:'source'});
+ await publish({...e,id:uid('e'),parents:[e.id],score:{...e.score,notes:[note]}});
  assert.equal((await request('claim',attempt,false)).status,403);
  assert.equal((await request('claim',attempt)).status,200);
  assert.equal((await request('fail',{...attempt,reason:'interrupted'})).status,200);
@@ -184,4 +361,20 @@ test('Cloud S10: queued beyond 24h, no claim before PC verification, no result a
  cancel=()=>request('cancel',{attempt:2},false);
  assert.equal((await request('done',{attempt:2,result:{xml:e.score.musicxml}})).status,409);
  assert.equal((await request('result',{},false)).status,409);
+ const results=()=>[...objects.keys()].filter(key=>key.startsWith('test/jobs/'));
+ assert.deepEqual(results(),[]);
+ cancel=null;
+ const another=uid('job');
+ assert.equal((await request('submit',{...spec,id:another},false,another)).status,200);
+ assert.equal((await request('claim',attempt,true,another)).status,200);
+ cancel=async()=>{throw Error('temporary storage failure')};
+ assert.equal((await request('done',{...attempt,result:{xml:e.score.musicxml}},true,another)).status,503);
+ assert.deepEqual(results(),[]);
+ cancel=null;
+ assert.equal((await request('done',{...attempt,result:{xml:e.score.musicxml}},true,another)).status,200);
+ assert.equal(results().length,1);
+ assert.equal((await request('result',{},false,another)).status,200);
+ assert.equal((await request('discard',attempt,false,another)).status,200);
+ assert.deepEqual(results(),[]);
+ assert.equal((await request('result',{},false,another)).status,409);
 });

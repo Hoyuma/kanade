@@ -37,6 +37,8 @@
 !/docs/design/02/SP-0[1-6].png
 !/tests/
 !/tests/*.mjs
+!/tests/browser/
+!/tests/browser/musicxml.mjs
 !/tools/
 !/tools/*.py
 !/tools/*.mjs

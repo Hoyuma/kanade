@@ -1,4 +1,4 @@
-import {hex} from '../app/asset.mjs';
+import {asset,hex} from '../app/asset.mjs';
 import {describe,editId,editionLimit,verifyEdition} from '../app/edition.mjs';
 
 const headers={'cache-control':'no-store','x-content-type-options':'nosniff'};
@@ -11,16 +11,31 @@ export function setup(sql){
    id TEXT PRIMARY KEY, song TEXT NOT NULL, version TEXT NOT NULL, hash TEXT NOT NULL,
    metadata TEXT NOT NULL, checksum TEXT NOT NULL, deleted INTEGER NOT NULL,
    head INTEGER NOT NULL DEFAULT 1, saved INTEGER NOT NULL DEFAULT 0)`);
- sql.exec('CREATE INDEX IF NOT EXISTS edits_version ON edits(version,head)');
+ sql.exec('CREATE INDEX IF NOT EXISTS edits_song ON edits(song,head)');
 }
 function row(r){return {...JSON.parse(r.metadata),head:!!r.head,saved:!!r.saved}}
+export async function readEdition({sql,bucket,prefix},id){
+ const [current]=sql.exec('SELECT checksum FROM edits WHERE id=?',id);
+ if(!current)return null;
+ const data=await bucket.get(prefix+'edits/'+id+'/'+current.checksum);
+ if(!data)throw Error('Missing edition');
+ const bytes=await data.arrayBuffer();
+ if(await hash(bytes)!==current.checksum)throw Error('Damaged edition');
+ return JSON.parse(new TextDecoder().decode(bytes));
+}
 export async function editions(lib,req,pc,denied,op,key){
  const {sql,bucket,prefix}=lib;
  const one=(q,...a)=>lib.one(q,...a);
  const object=(id,sum)=>prefix+'edits/'+id+'/'+sum;
  const find=id=>one('SELECT * FROM edits WHERE id=?',id);
  if(op==='shelf')return json([...sql.exec('SELECT * FROM edits WHERE head=1 ORDER BY rowid')].map(row));
- if(op==='editions')return json([...sql.exec('SELECT * FROM edits WHERE version=? ORDER BY rowid',key)].map(row));
+ if(op==='editions'){
+   const song=one('SELECT song FROM uploads WHERE version=? AND accepted=1',key)?.song;
+   if(!song)return json([]);
+   return json([...sql.exec(`SELECT e.*,u.metadata AS original FROM edits e
+     JOIN uploads u ON u.version=e.version AND u.song=e.song WHERE e.song=? ORDER BY e.rowid`,song)]
+     .map(r=>({...row(r),source:asset(JSON.parse(r.original))})));
+ }
  const length=Number(req.headers.get('content-length')||0);
  if(op==='publish'){
    const file=one('SELECT * FROM uploads WHERE version=? AND accepted=1',key);
@@ -30,7 +45,7 @@ export async function editions(lib,req,pc,denied,op,key){
    try{e=verifyEdition(JSON.parse(file.metadata),await req.json())}catch{return fail(422)}
    if(denied())return fail(403);
    const bytes=new TextEncoder().encode(JSON.stringify(e)),sum=await hash(bytes);
-   const valid=id=>find(id)?.version===key;
+   const valid=id=>find(id)?.song===e.song;
    if(!e.parents.every(valid))return fail(409);
    if(!find(e.id))await bucket.put(object(e.id,sum),bytes,{sha256:sum});
    if(denied())return fail(403);

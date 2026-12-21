@@ -1,5 +1,7 @@
-import {post,cloud,desktop,signedIn,cloudList,savePC,retrieve,acknowledge} from './sync.mjs';
-import {ensure,progress,maxResult} from './jobs.mjs';
+import {post,cloud,desktop,signedIn,onLogout,cloudList,localList,savePC,retrieve,acknowledge} from './sync.mjs';
+import {same} from './asset.mjs';
+import {index,fetchEdition,mirror} from './editions.mjs';
+import {ensure,progress,maxResult,checkHead} from './jobs.mjs';
 import {io,transferKey} from './storage.mjs';
 
 export async function jobApi(remote,op,data={},id=''){
@@ -8,12 +10,25 @@ export async function jobApi(remote,op,data={},id=''){
  return response.json();
 }
 const active=new Map();
-let timer,busy=false;
+let timer,busy=false,run=0;
 export const listening=()=>!!timer;
+onLogout(()=>{listen(false);active.clear()});
+
+// A rebooted server may have marked a job interrupted before the PC could
+// report that fact. Keep the cloud attempt counter authoritative.
+export async function retryRemote(row){
+ const {id,version}=row.spec;
+ const remote=(await jobApi(true,'list',{},version)).find(r=>r.spec.id===id);
+ ensure(remote&&remote.attempt===row.attempt&&row.state==='failed');
+ if(remote.state==='running')await jobApi(true,'fail',{attempt:row.attempt,...progress(row)},id);
+ else ensure(remote.state==='failed');
+ return jobApi(true,'retry',{attempt:row.attempt},id);
+}
 
 // The PC session explicitly opts in. No refresh token, device secret or local file
 // path is stored by the queue. Server-side processing survives a closed PC tab.
 export function listen(enabled,notice,db){
+ const generation=++run;
  clearInterval(timer);timer=null;
  if(!enabled)return;
  ensure(desktop()&&signedIn());
@@ -22,23 +37,22 @@ export function listen(enabled,notice,db){
    if(busy)return;
    busy=true;
    try{
-     const summary=await receiveJobs(db);
+     const summary=await receiveJobs(db,generation);
      if(summary)notice(summary);
    }catch{
-     listen(false);
-     notice('結の受信を停止しました。再ログインと接続を確認してください。');
+     notice(signedIn()?'結の受信を再試行します。接続を確認してください。':'受信を停止しました。ログインと端末の許可を確認してください。');
    }finally{busy=false}
  };
  timer=setInterval(tick,15000);
  tick();
 }
 
-export async function receiveJobs(db){
+export async function receiveJobs(db,generation=run){
  ensure(desktop()&&signedIn());
  const jobs=await jobApi(true,'list');
  for(const [id,body] of active){
    if(!jobs.some(row=>row.spec.id===id&&row.attempt===body.attempt)){
-     await jobApi(false,'cancel',body);
+     try{await jobApi(false,'cancel',body)}catch(error){if(error.status!==409)throw error}
      active.delete(id);
    }
  }
@@ -46,6 +60,7 @@ export async function receiveJobs(db){
  const assets=await cloudList();
  let done=0,waiting=0;
  for(const {spec,attempt} of jobs){
+   if(generation!==run||!listening()||!signedIn())break;
    const {id,version}=spec;
    const body={id,attempt,remote:true};
    const m=assets.find(m=>m.version===version&&m.song===spec.song&&m.hash===spec.hash);
@@ -53,26 +68,24 @@ export async function receiveJobs(db){
      ensure(m);
      const permit=async()=>{
        const known=await io(db,(s,f,t)=>t.get(transferKey(m)));
-       ensure(listening()&&signedIn()&&(!known||known.allowed));
+       if(generation!==run||!listening()||!signedIn()||known&&!known.allowed)throw Error('受信の許可を確認してください。');
      };
      await permit();
+     const head=await checkHead(spec,await index(m),r=>fetchEdition(m,r));
      if(!active.has(id)){
-       const {mirror}=await import('./editions.mjs');
-       await savePC(m,await retrieve(m));
+       const present=(await localList()).versions.some(item=>same(item,m));
+       if(!present||!m.saved)await savePC(m,await retrieve(m,present));
        await permit();
        if(!m.saved)await acknowledge({...m,pc:true,allowed:true,accepted:true});
+     }
+     if(active.get(id)?.head!==head.id){
        await mirror({...m,saved:true,allowed:true,pc:true,accepted:true},permit);
      }
-     const heads=(await (await cloud('editions/'+version)).json()).filter(e=>e.head);
-     if(heads.length!==1||heads[0].id!==spec.revision||heads[0].deleted){
-       if(active.has(id))await jobApi(false,'cancel',body);
-       await jobApi(true,'fail',{attempt,reason:'編集元の版が古いか競合しています。確認して新しく依頼してください。'},id);
-       active.delete(id);continue;
-     }
+     await permit();
      await jobApi(true,'claim',{attempt},id);
      await permit();
      const task=await jobApi(false,'submit',{...body,spec});
-     active.set(id,body);
+     active.set(id,{...body,head:head.id});
      const report={attempt,...progress(task)};
      if(task.state==='done'){
        const result=await jobApi(false,'result',body);
@@ -89,7 +102,16 @@ export async function receiveJobs(db){
        await jobApi(true,'fail',report,id);
        active.delete(id);
      }else await jobApi(true,'progress',report,id);
-   }catch{waiting++}
+   }catch(error){
+     if(!signedIn()||run!==generation)break;
+     if(error.jobStatus===409||[400,409,413,422].includes(error.status)){
+       try{
+         if(active.has(id))await jobApi(false,'cancel',body);
+         await jobApi(true,'fail',{attempt,reason:'対象小節・編集元・結果を照合できません。版と対象を確認し、新しく依頼してください。'},id);
+         active.delete(id);
+       }catch{waiting++}
+     }else waiting++;
+   }
  }
  return done?'結の結果を '+done+' 件返しました':waiting?'結の依頼 '+waiting+' 件は PC 保存・通信の再試行待ちです':'';
 }

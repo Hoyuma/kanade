@@ -33,6 +33,18 @@ def regions(folder):
             out[str(i)] = dict(page=page["page"],x=x,y=y,w=width,h=height)
     return out
 
+def clean_recognition(xml):
+    # Recognition tools put their local filenames, user names and software
+    # details here. This is the generated result, never the received original.
+    root = ET.fromstring(xml)
+    for node in root.iter():
+        if node.tag.rsplit("}", 1)[-1] == "identification":
+            for child in list(node):
+                if child.tag.rsplit("}", 1)[-1] in ("source", "miscellaneous", "encoding"):
+                    node.remove(child)
+    return ET.tostring(root, encoding="unicode")
+
+
 def transcribe(service, work, raw, pages, progress=None, cancelled=None):
     from qwen_local_harness.scores import upload, signature, pipeline, music
     data = {"pages": pages}
@@ -64,7 +76,7 @@ def transcribe(service, work, raw, pages, progress=None, cancelled=None):
     # work("start") additionally launches a desktop editor, which Kanade doesn't need.
     pipe.prepare()
     pipe.check()
-    xml = (folder / state["best"] / "score.musicxml").read_text(encoding="utf-8-sig")
+    xml = clean_recognition((folder / state["best"] / "score.musicxml").read_bytes())
     boxes, starts = {}, {}
     if state["mapped"]:
         try:
@@ -128,7 +140,7 @@ def inspect_score(service, data, op):
 def execute(op, raw, pages):
     from qwen_local_harness.service import Service
     from qwen_local_harness import runtime
-    with tempfile.TemporaryDirectory(prefix="kanade-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="kanade-", ignore_cleanup_errors=True) as tmp:
         class Sources:
             home=Path(tmp).resolve()
             def config(self):
