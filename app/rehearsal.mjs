@@ -46,19 +46,34 @@ export async function pitchChoices(c,row,p,readRequest){
    if(changes.length>1)fail('一つの小節に複数の変更があります。変更する音を指定し直してください。');
    const y=changes[0],j=measure.events.findIndex(n=>n.id===y.id),n=measure.events[j];
    if(!n||n.r||n.chord?.length)fail('対象の音符が削除されたか、休符・和音に変わっています。');
-   if(n.p===y.p&&n.a===y.a)continue;
-   if(openReview(measure))fail('第 '+(i+1)+' 小節は確認中です。確認リストで採否を決めてください。');
+   const r=measure.review, pending=openReview(measure), change=r?.changes[0];
+   const sameRequest=r?.job===spec.id&&r.version===spec.version&&r.revision===spec.revision&&
+     change?.id===y.id&&equal(change.to,[y.p,y.a]);
+   if(pending&&!sameRequest)
+     fail('第 '+(i+1)+' 小節に別の確認候補があります。校訂画面で先に採否を決めてください。');
+   const identical=n.p===y.p&&n.a===y.a;
+   if(identical&&!pending)continue;
    const changed=base!==spec.base;
    const label='第 '+(i+1)+' 小節　'+(j+1)+' 番目（休符を含む）　現在 '+name(n)+' → 結 '+name(y);
    const apply=()=>{
      if(c.id!==spec.song||c.sourceId!==sourceId||c.sourceHash!==sourceHash||
         JSON.stringify(c.measures)!==snapshot)fail('比較中に譜面が変わりました。結果を開き直してください。');
      const next=hydrate(structuredClone(c)),target=next.measures[i].events[j];
-     target.p=y.p;target.a=y.a;target.manual=true;
+     if(!identical){
+       target.p=y.p;target.a=y.a;target.manual=true;
+     }
+     // Resolve the exact pending candidate atomically with the note. Keep
+     // unrelated history and never apply the old snapshot to today's score.
+     if(sameRequest){
+       const review=next.measures[i].review;
+       review.decision='accepted';
+       review.changes[0]={id:n.id,from:[n.p,n.a],to:[y.p,y.a],
+         ...(n.manual?{manualBefore:JSON.stringify(n)}:{})};
+     }
      return validate(next);
    };
    apply();
-   choices.push({label,index:i,event:j,changed,apply});
+   choices.push({label,index:i,event:j,changed,pending,identical,apply});
  }
  return choices;
 }
