@@ -93,6 +93,24 @@ def check(browser, url):
                   const db=await openLibrary();
                   return (await loadLibrary(db)).some(x=>x.title==='Offline'&&x.measures[1].events[1].a===1);
                 }""")
+                page.locator('[data-do="workspace:practice"]:visible').first.tap()
+                page.locator('[data-do="study:0"]:visible').first.tap()
+                page.tap('[data-study="2"]')
+                assert not page.locator("#pcJournal").count()
+                page.tap("#recordTake")
+                page.locator(".record-bar strong").filter(has_text="録音中").wait_for()
+                page.wait_for_timeout(600)
+                page.locator(".record-bar button").first.tap()
+                page.locator("audio").wait_for()
+                page.reload()
+                page.locator(".hit").first.wait_for()
+                page.locator('[data-do="study:0"]:visible').first.tap()
+                page.tap('[data-study="1"]')
+                assert not page.locator("#pcJournal").count()
+                assert "録音" in page.inner_text(".study-history")
+                page.tap('[data-study="2"]')
+                page.locator("audio").evaluate("x=>x.play()")
+                print("Mobile offline recording, reload and playback OK")
             page.close()
             print("Mobile reopen", "offline" if offline else "online", "OK")
     finally:
@@ -130,7 +148,8 @@ def upgrade(browser, url):
 
 if __name__ == "__main__":
     with ThreadingHTTPServer(("127.0.0.1", 0), Assets) as server, sync_playwright() as pw:
-        browser = pw.chromium.launch(channel="msedge", headless=True)
+        browser = pw.chromium.launch(channel="msedge", headless=True, args=[
+            "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
         Thread(target=server.serve_forever, daemon=True).start()
         try:
             url = f"http://127.0.0.1:{server.server_port}/"

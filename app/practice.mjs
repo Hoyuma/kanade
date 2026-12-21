@@ -1,3 +1,4 @@
+import {difficulty} from './journal.mjs';
 import {uid} from './document.mjs';
 import {download} from './transfer.mjs';
 import {button as b} from './ui.mjs';
@@ -29,7 +30,10 @@ export function tempoSteps(bpm,target,step){
  }
  return [...values].sort((a,b)=>a-b);
 }
-export function practicePanel(c,prefs,u,bpm){
+export function practicePanel(c,prefs,u,bpm,logs=[],at=0){
+ const stats=difficulty(logs);
+ const hot=c.measures.map((m,i)=>({i,total:stats.get(m.id)?.total||0})).filter(x=>x.total)
+   .sort((a,b)=>b.total-a.total).slice(0,4);
  const target=u.rehearse?.target??Math.max(bpm,100),step=u.rehearse?.step??4;
  const choose=u.pick==null?'範囲を選ぶ':u.pick<0?'始点を押す':'終点を押す';
  const saved=prefs.plans.map((p,i)=>{
@@ -45,7 +49,11 @@ export function practicePanel(c,prefs,u,bpm){
    b('practicePlan','範囲とテンポを設定')+'</section>'+
    '<section><h3>テンポ段階 <small>目標 ♩='+target+'</small></h3>'+
    '<div class="tempo-steps">'+steps+'</div><p class="hint">'+step+' 刻み ・ 目標の '+Math.round(100*bpm/target)+'%</p>'+
-   '<p class="hint">最後まで再生するたびに、保存した範囲の回数が増えます。</p></section></aside>';
+   '<p class="hint">最後まで再生するたびに、保存した範囲の回数が増えます。</p></section>'+
+   '<section><h3>音楽研究 <small>第 '+(at+1)+' 小節</small></h3><div class="study-actions">'+
+   b('study:0','音と奏法')+b('study:2','● 録音比較')+b('retryBar','弾き直し ＋1')+b('study:1','苦手・履歴')+'</div>'+
+   '<h3>苦手マップ</h3><p class="hint">途中停止 ＋ 弾き直し</p>'+
+   (hot.map(x=>b('hot:'+x.i,'第 '+(x.i+1)+' 小節　'+x.total+' 回',false,'','hot-bar')).join('')||'<small>まだ記録がありません</small>')+'</section></aside>';
 }
 export function selectPlan(c,prefs,first,last,options){
  if(!int(first,1,c.measures.length)||!int(last,first,c.measures.length))throw Error('小節範囲を確認してください。');

@@ -425,6 +425,9 @@ export function receipts({db,items,dialog,render,notice,activate}){
        s.delete(x.id);f.delete(x.id);
        f.delete(IDBKeyRange.bound(['job-xml',x.id],['job-xml',x.id,[]]));
        t.delete(['practice',x.id]);
+       t.delete(IDBKeyRange.bound(['journal',x.id],['journal',x.id,[]]));
+       t.delete(IDBKeyRange.bound(['journal-pending',x.id],['journal-pending',x.id,[]]));
+       f.delete(IDBKeyRange.bound(['take',x.id],['take',x.id,[]]));
        t.delete(['jobs',x.id,'xml']);
        if(x.sourceId)t.delete(['jobs',x.id,x.sourceId]);
        for(const m of all){

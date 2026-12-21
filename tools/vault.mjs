@@ -1,6 +1,7 @@
 import {history as generations} from './history.mjs';
 import {muse} from './muse.mjs';
 import {localJobs} from './jobs.mjs';
+import {listPractice,readTake,savePracticeEntry} from './practice.mjs';
 import {createHash} from 'node:crypto';
 import {open,readFile,mkdir,mkdtemp,rename,readdir,stat,rm} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -125,6 +126,16 @@ export async function localApi(req,res,origin){
    if(req.url==='/vault/history'){
      const {id,version,backup,related}=JSON.parse((await body(req,2048)).toString());
      return res.end(JSON.stringify(id?await history.get(id,backup===true):await history.list(version,related===true)));
+   }
+   if(req.url==='/vault/practice'){
+     const data=await body(req,25*1024*1024),length=data.readUInt32BE();
+     if(length>512*1024||length>data.length-4)throw Error();
+     const row=JSON.parse(data.subarray(4,length+4).toString());
+     return res.end(await savePracticeEntry(home,row,data.subarray(length+4)));
+   }
+   if(req.url==='/vault/practice-list'||req.url==='/vault/take'){
+     const {song,id}=JSON.parse((await body(req,2048)).toString());
+     return res.end(req.url==='/vault/take'?await readTake(home,song,id):JSON.stringify(await listPractice(home,song)));
    }
    if(req.url==='/vault/list')return res.end(JSON.stringify(await store.list()));
    if(req.url==='/vault/save'){

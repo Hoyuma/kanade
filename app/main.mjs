@@ -8,7 +8,11 @@ import {plans,position,practiceDialog,practicePanel,selectPlan} from './practice
 import {desktop} from './sync.mjs';
 import {annotation,createScore,finishEdit,insertMeasure,playOrder,record,resolveMark,digest,hydrate} from './document.mjs';
 import {io as transact,openLibrary,loadLibrary} from './storage.mjs';
-import {region} from './alignment.mjs';
+import {region,notePoint} from './alignment.mjs';
+import {entry} from './journal.mjs';
+import {journal,append,archive} from './journal-store.mjs';
+import {studyDialog} from './study-ui.mjs';
+import {recordTake} from './recording.mjs';
 import {manualReview} from './manual-review.mjs';
 import {board,palette,transport} from './ui.mjs';
 import {top,workspace,more,recent,commands,categories,shortcut,transpose,reviews,checkList} from './workspace.mjs';
@@ -53,7 +57,68 @@ function readerPrefs(){
 }
 function notice(s){clearTimeout(timer);$('notice').hidden=false;$('notice').textContent=s;timer=setTimeout(()=>$('notice').hidden=true,3600)}
 const io=action=>transact(db,action);
-let practice=plans();
+let practice=plans(),logs=[];
+function refreshJournal(){
+ const panel=page.querySelector('.practice-panel');
+ if(panel){
+   const y=panel.scrollTop;
+   panel.outerHTML=practicePanel(c,practice,u,bpm,logs,at);
+   page.querySelector('.practice-panel').scrollTop=y;
+ }
+}
+async function logPractice(row,blob){
+ const list=logs;
+ await append(db,row,blob);
+ if(list===logs&&row.song===c?.id){
+   list.unshift(row);refreshJournal();
+ }
+ if(desktop())archive(db,row,blob).catch(()=>notice('履歴は端末のみ。苦手・履歴から PC 保管庫と照合してください。'));
+}
+function openStudy(tab,filter=false){
+ const pos=position(c,u.rehearse);
+ const bars=pos?c.measures.slice(pos.first-1,pos.last):[c.measures[at]];
+ const target=pos?u.rehearse.target:undefined;
+ function jump(i,k,e,showNotes=false){
+   u.workspace='practice';u.mode='select';u.pick=null;
+   const m=c.measures[i];
+   if(showNotes||!ready||!m.regions.length&&m.sampleIndex==null){
+     u.layout='reflow';view='edit';
+   }
+   if(e){
+     // Recall a temporary range without overwriting the saved plan.
+     const intact=position(c,e);
+     u.rehearse={ids:intact?e.ids:[c.measures[i].id],target:e.target};
+     bpm=e.bpm;
+     if(!intact)notice('範囲が変わったため、対象の小節だけを開きました。');
+   }else if(!u.rehearse?.ids.includes(c.measures[i].id))u.rehearse=null;
+   start=i;goto(i,k);render(true);
+ }
+ studyDialog({c,db,at,j,bpm,bars,rows:logs,dialog,jump,tab,filter,refresh:refreshJournal,
+   log:(kind,i,k)=>logPractice(entry(c,kind,[c.measures[i]],bpm,target,c.measures[i],c.measures[i].events[k])),
+   start:range=>{
+     const row=entry(c,'take',range,bpm,target);
+     const first=c.measures.indexOf(range[0]);
+     if(!position(c,row))return notice('範囲が変わりました。選び直してください。');
+     if(!pos||range.length!==bars.length||first!==pos.first-1)u.rehearse={ids:row.ids,target:row.target};
+     jump(first,0);
+     recordTake(row,range,async(e,blob)=>{
+       await logPractice(e,blob);
+       if(c?.id===e.song)openStudy(2);
+     },dir=>{
+       const folio=page.querySelector('.folio');
+       if(dir<0&&folio.scrollTop>1||dir>0&&folio.scrollTop+folio.clientHeight<folio.scrollHeight-1)
+         folio.scrollBy(0,dir*folio.clientHeight*.85);
+       else if(u.layout==='page'||dir<0&&start>0||dir>0&&start+count<c.measures.length)
+         act(dir>0?'next':'prev').catch(fail);
+     });
+   },
+   stamp:(i,k,text)=>{
+     jump(i,k,null,true);u.visible=true;u.group='self';
+     const m=c.measures[i],p=notePoint(m.events,k,m.clef);
+     edit(()=>c.notes.push(...annotation(c,{at:i,j:k,x:p.u,y:Math.min(-68,(p.v-6)*10),text,bpm,group:'self'})));
+   }
+ });
+}
 function pin(p){
  u.rehearse=p;
  practice.active=p?.id||null;
@@ -83,11 +148,14 @@ async function activate(x){
  opening=true;
  try{
  u.pick=null;
- practice=plans();pin(null);
+ practice=plans();logs=[];pin(null);
  stop();u.from=null;u.mode='select';u.layout='reflow';u.page=1;c=x;reset();undo=[];redo=[];ready=false;paper.drop();
  if(tab==='desk'&&page.firstChild)render();
  const saved=await io((s,f,state)=>state.get(['practice',x.id])).catch(()=>null);
  if(!current())return false;
+ const entries=await journal(db,x.id).catch(e=>{if(current()&&db)notice(e.message);return []});
+ if(!current())return false;
+ logs=entries;
  practice=plans(saved);
  const previous=practice.plans.find(p=>p.id===practice.active);
  if(position(c,previous))pin(previous);
@@ -170,7 +238,7 @@ function desk(fresh){
  const practiceY=page.querySelector('.practice-panel')?.scrollTop||0;
  const tools=!u.stand&&u.workspace==='correct'&&u.palette?palette(c,u,at,j):'';
  if(oldPane)paper.unmount(oldPane);
- const panel=!u.stand&&u.workspace==='practice'?practicePanel(c,practice,u,bpm):'';
+ const panel=!u.stand&&u.workspace==='practice'?practicePanel(c,practice,u,bpm,logs,at):'';
  page.innerHTML=workspace(c,u,at,view,ready,paper.pages(),state.html,tools,transport(c,u,start,count,bpm,loop,tick),panel);
  const folio=page.querySelector('.folio');
  folio.dataset.zoom=u.zoom;
@@ -378,21 +446,26 @@ function attach(target=at,fresh=false,replacement=false){
  opened=true;
  await originals.store(next,f,null,fresh);
  if(!current())return;
- if(fresh){items.unshift(next);filters=['','',''];filterText='';c=next;practice=plans();pin(null);tab='desk';reset();u.mode='select';u.from=null;u.pick=null}else Object.assign(x,next);
+ if(fresh){items.unshift(next);filters=['','',''];filterText='';c=next;practice=plans();logs=[];pin(null);tab='desk';reset();u.mode='select';u.from=null;u.pick=null}else Object.assign(x,next);
  ready=true;undo=[];redo=[];u.page=1;u.layout=fresh?'page':'reflow';view=fresh?'source':'both';render(true)
  }catch(e){if(opened&&c===x&&c)await activate(c);notice(e.message||'原譜を開けません。形式、空き容量、96 MiB 上限を確認してください。')}
  finally{page.inert=$('top').inert=original}
  };
  input.click();
 }
-let previewIds;
+let previewIds,playback;
 function stop(){
+ playback=null;
  previewIds=null;
  playing=false;seq++;for(const o of voices)try{o.stop()}catch{}voices=[];
  const b=page.querySelector('.play');if(b)b.textContent='▶ 再生'
 }
 async function play(preview){
- if(playing){stop();return}
+ if(playing){
+   const m=playback?.times.findLast(t=>t.start<=ac.currentTime)?.measure;
+   if(m)logPractice(entry(c,'stop',playback.bars,bpm,u.rehearse?.target,m)).catch(e=>notice(e.message));
+   stop();return
+ }
  if(!preview&&u.rehearse&&!position(c,u.rehearse))return notice('小節構成が変わりました。練習範囲を選び直してください。');
  previewIds=preview;
  let lead=!preview&&u.rehearse?.lead;
@@ -416,7 +489,10 @@ async function play(preview){
  }
  const sequence=order.flatMap(m=>m.events);let cursor=0;
  const levels={ppp:.045,pp:.065,p:.09,mp:.12,mf:.16,f:.2,ff:.24,fff:.28,sfz:.25,fp:.2};
- for(const {meter,events,chromatic=0,pickup,endDynamics} of order){
+ playback=!preview&&(u.workspace==='practice'||u.rehearse?.id)?{bars:shown,times:[]}:null;
+ for(const measure of order){
+ playback?.times.push({start:t,measure});
+ const {meter,events,chromatic=0,pickup,endDynamics}=measure;
  if(tick)for(let k=0;k<(pickup?pickup/12:meters[meter]/2);k+=metronomeStep(meter))sound(t+k*beat,k?980:1440,.08,.08);
  for(const e of events){
  const len=time(e)*beat/2;
@@ -436,9 +512,10 @@ async function play(preview){
  }
  await new Promise(r=>setTimeout(r,Math.max(0,(t-ac.currentTime)*1000)));
  if(seq!==id)return;voices=[];
+ if(playback)logPractice(entry(c,'complete',shown,bpm,u.rehearse?.target)).catch(e=>notice(e.message));
  if(!preview&&u.rehearse?.id){
    u.rehearse.completed++;savePractice();
-   const button=page.querySelector('[data-do="practicePlan"]');
+   const button=page.querySelector('.transport [data-do="practicePlan"]');
    if(button)button.textContent='範囲・テンポ '+u.rehearse.completed+' 回';
    const completed=page.querySelector('.practice-panel .saved.on small');
    if(completed)completed.textContent=u.rehearse.completed+' 回';
@@ -474,6 +551,11 @@ async function act(key){
  stop();
  if(!['select','slur','next','prev','view'].includes(op))u.from=null;
  switch(op){
+ case 'study':return openStudy(+v||0);
+ case 'hot':await act('jumpTo:'+v);return openStudy(1,true);
+ case 'retryBar':
+   await logPractice(entry(c,'retry',[c.measures[at]],bpm,u.rehearse?.target,c.measures[at],n()));
+   return notice('第 '+(at+1)+' 小節の弾き直しを記録しました。');
  case 'tick':tick=!tick;if(u.rehearse?.id)savePractice();break;
  case 'select':{
  if(u.workspace==='correct')u.palette=true;
@@ -581,7 +663,7 @@ async function act(key){
    const ids=c.measures.slice(first,last).map(m=>m.id);
    if(u.rehearse?.id)return play(ids);
    u.rehearse={ids,label:(first+1)+'〜'+last};
-   render();return play()
+   render();return play(ids)
  }
  case 'pick':
    u.pick=u.pick==null?-1:null;
@@ -756,7 +838,7 @@ async function act(key){
  const next=hydrate({...x,file:null});await io((s,f)=>{s.put(record(next),x.id);f.delete(x.id)});Object.assign(x,next);originals.remember(x);
  if(x===c){paper.drop();ready=false;undo=[];redo=[];view='edit';u.layout='reflow'}
  }break;
- case 'delete':if(confirm('「'+x.title+'」と原譜コピー、メモ、練習範囲、結への下書き・送信待ちをこの端末から削除します。元のファイルと受付済みの依頼は残ります。')){
+ case 'delete':if(confirm('「'+x.title+'」と原譜コピー、メモ、練習範囲・履歴・録音、結への下書き・送信待ちをこの端末から削除します。PC 保管庫、元のファイルと受付済みの依頼は残ります。')){
  if(db)await originals.remove(x);items=items.filter(y=>y!==x);
  if(x===c){c=null;paper.drop();ready=false;undo=[];redo=[]}
  }break;
