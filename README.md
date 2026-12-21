@@ -1,4 +1,10 @@
-# 奏 - kanade - 0.2
+# 奏 - kanade - 0.4
+
+[Windows 試用版の手順](docs/WINDOWS.md) ・ [公開済みのセットアップ](https://github.com/Hoyuma/kanade/releases) ・ [PC 設定の操作見本](docs/design/UX01.html)
+
+### Windows 配布用ビルド
+
+公開リポジトリの main で Actions の Windows installer を手動実行。初期値はインストール試験まで。公開欄をチェックした場合だけ、そのコミットに対してセットアップと SHA256 を GitHub Releases のプレリリースに登録する。既存の同一バージョンを上書きしない。Push・PR による起動なし。ローカルでは x64 の公式 Node.js 配布物と同じ版の LICENSE、Rust、Tauri 2 CLI と NSIS ビルド環境を用意し、npm ci --ignore-scripts、npm run package:windows の順に実行後、desktop で tauri build --bundles nsis --config release.json -- --locked。ビルド先の desktop/runtime は再生成専用。
 
 自分のパート譜を原譜と見比べ、弾きながら音を直し、譜面に書き込むためのアプリです。音楽棚から奏の中で結に採譜を頼めます。結がなくても譜面の編集と練習ができます。
 

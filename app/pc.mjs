@@ -1,0 +1,54 @@
+import {localList,post,signedIn,fingerprint} from './sync.mjs';
+import {listening,listen,receivingStatus,jobApi} from './job-client.mjs';
+import {esc} from './score.mjs';
+
+export async function pcPanel({db,dialog,notice,access}){
+ const open=()=>pcPanel({db,dialog,notice,access});
+ const info=await (await post('/vault/desktop')).json();
+ const row=(name,value)=>'<div><dt>'+name+'</dt><dd>'+esc(value)+'</dd></div>';
+ dialog('この PC の設定',`<p class="hint">奏を開いている間だけ、スマホからの依頼を受け取れます。終了後も未受信の依頼はクラウドに残ります。</p>
+ <dl class="pc-health">
+ ${row('接続先',info.origin||'未設定')}
+ ${row('結の Python',info.python?'検出済み':'未検出')}
+ ${row('MuseScore',info.muse?'検出済み':'未検出')}
+ <div><dt>保管庫</dt><dd id="pcVault">確認中…</dd></div>
+ <div><dt>クラウド</dt><dd id="pcCloud">未確認</dd></div>
+ </dl>
+ ${info.origin?'':'<p>Windows のユーザー環境変数 KANADE_CLOUD に奏の HTTPS URL を設定し、奏を開き直してください。PC 単独でも利用できます。</p>'}
+ ${info.python?'':'<p>結を使う場合は KANADE_PYTHON に結の仮想環境の python.exe を指定してください。</p>'}
+ <section class="panel"><h3>端末登録と受信</h3><p>この PC の登録用 ID</p><code id="pcId"></code>
+ <div id="access"></div><p role="status" id="receiptMsg"></p>
+ <div class="row"><button type="button" id="pcRefresh">接続を診断</button>
+ <button type="button" class="prime" id="pcListen" disabled>${listening()?'受信を停止':'遠隔依頼を受信'}</button></div>
+ <p role="status" id="pcStatus"></p></section>`);
+ const get=id=>document.getElementById(id);
+ const vault=get('pcVault'),cloud=get('pcCloud'),button=get('pcListen'),status=get('pcStatus');
+ access(open);
+ get('pcId').textContent=await fingerprint();
+ if(!button.isConnected)return;
+ get('pcRefresh').onclick=()=>open().catch(e=>notice(e.message));
+ button.onclick=()=>{
+   listen(!listening(),notice,db);
+   button.textContent=listening()?'受信を停止':'遠隔依頼を受信';
+   status.textContent=listening()?'受信中です。最小化しても奏を開いたままにしてください。':'受信を停止しました。';
+ };
+ status.textContent=receivingStatus||(listening()?'受信中':'受信停止中');
+ localList().then(({versions,skipped})=>vault.textContent=versions.length+' 件を確認'+(skipped.length?'・読込不可 '+skipped.length+' 件':''))
+   .catch(()=>vault.textContent='読み取りに失敗しました');
+ button.disabled=!listening();
+ if(!info.origin){cloud.textContent='接続先を設定してください';return}
+ cloud.textContent='確認中…';
+ try{
+   if(signedIn()){
+     const rows=await jobApi(true,'list');
+     if(!signedIn())return;
+     cloud.textContent='PC 権限あり・受信対象 '+rows.length+' 件';
+     button.disabled=!db;
+   }else{
+     const config=await (await post('/api/config')).json();
+     cloud.textContent=config.apiKey?'接続済み・未ログイン':'認証設定なし';
+   }
+ }catch(e){
+   cloud.textContent=e.status===403?'PC 権限を確認してください':e.message;
+ }
+}

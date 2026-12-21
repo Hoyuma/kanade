@@ -1,0 +1,9 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>奏｜この PC の設定　操作見本</title><link rel="stylesheet" href="../../app/style.css"><link rel="stylesheet" href="../../app/workspace.css">
+<dialog open style="margin:5vh auto;width:min(92vw,520px);padding:24px"><small>奏　／　操作見本・合成データ</small>
+<h2>この PC の設定</h2><p>奏を開いている間だけ、スマホからの依頼を受け取れます。</p>
+<dl class="pc-health"><div><dt>接続先</dt><dd>https://example.org</dd></div><div><dt>結の Python</dt><dd>検出済み</dd></div>
+<div><dt>保管庫</dt><dd>3 件を確認</dd></div><div><dt>クラウド</dt><dd>PC 権限あり・受信対象 1 件</dd></div></dl>
+<section class="panel"><h3>端末登録と受信</h3>この PC の登録用 ID<code id="pcId">sample-device-id</code>
+<button id="toggle" class="prime">遠隔依頼を受信</button><p role="status">受信停止中</p></section></dialog>
+<script>let on=false;document.querySelector('#toggle').onclick=function(){on=!on;this.textContent=on?'受信を停止':'遠隔依頼を受信';document.querySelector('[role=status]').textContent=on?'受信中':'受信停止中'}</script></html>

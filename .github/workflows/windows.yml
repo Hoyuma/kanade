@@ -1,0 +1,57 @@
+name: Windows installer
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: '検証後に GitHub Releases にプレリリースとして公開'
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: kanade-windows-release
+  cancel-in-progress: false
+
+jobs:
+  installer:
+    if: github.ref == 'refs/heads/main' && github.event.repository.private == false
+    runs-on: windows-2025
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Test and stage runtime
+        shell: pwsh
+        run: |
+          npm ci --ignore-scripts
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm test
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run package:windows
+      - name: Build per-user installer
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          npx --yes --package=@tauri-apps/cli@2.11.5 tauri build --bundles nsis --config release.json -- --locked
+      - name: Verify install, upgrade, launch and uninstall
+        shell: pwsh
+        run: ./tools/check-installer.ps1
+      - name: Publish verified setup
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $v = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          $assets = @(Get-ChildItem release -File)
+          if ($assets.Count -ne 2) { throw 'Release assets missing' }
+          gh release create "v$v" @($assets.FullName) --target $env:GITHUB_SHA --prerelease --title "奏 $v • Windows x64" --notes-file docs/WINDOWS.md

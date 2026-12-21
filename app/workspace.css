@@ -295,3 +295,13 @@ body.editing:not(.locked) #notice{bottom:calc(84px + env(safe-area-inset-bottom)
  .study-tabs button,#study button,.study-facts{font-size:.84rem}
  .study-heading{gap:4px}
 }
+.pc-health{margin:16px 0;border-block:1px solid var(--line)}
+.pc-health div{display:grid;grid-template-columns:7.5em 1fr;gap:8px;padding:9px 0}
+.pc-health dd{margin:0;text-align:right;font-weight:650;overflow-wrap:anywhere}
+#pcId{display:block;overflow-wrap:anywhere;padding:10px;background:#f3f2fb;border-radius:8px;margin-bottom:14px}
+@media(max-width:540px){
+ .mini{flex-wrap:wrap}
+ .mini button:first-child{min-width:0;flex-basis:100%;border-radius:10px 10px 0 0}
+ .mini button:last-child{width:100%;border-radius:0 0 10px 10px;white-space:normal}
+ .mini button span{min-width:0}
+}

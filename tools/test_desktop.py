@@ -29,6 +29,7 @@ def wait_ready(process):
     while time.monotonic()<deadline:
         assert process.poll() is None, "Tauri stopped at startup"
         with socket.socket() as sock:
+            sock.settimeout(.3)
             if sock.connect_ex(("127.0.0.1",15182))==0:
                 return
         time.sleep(.1)
@@ -55,7 +56,7 @@ def close_window(process):
     wait_stopped()
 
 
-exe = Path("desktop/target/debug/kanade-desktop.exe").resolve()
+exe = Path(os.environ.get("KANADE_TEST_EXE","desktop/target/debug/kanade-desktop.exe")).resolve()
 with tempfile.TemporaryDirectory(prefix="kanade-webview-") as tmp, sync_playwright() as pw:
     home = Path(tmp)
     profile = home/"webview"
@@ -81,6 +82,12 @@ with tempfile.TemporaryDirectory(prefix="kanade-webview-") as tmp, sync_playwrig
         p.wait_for_url("http://127.0.0.1:15182/**", timeout=6000)
         p.set_default_timeout(8000)
         p.locator(".hit").first.wait_for()
+        p.locator('[data-do="recent"]:visible').first.click()
+        p.click('[data-do="pcSettings"]')
+        p.locator('#pcVault').filter(has_text='件を確認').wait_for()
+        assert len(p.inner_text('#pcId')) == 64
+        assert p.is_disabled('#pcListen')
+        p.click('[data-do="close"]')
         p.locator('[data-do="recent"]:visible').first.click()
         p.locator('[data-do="library"]').click()
         p.locator('[data-do="new"]').click()
