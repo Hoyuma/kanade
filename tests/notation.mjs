@@ -6,7 +6,7 @@ import {pos,trace} from '../app/ink.mjs';
 import {layout,system,locate} from '../app/system.mjs';
 import {createScore,annotation} from '../app/document.mjs';
 import {portable,unpack,attachSource} from '../app/transfer.mjs';
-import {board,palette,strip} from '../app/ui.mjs';
+import {board,palette,inkTools} from '../app/ui.mjs';
 const fixture=()=>({title:'test',part:'vn',genre:'test',concert:'sample',bass:false,bars:study(),meters:Array(8).fill('4/4'),clefs:Array(8).fill(false),boxes:{},notes:[]});
 test('systems share one uninterrupted staff',()=>{
  const c=fixture(),g=layout(c,[0,1,2,3],4);
@@ -63,7 +63,7 @@ test('ornaments, bow direction, finger and grace preserve separate data',()=>{
 });
 test('no notation menus or per-measure cards',()=>{
  const c=fixture(),u={cols:4,rows:2};
- assert.doesNotMatch(strip(c,u,0,0)+palette(c,u,0,0),/<select/);
+ assert.doesNotMatch(inkTools(u)+palette(c,u,0,0),/<select/);
  assert.equal(board(c,u,0,0,0,'edit',false).list.length,2);
 });
 test('portable file excludes original by default and clones notes',async()=>{

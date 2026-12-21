@@ -39,3 +39,13 @@
 !/README.md
 !/AGENTS.md
 !/package.json
+
+!/cloud/
+!/cloud/*.mjs
+!/cloud/wrangler.toml
+!/docs/design/K02-PC.png
+!/docs/design/K02-receipt.png
+!/docs/design/K02-recent.png
+!/docs/design/K02-SP.png
+!/docs/design/K02-TAB-H.png
+!/docs/design/K02-TAB-V.png

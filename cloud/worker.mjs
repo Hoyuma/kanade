@@ -1,0 +1,108 @@
+import {identity} from './auth.mjs';
+import {asset,chunkSize,hex,manifest} from '../app/asset.mjs';
+
+const headers={'cache-control':'no-store','x-content-type-options':'nosniff'};
+const fail=status=>new Response(null,{status,headers});
+const json=data=>Response.json(data,{headers});
+async function route(request,env){
+ if(request.method!=='POST')return fail(405);
+ if(new URL(request.url).pathname==='/api/config')return json({apiKey:env.FIREBASE_WEB_API_KEY});
+ let device;
+ try{device=await identity(request,env)}catch{return fail(403)}
+ const {owner,id,role}=device;
+ const req=new Request(request);
+ req.headers.delete('authorization');
+ req.headers.set('x-device',id);
+ req.headers.set('x-role',role);
+ return env.LIBRARY.get(env.LIBRARY.idFromName(owner)).fetch(req);
+}
+export default {fetch(request,env){return route(request,env)}};
+
+export class Library {
+ constructor(ctx,env){
+   this.bucket=env.ORIGINALS;
+   this.prefix=ctx.id.toString()+'/';
+   this.sql=ctx.storage.sql;
+   this.sql.exec('CREATE TABLE IF NOT EXISTS revoked (device TEXT PRIMARY KEY)');
+   this.sql.exec(`CREATE TABLE IF NOT EXISTS uploads (
+     version TEXT PRIMARY KEY, song TEXT NOT NULL, metadata TEXT NOT NULL,
+     accepted INTEGER NOT NULL DEFAULT 0, saved INTEGER NOT NULL DEFAULT 0)`);
+   this.sql.exec('CREATE TABLE IF NOT EXISTS parts (version TEXT, idx INTEGER, PRIMARY KEY(version,idx))');
+ }
+ one(query,...args){return this.sql.exec(query,...args).toArray()[0]}
+ async fetch(req){
+   const device=req.headers.get('x-device'),pc=req.headers.get('x-role')==='pc';
+   const denied=()=>this.one('SELECT 1 FROM revoked WHERE device=?',device);
+   if(denied())return fail(403);
+   const path=/^\/api\/([a-z]+)(?:\/([\w-]{1,128})(?:\/(\d{1,2}))?)?$/.exec(new URL(req.url).pathname);
+   if(!path)return fail(404);
+   const [,op,version,num]=path;
+   if(op==='revoke'&&pc&&/^[a-f0-9]{64}$/.test(version)){
+     this.sql.exec('INSERT OR IGNORE INTO revoked VALUES (?)',version);
+     return json({revoked:version});
+   }
+   if(op==='list'){
+     const rows=this.sql.exec('SELECT metadata,saved FROM uploads WHERE accepted=1 ORDER BY rowid DESC');
+     return json([...rows].map(row=>({...asset(JSON.parse(row.metadata)),saved:!!row.saved})));
+   }
+   const length=Number(req.headers.get('content-length')||0);
+   if(op==='begin'){
+     if(length<1||length>32768)return fail(413);
+     let m;
+     try{m=manifest(await req.json())}catch{return fail(400)}
+     if(m.version!==version||denied())return fail(403);
+     const value=JSON.stringify(m);
+     this.sql.exec('INSERT OR IGNORE INTO uploads(version,song,metadata) VALUES (?,?,?)',version,m.song,value);
+     const row=this.one('SELECT * FROM uploads WHERE version=?',version);
+     if(row.metadata!==value)return fail(409);
+     const received=this.sql.exec('SELECT idx FROM parts WHERE version=?',version).toArray().map(r=>r.idx);
+     return json({received,accepted:!!row.accepted,saved:!!row.saved});
+   }
+   if(!version)return fail(404);
+   const row=this.one('SELECT * FROM uploads WHERE version=?',version);
+   if(!row)return fail(404);
+   const m=JSON.parse(row.metadata);
+   const key=i=>this.prefix+version+'/'+i+'-'+m.chunks[i];
+   const size=i=>Math.min(chunkSize,m.size-i*chunkSize);
+   const i=Number(num);
+   if(op==='part'&&m.chunks[i]){
+     if(row.accepted)return fail(409);
+     if(length!==size(i))return fail(413);
+     const bytes=await req.arrayBuffer();
+     if(hex(await crypto.subtle.digest('SHA-256',bytes))!==m.chunks[i])return fail(422);
+     if(denied())return fail(403);
+     await this.bucket.put(key(i),bytes,{sha256:m.chunks[i]});
+     this.sql.exec('INSERT OR IGNORE INTO parts VALUES (?,?)',version,i);
+     return json({received:i});
+   }
+   if(op==='finish'&&!row.accepted){
+     if(this.one('SELECT count(*) AS n FROM parts WHERE version=?',version).n!==m.chunks.length)return fail(409);
+     // Bound memory even for a 96 MiB PDF. R2 parts are immutable by hash.
+     const digest=new crypto.DigestStream('SHA-256');
+     for(let k=0;k<m.chunks.length;k++){
+       const part=await this.bucket.get(key(k));
+       if(!part||part.size!==size(k)){
+         this.sql.exec('DELETE FROM parts WHERE version=? AND idx=?',version,k);
+         return fail(409);
+       }
+       await part.body.pipeTo(digest,{preventClose:true});
+     }
+     await digest.close();
+     if(hex(await digest.digest)!==m.hash)return fail(422);
+     if(denied())return fail(403);
+     this.sql.exec('UPDATE uploads SET accepted=1 WHERE version=?',version);
+   }else if(!row.accepted)return fail(404);
+   if(op==='get'&&m.chunks[i]){
+     const part=await this.bucket.get(key(i));
+     if(denied())return fail(403);
+     return part?new Response(part.body,{headers}):fail(503);
+   }
+   if(op==='ack'){
+     if(!pc)return fail(403);
+     if(length!==64||await req.text()!==m.hash)return fail(409);
+     if(denied())return fail(403);
+     this.sql.exec('UPDATE uploads SET saved=1 WHERE version=?',version);
+   }else if(op!=='finish')return fail(404);
+   return json({...asset(m),saved:!!this.one('SELECT saved FROM uploads WHERE version=?',version).saved});
+ }
+}

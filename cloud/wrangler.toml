@@ -1,0 +1,21 @@
+name = "kanade"
+main = "worker.mjs"
+compatibility_date = "2026-05-01"
+workers_dev = false
+preview_urls = false
+
+[assets]
+directory = "../mobile"
+run_worker_first = ["/api/*"]
+
+[[durable_objects.bindings]]
+name = "LIBRARY"
+class_name = "Library"
+
+[[migrations]]
+tag = "k02"
+new_sqlite_classes = ["Library"]
+
+[[r2_buckets]]
+binding = "ORIGINALS"
+bucket_name = "kanade-originals"
