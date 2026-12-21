@@ -1,0 +1,129 @@
+import {crop,pages} from './paper.mjs';
+import {tone,name} from './score.mjs';
+import {staff} from './staff.mjs';
+import {typeOf} from './model.mjs';
+
+const read=(node,key)=>node.querySelector(key)?.textContent.trim()||'';
+function add(parent,tag,text,cls){
+ const el=document.createElement(tag);
+ if(text!=null)el.textContent=text;
+ if(cls)el.className=cls;
+ parent.append(el);
+ return el;
+}
+
+// Keep the review independent of the editor's voice, duration and measure limits.
+// No strings from the recognition result are inserted as HTML.
+export function reviewRows(xml){
+ if(/<!ENTITY|<!\[|\0/i.test(xml))throw Error('認識データの形式を確認してください。');
+ const doc=new DOMParser().parseFromString(xml,'application/xml');
+ if(doc.querySelector('parsererror')||doc.documentElement.tagName!=='score-partwise')
+   throw Error('譜面の構造を読み取れません。');
+ const rows=[];
+ for(const [p,part] of [...doc.querySelectorAll('score-partwise > part')].entries()){
+   let meter='',clef='',div=0;
+   for(const [i,m] of [...part.querySelectorAll(':scope > measure')].entries()){
+     const time=m.querySelector('attributes > time'),key=m.querySelector('attributes > clef');
+     if(time)meter=read(time,'beats')+'/'+read(time,'beat-type');
+     if(key)clef=read(key,'sign')+read(key,'line');
+     if(m.querySelector('attributes > divisions'))div=Number(read(m,'attributes > divisions'));
+     const mark=m.querySelector('measure-style > multiple-rest');
+     const count=mark?.textContent.trim();
+     const rest=mark?(/^[1-9]\d{0,4}$/.test(count)?count:'不明'):'';
+     rows.push({p,i,m,div,meter,clef,rest,number:m.getAttribute('number')||String(i+1)});
+   }
+ }
+ if(!rows.length)throw Error('認識できた小節がありません。');
+ return rows;
+}
+
+function notes(panel,row){
+ const {m,rest,clef,meter,div}=row;
+ if(rest){
+   const bar=add(panel,'div',null,'long-rest');
+   add(bar,'strong',rest+' 小節休み');
+ }
+ const lanes=new Map();
+ for(const n of m.querySelectorAll(':scope > note')){
+   const voice=(read(n,'staff')||'1')+' 段 ・ 声部 '+(read(n,'voice')||'1');
+   if(!lanes.has(voice))lanes.set(voice,{labels:[],bar:[],simple:true});
+   const lane=lanes.get(voice);
+   const step=read(n,'pitch > step'),octave=read(n,'pitch > octave');
+   const r=!!n.querySelector('rest'),a=Number(read(n,'pitch > alter'));
+   const d=2*Number(read(n,'duration'))/div;
+   const valid=r||(/^[A-G]$/.test(step)&&/^[1-7]$/.test(octave)&&[-2,-1,0,1,2].includes(a));
+   const note=tone(r?28:Number(octave)*7+'CDEFGAB'.indexOf(step),d,r);
+   note.a=a;
+   const chord=n.querySelector('chord'),grace=n.querySelector('grace');
+   lane.labels.push((chord?'＋':'')+(grace?'装飾 ':'')+(valid?name(note):'音高不明')+
+     (grace?'':Number.isFinite(d)&&d>0?' ('+Number((d/2).toFixed(3))+')':' (長さ不明)'));
+   if(!valid||chord||grace||!typeOf(d)||![1,1.5,2,3,4,6,8].includes(d))lane.simple=false;
+   lane.bar.push(note);
+ }
+ if(!lanes.size&&!rest)add(panel,'p','音符・休符の認識なし');
+ for(const [voice,{bar,labels,simple}] of lanes){
+   add(panel,'small',voice);
+   if(simple&&bar.length<=64&&['G2','F4'].includes(clef)&&/^\d{1,2}\/\d{1,2}$/.test(meter)&&!rest){
+     const view=add(panel,'div',null,'review-staff');
+     view.innerHTML=staff(bar,clef==='F4',row.i,-1,true,meter);
+     view.firstElementChild.style.minWidth=Math.max(245,bar.length*34+58)+'px';
+   }
+   add(panel,'div',labels.join('　'),'review-notes');
+ }
+}
+
+export function showReview(root,result,source,start=0){
+ const rows=reviewRows(result.xml),holds=new Set(result.holds);
+ for(const t of result.report){
+   const match=/第\s*(\d+)\s*小節/.exec(t);
+   if(match)holds.add(Number(match[1])-1);
+ }
+ const issues=rows.flatMap(({i,rest},k)=>rest||holds.has(i)?[k]:[]);
+ const box=add(root,'div',null,'result-review');
+ add(box,'strong','認識結果　'+rows.length+' 小節'+(issues.length?' ・ 要確認 '+issues.length+' 件':''));
+ const nav=add(box,'div',null,'row');
+ const back=add(nav,'button','前へ'),jump=add(nav,'input'),forward=add(nav,'button','次へ');
+ jump.type='number';jump.inputMode='numeric';jump.min=1;jump.max=rows.length;jump.setAttribute('aria-label','認識順で移動');
+ const next=add(nav,'button','次の要確認');next.hidden=!issues.length;
+ const body=add(box,'div');
+ let pos=0;
+ function render(k){
+   pos=Math.max(0,Math.min(rows.length-1,Number.isInteger(k)?k:pos));
+   jump.value=pos+1;back.disabled=!pos;forward.disabled=pos===rows.length-1;
+   const row=rows[pos],{p,i,number,meter,rest}=row;
+   body.replaceChildren();
+   add(body,'h4',(rows.at(-1).p?'パート '+(p+1)+' ・ ':'')+'第 '+number+' 小節　'+meter+
+     (rest||holds.has(i)?'　要確認':'')).setAttribute('aria-live','polite');
+   const loc=rows.at(-1).p?null:result.boxes[i];
+   const ref=add(body,'div');
+   if(source&&loc&&loc.page<=pages()){
+     add(ref,'small','原譜 '+loc.page+' ページ ・ 推定位置');
+     const canvas=add(ref,'canvas');
+     crop(canvas,loc).catch(()=>canvas.replaceWith('原譜の範囲を表示できません。'));
+   }else if(source){
+     let page=Math.min(pages(),rows.slice(1,pos+1).filter(r=>r.m.querySelector('print[new-page="yes"]')).length+1);
+     const toggle=add(ref,'button','原譜と見比べる');
+     toggle.onclick=()=>{
+       const frame=add(ref,'div',null,'review-page'),canvas=add(frame,'canvas');
+       const controls=add(ref,'div',null,'row');
+       const prev=add(controls,'button','前ページ'),label=add(controls,'small'),after=add(controls,'button','次ページ');
+       toggle.remove();
+       function draw(){
+         prev.disabled=page===1;after.disabled=page===pages();label.textContent='原譜 '+page+' / '+pages()+'（位置未確定）';
+         const current=canvas.cloneNode(false);frame.replaceChildren(current);
+         crop(current,{page,x:0,y:0,w:1,h:1}).catch(()=>current.replaceWith('原譜を表示できません。'));
+       }
+       prev.onclick=()=>{page--;draw()};after.onclick=()=>{page++;draw()};draw();
+     };
+   }
+   notes(body,row);
+   add(body,'small','簡易表示 ・ 数字は四分音符を 1 とした長さ。＋は和音。装飾や配置は原譜で確認してください。');
+   const hints=result.report.filter(t=>new RegExp('第\\s*'+(i+1)+'\\s*小節').test(t));
+   for(const hint of hints)add(body,'p',hint,'review-hint');
+ }
+ back.onclick=()=>render(pos-1);forward.onclick=()=>render(pos+1);
+ jump.onchange=()=>render(jump.valueAsNumber-1);
+ jump.onkeydown=e=>{if(e.key==='Enter')jump.blur()};
+ next.onclick=()=>render(issues.find(i=>i>pos)??issues[0]);
+ render(start);
+}

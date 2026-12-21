@@ -29,6 +29,7 @@ def run(task, raw=b""):
     import sys
     env = dict(os.environ, PYTHONUTF8="1")
     env.pop("KANADE_RUNTIME", None)
+    env["KANADE_QWEN"] = "off"
     p = subprocess.Popen([sys.executable, "tools/job_runner.py"], cwd=ROOT, env=env,
                          stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     p.stdin.write(json.dumps(dict(task, size=len(raw))).encode()+b"\n"+raw)

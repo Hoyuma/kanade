@@ -2,6 +2,12 @@
 
 [Windows 試用版の手順](docs/WINDOWS.md) ・ [公開済みのセットアップ](https://github.com/Hoyuma/kanade/releases) ・ [PC 設定の操作見本](docs/design/UX01.html)
 
+### 0.4.2 の更新
+
+[Windows の上書き更新](docs/WINDOWS.md) ・ [スマホで認識結果を確認する](docs/K06.md#スマホで認識結果を読む)
+
+スマホでは旧版の奏をオンラインで開き、保存後に奏の画面をすべて閉じて開き直します。アプリの削除やサイトデータの消去は不要です。以後は棚または「保存と同期」の下部で版を確認し、更新を適用できます。
+
 ### Windows 配布用ビルド
 
 公開リポジトリの main で Actions の Windows installer を手動実行。初期値はインストール試験まで。公開欄をチェックした場合だけ、そのコミットに対してセットアップと SHA256 を GitHub Releases のプレリリースに登録する。既存の同一バージョンを上書きしない。Push・PR による起動なし。ローカルでは x64 の公式 Node.js 配布物と同じ版の LICENSE、Rust、Tauri 2 CLI と NSIS ビルド環境を用意し、npm ci --ignore-scripts、npm run package:windows の順に実行後、desktop で tauri build --bundles nsis --config release.json -- --locked。ビルド先の desktop/runtime は再生成専用。

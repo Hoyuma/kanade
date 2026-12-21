@@ -1,4 +1,5 @@
 import {history as generations} from './history.mjs';
+import {windowsUpdate} from './updates.mjs';
 import {diagnostics} from './desktop-settings.mjs';
 import {muse} from './muse.mjs';
 import {localJobs} from './jobs.mjs';
@@ -88,6 +89,12 @@ export async function localApi(req,res,origin){
  res.setHeader('x-content-type-options','nosniff');
  if(req.method!=='POST'||req.headers.origin!==origin||req.headers['x-kanade']!=='1')return res.writeHead(403).end();
  try{
+   if(req.url==='/vault/update-check'||req.url==='/vault/update-download'){
+     const version=(await body(req,64)).toString();
+     if(!!version!==(req.url==='/vault/update-download'))return res.writeHead(400).end();
+     res.setHeader('content-type','application/json');
+     return res.end(JSON.stringify(await windowsUpdate(version)));
+   }
    if(req.url==='/vault/desktop'){
      res.setHeader('content-type','application/json');
      return res.end(JSON.stringify(diagnostics()));

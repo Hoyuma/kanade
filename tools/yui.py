@@ -156,19 +156,18 @@ def inspect_score(service, data, op):
 
 def execute(op, raw, pages):
     from qwen_local_harness.service import Service
-    from qwen_local_harness import runtime
+    from vision_session import VisionSources
     with tempfile.TemporaryDirectory(prefix="kanade-", ignore_cleanup_errors=True) as tmp:
-        class Sources:
-            home=Path(tmp).resolve()
-            def config(self):
-                path=os.environ.get("KANADE_RUNTIME")
-                return (runtime.load(path) if path else None),None
-        if any((p / ".git").exists() for p in Sources.home.parents):
+        source = VisionSources(tmp, threading.Event(), lambda stage: None)
+        if any((p / ".git").exists() for p in source.home.parents):
             raise ValueError
-        service=Service(Sources(),5180)
-        if op=="transcribe":
-            return transcribe(service,Sources.home,raw,pages)
-        return inspect_score(service,json.loads(raw),op)
+        try:
+            service = Service(source, 5180)
+            if op == "transcribe":
+                return transcribe(service, source.home, raw, pages)
+            return inspect_score(service, json.loads(raw), op)
+        finally:
+            source.close()
 
 def allowed(headers):
     return (headers.get("Host")==HOST and headers.get("Origin")=="http://"+HOST

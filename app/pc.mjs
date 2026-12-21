@@ -21,12 +21,14 @@ export async function pcPanel({db,dialog,notice,access}){
  <dl class="pc-health">
  ${row('接続先',info.origin||'未設定')}
  ${row('結の Python',info.python?'検出済み':'未検出')}
+ ${row('Qwen 画像校正',info.qwen||'未確認')}
  ${row('MuseScore',info.muse?'検出済み':'未検出')}
  <div><dt>保管庫</dt><dd id="pcVault">確認中…</dd></div>
  <div><dt>クラウド</dt><dd id="pcCloud">未確認</dd></div>
  </dl>
  ${info.origin?'':'<p>Windows のユーザー環境変数 KANADE_CLOUD に奏の HTTPS URL を設定し、奏を開き直してください。PC 単独でも利用できます。</p>'}
  ${info.python?'':'<p>結を使う場合は KANADE_PYTHON に結の仮想環境の python.exe を指定してください。</p>'}
+ <p class="hint">自動起動時は結のタスクの順番を待ちます。画像校正後は奏専用のモデルだけを終了します。設定未検出の場合は KANADE_RUNTIME に結の qwen-runtime.toml を指定してください。</p>
  <section class="panel"><h3>端末登録と受信</h3><p>この PC の登録用 ID</p><code id="pcId"></code>
  ${windows?'<label><input id="pcAuto" type="checkbox" '+(localStorage.getItem(autoKey)!=='off'?'checked':'')+'> ログイン後に自動受信（奏の起動中のみ）</label>':''}
  <div id="access"></div><p role="status" id="receiptMsg"></p>

@@ -368,5 +368,9 @@ export function journal(db,notice,refreshed=()=>{}){
    }
    return mirror(m,()=>permit(m));
  }
- return {guardSong,state,update,write,receive,exclusive,checkpoint,synchronize,resolve,permit,rebuild,remember,current,failures};
+ async function beforeUpgrade(){
+   await Promise.all(writes.values());
+   if(writes.size||failures.size)throw Error('端末への編集の保存を確認してから更新してください。');
+ }
+ return {beforeUpgrade,guardSong,state,update,write,receive,exclusive,checkpoint,synchronize,resolve,permit,rebuild,remember,current,failures};
 }

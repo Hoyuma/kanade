@@ -85,7 +85,9 @@ def correct(service, raw, task, cancelled):
             except music.Problem as error:
                 # Non-formula requests use only the saved, explicitly selected region.
                 region = item.get("region")
-                cfg = reader.available(service)
+                cfg = reader.available(service) if region else None
+                if region and not cfg and getattr(service.sources, "reason", ""):
+                    raise music.Problem(service.sources.reason) from error
                 if not cfg or not region:
                     raise music.Problem("画像モデルと確定した枠が必要です。定型例　1音目はファ♯") from error
                 prompt = (
@@ -116,22 +118,28 @@ def correct(service, raw, task, cancelled):
 
 def execute(task, raw, cancelled):
     from qwen_local_harness.service import Service
-    from qwen_local_harness import runtime
+    from vision_session import VisionSources
     with tempfile.TemporaryDirectory(prefix="kanade-task-", ignore_cleanup_errors=True) as temp:
-        class Sources:
-            home = Path(temp).resolve()
-            def config(self):
-                config = os.environ.get("KANADE_RUNTIME")
-                cfg = runtime.load(config) if config else None
-                if cfg and cfg["host"] != "127.0.0.1":
-                    raise ValueError
-                return cfg, None
-        if any((p/".git").exists() for p in Sources.home.parents):
+        last = {}
+        def forward(**data):
+            last.update(data)
+            emit(**data)
+        def progress(stage):
+            emit(**{**last, "stage": stage})
+        source = VisionSources(temp, cancelled, progress)
+        if any((p/".git").exists() for p in source.home.parents):
             raise ValueError
-        service = Service(Sources(), 5180)
-        if task["spec"]["op"] == "transcribe":
-            return transcribe(service, Sources.home, raw, task["spec"]["pages"], emit, cancelled)
-        return correct(service, raw, task, cancelled)
+        try:
+            service = Service(source, 5180)
+            if task["spec"]["op"] == "transcribe":
+                result = transcribe(service, source.home, raw, task["spec"]["pages"], forward, cancelled)
+            else:
+                result = correct(service, raw, task, cancelled)
+        finally:
+            source.close()
+        if source.reason and len(result["report"]) < 512:
+            result["report"].insert(0, source.reason)
+        return result
 
 
 if __name__ == "__main__":

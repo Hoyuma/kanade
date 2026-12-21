@@ -2,7 +2,7 @@ import paths from './glyphs.mjs';
 import {dotted,baseDuration} from './model.mjs';
 import {name} from './score.mjs';
 const glyph=(k,x,y,s)=>'<path transform="translate('+x+' '+y+') scale('+s+' -'+s+')" d="'+paths[k]+'"/>';
-export function staff(bar,bass,idx,pick=-1,ref=false){
+export function staff(bar,bass,idx,pick=-1,ref=false,meter="4/4"){
  const base=bass?18:30,w=Math.max(320,58+bar.length*48),inc=(w-60)/bar.length;
  const levels=bar.filter(n=>!n.r).map(n=>n.p-base);
  const top=50+5*(Math.max(8,...levels)-8),line=top+40,height=line+49-5*Math.min(0,...levels);
@@ -10,7 +10,8 @@ export function staff(bar,bass,idx,pick=-1,ref=false){
  const path=(d,size=1)=>'<path d="'+d+'" stroke="currentColor" stroke-width="'+size+'" fill="none"/>';
  for(let i=0;i<5;i++)s+=path('M3 '+(top+10*i)+'H'+(w-4));
  s+=path('M'+(w-4)+' '+top+'v40')+glyph(bass?'F':'G',4,line,.04);
- for(const i of [19,39])s+='<text x="44" y="'+(top+i)+'" font-size="22" font-weight="bold">4</text>';
+ const digits=/^\d{1,2}\/\d{1,2}$/.test(meter)?meter.split('/'):['',''];
+ for(const i of [19,39])s+='<text x="44" y="'+(top+i)+'" font-size="22" font-weight="bold">'+digits[i===19?0:1]+'</text>';
  let prev=new Map();
  bar.forEach((n,i)=>{
  const x=56+inc*(i+.5),lev=n.p-base,y=n.r?line-20:line-lev*5,sign=lev<4?1:-1,tx=x+5.4*sign,ty=y-32*sign;

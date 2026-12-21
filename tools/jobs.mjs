@@ -23,7 +23,8 @@ async function python(task,bytes,update,signal){
 async function runWorker(task,bytes,update,signal,temp){
  const child=spawn(process.env.KANADE_PYTHON||'python',['-X','utf8',runner],{
    stdio:['pipe','pipe','ignore'],windowsHide:true,
-   env:{...process.env,TEMP:temp,TMP:temp,TMPDIR:temp}
+   // Keep the harness FIFO shared even when the OMR scratch directory changes.
+   env:{...process.env,QWEN_MODEL_LOCK_DIR:process.env.QWEN_MODEL_LOCK_DIR||join(tmpdir(),'qwen-local-harness'),TEMP:temp,TMP:temp,TMPDIR:temp}
  });
  const exit=new Promise(resolve=>{
    child.on('error',()=>resolve(-1));

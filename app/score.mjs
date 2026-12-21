@@ -105,7 +105,7 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering){
 export function parse(text){
  if(/<!ENTITY|<!\[|\0/i.test(text))throw Error('特殊な XML は扱えません');
  const doc=new DOMParser().parseFromString(text,'application/xml');
- const v=(e,k)=>e.querySelector(k)?.textContent.trim(),bad=doc.querySelector('parsererror,chord,backup,forward,unpitched,multiple-rest,cue,octave-shift,measure-repeat,lyric,pedal,glissando,clef-octave-change');
+ const v=(e,k)=>e.querySelector(k)?.textContent.trim(),bad=doc.querySelector('parsererror,chord,backup,forward,unpitched,cue,octave-shift,measure-repeat,lyric,pedal,glissando,clef-octave-change');
  if(bad||doc.documentElement.tagName!=='score-partwise'||doc.querySelectorAll('part').length!==1)throw Error('未対応の記号または形式です '+(bad?.tagName||''));
  let div=0,meter='',wedge='',grace,clef;
  let fifths=0,chromatic=0,diatonic;
@@ -118,7 +118,19 @@ export function parse(text){
  };
  const measures=doc.querySelectorAll('part > measure');
  if(measures.length>512)throw Error('編集できるのは 512 小節までです。原文だけ退避できます。');
+ // Only accept a grouping over actual, complete silent measures. Never
+ // synthesize time or shift the indices of recognition boxes and manual edits.
+ let remaining=0;
+ const groups=doc.querySelectorAll('multiple-rest');
+ let seen=0;
  const bars=Array.from(measures,(m,i)=>{
+ const marks=m.querySelectorAll(':scope > attributes > measure-style > multiple-rest');
+ if(marks.length){
+   const count=marks[0].textContent.trim();
+   if(remaining||marks.length!==1||!/^[1-9]\d{0,2}$/.test(count)||+count>measures.length-i)
+     throw Error('長休符の小節数を原譜と照合してください。');
+   remaining=Number(count);seen++;
+ }
  numbers.push(m.getAttribute('number')??String(numbers.length+1));measureIds.push(readId(m));
  const b=[],dynamic=[];let triplet=0;
  for(const x of m.children){
@@ -168,6 +180,11 @@ export function parse(text){
  n.finger=v(x,'fingering')||'';b.push(n);
  }
  const size=b.reduce((v,e)=>v+ticks(e),0);
+ if(remaining){
+   if(!b.length||!b.every(n=>n.r)||size!==lengths[meter]*6||m.querySelector('grace'))
+     throw Error('長休符と実際の休みが一致しません。原譜の小節数を確認してください。');
+   remaining--;
+ }
  const partial=(!i||i===measures.length-1||m.getAttribute('implicit')==='yes')&&size<lengths[meter]*6;
  const start=!!m.querySelector('barline repeat[direction="forward"]'),end=m.querySelector('barline repeat[direction="backward"]');
  const endings={};
@@ -183,6 +200,7 @@ export function parse(text){
    repeatStart:start,repeatEnd:end?Number(end.getAttribute('times')||2):0});
  meters.push(meter);clefs.push(clef);return b;
  });
+ if(seen!==groups.length)throw Error('長休符の位置を確認してください。');
  if(grace!=null||!check(bars,meters,attributes))throw Error('未対応の音価・記号または小節長です');
  return {bars,bass:clefs[0],clefs,meters,numbers,measureIds,attributes,title:v(doc,'movement-title'),part:v(doc,'part-name')};
 }

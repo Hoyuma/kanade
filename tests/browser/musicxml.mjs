@@ -1,7 +1,7 @@
 import {indexMusic,project,linkSource,preserve,compareReturn} from '/exchange.mjs';
 import {createScore,record,readRecord} from '/document.mjs';
 import {expandRepeats} from '/model.mjs';
-import {xml} from '/score.mjs';
+import {xml,parse} from '/score.mjs';
 
 const check=(ok,message)=>{if(!ok)throw Error(message)};
 const note=(d,other='')=>'<note><pitch><step>G</step><octave>4</octave></pitch><duration>'+d+'</duration>'+other+'</note>';
@@ -62,6 +62,17 @@ async function exercise(){
    const raw=doc(measure(1,attrs(num,den)+'<note><rest measure="yes"/><duration>'+192*num/den+'</duration></note>'));
    const full=create(score(raw)),out=xml(full);
    check(out.includes('<rest measure="yes"/>')&&score(out).music.bars[0][0].d===8*num/den,'full rest '+num+'/'+den);
+ }
+ const marker='<measure-style><multiple-rest>2</multiple-rest></measure-style>';
+ const whole='<note><rest measure="yes"/><duration>192</duration></note>';
+ const grouped=measure(1,attrs().replace('</attributes>',marker+'</attributes>')+whole);
+ const silent=doc(grouped+measure(2,whole)+measure(3,note(192)));
+ check(parse(silent).bars.length===3&&score(silent).music.bars[2][0].p===32,'preserve rest span and following pitch');
+ for(const invalid of [doc(grouped),doc(grouped+measure(2,note(192))),doc(grouped+grouped),
+                       silent.replace('>2</multiple-rest>', '>0</multiple-rest>'),doc(grouped+measure(2,whole.replace('192','96')))]){
+   let stopped=false;
+   try{parse(invalid)}catch{stopped=true}
+   check(stopped,'invalid rest span must never erase a note or create time');
  }
  const extra=doc(measure(1,attrs()+note(192))+measure(2,note(192)).repeat(512));
  let message;

@@ -12,6 +12,7 @@ import {devices} from './devices.mjs';
 import * as sync from './sync.mjs';
 import {button as b} from './ui.mjs';
 
+import {updateControls} from './updates.mjs';
 export function receipts({db,items,dialog,render,notice,activate}){
  const data=new Map(),drafts=new Map();
  const edits=journal(db,notice,(m,d)=>{
@@ -247,6 +248,7 @@ export function receipts({db,items,dialog,render,notice,activate}){
        (m.allowed?'<button id="cancel'+i+'">同期を解除</button>':'')+'</div></section>').join('')||'<p>同期できる受領原本はありません。</p>')+
        controls(target,draft)+'<p class="hint">同期解除後も受付済みの複製は残ります。取得済みの端末からも消えません。</p>'+footer+
        '<div class="row">'+b('cloud','クラウドから取得')+(sync.desktop()?b('vault','PC 保管庫を見る'):'')+'</div>');
+   updateControls($('modal'),beforeUpgrade);
    access(()=>show(x));
    if(target){
      const change=grant=>edits.update(target,d=>({...d,grant}));
@@ -404,7 +406,11 @@ export function receipts({db,items,dialog,render,notice,activate}){
    }).catch(()=>{});
 
  }
- return {access,store,status,show,browse,list,prepare,removable,remember:edits.remember,
+ async function beforeUpgrade(){
+   if(!db()||document.querySelector('.record-bar'))throw Error('録音を終了し、端末への保存を確認してください。');
+   await edits.beforeUpgrade();
+ }
+ return {beforeUpgrade,access,store,status,show,browse,list,prepare,removable,remember:edits.remember,
    async write(x){
      await edits.write(primary(x),x);
      const marker=document.querySelector('#top .state');
