@@ -9,7 +9,7 @@ mkdirSync(dir+'p14',{recursive:true});
 cpSync('docs/design/UX04.html',dir+'p14/index.html');
 cpSync('docs/design/UX04.js',dir+'p14/UX04.js');
 const app=readdirSync('app').filter(s=>/\.(css|mjs|html|txt)$/.test(s));
-app.push('catalog.mjs');
+app.push('catalog.mjs','jbig2_nowasm_fallback.js','openjpeg_nowasm_fallback.js',...['JBIG2','OPENJPEG'].flatMap(c=>['LICENSE_'+c+'.txt','LICENSE_PDFJS_'+c+'.txt']));
 const icon=size=>`kanade-${size}.png`;
 app.push(...[32,180,192,512].map(icon));
 const assets=[...app,'pdf.min.mjs','pdf.worker.min.mjs','PDFJS-LICENSE.txt','standard_fonts','cmaps'];

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>奏 07　長休符と譜読みの操作見本</title>
+<style>
+*{box-sizing:border-box}body{background:#f3f1ec;color:#242422;font:15px/1.6 system-ui;margin:auto;max-width:940px;padding:18px}
+header,nav,footer{display:flex;gap:8px;align-items:center;flex-wrap:wrap}strong{margin-right:auto}button,input,select{border:1px solid #dedbd4;background:white;padding:10px;border-radius:9px;color:inherit;font:inherit}
+button{cursor:pointer}button.active,button:hover{background:#eae8fc;color:#5242a6}main,dialog{padding:18px;border:0;border-radius:16px;background:white;margin:16px auto}
+main{min-height:270px}small{color:#736d64}svg{width:100%;margin:16px 0}input{width:76px}
+dialog{height:min(90dvh,720px);width:min(94vw,800px);margin:auto}dialog[open]{display:grid;grid-template-rows:auto auto 1fr;gap:16px}section{overflow:auto;min-height:0}dialog::backdrop{background:#24242255}
+</style>
+<header><strong>奏　風の練習曲　<small>合成譜・操作見本</small></strong><button onclick="show(0)">設定</button><button onclick="show(3)">整理・削除</button></header>
+<main><nav><button class="active">重ねる</button><button onclick="show(4)">行・小節数</button><button onclick="show(5)">長休符</button></nav>
+<svg viewBox="0 0 640 155" aria-label="第1小節と長休符に続く音符"><path stroke="#585455" d="M5 60H635M5 70H635M5 80H635M5 90H635M5 100H635M180 60v40M430 60v40M635 60v40"/>
+<path stroke="black" d="M215 80H395" stroke-width="6"/><path stroke="black" stroke-width="2" d="M215 70v20M395 70v20M89 90v-35M536 85v-35"/>
+<ellipse cx="84" cy="90" rx="6" ry="4"/><ellipse fill="#614bbf" cx="531" cy="85" rx="6" ry="4"/><text x="10" y="26">1</text><text id="range" x="190" y="26">2–5</text><text id="next" x="440" y="26">6</text><text x="305" y="54" font-size="23" id="span">4</text>
+<path d="M500 104Q535 125 560 106" stroke="#cf4134" fill="none"/></svg>
+<p>紫は再生中の音、赤は書き込み。長休符の小節数を変えると後続の番号が変わります。</p></main>
+<footer><button onclick="show(6)">音源と再生範囲</button> 結 ・ 受信確認済み <button onclick="show(1)">保存と同期</button></footer>
+<dialog><header><strong id="title"></strong><button onclick="modal.close()">閉じる</button></header>
+<nav><button onclick="show(0)">この端末</button><button onclick="show(1)">保存と同期</button><button onclick="show(2)">端末のデータ</button></nav><section></section></dialog>
+<script>
+const modal=document.querySelector('dialog'),pane=document.querySelector('section')
+const cards=[
+['設定','表示・操作<br>画面レイアウト　タブレットに固定<br>指とペン　指でスクロールに変更<br>編集譜の段組み　4小節 × 5行'],
+['設定','この端末でログインを保持する<br>原本　クラウド受付済み<br>編集　同期済み<br>自宅 PC　受信中・今すぐ確認'],
+['設定','この端末の楽譜　端末の保存を管理'],
+['棚の整理','この曲に原譜を追加<br>端末　ごみ箱へ移す・棚に戻す<br>クラウド　完全に削除・新しい曲として戻す'],
+['ページの表示','全体表示　全曲を1ページ<br>横の小節数 4　1ページの行数 5'],
+['長休符（指定小節休み）','第2小節から <input id="n" type="number" min="2" max="20" value="4"> 小節 <button onclick="applyCount()">休みを挿入</button>'],
+['音源と再生範囲','<select><option>フルート</option><option>ホルン</option></select> <input type="number" value="1"> 〜 <input type="number" value="6"> 小節']]
+function show(i){document.getElementById('title').textContent=cards[i][0];pane.innerHTML=cards[i][1];if(!modal.open)modal.showModal()}
+function applyCount(){const n=document.getElementById('n');if(!n.reportValidity()||!n.value)return;for(const [key,val] of [['range','2–'+(+n.value+1)],['next',+n.value+2],['span',n.value]])document.getElementById(key).textContent=val;modal.close()}
+</script></html>

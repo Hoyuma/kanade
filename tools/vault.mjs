@@ -113,7 +113,7 @@ export async function localApi(req,res,origin){
      if(receiver){
        headers['x-kanade-receiving']='1';
        if(payload.toString()==='wait')await new Promise(resolve=>{
-         const delay=setTimeout(resolve,15000);
+         const delay=setTimeout(resolve,8000);
          res.once('close',()=>{clearTimeout(delay);resolve()});
        });
        if(res.destroyed)return;

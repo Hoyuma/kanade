@@ -42,7 +42,9 @@ def exercise(browser,w,h):
     tap('recent')
     assert not page.locator('.drawer .update-tools').count()
     tap('library')
-    assert not page.locator('.album [data-do^="sync"],[data-do="cloud"]').count()
+    assert not page.locator('.album [data-do^="sync"],.album [data-do="cloud"]').count()
+    assert page.locator('[data-do="cloud"]').count() == 1
+    assert page.locator('.album [data-do^="organize:"]').count() == 3
     tap('import')
     with page.expect_file_chooser() as fc:
         tap('pdf')

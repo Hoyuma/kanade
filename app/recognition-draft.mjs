@@ -101,6 +101,7 @@ export function inspect(draft){
    const n=counts[g.i]??g.count;
    if(g.conflict&&counts[g.i]==null)flag(g.i,'長休符の範囲を確認してください。');
    if(!Number.isInteger(n)||n<0||n>g.limit){flag(g.i,'次の長休符または曲末を越えています。');continue}
+   if(n>1)attributes[g.i]={...attributes[g.i],restSpan:n};
    for(let i=g.i;i<g.i+n;i++){
      if(!silent(bars[i],music.meters[i])||missing[i]&&!changes[i]){
        flag(i,'第 '+(g.i+1)+' 小節からの長休符と一致しません。');

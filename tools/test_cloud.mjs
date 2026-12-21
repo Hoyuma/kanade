@@ -28,7 +28,7 @@ const [a,b,pc,other]=Array.from({length:4},()=>randomBytes(32).toString('hex'));
 let keyOutage=true;
 const fixture=()=>new Miniflare(convertV4MiniflareOptions({cf:false,
  host:'127.0.0.1',workers:[{name:'kanade',compatibilityDate:'2026-05-01',
- modules:['cloud/worker.mjs','cloud/registry.mjs','cloud/auth.mjs','app/mxl.mjs','cloud/editions.mjs','app/asset.mjs','cloud/jobs.mjs','app/jobs.mjs','app/edition.mjs','app/document.mjs','app/score.mjs','app/model.mjs','app/alignment.mjs'].map(path=>({path,type:'ESModule',contents:readFileSync(path,'utf8')})),
+ modules:['cloud/worker.mjs','cloud/removal.mjs','cloud/registry.mjs','cloud/auth.mjs','app/mxl.mjs','cloud/editions.mjs','app/asset.mjs','cloud/jobs.mjs','app/jobs.mjs','app/edition.mjs','app/document.mjs','app/score.mjs','app/model.mjs','app/alignment.mjs'].map(path=>({path,type:'ESModule',contents:readFileSync(path,'utf8')})),
  bindings:{FIREBASE_PROJECT_ID:'fixture',FIREBASE_WEB_API_KEY:'fixture',OWNER_UID:'fixture',
    DEVICES:JSON.stringify({[hash(a)]:'mobile',[hash(b)]:'mobile',[hash(pc)]:'pc'})},
  durableObjects:{LIBRARY:{className:'Library',useSQLite:true}},r2Buckets:['ORIGINALS'],

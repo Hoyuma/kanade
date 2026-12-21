@@ -22,7 +22,7 @@ export function layout(c,ids,cols,options={}){
  }
  const pad=(options.margin??0)*10;
  const line=99+(max-8)*5+pad,h=line+53-min*5+pad;
- let x=3;
+ let x=3,offset=baseIndex;
  ids.forEach((i,idx)=>{
  const f=c.clefs[i],head=!idx&&options.prefix!==false;
  const clef=head||(!!i&&f!==c.clefs[i-1]);
@@ -39,19 +39,21 @@ export function layout(c,ids,cols,options={}){
  const sourceWidth=options.sourceWidths?.get(i);
  const width=sourceWidth??(measured?Math.max(natural,Math.min(460,measured)):natural);
  const left=x+prefix,step=width/b.length;
- const bar={x,left,i,id:c.measures?.[i].id,w:width+prefix,width,clef,f,meter,step,base,signature,cancel,natural};
+ const bar={restSpan:options.printed?.folds.get(i),x,left,i,id:c.measures?.[i].id,w:width+prefix,width,clef,f,meter,step,base,signature,cancel,natural};
  if(options.sourceParts?.has(i))bar.parts=options.sourceParts.get(i);
  bars.push(bar);
  b.forEach((n,j)=>{
  const point=notePoint(b,j,f),level=8-2*point.v;
  const [nx,ny]=inRow(bar,line,point);
- notes.push({x:nx,y:ny,level,n,i,j,step,k:baseIndex+notes.length,bar,whole:fullRest(n,b,c.meters[i]),estimated:point.estimated});
+ notes.push({x:nx,y:ny,level,n,i,j,step,k:offset+j,bar,whole:fullRest(n,b,c.meters[i]),estimated:point.estimated});
  });
  const row=notes.slice(-b.length);
  row.forEach((p,j)=>{
  p.hitStart=j?(p.x+row[j-1].x)/2:left;
  p.hitEnd=j<row.length-1?(p.x+row[j+1].x)/2:left+width;
  });
+ const next=ids[idx+1]??i+1;
+ for(let m=i;m<next;m++)offset+=c.measures?.[m]?.events?.length??c.bars[m].length;
  x+=bar.w;
  });
  return {w:x+4+(cols-ids.length)*182,h,line,bars,notes,end:x};
@@ -145,15 +147,17 @@ export function system(c,g,at,j,source=false){
  for(let k=0;k<5;k++)s+=path('M3 '+(top+k*10)+'H'+end,.85);
  for(const b of bars){
  const {i,x,w,clef,f,meter}=b;
- s+=path('M'+(x+w)+' '+top+'v40',i===c.bars.length-1?3:1.2);
- if(i===c.bars.length-1)s+=path('M'+(x+w-5)+' '+top+'v40');
+ s+=path('M'+(x+w)+' '+top+'v40',i+(b.restSpan||1)===c.bars.length?3:1.2);
+ if(i+(b.restSpan||1)===c.bars.length)s+=path('M'+(x+w-5)+' '+top+'v40');
  s+=prefixGlyphs(c,b,line);
  const m=c.measures?.[i];
  if(m?.rehearsal)s+=text(x+52,17,14,m.rehearsal.slice(0,10),'font-weight="bold"');
  if(m?.endingStart)s+=path('M'+(b.left+1)+' 26v-10h'+(b.width-1))+text(b.left+13,30,14,m.endingStart+'.');
  if(m?.endDynamics?.length)s+=text(x+w-8,line+43,16,m.endDynamics.join(' '),'text-anchor="end" font-style="italic" font-weight="bold"');
  if(m?.repeatStart)s+=path('M'+(b.left-12)+' '+top+'v40',3)+dot(b.left-6,top+15,2)+dot(b.left-6,top+25,2);
- if(m?.repeatEnd)s+=path('M'+(x+w)+' '+top+'v40',3)+dot(x+w-7,top+15,2)+dot(x+w-7,top+25,2);
+ // A backward repeat on the last real bar belongs at the right edge of the H.
+ const last=b.restSpan?c.measures[i+b.restSpan-1]:m;
+ if(last?.repeatEnd)s+=path('M'+(x+w)+' '+top+'v40',3)+dot(x+w-7,top+15,2)+dot(x+w-7,top+25,2);
  if(!source)s+='<g class="bar-number" data-do="select:'+i+':0"><rect x="'+x+'" y="1" width="28" height="22" rx="5" fill="'+(i===at?'#ebe8fb':'transparent')+'"/>'+text(x+14,17,12,i+1,'font-family="Yu Gothic UI,system-ui,sans-serif" fill="'+(i===at?'#4a3cc0':'#a39d92')+'"'+(i===at?' font-weight="700"':''))+'</g>';
  }
  const beam=beams(notes);s+=beam.s;let prev;
@@ -162,6 +166,14 @@ export function system(c,g,at,j,source=false){
    const fifths=c.measures?.[p.i]?.fifths??0;
    prev=new Map();
    if(fifths)for(const n of c.bars[p.i])for(const t of [n,...n.chord??[]])prev.set(t.p,keyAlter(fifths,t.p));
+ }
+ if(p.bar.restSpan){
+   if(!p.j){
+     const {width,left,restSpan}=p.bar,mid=left+width/2,len=width*.68;
+     s+='<g data-rest-count="'+restSpan+'">'+path('M'+(mid-len/2)+' '+(line-20)+'h'+len,6)+
+       path('M'+(mid-len/2)+' '+(line-30)+'v20m'+len+' -20v20',1.8)+text(mid,line-45,19,restSpan,'font-weight="bold"')+'</g>';
+   }
+   continue;
  }
  s+=note(p,line,prev,!source&&at===p.i&&j===p.j,beam.groups.get(p.k));
  if(p.n.tri===1){

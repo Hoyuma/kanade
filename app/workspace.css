@@ -318,7 +318,21 @@ body.editing:not(.locked) #notice{bottom:calc(84px + env(safe-area-inset-bottom)
 
 /* Settings and per-score tools */
 #top .state{max-width:135px;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
-#modal.preferences{width:min(94vw,800px)}
+#modal.preferences{width:min(94vw,800px);height:min(90dvh,740px);overflow:hidden}
+#modal.preferences[open]{display:grid;grid-template-rows:auto auto minmax(0,1fr)}
+#modal.preferences>.pref-tabs{order:0}
+#modal.preferences .pref-columns{min-height:0;grid-template-rows:minmax(0,1fr)}
+#modal.preferences .pref-columns>*,#modal.preferences>.sync-scroll{overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+@media(max-width:750px){
+ #modal.preferences .pref-columns{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+ #modal.preferences .pref-columns nav{flex-flow:row nowrap;overflow:auto;border:0;padding:0;scrollbar-gutter:auto}
+ #modal.preferences .pref-columns nav button{white-space:nowrap}
+}
+@media(max-height:480px){
+ #modal.preferences{padding:8px;height:94dvh}
+ #modal.preferences>.pref-tabs{margin:0;padding-bottom:4px}
+ #modal.preferences h2{margin:0}
+}
 #modal.song-tools{margin:0 0 0 auto;width:min(95vw,460px);height:100dvh;max-height:none;border-radius:0}
 #modal.song-tools h2{overflow-wrap:anywhere;flex:1;min-width:0}
 .pref-tabs{border-bottom:1px solid var(--line);margin:12px 0 16px;padding-bottom:10px}
@@ -379,3 +393,9 @@ body.editing:not(.locked) #notice{bottom:calc(84px + env(safe-area-inset-bottom)
  #modal:has(.repair){padding:12px}
  #modal.song-tools{margin:auto 0 0;width:100%;height:auto;max-height:86dvh;border-radius:18px 18px 0 0}
 }
+
+.folio.fit-page{position:relative;overflow:clip;padding:0}
+.fit-page .sheet{position:absolute;min-height:0;min-width:0;transform-origin:0 0;padding:1% 2%}
+.system [data-play]{pointer-events:none;fill:transparent}
+.system .sounding{fill:#ffae2e88;stroke:#c85b00;stroke-width:1.6}
+#pagesForm input,#playOptions input,#voice{min-width:0;width:100%}

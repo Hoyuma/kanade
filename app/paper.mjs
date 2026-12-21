@@ -19,7 +19,7 @@ export async function openFile(file){
  lib.GlobalWorkerOptions.workerSrc=new URL('./pdf.worker.min.mjs',import.meta.url).href;
  const data=new Uint8Array(await file.arrayBuffer());
  if(id!==epoch)return false;
- const next=await lib.getDocument({data,isEvalSupported:false,enableXfa:false,useWasm:false,useWorkerFetch:false,
+ const next=await lib.getDocument({data,isEvalSupported:false,enableXfa:false,useWasm:false,wasmUrl:new URL("./",import.meta.url).href,useWorkerFetch:false,
  standardFontDataUrl:new URL('./standard_fonts/',import.meta.url).href,
  cMapUrl:new URL('./cmaps/',import.meta.url).href,cMapPacked:true,maxImageSize:25000000}).promise;
  if(id!==epoch){await next.destroy().catch(()=>{});return false}
@@ -127,6 +127,7 @@ export async function sample(staves){
 
 export const pages=()=>doc?.numPages||1;
 export function unmount(pane){
+ pane?.querySelector('.folio')?.fitObserver?.disconnect();
  // A cached DOM canvas must not retain the old score and its event handlers.
  for(const canvas of pane.querySelectorAll('canvas.original')){
    canvas.remove();

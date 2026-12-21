@@ -15,7 +15,7 @@ HOST = "127.0.0.1:5180"
 ROOT = Path(__file__).resolve().parents[1] / "dist"
 LOCK = threading.Lock()
 LIMIT = 96 << 20
-TYPES = {"css":"text/css","html":"text/html","mjs":"text/javascript","txt":"text/plain",
+TYPES = {"js":"text/javascript","css":"text/css","html":"text/html","mjs":"text/javascript","txt":"text/plain",
          "ttf":"font/ttf","bcmap":"application/octet-stream","pfb":"application/octet-stream",
          "webmanifest":"application/manifest+json","svg":"image/svg+xml"}
 

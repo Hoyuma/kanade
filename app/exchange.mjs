@@ -138,7 +138,7 @@ function printedNumbers(measures){
 }
 const flatten=(p,i)=>({number:p.numbers[i],meter:p.meters[i],clef:p.clefs[i],...p.attributes?.[i]});
 export async function linkSource(c,file,edition,returned=false){
- c.measures[0].xmlLink={hash:await digest(file),lane:edition.lane,summary:edition.summary,
+ c.measures[0].xmlLink={layoutKnown:true,hash:await digest(file),lane:edition.lane,summary:edition.summary,
    ids:c.measures.map(identity),returned};
 }
 
@@ -161,7 +161,7 @@ export async function preserve(c,file){
  let index=0;
  const printed=printedNumbers(c.measures);
  for(const [i,m] of c.measures.entries()){
-   if(!printed[i].includes(music.numbers[i])||!eq(structure(m),structure(flatten(music,i)))||m.events.length!==music.bars[i].length)
+   if((m.restSpan??0)!==(music.attributes[i].restSpan??0)||!printed[i].includes(music.numbers[i])||!eq(structure(m),structure(flatten(music,i)))||m.events.length!==music.bars[i].length)
      throw Error('拍子や小節構造が変わりました');
    const ending=music.attributes[i].endDynamics??[];
    if(!eq(m.endDynamics??[],ending)){

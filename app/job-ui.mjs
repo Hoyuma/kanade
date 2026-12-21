@@ -18,6 +18,26 @@ const by=id=>document.getElementById(id);
 const statuses=new Map(),watchers=new Map();
 onLogout(()=>{for(const t of watchers.values())clearTimeout(t);watchers.clear();statuses.clear()});
 export const jobLabel=x=>statuses.get(x.id)||'結へ';
+// Restore just the latest state per granted source on mobile. Results
+// and instructions are read only when the player opens the job.
+let checking=false;
+export async function refreshJobLabels(items,originals){
+ if(checking||desktop()||!signedIn()||document.hidden)return;
+ checking=true;
+ try{
+   const rows=await jobApi(true,'summary');
+   if(!signedIn())return;
+   const states=new Map(rows.map(r=>[r.version,r.state]));
+   for(const x of items){
+     const version=originals.list(x).find(m=>x.sourceId?m.version===x.sourceId:isMusic(m.kind));
+     if(!version?.allowed)continue;
+     const name=jobName[states.get(version.version)];
+     if(name)statuses.set(x.id,'結 ・ '+name);else statuses.delete(x.id);
+     for(const b of document.querySelectorAll('[data-do="request:'+x.id+'"]'))b.textContent=jobLabel(x);
+   }
+ }catch{/* offline: preserve the last visible state */}
+ finally{checking=false}
+}
 const description=row=>{
  const progress=row.total?' ・ '+row.count+' / '+row.total+(row.spec.op==='batch'?' 小節':' ページ'):'';
  const name=!row.remote&&desktop()&&row.state==='waiting'?'PC 受付済み・未着手':jobName[row.state];
@@ -148,11 +168,12 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
        if(done.length)notice('結 ・ '+x.title+'　'+jobName[done[0].state]);
        watch(latest);
      }catch{if(watchers.get(key)===timer)watchers.delete(key)}
-   },15000);
+   },9000);
    watchers.set(key,timer);
  }
  async function refresh(){
    if(!version)return;
+   if(remote&&!signedIn())throw Error('保存と同期でログインしてください。');
    await grant();
    const rows=await jobApi(remote,'list',{version:version.version},version.version);
    watch(rows);
@@ -301,7 +322,7 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
          }
          const next=await prepareReview(x,row,parsed,result);
          if(!active()||!view.isConnected)return;
-         stateLine.textContent=result.xml.includes('<multiple-rest')?'採用すると長休符を小節ごとの休符で表示します。':'採用するまで編集譜は変わりません。';
+         stateLine.textContent=result.xml.includes('<multiple-rest')?'長休符はまとめて表示し、再生は実際の小節数で進みます。':'採用するまで編集譜は変わりません。';
          const i=spec.targets[0]?.index||0;
          offer();
          const candidate=full?next:parsed;
@@ -381,6 +402,14 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
      base:await jobBase(x),op,pages,targets:full?[]:retarget(x,state.targets),context:full?'':state.context});
    if(!confirm(range(spec)+'\n'+(remote?'クラウド経由で自宅 PC へ送信':'この PC だけで実行')+'\n'+
      (full?'選んだ原譜を渡します。':'編集譜と依頼文、画像相談は対象小節の原譜を使います。')+'\n依頼しますか？'))return;
+   if(remote){
+     if(!signedIn())throw Error('「設定」→「保存と同期」でログインしてください。');
+     const d=await io(db,(s,f,t)=>t.get(draftKey(version)));
+     if(!version.allowed||!version.accepted||!d?.grant){
+       if(!confirm('この曲の受領原本・編集譜・書き込みのクラウド同期を許可し、自宅 PC に依頼しますか？ 貸譜など外部保管できない曲ではキャンセルしてください。'))return;
+       await originals.enableJob(x);
+     }
+   }
    delete spec.revision;state.pending=spec;
    await saveValue(state);
    showPending();
@@ -406,7 +435,7 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
    action(button,async()=>{
      if(!listening()&&!signedIn())throw Error('「保存と同期」からログインしてください。');
      listen(!listening(),notice,db);update();
-     msg.textContent=listening()?'15 秒ごとに受信します。PC のこのタブを開いておいてください。':'受信を止めました。';
+     msg.textContent=listening()?'定期的に受信します。PC のこのタブを開いておいてください。':'受信を止めました。';
    });
    update();
  }
@@ -414,13 +443,19 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
  if(!remote&&!batch)by('receivingStatus').textContent=receivingStatus;
  if(!batch&&version&&(!remote||signedIn()))await refresh().catch(e=>msg.textContent=e.message);
  if(!active())return;
+ const resume=()=>{
+   if(active()&&!busy&&!list.querySelector('.job-result')&&(!remote||signedIn()))refresh().catch(e=>msg.textContent=e.message);
+ };
+ addEventListener('online',resume);
+ const visible=()=>{if(!document.hidden)resume()};
+ document.addEventListener('visibilitychange',visible);
  const stop=setInterval(()=>{
-   if(!active()){clearInterval(stop);return}
+   if(!active()){clearInterval(stop);removeEventListener('online',resume);document.removeEventListener('visibilitychange',visible);return}
    if(!remote&&!batch){
      by('receivingStatus').textContent=receivingStatus;
      by('listenJobs').textContent=listening()?'遠隔受信を停止':'遠隔依頼を受信';
    }
-   if(!busy&&!list.querySelector('.job-result')&&list.dataset.running==='true')
+   if(!busy&&!list.querySelector('.job-result')&&(list.dataset.running==='true'||!remote&&listening()))
      refresh().catch(e=>msg.textContent=e.message);
  },5000);
 }

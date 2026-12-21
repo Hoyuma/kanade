@@ -30,6 +30,7 @@ export async function post(path,body,headers={},signal){
    const messages={
      401:'本人確認が必要です。ログインを確認してください。',
      403:revoked?'この端末の登録は失効しました。':'この操作に必要な端末の許可を確認してください。',
+     410:'クラウドから削除済みです。音楽棚の「整理」から新しい曲として戻せます。',
      409:'版または転送内容が一致しません。',
      425:'原本の受付が完了していません。原本を再送してから再試行してください。',
      507:'PC のバックアップ先の接続・空き容量を確認し、保存を再試行してください。'
@@ -48,7 +49,7 @@ export async function savePC(m,file){
 }
 export const localList=async()=> (await post('/vault/list')).json();
 
-// Windows may explicitly remember the refresh credential in its WebView profile.
+// Keep only a sealed refresh credential in the opted-in device profile.
 import * as memory from './remember.mjs';
 let profile;
 const logins=new Set();
@@ -62,14 +63,30 @@ async function persist(current){
  await memory.save(db,row);
 }
 export async function windowsProfile(db,origin){
- if(!desktop()||!db||!origin||session)return;
+ if(desktop())return rememberProfile(db,origin);
+}
+export async function mobileProfile(db){
+ if(!desktop()&&location.protocol==='https:')return rememberProfile(db,location.origin);
+}
+async function rememberProfile(db,origin){
+ if(!db||!origin||session)return;
  const generation=attempt;
- profile={db,origin};
+ if(!profile){
+   const retry=()=>{
+     if(!session&&generation===attempt&&!profile.busy){
+       profile.busy=true;
+       rememberProfile(db,origin).catch(()=>{}).finally(()=>profile.busy=false);
+     }
+   };
+   profile={db,origin,busy:false};
+   addEventListener('online',retry);
+   document.addEventListener('visibilitychange',()=>{if(!document.hidden)retry()});
+ }
  const row=await memory.load(db);
- if(!row||generation!==attempt)return;
+ if(!row||generation!==attempt||session)return;
  const refreshToken=await memory.unseal(row,origin,await fingerprint());
  const {apiKey}=await (await post('/api/config')).json();
- if(generation!==attempt||!apiKey)return;
+ if(generation!==attempt||!apiKey||session)return;
  const current={apiKey,refreshToken,until:0,remember:true};
  session=current;
  try{await refresh(current)}
