@@ -317,9 +317,26 @@ def exercise(browser, folder):
         assert len(list(base.glob("e-*/edition.json"))) == 1
         assert ElementTree.parse(next(base.glob("e-*/edited.musicxml"))).getroot().tag == "score-partwise"
         assert next(Path(folder).rglob("original.pdf")).read_bytes() == pdf
+        # An externally edited export must neither block sync nor be lost.
+        edited = next(base.glob("e-*/edited.musicxml"))
+        expected = edited.read_bytes()
+        edited.write_bytes(b"external score")
+        copy = Path(folder,"Backup",edited.parent.name,"edition.json")
+        intact = copy.read_bytes()
+        copy.write_bytes(b"invalid")
         revise(pc, 4)
         tap(pc, "sync")
+        pc.click("#editSync")
+        pc.locator("#receiptMsg").filter(has_text="PC の編集版が破損").wait_for()
+        if os.environ.get("KANADE_RECOVERY_SCREEN"):
+            pc.locator("#receiptMsg").scroll_into_view_if_needed()
+            pc.screenshot(path="docs/design/K03-recovery.png")
+        assert edited.read_bytes()==b"external score"
+        copy.write_bytes(intact)
         sync(pc, "PC 保存済み")
+        assert edited.read_bytes()==expected
+        assert next(edited.parent.glob("external-*-edited.musicxml")).read_bytes()==b"external score"
+        print("N15: failed verification protected the external edit, retry archived it and repaired sync")
         # Submitting a job against the visible, older edition must not replace
         # the score behind the open dialog or invalidate the current selection.
         prior=read(phone)

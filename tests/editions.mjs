@@ -75,10 +75,46 @@ test('S05/S08: failed backup, interrupted staging, replay, standard files and in
  assert.match(await readFile(join(dir,'edited.musicxml'),'utf8'),/<score-partwise/);
  assert.match(await readFile(join(dir,'annotated.svg'),'utf8'),/^<svg/);
  await writeFile(join(dir,'edited.musicxml'),'corrupt');
- await assert.rejects(h.get(a.id));
+ await rm(join(dir,'annotated.svg'));
+ await writeFile(join(dir,'title.txt'),'external title');
+ await assert.rejects(h.get('invalid'));
+ assert.deepEqual(await h.get(a.id),a);
+ assert.deepEqual(await h.save(a),{...receipt,head:false});
+ const saved=await readdir(dir);
+ for(const name of ['edited.musicxml','annotated.svg','title.txt']){
+   assert.deepEqual(await readFile(join(dir,name)),await readFile(join(backup,a.id,name)));
+ }
+ for(const [name,text] of [['edited.musicxml','corrupt'],['title.txt','external title']]){
+   const preserved=saved.find(file=>file.startsWith('external-')&&file.endsWith(name));
+   assert.equal(await readFile(join(dir,preserved),'utf8'),text);
+ }
+ assert.deepEqual((await h.list(m.version)).map(r=>r.head),[false,true]);
  assert.deepEqual(await h.get(a.id,true),a);
  const source=(await readdir(backup)).find(n=>n.startsWith('source-'));
  assert.deepEqual(await readFile(join(backup,source,'original.pdf')),bytes);
+});
+
+test('N15: an unverified backup or edition cannot authorize repair of a synced export',async t=>{
+ const {m,x,bytes}=await fixture();
+ const root=await mkdtemp(join(tmpdir(),'kanade-damaged-'));
+ const v=vault(root),backup=join(root,'Backup'),h=history(root,v,backup);
+ t.after(async()=>{h.close();await rm(root,{recursive:true,force:true})});
+ await v.save(m,bytes);
+ const e=edition(m,x);
+ await h.save(e);
+ const dir=join(root,'Editions',e.id),copy=join(backup,e.id);
+ const file=join(dir,'edited.musicxml');
+ await writeFile(file,'hand edit');
+ for(const target of [join(copy,'generation.json'),join(copy,'edition.json'),join(copy,'edited.musicxml'),join(dir,'edition.json')]){
+   const intact=await readFile(target);
+   await writeFile(target,'damaged');
+   await assert.rejects(h.get(e.id),{editionDamaged:true});
+   assert.equal(await readFile(file,'utf8'),'hand edit');
+   await writeFile(target,intact);
+ }
+ await h.save(e);
+ assert.equal(await readFile(file,'utf8'),e.score.musicxml);
+ assert.equal((await h.list(m.version)).length,1);
 });
 
 test('H1: trim only auto revisions, pin manual saves, invalidate checked originals on change',async t=>{

@@ -406,6 +406,21 @@ def round_trip(pc,mobile,home):
             pc.get_by_text("採用した認識原文を保存",exact=True).click()
     assert recovered.value.path().read_text("utf8")==contents
     click(pc,"close")
+    # Rescue can recover the adopted XML from this PC browser without
+    # accessing the network when the normal job and archive are missing.
+    sent.clear()
+    pc.route("**/vault/rescue",missing_archive)
+    await_rescue = pc.evaluate("""async()=>{
+       const {openLibrary,loadLibrary,transfers}=await import('/storage.mjs');
+       const {edition}=await import('/edition.mjs');
+       const {rescuePC}=await import('/editions.mjs');
+       const db=await openLibrary(),x=(await loadLibrary(db)).find(x=>x.title==='Morning');
+       const m=(await transfers(db)).find(m=>m.version===x.sourceId);
+       db.close();return (await rescuePC(edition(m,x))).local;
+    }""")
+    pc.unroute("**/vault/rescue",missing_archive)
+    assert await_rescue and sent==[None,contents]
+    assert next(Path(home,"Rescue","Backup").rglob("recognized.musicxml")).read_text("utf8")==contents
     print("Mobile PDF → PC OMR → mobile approval, offline edits and ink → PC MusicXML with",len(score["measures"]),"measures and region candidates")
 
 

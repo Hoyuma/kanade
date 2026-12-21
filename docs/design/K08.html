@@ -35,7 +35,7 @@ el('one').onclick=()=>show('第 1 小節 2 音目　ソ4 → レ4　·　小節�
 el('frame').onclick=()=>{show('要確認　第 1 小節 2 音目　ソ4 → レ4　·　原譜の枠が残ります。');el('verify').hidden=false};
 el('checked').onchange=()=>{el('yes').disabled=!el('checked').checked};
 el('stop').onclick=()=>show('保留　第 1 小節 2 音目は手修正済みです。必要なら戻りの原文を保存してください。');
-el('shift').onclick=()=>show('保留　第 3 小節の内容が隣の小節と一致します。第 3 小節には弓のメモがあります。');
+el('shift').onclick=()=>show('保留　第 3 小節の内容が 2 小節離れた小節と一致します。第 3 小節には弓のメモがあります。');
 el('layout').onclick=()=>{el('file').textContent='生成元が一致　·　戻りの組版を使用';el('open').disabled=false};
 el('yes').onclick=()=>{show('採用し、戻りの原文をこの端末に退避しました。');el('layout').hidden=false;el('build').textContent='.mscz を生成・再生成（組版をリセット）';el('undo').disabled=false;el('file').textContent='古い版　·　再生成してください'};
 el('undo').onclick=()=>{show('ソ4 に戻しました。');el('layout').hidden=true;el('build').textContent='.mscz を生成・再生成';el('undo').disabled=true;el('file').textContent='元の版に戻りました。'};

@@ -100,7 +100,9 @@ export async function localApi(req,res,origin){
    if(req.url==='/vault/rescue'){
      // Explicit opt-in only. A rescue is self-contained and can never be
      // mistaken for confirmation of the configured external backup.
-     const e=JSON.parse((await body(req,4*chunkSize)).toString());
+     const data=JSON.parse((await body(req,12*chunkSize+256)).toString());
+     const e=data.revision??data;
+     if(data.recognized!==undefined&&typeof data.recognized!=='string')throw Error();
      if(e.deleted||e.parents?.length!==0)throw Error();
      const m=(await store.list()).versions.find(x=>x.song===e.song&&x.version===e.version&&x.hash===e.hash);
      if(!m)throw Error();
@@ -108,7 +110,7 @@ export async function localApi(req,res,origin){
      const target=generations(root,copy,join(root,'Backup'));
      try{
        await copy.save(m,await store.read(m));
-       return res.end(JSON.stringify(await target.save(e,true,false,{recognized:await history.adopted(e)})));
+       return res.end(JSON.stringify(await target.save(e,true,false,{recognized:data.recognized?Buffer.from(data.recognized):await history.adopted(e)})));
      }finally{target.close()}
    }
    if(req.url==='/vault/edition'){
@@ -137,5 +139,8 @@ export async function localApi(req,res,origin){
    const data=JSON.parse((await body(req,32768)).toString());
    if(req.url==='/vault/read')return res.end(await store.read(data));
    return res.writeHead(404).end();
- }catch(e){return res.writeHead(e?.jobStatus===409?409:e?.backupFailed?507:e?.missingRecognition?424:503).end()}
+ }catch(e){
+   if(e?.editionDamaged)return res.writeHead(500).end('EDITION_DAMAGED');
+   return res.writeHead(e?.jobStatus===409?409:e?.backupFailed?507:e?.missingRecognition?424:503).end();
+ }
 }

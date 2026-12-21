@@ -148,8 +148,11 @@ if __name__ == "__main__":
         result = execute(task, raw, cancelled)
         result["report"] = [" ".join(t.split())[:1024] for t in result["report"] if t]
         emit(result=result)
-    except ImportError:
-        emit(error="PC の KANADE_PYTHON に結の仮想環境の Python を指定してください")
+    except ImportError as error:
+        if error.name in ("win32api", "win32job", "pywintypes"):
+            emit(error="Windows で結を実行するには pywin32 が必要です。結の仮想環境を確認してください")
+        else:
+            emit(error="PC の KANADE_PYTHON に結の仮想環境の Python を指定してください")
     except Exception as error:
         reason = str(error) if type(error).__name__ == "Problem" else "結の実行環境・入力形式を確認してください"
         emit(error=" ".join(reason.split())[:300])

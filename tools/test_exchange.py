@@ -77,6 +77,9 @@ def studio_order(p, folder):
         p.locator("#xmlActions").get_by_text(".mscz を生成").click()
         p.locator("#editions").get_by_text("保存済み .mscz から戻す").click(timeout=25000)
         baseline, = set(folder.rglob("baseline.musicxml"))-before
+        exported=baseline.with_name("score.musicxml").read_bytes()
+        assert b'utf-16' not in exported.lower()
+        ET.fromstring(exported)
         doc=ET.parse(baseline)
         bars=doc.findall(".//measure")
         assert bars[-1].get("number")==str(first+3)
@@ -87,7 +90,7 @@ def studio_order(p, folder):
         assert "差分 0 件" in info and "保留" not in info, info
         accept=p.locator("#returnInfo").get_by_text("差分を採用して戻る")
         assert accept.is_enabled()
-        if first==1:
+        if first==0:
             bars[0].find("note/pitch/step").text="G"
             p.set_input_files("#returned",dict(name="one.musicxml",mimeType="application/xml",buffer=ET.tostring(doc.getroot())))
             check=p.locator("#returnInfo input[type=checkbox]")
@@ -99,7 +102,25 @@ def studio_order(p, folder):
         p.locator("#modal").wait_for(state="hidden")
         tap(p,"more")
         tap(p,"muse")
-        p.locator("#xmlActions").get_by_text("戻りの組版で .mscz を再生成").wait_for()
+        regenerate=p.locator("#xmlActions").get_by_text("戻りの組版で .mscz を再生成")
+        regenerate.wait_for()
+        if first==1:
+            assert bars[0].get("number")=="X1"
+            before=set(folder.rglob("baseline.musicxml"))
+            regenerate.click()
+            p.locator("#editions section").nth(1).wait_for(timeout=25000)
+            second, = set(folder.rglob("baseline.musicxml"))-before
+            assert ET.parse(second).find(".//measure").get("number")=="0"
+            p.locator("#editions").get_by_text("保存済み .mscz から戻す").first.click()
+            p.locator("#returnInfo p").wait_for(timeout=25000)
+            info=p.inner_text("#returnInfo")
+            assert "差分 0 件" in info and "保留" not in info, info
+            accept.click()
+            p.locator("#modal").wait_for(state="hidden")
+            tap(p,"more")
+            tap(p,"muse")
+            regenerate.wait_for()
+            print("K08: leading pickup 1 -> X1 -> 0 accepted twice and re-exported OK")
         tap(p,"close")
     print("K08: real .mscz chord and articulation order, trailing dynamics, short numbered endings and single-note confirmation OK")
 

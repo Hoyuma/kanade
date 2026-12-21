@@ -66,6 +66,39 @@ test('numbered short final bars keep a printable label and become implicit after
  insertEmpty(c,c.measures.length);
  assert.match(xml(c),/implicit="yes"/);
 });
+test('only a leading implicit pickup accepts the second Studio export label 0',()=>{
+ const c=make(),m=c.measures[0];
+ m.events.length=1;m.pickup=12;
+ const p=strip(c);p.attributes=[{pickup:12},{}];
+ for(const number of ['1','X1','0']){
+   p.numbers[0]=number;
+   assert.deepEqual(compareReturn(c,p).blocked,[]);
+ }
+ m.implicit=false;assert.match(compareReturn(c,p).blocked.join(),/番号/);
+ delete m.implicit;
+ p.numbers=['1','0'];
+ assert.match(compareReturn(c,p).blocked.join(),/番号/);
+ const full=make(),q=strip(full);q.numbers[0]='0';
+ assert.match(compareReturn(full,q).blocked.join(),/番号/);
+});
+test('ties do not create a second sharp and previous immutable XML still verifies',()=>{
+ const c=make(),start=c.bars[0].at(-1),end=c.bars[1][0];
+ Object.assign(start,{p:31,a:1,tie:true});Object.assign(end,{p:31,a:1});
+ const text=xml(c);
+ const note=text.split('<note id="'+end.id+'">')[1].split('</note>')[0];
+ assert.match(note,/<tie type="stop"/);
+ assert.doesNotMatch(note,/<accidental>/);
+ const previous=xml(c,false,false,true);
+ assert.notEqual(previous,text);
+ assert.ok(matchesXml(c,previous));
+});
+test('a melody shifted by two whole bars is blocked even when each has just one note',()=>{
+ const c=createScore({title:'Synthetic',concert:'A',part:'Violin',genre:'sample',bars:study(false,false,4),bass:false});
+ for(const m of c.measures){m.events.length=1;m.events[0].d=8}
+ const p=strip(c);
+ p.bars[0]=p.bars[2];p.bars[1]=p.bars[3];
+ assert.match(compareReturn(c,p).blocked.join(),/2 小節離れた/);
+});
 test('insert, delete, split and join keep IDs and do not guess how to move marks',()=>{
  const c=make(),ids=c.bars.flat().map(n=>n.id);
  insertEmpty(c,0);removeMeasure(c,0);

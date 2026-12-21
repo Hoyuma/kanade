@@ -32,9 +32,11 @@ const orn={trill:'trill-mark',turn:'turn',mordent:'mordent'};
 const dir=s=>'<direction><direction-type>'+s+'</direction-type></direction>';
 // Earlier generations did not emit accidentals or diatonic transposition.
 // Reproduce those exact bytes only when verifying an old immutable edition.
-export const matchesXml=(c,text)=>xml(c)===text||xml(c,false,true)===text||xml(c,true,true)===text;
+export const matchesXml=(c,text)=>xml(c)===text||
+  (text.includes('<tie type="stop"')&&xml(c,false,false,true)===text)||
+  xml(c,false,true)===text||xml(c,true,true)===text;
 export const diatonicSteps=chromatic=>Math.sign(chromatic)*Math.round(Math.abs(chromatic)*7/12);
-export function xml(c,legacy=false,oldNumbering=false){
+export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering){
  if(!check(c.bars,c.meters,c.measures))throw Error('記譜内容を確認してください');
  const factor=c.bars.some(b=>b.some(n=>n.d<.5||n.d===.75))?4:1;
  let s='<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0"><movement-title>'+esc(c.title)+'</movement-title><part-list><score-part id="P1"><part-name>'+esc(c.part)+'</part-name></score-part></part-list><part id="P1">',prev,clef,meter;
@@ -45,8 +47,8 @@ export function xml(c,legacy=false,oldNumbering=false){
  const steps=measure?.diatonic??diatonicSteps(trans);
  const keyChange=!i||key!==(last?.fifths??0),transpose=trans!==(last?.chromatic??0)||steps!==(last?.diatonic??diatonicSteps(last?.chromatic??0));
  const alterations=new Map();
- const sign=n=>{
-   if(n.r)return '';
+ const sign=(n,continuation=false)=>{
+   if(n.r||continuation&&!n.courtesy&&!oldTies)return '';
    const needed=(alterations.get(n.p)??keyAlter(key,n.p))!==n.a;
    alterations.set(n.p,n.a);
    return n.courtesy||needed&&!legacy?'<accidental'+(n.courtesy?' parentheses="yes"':'')+'>'+accidental(n.a)+'</accidental>':'';
@@ -72,7 +74,7 @@ export function xml(c,legacy=false,oldNumbering=false){
  const ties=tag=>(prev?.tie?'<'+tag+' type="stop"/>':'')+(n.tie?'<'+tag+' type="start"/>':'');
  const whole=!legacy&&fullRest(n,bar,m);
  const type=whole?'':'<type>'+types[n.d]+'</type>'+(dotted(n.d)?'<dot/>':'');
- s+='<note'+(n.id?' id="'+esc(n.id)+'"':'')+'>'+(whole?'<rest measure="yes"/>':n.r?'<rest/>':pitch(n.p,n.a))+'<duration>'+ticks(n)*factor+'</duration>'+ties('tie')+type+sign(n);
+ s+='<note'+(n.id?' id="'+esc(n.id)+'"':'')+'>'+(whole?'<rest measure="yes"/>':n.r?'<rest/>':pitch(n.p,n.a))+'<duration>'+ticks(n)*factor+'</duration>'+ties('tie')+type+sign(n,prev?.tie);
  if(n.tri)s+='<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>';
  let marks=ties('tied')+(n.slur?'<slur type="'+n.slur+'"/>':'');
  if(n.tri&&n.tri!==2)marks+='<tuplet type="'+(n.tri===1?'start':'stop')+'"/>';

@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto';
 import {renameSync,lstatSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {join} from 'node:path';
-import {mkdir,open,readFile,mkdtemp,rename,access,stat,rm,rmdir} from 'node:fs/promises';
+import {lstat,mkdir,open,readFile,mkdtemp,rename,access,stat,rm,rmdir} from 'node:fs/promises';
 import {verifyEdition,describe,editId,editionLimit} from '../app/edition.mjs';
 import {readRecord} from '../app/document.mjs';
 import {annotatedSvg} from '../app/transfer.mjs';
@@ -13,6 +13,19 @@ export const recognitionRef=e=>e.score?.measures.find(m=>m.recognition)?.recogni
 function checkedXml(bytes,expected){
  if(!bytes||bytes.length>editionLimit||hash(bytes)!==expected)throw Error('認識原文が一致しません。');
  return bytes;
+}
+function exportsFor(e){
+ return {
+   'edited.musicxml':e.score.musicxml,
+   'annotated.svg':annotatedSvg(readRecord(e.score)),
+   'title.txt':[e.score.title,e.score.part,e.score.concert].join('\n')
+ };
+}
+async function matchesFile(path,bytes){
+ const st=await lstat(path).catch(err=>{if(err.code!=='ENOENT')throw err});
+ if(!st)return false;
+ if(!st.isFile())throw Error('通常ファイルではありません。');
+ return st.size===Buffer.byteLength(bytes)&&hash(await readFile(path))===hash(bytes);
 }
 const asRow=row=>({...JSON.parse(row.metadata),head:!!row.head,local:!!row.local});
 let lastOrder=0;
@@ -92,15 +105,52 @@ export function history(root,store,backup=process.env.KANADE_BACKUP||join(root,'
    const row=(await connect()).prepare('SELECT * FROM generations WHERE id=?').get(id);
    if(!row)throw Error('版がありません。');
    const dir=join(fromBackup?backup:library,id);
+   try{return await readEdition(row,dir,fromBackup)}
+   catch(error){throw Object.assign(error,{editionDamaged:true})}
+ }
+ async function readEdition(row,dir,fromBackup){
+   const {id}=row;
    const bytes=await readFile(join(dir,'edition.json'));
    if(hash(bytes)!==row.checksum)throw Error('履歴が一致しません。');
    const e=JSON.parse(bytes);
    if(e.id!==id)throw Error();
    const m=await assetFor(e);
    verifyEdition(m,e);
-   if(e.score&&hash(await readFile(join(dir,'edited.musicxml')))!==hash(e.score.musicxml))throw Error('編集譜が一致しません。');
    if(asRow(row).recognition)checkedXml(await readFile(join(dir,'recognized.musicxml')),recognitionRef(e).hash);
+   if(e.score){
+     if(row.local||fromBackup){
+       if(!await matchesFile(join(dir,'edited.musicxml'),e.score.musicxml))throw Error('編集譜が一致しません。');
+     }else await verifyExports(row,dir,exportsFor(e));
+   }
    return e;
+ }
+ // A synced revision cannot be replaced by a new id. Rebuild only its
+ // reproducible exports, and only with an independently verified backup.
+ async function verifyExports(row,dir,files){
+   const damaged=[];
+   for(const [name,bytes] of Object.entries(files)){
+     if(!await matchesFile(join(dir,name),bytes))damaged.push(name);
+   }
+   if(!damaged.length)return;
+   const copy=join(backup,row.id);
+   const info=backupInfo(await readFile(join(copy,'generation.json')),row.id);
+   if(info.local||info.files['edition.json']!==row.checksum)throw Error('複製の世代が違います。');
+   await readEdition(row,copy,true);
+   for(const name of damaged){
+     if(info.files[name]!==hash(files[name])||!await matchesFile(join(copy,name),files[name]))
+       throw Error('複製の出力が一致しません。');
+   }
+   for(const name of damaged){
+     const file=join(dir,name);
+     if(await matchesFile(file,files[name]))continue;
+     // Keep a possible MuseScore edit outside the managed file names.
+     // An interrupted write is retryable. Never overwrite another writer.
+     try{await rename(file,join(dir,'external-'+randomUUID()+'-'+name))}
+     catch(error){if(error.code!=='ENOENT')throw error}
+     try{await durable(file,files[name])}
+     catch(error){if(error.code!=='EEXIST')throw error}
+     if(!await matchesFile(file,files[name]))throw Error('出力を復旧できません。');
+   }
  }
  // An adopted result can outlive the local queue and its browser cache.
  // Look up only indexed editions of the same song, and verify every copy.
@@ -207,12 +257,8 @@ export function history(root,store,backup=process.env.KANADE_BACKUP||join(root,'
      const p=one.get(id);
      if(!p||asRow(p).song!==e.song||p.local)throw Error('先に変更元を保存してください。');
    }
-   const files={'edition.json':data};
-   if(e.score){
-     files['edited.musicxml']=e.score.musicxml;
-     files['annotated.svg']=annotatedSvg(readRecord(e.score));
-     files['title.txt']=[e.score.title,e.score.part,e.score.concert].join('\n');
-   }
+   const files={'edition.json':data,...(e.score?exportsFor(e):{})};
+   if(previous&&!local)await get(e.id);
    const ref=recognitionRef(e);
    if(ref&&(!restoring||recognized))files['recognized.musicxml']=recognized?checkedXml(recognized,ref.hash):await adopted(e);
    const when=local&&automatic?(restoring?automatic:Date.now()):undefined;

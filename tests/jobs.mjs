@@ -393,6 +393,9 @@ test('Cloud S10: queued beyond 24h, no claim before PC verification, no result a
  }
  const attempt={attempt:1};
  t.mock.timers.enable({apis:['Date'],now:Date.now()});
+ db.exec('UPDATE uploads SET accepted=0');
+ assert.equal((await request('submit',spec,false)).status,425);
+ db.exec('UPDATE uploads SET accepted=1');
  assert.equal((await request('submit',{...spec,targets:[{...spec.targets[0],index:0}]},false)).status,409);
  assert.equal((await request('submit',{...spec,base:'0'.repeat(64)},false)).status,409);
  assert.equal((await request('submit',spec,false)).status,200);

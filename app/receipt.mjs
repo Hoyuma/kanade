@@ -1,6 +1,6 @@
 import {edition} from './edition.mjs';
 import {musicText} from './mxl.mjs';
-import {journal,draftKey,shelf} from './editions.mjs';
+import {journal,draftKey,shelf,rescuePC} from './editions.mjs';
 import {controls,historyView} from './history-view.mjs';
 import {isMusic,asset,same} from './asset.mjs';
 import {io,transfers,transferKey,fileKey} from './storage.mjs';
@@ -271,9 +271,7 @@ export function receipts({db,items,dialog,render,notice,activate}){
        rescue.textContent='原本と編集を PC 内に退避';
        $('editSave').after(rescue);
        run(rescue,async()=>{
-         const revision=edition(target,x);
-         const result=await (await sync.post('/vault/rescue',JSON.stringify(revision))).json();
-         if(result.id!==revision.id)throw Error('退避を確認できません。');
+         await rescuePC(edition(target,x));
          rescue.remove();
          notice('保管庫の Rescue に退避しました。外付けの接続後に PC 保存を再試行してください。');
        });

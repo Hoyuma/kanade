@@ -62,6 +62,7 @@ export async function jobs({req,pc,device,denied,op,version,sql,bucket,prefix}){
      const row=load(),data=JSON.stringify(spec);
      if(row){ensure(row.spec===data);return json(decode(row))}
      const file=one('SELECT * FROM uploads WHERE version=? AND accepted=1',spec.version);
+     if(!file)return fail(425);
      const revision=one('SELECT * FROM edits WHERE id=? AND version=?',spec.revision,spec.version);
      requiresVersion(spec,JSON.parse(file.metadata),revision);
      await checkScore(spec,(await read(spec.revision)).score);

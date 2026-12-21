@@ -1,7 +1,8 @@
 import {isMusic} from '../app/asset.mjs';
 import {spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
-import {mkdir,readFile,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {mkdir,mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
 import {DatabaseSync} from 'node:sqlite';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -11,8 +12,18 @@ import {requestSpec,resultData,progress,requiresVersion,ensure,checkScore,checkH
 const hash=buf=>createHash('sha256').update(buf).digest('hex');
 const runner=fileURLToPath(new URL('./job_runner.py',import.meta.url));
 async function python(task,bytes,update,signal){
+ // A cancelled converter can keep a log open until the worker exits.
+ // Own the per-attempt directory in the parent and retry cleanup after exit.
+ const temp=await mkdtemp(join(tmpdir(),'kanade-worker-'));
+ try{
+   signal.throwIfAborted();
+   return await runWorker(task,bytes,update,signal,temp);
+ }finally{await rm(temp,{recursive:true,force:true,maxRetries:10,retryDelay:100})}
+}
+async function runWorker(task,bytes,update,signal,temp){
  const child=spawn(process.env.KANADE_PYTHON||'python',['-X','utf8',runner],{
-   stdio:['pipe','pipe','ignore'],windowsHide:true
+   stdio:['pipe','pipe','ignore'],windowsHide:true,
+   env:{...process.env,TEMP:temp,TMP:temp,TMPDIR:temp}
  });
  const exit=new Promise(resolve=>{
    child.on('error',()=>resolve(-1));
@@ -41,7 +52,7 @@ async function python(task,bytes,update,signal){
    }
    if(await exit!==0||!result)throw Error(reason||'結の Python 環境を確認してください');
    return result;
- }finally{signal.removeEventListener('abort',cancel);child.stdin.end()}
+ }finally{signal.removeEventListener('abort',cancel);child.stdin.end();await exit}
 }
 
 // The renderer supplies only a version reference. Always reopen both immutable
@@ -115,8 +126,11 @@ export async function queue(store,home,history,run=python){
        try{info=progress(p)}catch{return}
        if(!transition(row,'running',info).changes)controller.abort();
      };
-     const aborted=new Promise(resolve=>controller.signal.addEventListener('abort',()=>resolve(null),{once:true}));
-     const data=await Promise.race([run(task,bytes,update,controller.signal),aborted]);
+     // The real worker owns a bounded cancellation path. Keep the queue
+     // lock until its processes exit and its temporary files are gone.
+     const work=run(task,bytes,update,controller.signal);
+     const data=run===python?await work:await Promise.race([work,
+       new Promise(resolve=>controller.signal.addEventListener('abort',()=>resolve(null),{once:true}))]);
      if(!active())return;
      const result=resultData(data);
      const dir=path(row);

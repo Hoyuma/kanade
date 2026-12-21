@@ -52,6 +52,12 @@ async function exercise(){
  const corrected=await preserve(song,new Blob([raw]));
  const signs=score(corrected).notes.map(n=>n.el.querySelector('accidental')?.textContent??'-');
  check(signs.join()==='-,sharp,natural,-','avoid extra natural and restore cancellation');
+ const tied=doc(measure(1,attrs()+note(192,'<tie type="start"/><accidental>sharp</accidental>'))+
+   measure(2,note(192,'<tie type="stop"/>'))).replaceAll('<octave>', '<alter>1</alter><octave>');
+ const original=new Blob([tied]),parsed=score(tied),ties=create(parsed);
+ await linkSource(ties,original,parsed);
+ const tiedCopy=await preserve(ties,original);
+ check(!score(tiedCopy).notes[1].el.querySelector('accidental'),'preserve tie continuation without adding a sharp');
  for(const [num,den] of [[12,8],[9,8],[5,4],[3,2],[7,8]]){
    const raw=doc(measure(1,attrs(num,den)+'<note><rest measure="yes"/><duration>'+192*num/den+'</duration></note>'));
    const full=create(score(raw)),out=xml(full);

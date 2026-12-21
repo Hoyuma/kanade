@@ -18,9 +18,10 @@ export async function fetchEdition(m,row,local=false,backup=false){
  if(source.song!==m.song||source.version!==row.version)throw mismatch();
  return verifyEdition(source,e);
 }
-async function savePC(revision,local=false,automatic=false,permit){
+export const rescuePC=revision=>savePC(revision,{local:true,rescue:true});
+async function savePC(revision,{local=false,automatic=false,permit,rescue=false}={}){
  if(!desktop())throw Error('PC 通常版で開いてください。');
- const send=recognized=>json(post('/vault/edition',packed({revision,local,automatic,recognized})));
+ const send=recognized=>json(post(rescue?'/vault/rescue':'/vault/edition',packed({revision,local,automatic,recognized})));
  let r;
  try{r=await send()}
  catch(error){
@@ -72,7 +73,7 @@ export async function mirror(m,permit=async()=>{}){
      continue;
    }
    await permit();
-   await savePC(await fetchEdition(m,row),false,false,permit);
+   await savePC(await fetchEdition(m,row),{permit});
    if(!row.saved){await permit();await confirmPC(row)}
  }
  return rows;
@@ -180,7 +181,7 @@ export function journal(db,notice,refreshed=()=>{}){
      catch{notice('以前の PC 保存を読み取れません。別の世代に保存します。');continue}
      revision=prior;reuse=row;break;
    }
-   const row=reuse&&(automatic||!reuse.automatic)?reuse:await savePC(revision,true,automatic);
+   const row=reuse&&(automatic||!reuse.automatic)?reuse:await savePC(revision,{local:true,automatic});
    await update(m,now=>now.serial===d.serial?{...now,pc:row,backupFailed:false}:now);
    return revision;
  }
@@ -246,7 +247,7 @@ export function journal(db,notice,refreshed=()=>{}){
  async function publish(m,pending){
    const {revision}=pending;
    await permit(m);
-   if(desktop())await savePC(revision,false,false,()=>permit(m));
+   if(desktop())await savePC(revision,{permit:()=>permit(m)});
    await permit(m);
    let row;
    try{row=await json(cloud('publish/'+m.version,packed(revision)))}

@@ -45,9 +45,11 @@ export function listen(enabled,notice,db){
        receivingStatus=summary;
      }
    }catch(error){
-     receivingStatus=!signedIn()?'受信を停止しました。ログインと端末の許可を確認してください。':
+     if(generation!==run)return;
+     const message=!signedIn()?'受信を停止しました。ログインと端末の許可を確認してください。':
        error.status===403?'遠隔受信には PC 端末の許可が必要です。':'結の受信を再試行します。接続を確認してください。';
-     notice(receivingStatus);
+     if(message!==receivingStatus)notice(message);
+     receivingStatus=message;
    }finally{busy=false}
  };
  timer=setInterval(tick,15000);

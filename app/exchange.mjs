@@ -126,7 +126,15 @@ const structure=m=>[m.meter,m.clef,m.fifths??0,m.chromatic??0,m.diatonic??diaton
 // MuseScore labels implicit measures X1, X2, ... while normalizing printed numbers.
 function printedNumbers(measures){
  let x=0;
- return measures.map((m,i)=>implicitBar(m,i,measures.length)&&m.number!=='0'?'X'+(++x):m.number);
+ return measures.map((m,i)=>{
+   const labels=[m.number];
+   if(implicitBar(m,i,measures.length)){
+     if(m.number!=='0')labels.push('X'+(++x));
+     // Studio may export a leading pickup as X1, then 0 on the next pass.
+     if(i===0)labels.push('0');
+   }
+   return labels;
+ });
 }
 const flatten=(p,i)=>({number:p.numbers[i],meter:p.meters[i],clef:p.clefs[i],...p.attributes?.[i]});
 export async function linkSource(c,file,edition,returned=false){
@@ -153,7 +161,7 @@ export async function preserve(c,file){
  let index=0;
  const printed=printedNumbers(c.measures);
  for(const [i,m] of c.measures.entries()){
-   if(![m.number,printed[i]].includes(music.numbers[i])||!eq(structure(m),structure(flatten(music,i)))||m.events.length!==music.bars[i].length)
+   if(!printed[i].includes(music.numbers[i])||!eq(structure(m),structure(flatten(music,i)))||m.events.length!==music.bars[i].length)
      throw Error('拍子や小節構造が変わりました');
    const ending=music.attributes[i].endDynamics??[];
    if(!eq(m.endDynamics??[],ending)){
@@ -174,20 +182,24 @@ export async function preserve(c,file){
        parent.insertBefore(direction,next);
      }
    }
-   const signs=new Map();
+   const signs=new Map(),originalSigns=new Map();
    for(const [j,n] of m.events.entries()){
      const old=music.bars[i][j],el=notes[index++].el;
      if(!eq(symbols(old),symbols(n)))throw Error('音価・記号の変更は原文と別の編集用コピーで保存してください');
      if(n.r)continue;
      const changed=!samePitch(n,old);
      if(changed&&!eq(pitches(old.chord??[]),pitches(n.chord??[])))throw Error('和音の追加音を原文に安全に反映できません');
+     // A tie across a barline does not set an accidental for the new bar.
+     if(!j&&!changed&&!n.courtesy&&c.measures[i-1]?.events.at(-1)?.tie)continue;
+     const wasNeeded=(originalSigns.get(old.p)??keyAlter(m.fifths??0,old.p))!==old.a;
+     for(const tone of [old,...old.chord??[]])originalSigns.set(tone.p,tone.a);
      if(!changed&&n.chord?.length&&(n.p!==old.p||n.a!==old.a)){
        for(const tone of [old,...old.chord])signs.set(tone.p,tone.a);
        continue;
      }
      const needed=(signs.get(n.p)??keyAlter(m.fifths??0,n.p))!==n.a;
      for(const tone of [n,...n.chord??[]])signs.set(tone.p,tone.a);
-     if(!changed&&(!needed||el.querySelector(':scope > accidental')))continue;
+     if(!changed&&(wasNeeded||!needed||el.querySelector(':scope > accidental')))continue;
      if(changed){
        const pitch=el.querySelector(':scope > pitch'),oct=pitch.querySelector('octave');
        pitch.querySelector('step').textContent='CDEFGAB'[n.p%7];
@@ -209,7 +221,8 @@ export async function preserve(c,file){
      sign.textContent=accidental(n.a);
    }
  }
- const result=new XMLSerializer().serializeToString(doc);
+ const result=new XMLSerializer().serializeToString(doc).replace(/^<\?xml\s+[^?]*\?>/i,
+   declaration=>declaration.replace(/\bencoding\s*=\s*(['"])utf-16(?:le|be)?\1/i,'encoding="UTF-8"'));
  const reread=project(indexMusic(result),source.lane).music;
  for(const [i,m] of c.measures.entries()){
    if(!eq(m.endDynamics??[],reread.attributes[i].endDynamics??[]))throw Error('書き出した小節末の強弱が一致しません');
@@ -255,7 +268,7 @@ export function compareReturn(c,p){
  const marks=new Set(c.notes.map(a=>a.noteId||a.measureId));
  for(const [i,bar] of p.bars.entries()){
    const old=c.measures[i],label='第 '+(i+1)+' 小節';
-   if(!old||![old.number,printed[i]].includes(p.numbers[i])||p.measureIds[i]&&p.measureIds[i]!==old.id){
+   if(!old||!printed[i].includes(p.numbers[i])||p.measureIds[i]&&p.measureIds[i]!==old.id){
      blocked.push(label+' の番号または ID が不一致です');continue;
    }
    if(!eq(structure(old),structure(flatten(p,i))))blocked.push(label+' の拍子・音部記号・調号・移調・反復・練習番号が異なります');
@@ -268,9 +281,10 @@ export function compareReturn(c,p){
      const prev=old.events[j],title=label+' '+(j+1)+' 音目';
      if(n.id&&prev.id!==n.id)blocked.push(title+' の ID が不一致です');
      const same=samePitch(prev,n);
-     if(!same&&!eq(pitches(prev.chord??[]),pitches(n.chord??[])))blocked.push(title+' の和音が異なります');
+     const chordChanged=!same&&!eq(pitches(prev.chord??[]),pitches(n.chord??[]));
+     if(chordChanged)blocked.push(title+' の和音が異なります');
      const changes=[];
-     if(!n.r&&!same)changes.push(name(prev)+' → '+name(n));
+     if(!n.r&&!same)changes.push(chordChanged?'和音の音高変更':name(prev)+' → '+name(n));
      if(!eq(symbols(prev),symbols(n))){changes.push('記号の変更');pitchOnly=false}
      if(!changes.length)return prev;
      differences.push(title+'　'+changes.join('、'));
@@ -288,6 +302,8 @@ export function compareReturn(c,p){
        (single?warnings:blocked).push(label+(single?' は 1 音だけの小節です':' の過半数の音が変わっています'));
      if(!eq(melody(bar),melody(old.events))&&[i-1,i+1].some(k=>c.measures[k]&&eq(melody(bar),melody(c.measures[k].events))))
        blocked.push(label+' の内容が隣の小節と一致します');
+     else if(!eq(melody(bar),melody(old.events))&&[i-2,i+2].some(k=>c.measures[k]&&eq(melody(bar),melody(c.measures[k].events))))
+       blocked.push(label+' の内容が 2 小節離れた小節と一致します');
    }
    next.push({...old,events});
  }

@@ -23,6 +23,8 @@ export async function post(path,body,headers={}){
  const res=await fetch(path,{method:'POST',body,headers:{'X-Kanade':'1',...headers},redirect:'error',credentials:'omit',cache:'no-store'});
  if(!res.ok){
    const revoked=res.status===403&&(await res.json().catch(()=>null))?.code==='DEVICE_REVOKED';
+   if(res.status===500&&path.startsWith('/vault/')&&await res.text()==='EDITION_DAMAGED')
+     throw Object.assign(Error('PC の編集版が破損しているか、読み取れません。外部アプリを閉じて複製先を接続し、再試行してください。直らない場合は世代別バックアップを確認してください。'),{status:500});
    const messages={
      401:'本人確認が必要です。ログインを確認してください。',
      403:revoked?'この端末の登録は失効しました。':'この操作に必要な端末の許可を確認してください。',
