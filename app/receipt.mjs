@@ -8,6 +8,7 @@ import {portable,download} from './transfer.mjs';
 import {record,readRecord,createScore,hydrate,validate} from './document.mjs';
 import {study,esc} from './score.mjs';
 import {indexMusic,firstReadable,linkSource} from './exchange.mjs';
+import {devices} from './devices.mjs';
 import * as sync from './sync.mjs';
 import {button as b} from './ui.mjs';
 
@@ -211,12 +212,13 @@ export function receipts({db,items,dialog,render,notice,activate}){
  }
  function access(callback){
    if(sync.signedIn()){
-     $('access').innerHTML='<button id="logout">ログアウト</button>';
+     $('access').innerHTML='<div class="row"><button id="manageDevices">ユーザーと端末</button><button id="logout">ログアウト</button></div>';
+     $('manageDevices').onclick=()=>devices(dialog).catch(e=>notice(e.message));
      $('logout').onclick=()=>{sync.logout();callback()};
      return;
    }
    $('access').innerHTML='<details><summary>クラウドにログイン・端末登録</summary>'+
-     '<p>奏用に許可された Firebase アカウントを使います。端末の登録用 ID を管理者の許可リストに追加してください。</p>'+
+     '<p>奏用に許可された Firebase アカウントを使います。ログイン後に「ユーザーと端末」から登録を申請できます。</p>'+
      '<code id="device"></code><label class="field">メール<input id="email" type="email" autocomplete="username"></label>'+
      '<label class="field">パスワード<input type="password" id="password" autocomplete="current-password"></label>'+(sync.canRemember()?'<label><input type="checkbox" id="rememberPC"> この Windows ユーザーでログインを保持する（共用 PC ではオフ）</label>':'')+'<button id="login">ログイン</button></details>';
    const id=$('device');

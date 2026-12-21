@@ -27,7 +27,7 @@ export async function identity(request,env,getKeys=keys){
  if(!checksum(secret))throw forbidden();
  const [,head,body,signature]=match,h=decode(head),claims=decode(body),now=Math.floor(Date.now()/1000);
  if(h.alg!=='RS256'||!h.kid||claims.aud!==project||claims.iss!==issuer+project||
-    claims.sub!==env.OWNER_UID||claims.sub.length>128||claims.firebase?.sign_in_provider==='anonymous'||
+    typeof claims.sub!=='string'||!claims.sub||claims.sub.length>128||!claims.firebase?.sign_in_provider||claims.firebase?.sign_in_provider==='anonymous'||
     ![claims.iat,claims.exp,claims.auth_time].every(Number.isSafeInteger)||
     claims.exp<=now||claims.auth_time>claims.iat||
     claims.exp-claims.iat>3600)throw Error();
@@ -41,8 +41,5 @@ export async function identity(request,env,getKeys=keys){
  if(!await crypto.subtle.verify(algo,key,bytes(signature),encode(head+'.'+body)))throw Error();
  if(claims.iat>now)throw unavailable();
  const id=hex(await crypto.subtle.digest('SHA-256',encode(secret)));
- let role;
- try{role=JSON.parse(env.DEVICES)[id]}catch{throw unavailable()}
- if(!['pc','mobile'].includes(role))throw forbidden();
- return {id,role,owner:project+'/'+claims.sub};
+ return {id,uid:claims.sub,owner:project+'/'+claims.sub};
 }

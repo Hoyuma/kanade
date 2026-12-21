@@ -4,6 +4,12 @@
 
 ## 現在地と次のセッションへの引き継ぎ
 
+### UX03　ユーザー・端末管理　0.4.1
+
+- [UX01](https://github.com/Hoyuma/kanade/pull/8) と [UX02](https://github.com/Hoyuma/kanade/pull/9) を統合。Windows 手動ビルドと試験、v0.4.0 の公開が成功。K10 は引き続き保留。
+- Windows・PWA 共通で既存 Firebase UID の利用登録・停止、端末申請と承認・失効を追加。[登録手順](WINDOWS.md)、[権限](SYNC.md)、[見本](design/UX03.html)。
+- 114 件、通常・モバイル・Windows リリース、WebView2 で所有者とログアウト、Edge の 390・820・1180・1440 幅で申請と権限表示を確認。Miniflare で署名付きの模擬認証、SQLite DO・R2、未承認拒否、ユーザー間分離、失効、編集確認を検証。実端末や本番アカウントでの申請、Cloudflare の配信反映は未確認。次は外部ディスプレイの検証。
+
 ### UX02　Windows 起動中の受信・K10 保留
 
 - UX01 統合後の main から。専用ウィンドウはログイン後に自動受信、保持は任意。受信確認時刻をスマホに表示。処理中の終了を確認する。常駐なし。

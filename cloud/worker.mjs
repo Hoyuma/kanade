@@ -1,5 +1,6 @@
 import {setup,editions} from './editions.mjs';
 import {jobs} from './jobs.mjs';
+import {registry} from './registry.mjs';
 import {identity} from './auth.mjs';
 import {asset,chunkSize,hex,manifest} from '../app/asset.mjs';
 
@@ -11,7 +12,24 @@ async function route(request,env){
  if(new URL(request.url).pathname==='/api/config')return json({apiKey:env.FIREBASE_WEB_API_KEY});
  let device;
  try{device=await identity(request,env)}catch(error){return fail(error.status||401)}
- const {owner,id,role}=device;
+ const {owner,id,uid}=device;
+ const path=new URL(request.url).pathname;
+ if(!path.startsWith('/api/'))return fail(404);
+ const manager=env.LIBRARY.get(env.LIBRARY.idFromName(env.FIREBASE_PROJECT_ID+'/'+env.OWNER_UID));
+ const admin=path.match(/^\/api\/(who|apply|devices|adduser|setuser|approve|remove)$/);
+ let data={};
+ if(admin){
+   if(Number(request.headers.get('content-length')||0)>2048)return fail(413);
+   const raw=await request.text();
+   if(raw.length>2048)return fail(413);
+   try{data=JSON.parse(raw||'{}')}catch{return fail(400)}
+ }
+ const decision=await manager.fetch('https://directory.invalid/internal',{
+   method:'POST',body:JSON.stringify({uid,id,action:admin?admin[1]:'authorize',data})
+ });
+ if(admin||!decision.ok)return decision;
+ const {role}=await decision.json();
+ if(path.startsWith('/api/revoke/')&&uid!==env.OWNER_UID)return fail(403);
  const req=new Request(request);
  req.headers.delete('authorization');
  req.headers.set('x-device',id);
@@ -22,6 +40,7 @@ export default {fetch(request,env){return route(request,env)}};
 
 export class Library {
  constructor(ctx,env){
+   this.env=env;
    this.bucket=env.ORIGINALS;
    this.prefix=ctx.id.toString()+'/';
    this.storage=ctx.storage;
@@ -35,6 +54,9 @@ export class Library {
  }
  one(query,...args){return this.sql.exec(query,...args).toArray()[0]}
  async fetch(req){
+   if(new URL(req.url).pathname==='/internal'){
+     try{return registry(this.sql,this.env,await req.json())}catch{return fail(503)}
+   }
    const device=req.headers.get('x-device'),pc=req.headers.get('x-role')==='pc';
    const denied=()=>this.one('SELECT 1 FROM revoked WHERE device=?',device);
    const revoked=()=>Response.json({code:'DEVICE_REVOKED'},{status:403,headers});

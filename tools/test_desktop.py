@@ -13,6 +13,10 @@ class Cloud(BaseHTTPRequestHandler):
         self.rfile.read(int(self.headers.get('Content-Length', 0)))
         if self.path == '/api/config':
             response = b'{"apiKey":"synthetic"}'
+        elif self.path == '/api/who':
+            response = b'{"uid":"fixture","id":"registered-PC","admin":true,"role":"pc","allowed":true}'
+        elif self.path == '/api/devices':
+            response = b'{"users":[],"rows":[{"id":"other","uid":"fixture","kind":"mobile","approved":0}]}'
         elif self.path == '/api/joblist' and self.headers.get('authorization') == 'Bearer fixture':
             if self.headers.get('x-kanade-receiving') == '1':
                 Cloud.polls += 1
@@ -132,8 +136,15 @@ with tempfile.TemporaryDirectory(prefix="kanade-webview-") as tmp, sync_playwrig
         p.locator('[data-do="recent"]:visible').first.click()
         p.click('[data-do="pcSettings"]')
         p.locator('#pcListen').filter(has_text='受信を停止').wait_for()
+        p.click('#manageDevices')
+        p.locator('#directory').filter(has_text='照合して承認').wait_for()
+        assert 'registered-PC' in p.inner_text('#directory')
+        p.click('[data-do="close"]')
+        p.locator('[data-do="recent"]:visible').first.click()
+        p.click('[data-do="pcSettings"]')
         p.click('#logout')
         p.locator('#access summary').wait_for()
+        assert p.locator('#manageDevices').count()==0
         assert p.evaluate("""async()=>{const {openLibrary}=await import('/storage.mjs');
             const {load}=await import('/remember.mjs');const db=await openLibrary();
             const r=await load(db);db.close();return !r}""")

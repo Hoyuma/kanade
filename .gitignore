@@ -111,3 +111,4 @@
 !/.github/workflows/windows.yml
 !/tools/check-installer.ps1
 !/docs/design/UX01.html
+!/docs/design/UX03.html
