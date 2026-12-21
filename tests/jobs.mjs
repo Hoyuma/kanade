@@ -76,6 +76,31 @@ test('Direct pitch overwrite rejects unrelated results, changed rhythm and ambig
  spec.targets[0].kinds=['リズム'];
  assert.deepEqual(await pitchChoices(c,row,p),[]);
 });
+test('Reopen the same queued or held correction after sync, including a subsequent manual edit',async()=>{
+ for(const decision of ['new','held']){
+   const {c,spec,e}=await fixture(),row={spec,state:'done'};
+   const p=pitchResult(c);
+   const current=await prepareReview(c,row,{...p,numbers:c.measures.map(m=>m.number),attributes:c.measures.map(()=>({}))},{});
+   const m=current.measures[1];
+   m.review.decision=decision;
+   if(decision==='held'){m.events[0].p++;m.events[0].manual=true}
+   const [choice]=await pitchChoices(current,row,p,async()=>e);
+   assert.ok(choice.pending);
+   const next=choice.apply().measures[1];
+   assert.equal(m.review.decision,decision);
+   assert.equal(next.review.decision,'accepted');
+   assert.deepEqual(next.review.changes[0].from,[m.events[0].p,m.events[0].a]);
+   assert.equal(next.events[0].p,p.bars[1][0].p);
+   assert.equal(next.events[0].a,1);
+   assert.deepEqual(next.events.slice(1),m.events.slice(1));
+   m.events[0].p=p.bars[1][0].p;m.events[0].a=1;
+   const [same]=await pitchChoices(current,row,p,async()=>e);
+   assert.ok(same.identical);
+   assert.deepEqual(same.apply().bars,current.bars);
+   m.review.job=uid('job');
+   await assert.rejects(pitchChoices(current,row,p,async()=>e),/別の確認候補/);
+ }
+});
 async function spool(t,run){
  const home=await mkdtemp(join(tmpdir(),'kanade-jobs-'));
  const store=vault(home),revisions=history(home,store);

@@ -329,7 +329,10 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
              const head=heads[0];
              if(heads.length!==1||head.deleted||head.version!==spec.version||head.hash!==spec.hash)
                throw Error('原本の変更、削除または編集の競合があります。保存と同期を確認してください。');
-             if(head.id!==spec.revision){
+             const localDraft=await io(db,(s,f,t)=>t.get(draftKey(version)));
+             if(localDraft?.conflict||localDraft?.pending||localDraft?.deleted)
+               throw Error('同期中または競合中の編集があります。保存と同期を確認してください。');
+             if(head.id!==spec.revision&&head.id!==localDraft?.base){
                const latest=await jobBase((await fetchEdition(version,head)).score);
                if(latest!==spec.base&&latest!==await jobBase(x))
                  throw Error('別の端末で編集されました。最新の編集譜を取得してください。');
@@ -347,13 +350,16 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
              const box=document.createElement('section');box.className='panel pitch-compare';
              const title=document.createElement('strong');title.textContent=choice.label;
              box.append(title);
-             if(choice.changed)box.append('　依頼後に譜面が変わっています。');
+             if(choice.pending)box.append('　確認リストにある同じ候補です。ここで採用できます。');
+             else if(choice.changed)box.append('　依頼後に譜面が変わっています。');
              const next=choice.apply(),i=choice.index;
              const pane=document.createElement('div');pane.className='compare';
              pane.innerHTML='<div>現在'+staff(x.bars[i],x.clefs[i],i,-1,true)+'</div><div>結の音高を反映した場合'+staff(next.bars[i],x.clefs[i],i,-1,true)+'</div>';
              box.append(pane);
-             button(box,'この音だけ上書き',async()=>{
-               if(!confirm(choice.label+'\n手入力を含め、この音の音高だけを上書きしますか？'))return;
+             button(box,choice.identical?'同じ音なので採用済みにする':'この音だけ上書き',async()=>{
+               const question=choice.identical?'音高はすでに一致しています。採用済みにしますか？':
+                 '手入力を含め、この音の音高だけを上書きしますか？';
+               if(!confirm(choice.label+'\n'+question))return;
                try{
                  const latest=await jobApi(remote,'list',{version:version.version},version.version);
                  if(!latest.some(r=>r.spec.id===spec.id&&r.attempt===attempt&&r.state==='done'&&r.spec.revision===spec.revision))
@@ -369,7 +375,7 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
            }
            if(choices.length){
              stateLine.textContent='現在の譜面と比べて、変更する音を選んでください。ほかの音や書き込みは残ります。';
-             if(choices[0].changed)return;
+             if(choices[0].changed||choices.some(c=>c.pending))return;
            }
          }
          if(!full)await current();
