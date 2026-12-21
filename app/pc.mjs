@@ -1,7 +1,18 @@
-import {localList,post,signedIn,fingerprint} from './sync.mjs';
-import {listening,listen,receivingStatus,jobApi} from './job-client.mjs';
+import {windowsProfile,onLogin,localList,post,signedIn,fingerprint} from './sync.mjs';
+import {lastPoll,useWindowsReceiver,listening,listen,receivingStatus,jobApi} from './job-client.mjs';
 import {esc} from './score.mjs';
 
+const autoKey='kanade-receive-after-login';
+let windows=false;
+export async function startPC(db,notice){
+ const info=await (await post('/vault/desktop')).json();
+ if(!info.windows)return;
+ windows=true;useWindowsReceiver();
+ onLogin(()=>{
+   if(localStorage.getItem(autoKey)!=='off'&&!listening())listen(true,notice,db);
+ });
+ if(info.origin)await windowsProfile(db,info.origin);
+}
 export async function pcPanel({db,dialog,notice,access}){
  const open=()=>pcPanel({db,dialog,notice,access});
  const info=await (await post('/vault/desktop')).json();
@@ -17,12 +28,14 @@ export async function pcPanel({db,dialog,notice,access}){
  ${info.origin?'':'<p>Windows のユーザー環境変数 KANADE_CLOUD に奏の HTTPS URL を設定し、奏を開き直してください。PC 単独でも利用できます。</p>'}
  ${info.python?'':'<p>結を使う場合は KANADE_PYTHON に結の仮想環境の python.exe を指定してください。</p>'}
  <section class="panel"><h3>端末登録と受信</h3><p>この PC の登録用 ID</p><code id="pcId"></code>
+ ${windows?'<label><input id="pcAuto" type="checkbox" '+(localStorage.getItem(autoKey)!=='off'?'checked':'')+'> ログイン後に自動受信（奏の起動中のみ）</label>':''}
  <div id="access"></div><p role="status" id="receiptMsg"></p>
  <div class="row"><button type="button" id="pcRefresh">接続を診断</button>
  <button type="button" class="prime" id="pcListen" disabled>${listening()?'受信を停止':'遠隔依頼を受信'}</button></div>
  <p role="status" id="pcStatus"></p></section>`);
  const get=id=>document.getElementById(id);
  const vault=get('pcVault'),cloud=get('pcCloud'),button=get('pcListen'),status=get('pcStatus');
+ if(get('pcAuto'))get('pcAuto').onchange=e=>localStorage.setItem(autoKey,e.target.checked?'on':'off');
  access(open);
  get('pcId').textContent=await fingerprint();
  if(!button.isConnected)return;
@@ -32,6 +45,12 @@ export async function pcPanel({db,dialog,notice,access}){
    button.textContent=listening()?'受信を停止':'遠隔依頼を受信';
    status.textContent=listening()?'受信中です。最小化しても奏を開いたままにしてください。':'受信を停止しました。';
  };
+ const indicator=setInterval(()=>{
+   if(!status.isConnected||!status.closest('dialog')?.open){clearInterval(indicator);return}
+   status.textContent=(receivingStatus||(listening()?'受信中':'受信停止中'))+(lastPoll?' ・ 最終受信確認 '+new Date(lastPoll).toLocaleTimeString():'');
+   button.textContent=listening()?'受信を停止':'遠隔依頼を受信';
+   if(!signedIn())button.disabled=true;
+ },1000);
  status.textContent=receivingStatus||(listening()?'受信中':'受信停止中');
  localList().then(({versions,skipped})=>vault.textContent=versions.length+' 件を確認'+(skipped.length?'・読込不可 '+skipped.length+' 件':''))
    .catch(()=>vault.textContent='読み取りに失敗しました');

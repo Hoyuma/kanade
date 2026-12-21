@@ -218,13 +218,13 @@ export function receipts({db,items,dialog,render,notice,activate}){
    $('access').innerHTML='<details><summary>クラウドにログイン・端末登録</summary>'+
      '<p>奏用に許可された Firebase アカウントを使います。端末の登録用 ID を管理者の許可リストに追加してください。</p>'+
      '<code id="device"></code><label class="field">メール<input id="email" type="email" autocomplete="username"></label>'+
-     '<label class="field">パスワード<input type="password" id="password" autocomplete="current-password"></label><button id="login">ログイン</button></details>';
+     '<label class="field">パスワード<input type="password" id="password" autocomplete="current-password"></label>'+(sync.canRemember()?'<label><input type="checkbox" id="rememberPC"> この Windows ユーザーでログインを保持する（共用 PC ではオフ）</label>':'')+'<button id="login">ログイン</button></details>';
    const id=$('device');
    sync.fingerprint().then(hash=>id.textContent=hash).catch(()=>id.textContent='端末 ID を保存できません');
    run($('login'),async()=>{
      const password=$('password').value,email=$('email').value;
      $('password').value='';
-     await sync.login(email,password);
+     await sync.login(email,password,$('rememberPC')?.checked);
      if(id.isConnected&&$('modal').open)await callback();
    });
  }

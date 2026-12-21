@@ -19,8 +19,8 @@ export function label(m){
  const local=pc?'原本 PC 保存済み':desktop()?'PC 保存待ち':'端末に保存';
  return local+(m.allowed?'・送信待ち':'・限定');
 }
-export async function post(path,body,headers={}){
- const res=await fetch(path,{method:'POST',body,headers:{'X-Kanade':'1',...headers},redirect:'error',credentials:'omit',cache:'no-store'});
+export async function post(path,body,headers={},signal){
+ const res=await fetch(path,{method:'POST',signal,body,headers:{'X-Kanade':'1',...headers},redirect:'error',credentials:'omit',cache:'no-store'});
  if(!res.ok){
    const revoked=res.status===403&&(await res.json().catch(()=>null))?.code==='DEVICE_REVOKED';
    if(res.status===500&&path.startsWith('/vault/')&&await res.text()==='EDITION_DAMAGED')
@@ -48,7 +48,35 @@ export async function savePC(m,file){
 }
 export const localList=async()=> (await post('/vault/list')).json();
 
-// One in-memory sign-in per tab. Never write refresh credentials to disk or the vault.
+// Windows may explicitly remember the refresh credential in its WebView profile.
+import * as memory from './remember.mjs';
+let profile;
+const logins=new Set();
+export function onLogin(fn){logins.add(fn);return ()=>logins.delete(fn)}
+const loggedIn=()=>{for(const fn of logins)fn()};
+async function persist(current){
+ if(!current.remember||!profile)return;
+ const {db,origin}=profile;
+ const row=await memory.seal(current.refreshToken,origin,await fingerprint());
+ if(session!==current)throw expired();
+ await memory.save(db,row);
+}
+export async function windowsProfile(db,origin){
+ if(!desktop()||!db||!origin||session)return;
+ const generation=attempt;
+ profile={db,origin};
+ const row=await memory.load(db);
+ if(!row||generation!==attempt)return;
+ const refreshToken=await memory.unseal(row,origin,await fingerprint());
+ const {apiKey}=await (await post('/api/config')).json();
+ if(generation!==attempt||!apiKey)return;
+ const current={apiKey,refreshToken,until:0,remember:true};
+ session=current;
+ try{await refresh(current)}
+ catch(e){if(session===current)session=undefined;throw e}
+ if(session===current)loggedIn();
+}
+export const canRemember=()=>!!profile;
 let session,attempt=0;
 const listeners=new Set();
 export function onLogout(fn){listeners.add(fn);return ()=>listeners.delete(fn)}
@@ -61,11 +89,12 @@ export const fingerprint=()=>digest(new Blob([device()]));
 export const signedIn=()=>!!session;
 export function logout(){
  attempt++;session=undefined;
+ if(profile)memory.forget(profile.db).catch(()=>alert('保存したログインの削除に失敗しました。再度ログアウトしてください。'));
  for(const notify of listeners)notify();
 }
 const expired=()=>Error('ログインして再試行してください。');
 const expiry=seconds=>Date.now()+1000*(Math.min(3600,Number(seconds)||3600)-60);
-export async function login(email,password){
+export async function login(email,password,remember=false){
  logout();
  const generation=attempt;
  const {apiKey}=await (await post('/api/config')).json();
@@ -77,7 +106,10 @@ export async function login(email,password){
  if(!res.ok)throw Error('ログインできませんでした');
  const {idToken,refreshToken,expiresIn}=await res.json();
  if(attempt!==generation||!idToken)throw expired();
- session={apiKey,idToken,refreshToken,until:expiry(expiresIn)};
+ const current=session={apiKey,idToken,refreshToken,until:expiry(expiresIn),remember:!!(profile&&remember)};
+ try{await persist(current)}catch{if(session===current)logout();throw Error('ログインを保持できません。チェックを外して再試行してください。')}
+ if(session!==current)throw expired();
+ loggedIn();
 }
 async function renew(current){
  if(!current.refreshToken){logout();throw expired()}
@@ -93,13 +125,14 @@ async function renew(current){
  const {id_token,refresh_token,expires_in}=await res.json();
  if(session!==current||!id_token||!refresh_token)throw expired();
  Object.assign(current,{idToken:id_token,refreshToken:refresh_token,until:expiry(expires_in)});
+ await persist(current);
 }
 async function refresh(current){
  current.refreshing??=renew(current).finally(()=>{delete current.refreshing});
  await current.refreshing;
  if(current!==session)throw expired();
 }
-export async function cloud(path,body){
+export async function cloud(path,body,signal){
  const current=session;
  if(!current)throw expired();
  if(Date.now()>=current.until)await refresh(current);
@@ -107,7 +140,7 @@ export async function cloud(path,body){
    if(session!==current)throw expired();
    const token=current.idToken;
    try{
-     const response=await post('/api/'+path,body,{Authorization:'Bearer '+token,'X-Device':device()});
+     const response=await post('/api/'+path,body,{Authorization:'Bearer '+token,'X-Device':device()},signal);
      if(current!==session)throw expired();
      return response;
    }catch(error){

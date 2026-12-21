@@ -1,5 +1,29 @@
 """Run after cargo build and npm run build. Only a temporary, hidden WebView2 profile."""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Thread
 import ctypes
+
+class Cloud(BaseHTTPRequestHandler):
+    polls = 0
+
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get('Content-Length', 0)))
+        if self.path == '/api/config':
+            response = b'{"apiKey":"synthetic"}'
+        elif self.path == '/api/joblist' and self.headers.get('authorization') == 'Bearer fixture':
+            if self.headers.get('x-kanade-receiving') == '1':
+                Cloud.polls += 1
+            response = b'[]'
+        else:
+            return self.send_error(400)
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(response)
+
+
 from ctypes import wintypes
 import socket
 import os
@@ -58,12 +82,14 @@ def close_window(process):
 
 exe = Path(os.environ.get("KANADE_TEST_EXE","desktop/target/debug/kanade-desktop.exe")).resolve()
 with tempfile.TemporaryDirectory(prefix="kanade-webview-") as tmp, sync_playwright() as pw:
+    cloud = ThreadingHTTPServer(('127.0.0.1',0),Cloud)
+    Thread(target=cloud.serve_forever,daemon=True).start()
     home = Path(tmp)
     profile = home/"webview"
     vault = home/"vault"
     env = dict(os.environ, KANADE_TEST_PORT="15182", KANADE_VAULT=str(vault),
                KANADE_DIST=str(Path(os.environ.get("KANADE_DIST", "dist")).resolve()),
-               KANADE_CLOUD="", KANADE_BACKUP=str(home/"backup"),
+               KANADE_CLOUD="http://127.0.0.1:"+str(cloud.server_port), KANADE_BACKUP=str(home/"backup"),
                WEBVIEW2_USER_DATA_FOLDER=str(profile),
                WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=0 --remote-debugging-address=127.0.0.1")
     process = subprocess.Popen([exe], env=env, creationflags=subprocess.CREATE_NO_WINDOW)
@@ -87,6 +113,30 @@ with tempfile.TemporaryDirectory(prefix="kanade-webview-") as tmp, sync_playwrig
         p.locator('#pcVault').filter(has_text='件を確認').wait_for()
         assert len(p.inner_text('#pcId')) == 64
         assert p.is_disabled('#pcListen')
+        def auth(route):
+            if route.request.method == "OPTIONS":
+                return route.fulfill(status=204,headers={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"content-type","Access-Control-Allow-Methods":"POST"})
+            return route.fulfill(json={"idToken":"fixture","refreshToken":"test-refresh","id_token":"fixture","refresh_token":"test-refresh"},headers={"Access-Control-Allow-Origin":"*"})
+        p.route("https://identitytoolkit.googleapis.com/**",auth)
+        p.route("https://securetoken.googleapis.com/**",auth)
+        p.click('#access summary')
+        p.fill('#email','fixture@example.org')
+        p.fill('#password','test')
+        p.check('#rememberPC')
+        with p.expect_response(lambda r:r.url.endswith("/api/joblisten") and r.ok):
+            p.click('#login')
+        assert Cloud.polls == 1
+        with p.expect_response(lambda r:r.url.endswith("/api/joblisten") and r.ok):
+            p.reload()
+        assert Cloud.polls == 2
+        p.locator('[data-do="recent"]:visible').first.click()
+        p.click('[data-do="pcSettings"]')
+        p.locator('#pcListen').filter(has_text='受信を停止').wait_for()
+        p.click('#logout')
+        p.locator('#access summary').wait_for()
+        assert p.evaluate("""async()=>{const {openLibrary}=await import('/storage.mjs');
+            const {load}=await import('/remember.mjs');const db=await openLibrary();
+            const r=await load(db);db.close();return !r}""")
         p.click('[data-do="close"]')
         p.locator('[data-do="recent"]:visible').first.click()
         p.locator('[data-do="library"]').click()
@@ -118,8 +168,9 @@ with tempfile.TemporaryDirectory(prefix="kanade-webview-") as tmp, sync_playwrig
         close_window(process)
         print("Windows Tauri 2 + WebView2: edit, SQLite, backup, close, forced termination, same-port restarts OK")
     finally:
+        cloud.shutdown(); cloud.server_close()
         if process.poll() is None:
             # Terminate only this disposable process tree, including the loopback server.
-            subprocess.run(["taskkill","/T","/F","/PID",str(process.pid)],stdout=subprocess.DEVNULL)
+            process.kill()
         process.wait(timeout=8)
         time.sleep(.5)

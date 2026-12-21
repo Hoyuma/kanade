@@ -19,6 +19,11 @@ export async function jobs({req,pc,device,denied,op,version,sql,bucket,prefix}){
    try{await bucket.delete(key(object))}catch{return}
    args('DELETE FROM job_cleanup WHERE object=?',object);
  }
+ if(op==='jobhealth'||op==='joblist'&&pc&&!version&&req.headers.get('x-kanade-receiving')==='1'){
+   args('CREATE TABLE IF NOT EXISTS receiver (slot INTEGER PRIMARY KEY, seen INTEGER NOT NULL)');
+   if(op==='jobhealth')return json({last:one('SELECT seen FROM receiver WHERE slot=1')?.seen??null,now:Date.now()});
+   args('INSERT OR REPLACE INTO receiver VALUES (1,?)',Date.now());
+ }
  if(op==='joblist'){
    if(!version&&!pc)return fail(403);
    for(const {object} of args('SELECT object FROM job_cleanup WHERE after_ms<? LIMIT 4',Date.now()).toArray())await discard(object);

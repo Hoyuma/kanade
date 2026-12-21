@@ -1,7 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use std::{
-    io::Read,
+    io::{BufRead, BufReader, Read},
     process::{Child, Command, Stdio},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
 };
 use tauri::{WebviewUrl, WebviewWindowBuilder};
 
@@ -81,20 +85,44 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
         .parse::<u16>()?;
     let origin = format!("http://127.0.0.1:{port}");
     let mut ready = vec![0u8; origin.len()];
-    server.0.stdout.take().unwrap().read_exact(&mut ready)?;
+    let mut reader = BufReader::new(server.0.stdout.take().unwrap());
+    reader.read_exact(&mut ready)?;
     if ready != origin.as_bytes() {
         return Err("PC server did not start".into());
     }
+    let busy = Arc::new(AtomicBool::new(false));
+    let flag = busy.clone();
+    std::thread::spawn(move || {
+        for line in reader.lines().map_while(Result::ok) {
+            match line.as_str() {
+                "processing" => flag.store(true, Ordering::Release),
+                "idle" => flag.store(false, Ordering::Release),
+                _ => {}
+            }
+        }
+    });
     let url = origin.parse()?;
     tauri::Builder::default()
         .setup(move |app| {
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+            let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
                 .title("奏")
                 .visible(std::env::var_os("KANADE_TEST_PORT").is_none())
                 .inner_size(1320., 850.)
                 .min_inner_size(390., 510.)
                 .on_navigation(move |url| url.origin().ascii_serialization() == origin)
                 .build()?;
+            window.on_window_event(move |event| {
+                #[cfg(windows)]
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    if busy.load(Ordering::Acquire) {
+                        #[link(name = "user32")]
+                        extern "system" {fn MessageBoxW(hwnd:isize,text:*const u16,caption:*const u16,flags:u32)->i32;}
+                        let title:Vec<_>="奏".encode_utf16().chain([0]).collect();
+                        let message:Vec<_>="結が処理中です。終了すると処理が中断し、再試行が必要になります。終了しますか？".encode_utf16().chain([0]).collect();
+                        if unsafe {MessageBoxW(0,message.as_ptr(),title.as_ptr(),0x134)} != 6 {api.prevent_close()}
+                    }
+                }
+            });
             Ok(())
         })
         .build(tauri::generate_context!())?

@@ -12,3 +12,26 @@ test('desktop diagnosis exposes neither credentials nor local paths',()=>{
  assert.equal(result.origin,'https://example.org');
  assert.doesNotMatch(JSON.stringify(result),/admin|secret|private/);
 });
+import {seal,unseal} from '../app/remember.mjs';
+import {DatabaseSync} from 'node:sqlite';
+import {jobs} from '../cloud/jobs.mjs';
+test('login memory binds nonexportable key to both origin and device',async()=>{
+ const row=structuredClone(await seal('test','https://example.org','device'));
+ assert.equal(row.cipher.extractable,false);
+ assert.equal(await unseal(row,'https://example.org','device'),'test');
+ await assert.rejects(unseal(row,'https://example.net','device'));
+ await assert.rejects(unseal(row,'https://example.org','other'));
+});
+test('only authenticated pc receiver polls signal activity, not manual reads',async t=>{
+ const db=new DatabaseSync(':memory:');t.after(()=>db.close());
+ const sql={exec:(q,...values)=>{const r=db.prepare(q).all(...values);r.toArray=()=>r;return r}};
+ const read=(op,pc,active=false)=>jobs({req:new Request('https://example.org',{headers:active?{'x-kanade-receiving':'1'}:{}}),op,pc,sql,device:'fake',denied:()=>false});
+ const status=async()=> (await read('jobhealth',false)).json();
+ assert.equal((await status()).last,null);
+ assert.equal((await read('joblist',false,true)).status,403);
+ await read('joblist',true);
+ assert.equal((await status()).last,null);
+ await read('joblist',true,true);
+ const {now,last}=await status();
+ assert.ok(last>0&&last<=now);
+});

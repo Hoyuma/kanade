@@ -114,6 +114,7 @@ export async function queue(store,home,history,run=python){
    if(!row)return;
    const controller=new AbortController();
    current={row,controller};
+   if(process.env.KANADE_DESKTOP==='1')console.log('processing');
    const active=()=>!controller.signal.aborted;
    let info={};
    try{
@@ -146,6 +147,7 @@ export async function queue(store,home,history,run=python){
      if(active())transition(row,'failed',{...info,reason:e.code?'PC の容量・保存状態を確認してください':safeMessage(e.message.slice(0,300))});
    }finally{
      current=null;
+     if(process.env.KANADE_DESKTOP==='1')console.log('idle');
      if(!closed){worker.exec('ROLLBACK');setImmediate(pump)}
    }
  }

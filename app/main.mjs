@@ -5,7 +5,7 @@ import {jobDialog,jobLabel} from './job-ui.mjs';
 import {tabs as draftTabs,bindDrafts} from './job-drafts.mjs';
 import {decide} from './rehearsal.mjs';
 import {plans,position,practiceDialog,practicePanel,selectPlan} from './practice.mjs';
-import {pcPanel} from './pc.mjs';
+import {pcPanel,startPC} from './pc.mjs';
 import {desktop} from './sync.mjs';
 import {annotation,createScore,finishEdit,insertMeasure,playOrder,record,resolveMark,digest,hydrate} from './document.mjs';
 import {io as transact,openLibrary,loadLibrary} from './storage.mjs';
@@ -902,6 +902,7 @@ async function init(){
  await io(s=>{for(const x of items)s.add(record(x),x.id)});localStorage.setItem('ka-welcome','1');
  }
  }catch{db=null;items=[demo(0)];notice('保存データを開けません。元のデータを残し、一時モードで起動しました。')}
+ if(db&&desktop())startPC(db,notice).catch(()=>notice('PC 設定から接続とログインを確認してください。'));
  if(!items.length){tab='shelf';render();return}
  let position;
  try{position=JSON.parse(localStorage.getItem('kanade-position'))}catch{}

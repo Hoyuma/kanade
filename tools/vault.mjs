@@ -98,8 +98,21 @@ export async function localApi(req,res,origin){
      const target=new URL(process.env.KANADE_CLOUD);
      if(target.protocol!=='https:'&&!(target.protocol==='http:'&&target.hostname==='127.0.0.1'))throw Error();
      if(!/^\/api\/[a-z0-9_-]+(?:\/[a-zA-Z0-9_-]+){0,2}$/.test(req.url))throw Error();
+     const receiver=req.url==='/api/joblisten'&&process.env.KANADE_DESKTOP==='1';
      const headers={authorization:req.headers.authorization||'','x-device':req.headers['x-device']||''};
-     const reply=await fetch(target.origin+req.url,{method:'POST',body:await body(req,req.url.startsWith('/api/publish/')?4*chunkSize:chunkSize),headers,redirect:'error'});
+     let payload=await body(req,req.url.startsWith('/api/publish/')?4*chunkSize:chunkSize);
+     // One outstanding, cancellable request per window. The Node clock owns
+     // the next read even when the WebView throttles timers while minimized.
+     if(receiver){
+       headers['x-kanade-receiving']='1';
+       if(payload.toString()==='wait')await new Promise(resolve=>{
+         const delay=setTimeout(resolve,15000);
+         res.once('close',()=>{clearTimeout(delay);resolve()});
+       });
+       if(res.destroyed)return;
+       payload=Buffer.from('{}');
+     }
+     const reply=await fetch(target.origin+(receiver?'/api/joblist':req.url),{method:'POST',body:payload,headers,redirect:'error',signal:AbortSignal.timeout(90000)});
      return res.writeHead(reply.status,{'content-type':'application/octet-stream'}).end(Buffer.from(await reply.arrayBuffer()));
    }
    if(req.url.startsWith('/vault/job'))return res.end(JSON.stringify(await localJobs(req.url,JSON.parse((await body(req,65536)).toString()),store,home,history)));
