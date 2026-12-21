@@ -20,12 +20,14 @@ PC とスマホのどちらで受け取った楽譜も、自宅 PC のローカ�
 
 [原本の保存とクラウドの設定・復旧](docs/K02.md) ・ [仕様書](docs/SPEC.md) ・ [同期仕様](docs/SYNC.md)
 
+Cloudflare Workers Builds で `main` の更新を検知し、テストとビルドの成功後に Worker とスマホ版を配備します。PC 通常版は手動更新です。[自動配備と復旧手順](docs/K02.md#本番を更新するとき)
+
 ## 試す
 
 Node.js 22.13 以降を想定、開発時は24系。リポジトリのルートで初回に依存パッケージを用意します。
 
 ```powershell
-npm install --ignore-scripts
+npm ci --ignore-scripts
 npm test
 npm run build
 npm start

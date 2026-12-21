@@ -43,6 +43,7 @@
 !/README.md
 !/AGENTS.md
 !/package.json
+!/package-lock.json
 
 !/cloud/
 !/cloud/*.mjs
