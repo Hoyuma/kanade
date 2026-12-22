@@ -120,8 +120,8 @@ function note(pos,line,prev,active,beam){
  if(n.beatPattern){s+=text(x,t,12,'𝄎 '+n.beatPattern+'拍');t-=15}
  if(n.tech){s+=text(x,t,15,playingMarks[n.tech]);t-=15}
  if(n.fermataShape){s+=text(x,t,11,n.fermataShape==='angled'?'短':'長');t-=13}
- if(n.words||n.tempo||n.string||n.fret!=null||n.cue){
-   s+=text(x,t,12,[n.cue?'cue':'',n.tempo?beatLabel(n):'',n.words,n.string?n.string+'弦':'',n.fret!=null?n.fret+'F':''].filter(Boolean).join(' '));t-=15;
+ if(n.words||n.tempo||n.metric||n.string||n.fret!=null||n.cue){
+   s+=text(x,t,12,[n.cue?'cue':'',n.tempo||n.metric?beatLabel(n):'',n.words,n.string?n.string+'弦':'',n.fret!=null?n.fret+'F':''].filter(Boolean).join(' '));t-=15;
  }
  if(n.lyric)s+=text(x,line+48,12,n.lyric,'text-anchor="middle"');
  if(n.finger){s+=text(x,t,13,n.finger);t-=15}

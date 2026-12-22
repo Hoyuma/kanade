@@ -48,7 +48,7 @@ export function splitGroup(bar,index,actual,normal){
      if(i===actual-1)copy.innerStop=true;
    }else if(!i)copy.groupStart=true;
    if(i){
-     delete copy.id;delete copy.u;delete copy.tempo;delete copy.unit;delete copy.dottedBeat;delete copy.lyric;delete copy.words;delete copy.extraDynamics;copy.dyn='';
+     delete copy.id;delete copy.u;delete copy.tempo;delete copy.metric;delete copy.unit;delete copy.dottedBeat;delete copy.lyric;delete copy.words;delete copy.extraDynamics;copy.dyn='';
      if(copy.chord)copy.chord=copy.chord.map(({p,a})=>({p,a}));
    }
    if(!outer&&i===actual-1)copy.groupStop=true;

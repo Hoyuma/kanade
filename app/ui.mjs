@@ -153,7 +153,7 @@ export function transport(c,u,start,count,bpm,loop,tick){
  const goal=u.rehearse?.target;
  const tempo='<div class="tempo-buttons">'+b('bpm:-2','−',false,'テンポを下げる')+'<b id="tempo">♩ = '+bpm+'</b>'+
    (goal?'<small>目標 '+goal+' の '+Math.round(100*bpm/goal)+'%</small>':'')+b('bpm:2','＋',false,'テンポを上げる')+'</div>';
- return '<div class="transport row">'+b('play','▶ 再生',false,'再生と停止','play')+b('route','演奏順',u.route)+'<small class="route-now"></small>'+b('playSettings',esc(u.tone?.name||'音源')+' ・ '+(u.rehearse?.label||'曲末まで'),false,'音源と再生範囲')+range+
+ return '<div class="transport row">'+b('play','▶ 再生',false,'再生と停止','play')+b('route','演奏順',u.route)+'<small class="route-now"></small>'+b('playSettings',esc(u.tone?.name||'音源')+(u.rate&&u.rate!==100?' ×'+u.rate+'%':'')+' ・ '+(u.rehearse?.label||'曲末まで'),false,'音源と再生範囲')+range+
    (range?b('study:0','研究',false,'音と奏法・苦手マップ・録音比較','study-mobile'):'')+tempo+
    b('loop','反復',loop)+(u.rehearse?b('unpin',range?'固定を解除':u.rehearse.label+' ×',true,'再生範囲の固定を解除'):b('hear','前後を聴く'))+
    b('practicePlan','範囲・テンポ'+(u.rehearse?.id?' '+u.rehearse.completed+' 回':''))+b('tick','拍音',tick)+

@@ -420,6 +420,24 @@ test('N3: re-recognition preserves decisions and accepted pitches or refuses an 
    await assert.rejects(prepareReview(reviewed,row,proposal,data),/確認履歴/);
  }
 });
+test('T09 pitch-only review rejects changed notation and remains idempotent after adoption',async()=>{
+ const {c,spec}=await fixture(),row={spec,state:'done'};
+ const p={bars:structuredClone(c.bars),measureIds:c.measures.map(m=>m.id),numbers:c.measures.map(m=>m.number),
+   meters:c.meters,clefs:c.clefs,attributes:c.measures.map(()=>({}))};
+ p.bars[1][0].p++;
+ for(const change of [{metric:'qd'},{ratio:[14,16]},{beam:'begin'},{cue:true}]){
+   const altered=structuredClone(p);
+   Object.assign(altered.bars[1][0],change);
+   await assert.rejects(prepareReview(c,row,altered,{}));
+   await assert.rejects(pitchChoices(c,row,altered,()=>null));
+ }
+ const next=await prepareReview(c,row,p,{});
+ decide(next,1,'accepted');
+ assert.equal(adoptedPitch(next,row),true);
+ const snapshot=structuredClone(next);
+ assert.throws(()=>decide(next,1,'accepted'));
+ assert.deepEqual(structuredClone(next),snapshot);
+});
 test('S10/S11: review validates the edited range, source version, protected pitches and decision undo snapshots',async()=>{
  const {c,spec,m}=await fixture();
  const row={spec,state:'done'};

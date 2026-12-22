@@ -1,5 +1,5 @@
 import {newMeasure,digest} from './document.mjs';
-import {ticks} from './model.mjs';
+import {symbols,attributes} from './notation-identity.mjs';
 import {region} from './alignment.mjs';
 
 // Re-recognition can change bar counts. Never move existing annotations by
@@ -19,7 +19,7 @@ export function applyProposal(c,proposal,target,boxes={},preserve=new Map()) {
     const id=proposal.measureIds[i];
     const old=full?byId.get(id):c.measures[i];
     if (!full && id && id!==old.id) conflict();
-    if(old?.voicesEdited||old?.routeEdited)conflict();
+    if(old?.layers||old?.voicesEdited||old?.routeEdited)conflict();
     if(full&&old?.review){
       if(old.number!==proposal.numbers[i])conflict();
       next[i]=old;
@@ -44,7 +44,7 @@ export function applyProposal(c,proposal,target,boxes={},preserve=new Map()) {
   const retained=new Map(next.map(m=>[m.id,new Set(m.events.map(n=>n.id))]));
   for (const m of c.measures) {
     const ids=retained.get(m.id);
-    if (!ids && (m.routeEdited || m.voicesEdited || m.review || protectedBars.has(m.id) || m.regions.length || m.sampleIndex!=null)) conflict();
+    if (!ids && (m.layers || m.routeEdited || m.voicesEdited || m.review || protectedBars.has(m.id) || m.regions.length || m.sampleIndex!=null)) conflict();
     if (m.events.some(n=>n.manual && !ids?.has(n.id))) conflict();
   }
   c.measures=next;
@@ -64,7 +64,7 @@ export function preservedRecognition(c,p,boxes){
   };
   const marks=new Set(c.notes.map(a=>a.measureId));
   for(const m of c.measures){
-    if(!m.routeEdited&&!m.voicesEdited&&!m.events.some(n=>n.manual)&&!m.regions.length&&!marks.has(m.id)&&!m.review)continue;
+    if(!m.layers&&!m.routeEdited&&!m.voicesEdited&&!m.events.some(n=>n.manual)&&!m.regions.length&&!marks.has(m.id)&&!m.review)continue;
     const sources=m.regions.length?m.regions:m.candidates;
     if(sources.length!==1||!m.number||c.measures.filter(n=>n.number===m.number).length!==1)continue;
     const i=p.numbers.indexOf(m.number);
@@ -79,16 +79,9 @@ export function preservedRecognition(c,p,boxes){
 
 // MuseScore may strip element IDs. Match only a unique printed number and
 // identical musical content at identical onsets; never guess at changed bars.
-function fingerprint(events,meter,clef,{fifths=0,chromatic=0,pickup=null,rehearsal='',repeatStart=false,repeatEnd=0}={}) {
-  let tick=0;
-  const content=events.map(n=>{
-    const onset=tick;
-    tick+=ticks(n);
-    return [onset,n.d,n.tri||0,n.r,n.r?null:n.p,n.r?null:n.a,n.art,n.finger,n.dyn,
-      n.bow||'',n.slur||'',!!n.tie,n.wedge||'',n.grace||0,!!n.courtesy,n.tremolo||0,
-      (n.chord??[]).map(t=>[t.p,t.a])];
-  });
-  return digest(new Blob([JSON.stringify([meter,clef,fifths,chromatic,pickup,rehearsal,repeatStart,repeatEnd,content])]));
+function fingerprint(events,meter,clef,meta) {
+  const content=events.map(n=>[symbols(n),n.r?null:[n.p,n.a],(n.chord??[]).map(t=>[t.p,t.a])]);
+  return digest(new Blob([JSON.stringify([meter,clef,attributes(meta),content])]));
 }
 
 export async function matchMissingIds(c,p) {
@@ -100,7 +93,7 @@ export async function matchMissingIds(c,p) {
   }
   await Promise.all(p.bars.map(async (events,i)=>{
     const m=unique.get(p.numbers[i]);
-    if (!m || p.measureIds[i] || events.some(n=>n.id)) return;
+    if (!m || m.layers || p.attributes?.[i]?.layers || p.measureIds[i] || events.some(n=>n.id)) return;
     const [a,b]=await Promise.all([fingerprint(m.events,m.meter,m.clef,m),
       fingerprint(events,p.meters[i],p.clefs[i],p.attributes?.[i])]);
     if (a!==b) return;

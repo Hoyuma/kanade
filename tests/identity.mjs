@@ -194,6 +194,16 @@ test('standalone MusicXML and SVG separate notation and private marks',async()=>
 });
 
 
+test('T09 missing IDs never match a different clef, tempo, expression or voice layer',async()=>{
+ const c=await migrate(old());
+ const p={bars:study(),numbers:c.measures.map(m=>m.number),measureIds:[],meters:c.meters,clefs:c.clefs,attributes:c.measures.map(()=>({}))};
+ p.attributes[0].cLine=3;p.bars[1][0].metric='dq';
+ p.bars[2][0].words='arco';p.attributes[3].layers={2:study()[3]};
+ p.attributes[4].signs={segno:'1'};
+ await matchMissingIds(c,p);
+ for(let i=0;i<5;i++)assert.equal(p.measureIds[i],undefined);
+ assert.equal(p.measureIds[5],c.measures[5].id);
+});
 test('missing XML IDs require unique printed numbers, matching onsets and musical content',async()=>{
   const c=await migrate(old());
   const p={bars:study(),numbers:c.measures.map(m=>m.number),measureIds:[],meters:c.meters,clefs:c.clefs};

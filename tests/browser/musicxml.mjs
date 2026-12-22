@@ -82,6 +82,10 @@ async function exercise(){
  dc.measures[0].signs={fine:'yes'};dc.measures[2].signs={dacapo:'yes'};dc.measures[2].jumpMode='plain';
  const dcCopy=createScore({...parse(xml(dc)),title:'DC',genre:'',concert:''});
  check(expandRepeats(dcCopy.measures).map(m=>m.number).join()==='1,2,3,1,2,3,4','explicit DC must play past Fine');
+ const metricCodes=['qd','dq','hq','qh','ee','qe'];
+ const mods=create(score(doc(metricCodes.map((v,i)=>measure(i+1,(i?'':attrs())+note(192))).join(''))));
+ mods.measures.forEach((m,i)=>m.events[0].metric=metricCodes[i]);
+ check(create(score(xml(mods))).measures.map(m=>m.events[0].metric).join()===metricCodes.join(),'T11 metric modulations');
  const shaped=create(score(doc(measure(1,attrs()+note(192))+measure(2,'<note><rest/><duration>192</duration></note>')+measure(3,note(192)))));
  const target=shaped.measures[0].events[0];
  Object.assign(target,{tempo:60,unit:'eighth',dottedBeat:true,grace:1,graceType:'16th',longGrace:false,tech:'harmonic',art:'fermata',fermataShape:'square',extraArts:['accent','staccato'],words:'sul G',lyric:'歌',string:3,fret:5,head:'diamond'});

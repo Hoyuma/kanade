@@ -80,7 +80,7 @@ export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose
        if(!rest&&!cur.r)throw Error('入力先の休符を選択してください');
        cur.r=op==='rest'?!cur.r:rest;
        if(cur.r){const event={...tone(cur.p,cur.d,true),id:cur.id};
-         for(const name of ['ratio','groupStart','groupStop','innerRatio','innerStart','innerStop','tri','dyn','words','tempo','unit','dottedBeat'])if(cur[name]!=null)event[name]=cur[name];
+         for(const name of ['ratio','groupStart','groupStop','innerRatio','innerStart','innerStop','tri','dyn','words','tempo','metric','unit','dottedBeat'])if(cur[name]!=null)event[name]=cur[name];
          bar[k]=event;
        }
      }

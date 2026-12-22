@@ -12,12 +12,13 @@ import {receipts} from './receipt.mjs';
 import {updateControls} from './updates.mjs';
 import {jobDialog,jobLabel,refreshJobLabels} from './job-ui.mjs';
 import {tabs as draftTabs,bindDrafts} from './job-drafts.mjs';
-import {decide,outstanding,reviewAudit,summary as reviewSummary} from './rehearsal.mjs';
+import {openReview,decide,outstanding,reviewAudit,summary as reviewSummary} from './rehearsal.mjs';
 import {plans,position,practiceDialog,practicePanel,selectPlan} from './practice.mjs';
 import {pcPanel,startPC} from './pc.mjs';
 import {desktop,onLogin,mobileProfile,signedIn} from './sync.mjs';
 import {shelfTools} from './shelf.mjs';
 import {selection,applyRange} from './selection.mjs';
+import {tempoMap} from './tempo.mjs';
 import {beatUnits} from './expression.mjs';
 import {beatPattern,pattern} from './simile.mjs';
 import {annotation,createScore,finishEdit,insertMeasure,playOrder,record,resolveMark,digest,hydrate} from './document.mjs';
@@ -171,7 +172,7 @@ async function activate(x){
  const id=++activation,current=()=>activation===id&&c===x;
  opening=true;
  try{
- u.pick=null;u.openRests=false;u.tone=instrument(x);u.whole=false;
+ u.pick=null;u.openRests=false;u.rate=100;u.tone=instrument(x);u.whole=false;
  practice=plans();logs=[];pin(null);
  stop();u.from=null;u.mode='select';u.layout='reflow';u.page=1;c=x;reset();undo=[];redo=[];ready=false;paper.drop();
  if(tab==='desk'&&page.firstChild)render();
@@ -567,7 +568,7 @@ function attach(target=at,fresh=false,replacement=false){
  opened=true;
  await originals.store(next,f,null,fresh);
  if(!current())return;
- if(fresh){u.whole=false;u.tone=instrument(next);items.unshift(next);filters=['','',''];filterText='';c=next;practice=plans();logs=[];pin(null);tab='desk';reset();u.mode='select';u.from=null;u.pick=null}else Object.assign(x,next);
+ if(fresh){u.whole=false;u.rate=100;u.tone=instrument(next);items.unshift(next);filters=['','',''];filterText='';c=next;practice=plans();logs=[];pin(null);tab='desk';reset();u.mode='select';u.from=null;u.pick=null}else Object.assign(x,next);
  ready=true;undo=[];redo=[];u.page=1;u.whole=false;
  const linked=!fresh&&!!c.measures[0].xmlLink&&!c.measures.some(m=>m.regions.length);
  u.layout=fresh||linked?'page':'reflow';view=fresh||linked?'source':'both';render(true);
@@ -595,9 +596,10 @@ function followNote(i,k){
 function playbackOptions(){
  const pos=position(c,u.rehearse);
  dialog('音源と再生範囲','<form id="playOptions"><label class="field">楽器（合成音）<select id="voice">'+toneOptions(u.tone)+'</select></label>'+
+   '<label class="field">練習倍率（楽譜の速度指定にも適用）<select id="practiceRate">'+[25,50,60,70,75,80,90,100,110,125,150,175,200].map(p=>'<option value="'+p+'"'+(p===(u.rate??100)?' selected':'')+'>'+p+'%</option>').join('')+'</select></label>'+
    '<div class="fields">'+['開始小節','終了小節'].map((s,i)=>'<label class="field">'+s+'<input id="bound'+i+'" type="number" required min="1" max="'+c.bars.length+'" value="'+(i?pos?.last??c.bars.length:pos?.first??at+1)+'"></label>').join('')+
    '</div><p>ページをまたいで指定できます。反復をオンにすると停止まで繰り返します。</p><div class="row"><button type="button" id="entire">全曲</button><button type="button" id="free">選択小節から曲末まで</button><button class="prime">範囲を固定</button></div></form>');
- const chooseTone=()=>{localStorage.setItem('kanade-tone:'+c.id,$('voice').value);u.tone=instrument(c)};
+ const chooseTone=()=>{u.rate=Number($('practiceRate').value);localStorage.setItem('kanade-tone:'+c.id,$('voice').value);u.tone=instrument(c)};
  $('entire').onclick=()=>{$('bound0').value=1;$('bound1').value=c.bars.length};
  $('free').onclick=()=>{chooseTone();dlg.close();act('unpin').catch(fail)};
  $('playOptions').onsubmit=e=>{
@@ -635,7 +637,7 @@ async function play(preview,offset){
  const sound=(...args)=>sounds.push(args);
  let remaining=0,volume=.16;
  const range=offset==null&&(preview||u.rehearse?.ids);
- let order,visits;
+ let order,visits,timing;
  try{
    const all=preview?playOrder(c,preview).map(measure=>({measure,index:c.measures.indexOf(measure),pass:1,count:1})):itinerary(c.measures,{skip:!u.expand,afterJump:u.afterJump});
    const first=offset??all.findIndex(v=>v.measure.id===(range?range[0]:c.measures[origin].id));
@@ -651,6 +653,8 @@ async function play(preview,offset){
    const costs=new Map();
    for(const m of new Set(order))costs.set(m,[m.events,...Object.values(m.layers??{})].reduce((sum,b)=>sum+b.reduce((n,e)=>n+(1+(e.chord?.length||0))*(e.tremolo?64:1),0),0));
    if(order.reduce((sum,m)=>sum+costs.get(m),0)>200000)throw Error('再生する音符が多すぎます。範囲を指定してください');
+   timing=tempoMap(all,first,visits.length,bpm,u.rate);
+   beat=timing.beats[0];
  }catch(e){stop();return notice(e.message)}
  const shown=[...new Set(order)];
  if(lead){
@@ -665,24 +669,26 @@ async function play(preview,offset){
  for(const [visit,measure] of order.entries()){
  playback?.times.push({start:t,measure});
  const {meter,events,chromatic=0,pickup,endDynamics}=measure;
+ const seconds=timing.bars[visit];
  for(const lane of Object.values(measure.layers??{})){
-   let onset=t,level=volume;
+   let offset=0,level=volume;
    for(let k=0;k<lane.length;k++){
-     const e=lane[k];let len=time(e)*beat/2;
-     while(lane[k].tie&&lane[k+1])len+=time(lane[++k])*beat/2;
+     const e=lane[k],start=seconds(offset);offset+=time(e)/2;
+     while(lane[k].tie&&lane[k+1])offset+=time(lane[++k])/2;
+     const len=seconds(offset)-start;
      if(e.dyn)level=levels[e.dyn]??level;
-     if(!e.r&&!e.cue)for(const tone of [e,...e.chord??[]])sound(onset,440*2**((midi(tone)+chromatic-69)/12),len*.96,level*.72,u.tone);
-     onset+=len;
+     if(!e.r&&!e.cue)for(const tone of [e,...e.chord??[]])sound(t+start,440*2**((midi(tone)+chromatic-69)/12),len*.96,level*.72,u.tone);
+
    }
  }
- if(tick)for(let k=0;k<(pickup?pickup/12:meters[meter]/2);k+=metronomeStep(meter))sound(t+k*beat,k?980:1440,.08,.08);
+ if(tick)for(let k=0;k<(pickup?pickup/12:meters[meter]/2);k+=metronomeStep(meter))sound(t+seconds(k),k?980:1440,.08,.08);
  for(const [index,e] of events.entries()){
- if(e.tempo)beat=60/e.tempo;
+ beat=timing.beats[cursor];
  markers.push({t,i:visits[visit].index,k:index,visit});
- const len=time(e)*beat/2;
+ const len=timing.lengths[cursor];
  if(e.dyn)volume=levels[e.dyn];
  let total=len,k=cursor++;
- while(sequence[k].tie&&sequence[k+1]&&following.get(sequence[k])===sequence[k+1])total+=time(sequence[++k])*beat/2;
+ while(sequence[k].tie&&sequence[k+1]&&following.get(sequence[k])===sequence[k+1])total+=timing.lengths[++k];
  if(remaining){remaining--;t+=len;continue}
  remaining=k-cursor+1;
  if(!e.r&&!e.cue){
@@ -782,7 +788,7 @@ async function act(key){
    return laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset:goto,render,transpose});
  }
  if(c&&u.lane>1&&['respell','pitch','grace','dyn','finger','art','bow','alt','chord','clearChord','tremolo','wedge','courtesy','head','cue','words','lyric','string','fret','fermata','tech','appoggiatura','hand','pressure','positionText','quarterTone','parenthesized','arpeggio'].includes(op)&&!focusedEvent())return notice('声部に音符を入力してください');
- if(c&&u.lane>1&&['mode','meter','pair','pulse','tempoMark'].includes(op))
+ if(c&&u.lane>1&&['mode','meter','pair','pulse','metric','tempoMark'].includes(op))
    return notice('この操作は声部1で使用できます');
  if(op==='bpm')return tempo(bpm+Number(v));
  if(op==='tempo')return tempo(+v);
@@ -966,6 +972,9 @@ async function act(key){
  },false);
  case 'decision':{
    const measure=c.measures[at];
+   if(!openReview(measure))return notice('この小節には未決定の提案がありません');
+   if(v==='accepted'&&!measure.review.changes.length)return notice('音高の変更候補がありません。原譜を確認してください');
+   if(v==='held'&&measure.review.decision==='held')return notice('この小節は保留中です');
    const manual=v==='accepted'&&!!measure.review?.changes[0]?.manualBefore;
    if(manual&&!confirm('第 '+(at+1)+' 小節　'+reviewSummary(measure)+'\nこの音の音高だけを変更しますか？'))return;
    return edit(()=>decide(c,at,v,{confirmManual:manual}),false);
@@ -1048,8 +1057,12 @@ async function act(key){
    if(value!=null)return edit(()=>{if(value)focusedEvent().words='Pos. '+value;else delete focusedEvent().words});
    return;
  }
+ case 'metric':return edit(()=>{
+   const e=focusedEvent();delete e.tempo;delete e.unit;delete e.dottedBeat;
+   if(e.metric===v)delete e.metric;else e.metric=v;
+ });
  case 'pulse':return edit(()=>{
-   const e=focusedEvent();e.tempo=80*beatUnits[v]*(+i?1.5:1);
+   const e=focusedEvent();delete e.metric;e.tempo=80*beatUnits[v]*(+i?1.5:1);
    if(v==='quarter'&&!+i){delete e.unit;delete e.dottedBeat}
    else{e.unit=v;e.dottedBeat=!!+i}
  });
@@ -1078,7 +1091,7 @@ async function act(key){
    const value=v??prompt(({words:'譜表テキスト',lyric:'歌詞',tempo:'四分音符の速度 20〜360',fret:'フレット 0〜36'})[field],focusedEvent()[field]??'');
    if(value==null)return;
    return edit(()=>{
-     if(field==='tempo'){delete focusedEvent().unit;delete focusedEvent().dottedBeat}
+     if(field==='tempo'){delete focusedEvent().metric;delete focusedEvent().unit;delete focusedEvent().dottedBeat}
      if(!value||focusedEvent()[field]===value)delete focusedEvent()[field];
      else focusedEvent()[field]=['fret','tempo'].includes(field)?Number(value):value;
    });

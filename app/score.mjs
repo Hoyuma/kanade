@@ -1,6 +1,6 @@
 import {kinds as types,check,restFill,ticks,meters as lengths,dotted,marksOf,keyAlter,fullRest,implicitBar} from './model.mjs';
 import {writeClef,sameClef} from './clefs.mjs';
-import {beatUnits} from './expression.mjs';
+import {beatUnits,metricRatios} from './expression.mjs';
 import {beatStyles,patternXML,readPattern} from './simile.mjs';
 import {readSigns,signXML} from './route.mjs';
 import {printed,outerRatio,dots,divisions,duration,total,undisplaced,units,base} from './rhythm.mjs';
@@ -99,6 +99,10 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering){
  s+=styles.get(position)??'';
  if(n.beatPattern===2)s+=dir('<words>𝄎 2拍反復</words>');
  if(n.words)s+=dir('<words>'+esc(n.words)+'</words>');
+ if(n.metric){
+   const units=[...n.metric].map(k=>'<beat-unit>'+({q:'quarter',h:'half',d:'quarter',e:'eighth'})[k]+'</beat-unit>'+(k==='d'?'<beat-unit-dot/>':''));
+   s+=dir('<metronome>'+units.join('')+'</metronome>');
+ }
  if(n.tempo)s+='<direction><direction-type><metronome><beat-unit>'+(n.unit??'quarter')+'</beat-unit>'+(n.dottedBeat?'<beat-unit-dot/>':'')+'<per-minute>'+n.tempo/(beatUnits[n.unit??'quarter']*(n.dottedBeat?1.5:1))+'</per-minute></metronome></direction-type>'+part+'<sound tempo="'+n.tempo+'"/></direction>';
  for(const dynamic of [...(n.extraDynamics??[]),n.dyn])if(dynamic)s+=dir('<dynamics><'+dynamic+'/></dynamics>');
  if(n.wedge)s+=dir('<wedge type="'+n.wedge+'"/>');
@@ -179,7 +183,7 @@ export function parse(text){
    remaining=Number(count);seen++;
  }
  numbers.push(m.getAttribute('number')??String(numbers.length+1));measureIds.push(readId(m));
- const b=[],dynamic=[];let beatPattern,triplet=0,outer,inner,words,tempo,unit,dottedBeat;
+ const b=[],dynamic=[];let beatPattern,triplet=0,outer,inner,words,tempo,metric,unit,dottedBeat;
  for(const x of m.children){
  if(v(x,'divisions'))div=+v(x,'divisions');
  if(v(x,'beats'))meter=v(x,'beats')+'/'+v(x,'beat-type');
@@ -206,11 +210,22 @@ export function parse(text){
    const text=v(x,'direction-type > words');
    if(text==='𝄎 2拍反復')beatPattern=2;
    else if(text&&!/^(D\.[SC]\.|Fine|To Coda|Coda|Segno|\uE047|\uE048)/.test(text))words=text;
+   const units=[...x.querySelectorAll('metronome > beat-unit')];
+   if(units.length>1){
+     const code=units.map(node=>{
+       const dot=node.nextElementSibling?.tagName==='beat-unit-dot';
+       if(dot&&node.nextElementSibling.nextElementSibling?.tagName==='beat-unit-dot')return '?';
+       const u=node.textContent.trim();
+       return dot?(u==='quarter'?'d':'?'):({quarter:'q',half:'h',eighth:'e'})[u]??'?';
+     }).join('');
+     if(!Object.hasOwn(metricRatios,code)||metric||tempo)throw Error('拍の置き換えを確認してください');
+     metric=code;
+   }
    const rate=x.querySelector('sound[tempo]')?.getAttribute('tempo');
    const written=v(x,'metronome > beat-unit'),dot=!!x.querySelector('metronome > beat-unit-dot');
    const calculated=Object.hasOwn(beatUnits,written)?beatUnits[written]*(dot?1.5:1)*Number(v(x,'per-minute')):NaN;
    const speed=rate?+rate:calculated;
-   if(Number.isInteger(speed)&&speed>=20&&speed<=360){
+   if(units.length<=1&&Number.isInteger(speed)&&speed>=20&&speed<=360){
      tempo=speed;unit=speed===calculated&&(dot||written!=='quarter')?written:null;dottedBeat=dot;
    }
  for(const mark of x.querySelectorAll('dynamics > *'))dynamic.push(mark.tagName);
@@ -238,6 +253,7 @@ export function parse(text){
  const n=tone(p,d,r);n.id=readId(x);
  if(beatPattern){n.beatPattern=beatPattern;beatPattern=null}
  if(words){n.words=words;words=null}
+ if(metric){if(tempo)throw Error('速度と拍の置き換えが重複しています');n.metric=metric;metric=null}
  if(tempo){n.tempo=tempo;tempo=null;if(unit){n.unit=unit;n.dottedBeat=dottedBeat}unit=null}
  const shape=v(x,'fermata');if(['angled','square'].includes(shape))n.fermataShape=shape;
  const tech=x.querySelector('technical > :is(open-string,stopped,harmonic,snap-pizzicato)');

@@ -5,7 +5,9 @@ export const symbols={diamond:'菱形',cross:'十字',slash:'スラッシュ',no
 export const barlines=['regular','light-light','light-heavy','dashed','dotted','short','heavy','heavy-heavy'];
 export const pressures={pppp:.03,ppp:.045,pp:.065,p:.09,mp:.12,mf:.16,f:.2,ff:.24,fff:.28,ffff:.32,sfz:.25,fp:.2,pf:.12,sf:.24,sff:.28,sffz:.32,sfp:.2,rf:.23,rfz:.26,fz:.26};
 export const beatUnits={half:2,quarter:1,eighth:.5};
-export const beatLabel=n=>({half:'𝅗𝅥',quarter:'♩',eighth:'♪'})[n.unit??'quarter']+(n.dottedBeat?'·':'')+'='+n.tempo/(beatUnits[n.unit??'quarter']*(n.dottedBeat?1.5:1));
+const metricSymbols={q:'♩',d:'♩·',h:'𝅗𝅥',e:'♪'};
+export const metricRatios={qd:1.5,dq:2/3,hq:.5,qh:2,ee:1,qe:.5};
+export const beatLabel=n=>n.metric?[...n.metric].map(c=>metricSymbols[c]).join('='):({half:'𝅗𝅥',quarter:'♩',eighth:'♪'})[n.unit??'quarter']+(n.dottedBeat?'·':'')+'='+n.tempo/(beatUnits[n.unit??'quarter']*(n.dottedBeat?1.5:1));
 export const playingMarks={'open-string':'○',stopped:'＋',harmonic:'◇','snap-pizzicato':'⦶','left-pizzicato':'＋'};
 export const validText=s=>typeof s==='string'&&s.length<=128&&!/[\x00-\x1f]/.test(s);
 export function validExpression(n){
@@ -14,6 +16,7 @@ export function validExpression(n){
  (n.head==null||Object.hasOwn(symbols,n.head))&&(n.cue==null||typeof n.cue==='boolean')&&
  (n.string==null||Number.isInteger(n.string)&&n.string>=1&&n.string<=12)&&
  (n.fret==null||Number.isInteger(n.fret)&&n.fret>=0&&n.fret<=36)&&
+ (n.metric==null||typeof n.metric==='string'&&Object.hasOwn(metricRatios,n.metric)&&n.tempo==null)&&
  (n.unit==null||n.tempo!=null&&Object.hasOwn(beatUnits,n.unit))&&
  (n.dottedBeat==null||n.unit!=null&&typeof n.dottedBeat==='boolean')&&
  (n.graceType==null||!!n.grace&&['eighth','16th','32nd'].includes(n.graceType))&&
@@ -27,6 +30,11 @@ export function catalogOp(x){
  const name=x.name;
  const tempo=name.match(/^メトロノーム記号 (付点 )?([248]) 分音符 = 80$/);
  if(tempo)return 'pulse:'+({2:'half',4:'quarter',8:'eighth'})[tempo[2]]+':'+Number(!!tempo[1]);
+ const mod=name.match(/^拍の置き換え (付点 4|[248]) 分 = (付点 4|[248]) 分$/);
+ if(mod){
+   const code=mod.slice(1).map(k=>({'付点 4':'d',2:'h',4:'q',8:'e'})[k]).join('');
+   if(Object.hasOwn(metricRatios,code))return 'metric:'+code;
+ }
  const art={'アクセント＋スタッカート':'accent,staccato','マルカート＋スタッカート':'strong-accent,staccato','マルカート＋テヌート':'strong-accent,tenuto','テヌート＋アクセント':'tenuto,accent','スタッカーティッシモ':'staccatissimo'}[name];
  if(art)return 'art:'+art;
  const tech={'開放':'open-string','ミュート（ストップ）':'stopped','ハーモニクス':'harmonic','スナップ・ピチカート':'snap-pizzicato','左手ピチカート':'left-pizzicato'}[name];
@@ -56,6 +64,7 @@ export function catalogOp(x){
    if(name.includes('反復'))return 'routeEdit';
  }
  return ({'倍全音符':'dur:16','ロンガ':'dur:32','複付点':'rhythm:dots','音価を倍に':'scale:2','音価を半分に':'scale:0.5',
+  '原譜に合わせる（提案を採用）':'decision:accepted','保留にする':'decision:held',
   'この小節を結に依頼する':'yui','結にまとめて依頼する':'yui','小節番号・練習番号へ移動':'navigator','リハーサルマーク':'rehearsal',
   '立ち上がり':'art:accent','ページ設定':'pagination','音源':'playSettings','改段':'break:system','改ページ':'break:page',
   'C（4/4）':'meter:4/4','¢（アラ・ブレーヴェ）':'meter:2/2','譜表テキスト':'words','発想標語':'words','歌詞':'lyric',

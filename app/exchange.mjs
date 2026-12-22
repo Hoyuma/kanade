@@ -2,7 +2,7 @@ import {musicText} from './mxl.mjs';
 // MusicXML stays intact in the received file. This index is a transient view,
 // never a replacement for other parts, voices, lyrics, layout or unknown data.
 import {parse,name,accidental,diatonicSteps} from './score.mjs';
-import {spans,alterations,meters,ticks,keyAlter,marksOf,implicitBar} from './model.mjs';
+import {spans,alterations,meters,ticks,keyAlter,implicitBar} from './model.mjs';
 import {newMeasure,digest} from './document.mjs';
 
 import {fraction,add} from './rhythm.mjs';
@@ -153,9 +153,8 @@ export function firstReadable(index){
 const pitches=notes=>notes.map(t=>[t.p,t.a]).sort(([p,a],[q,b])=>p-q||a-b);
 const tones=n=>pitches([n,...n.chord??[]]);
 const samePitch=(a,b)=>a.r&&b.r||eq(tones(a),tones(b));
-const symbols=n=>[n.r,n.d,n.tri||0,[...new Set(marksOf(n))].sort(),n.dyn,n.extraDynamics??[],n.finger,n.bow||'',!!n.tie,n.slur||'',n.wedge||'',n.grace||0,!!n.courtesy,n.tremolo||0,n.ratio,n.innerRatio,!!n.innerStart,!!n.innerStop,!!n.groupStart,!!n.groupStop,n.pair,!!n.slot,!!n.cue,n.words,n.lyric,n.head,!!n.parenthesized,!!n.arpeggio,n.string,n.fret,n.tempo,n.beatPattern,n.unit,!!n.dottedBeat,n.graceType??(n.grace?'eighth':null),!!n.longGrace,n.tech,n.fermataShape,n.beam,n.technical];
+import {symbols,structure} from './notation-identity.mjs';
 const identity=m=>[m.id,...m.events.map(n=>n.id)];
-const structure=m=>[m.meter,m.clef,m.cLine,m.clefShift,m.fifths??0,m.chromatic??0,m.diatonic??diatonicSteps(m.chromatic??0),m.pickup??null,m.rehearsal||'',!!m.repeatStart,m.repeatEnd||0,m.endingStart,m.endingStop,m.endingType??(m.endingStop!=null?(m.repeatEnd?'stop':'discontinue'):null),m.signs,m.jumpMode,m.barline,m.pattern];
 // MuseScore labels implicit measures X1, X2, ... while normalizing printed numbers.
 function printedNumbers(measures){
  let x=0;
