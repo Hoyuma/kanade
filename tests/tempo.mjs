@@ -75,3 +75,30 @@ test('T11 caesura inside a sustained note in another voice resets the outgoing t
  cutSilences(attacks,t.rests[0]);
  assert.deepEqual(attacks.map(([s,,d])=>[Math.round(s*1e9),Math.round(d*1e9)]),[[0,1e9],[2.5e9,1.96e9]]);
 });
+
+import {setHairpin,hairpinSteps,validHairpins} from '../app/ramps.mjs';
+test('T11 opposite multi-measure hairpins restart at repeat entry, even on random seek',()=>{
+ const measures=Array.from({length:3},()=>({events:[tone(30,8)],layers:{2:[tone(28,4),tone(26,4)]}}));
+ const top=measures.flatMap(m=>m.events),low=measures.flatMap(m=>m.layers[2]);
+ setHairpin(top.slice(0,2),'crescendo');setHairpin(low.slice(0,4),'diminuendo');
+ assert.throws(()=>setHairpin(low.slice(1,3),'crescendo'));
+ assert.ok(!validHairpins([top.slice(0,1)]));
+ const steps=hairpinSteps(measures,n=>n.d);
+ const all=[0,1,2,0,1,2].map(index=>({index,measure:measures[index]}));
+ const t=tempoMap(all,0,6,60,100,steps);
+ assert.deepEqual(t.dynamics.slice(0,3),t.dynamics.slice(3));
+ assert.deepEqual(t.dynamics.slice(4),tempoMap(all,4,2,60,100,steps).dynamics);
+ assert.ok(Math.abs(t.dynamics[2][0]-.24)<1e-8);
+ assert.ok(Math.abs(t.dynamics[2][1]-.16/1.5)<1e-8);
+ const calls=[];
+ scheduleNote((...args)=>calls.push(args),top,0,0,4,1,.16,null,0,top[0],undefined,steps.get(top[0]));
+ assert.equal(calls[0][5].levelRatio,Math.sqrt(1.5));
+ setHairpin(top.slice(0,2),'crescendo');assert.ok(top.every(n=>!n.wedge&&!n.wedgePhase));
+});
+test('T01 even tremolo groups keep alternating through a tempo change',()=>{
+ const b=['start','stop'].map((pair,i)=>({...tone(28+i,4),pair,ratio:[2,1],tremolo:2}));
+ const sounds=[];
+ for(let i=0;i<2;i++)scheduleNote((...args)=>sounds.push(args),b,i,i,i?.75:1,1,.2,null,0);
+ assert.equal(sounds.length,8);
+ assert.ok(sounds[0][1]!==sounds[1][1]&&sounds.every((s,i)=>s[1]===sounds[i%2][1]));
+});

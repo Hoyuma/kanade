@@ -38,6 +38,13 @@ test('T12 one-line chord and secondary voice distinguish instruments at the same
  assert.deepEqual(calls.map(args=>args[4].name),['小太鼓','閉じたハイハット','バスドラム']);
  const svg=system(c,layout(c,[0],1),-1,-1,true);
  for(const text of ['data-staff-lines="1"','小太鼓','閉じたハイハット','バスドラム'])assert.ok(svg.includes(text));
+ for(const out of [svg,system(c,layout(c,[0],1),0,0)]){
+   const heads=[...out.matchAll(/<ellipse cx="([^"]+)"/g)].map(match=>+match[1]);
+   assert.equal(heads.length,2);
+   assert.ok(Math.abs(heads[0]-heads[1])>=30);
+   assert.ok(out.includes('>1声 小太鼓</text>')&&out.includes('>1声 閉じたハイハット</text>')&&out.includes('>2声 バスドラム</text>'));
+   assert.equal(new Set([...out.matchAll(/y="([^"]+)" font-size="11" data-drum=/g)].map(hit=>hit[1])).size,3);
+ }
  const data=xml(c);
  assert.equal(data.match(/<midi-unpitched>/g).length,3);
  assert.equal(data.match(/<instrument id=/g).length,3);

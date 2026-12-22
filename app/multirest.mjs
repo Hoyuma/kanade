@@ -1,7 +1,10 @@
 // The transport and stored data always use real bar indices. Only the
 // engraving folds consecutive rests, and only when they share the same crop.
-const needsOwnBar=m=>Object.keys(m.layers??{}).length||m.signs||m.endingStop!=null||m.endDynamics?.length||
- m.events.some(e=>e.dyn||e.extraDynamics?.length||e.wedge||e.finger||e.art||e.extraArts?.length);
+import {detailKeys} from './expression.mjs';
+import {sameClef} from './clefs.mjs';
+const instructions=['tempo','metric','words','lyric','motif','beatPattern','fermataShape',...detailKeys];
+const needsOwnBar=m=>Object.keys(m.layers??{}).length||m.signs||m.format||m.pattern||m.endingStop!=null||m.endDynamics?.length||
+ m.events.some(e=>instructions.some(k=>e[k]!=null)||e.dyn||e.extraDynamics?.length||e.wedge||e.finger||e.art||e.extraArts?.length);
 
 export function printedBars(c,open=false){
  const audit=c.measures.find(m=>m.recognition)?.recognition?.audit??c.measures.find(m=>m.detachedAudit)?.detachedAudit;
@@ -15,7 +18,8 @@ export function printedBars(c,open=false){
    const folded=!open&&n>1&&!m.repeatEnd&&!needsOwnBar(m)&&m.sampleIndex==null&&c.measures.slice(i+1,i+n).every((b,k)=>
      (!b.repeatEnd||k===n-2)&&
      !b.rehearsal&&!b.repeatStart&&b.endingStart==null&&!b.breakBefore&&b.meter===m.meter&&
-     b.clef===m.clef&&b.fifths===m.fifths&&!annotated.has(b.id)&&b.sampleIndex==null&&
+     sameClef(m,b)&&b.staffLines===m.staffLines&&String(b.tuning)===String(m.tuning)&&
+     b.chromatic===m.chromatic&&b.atonal===m.atonal&&b.fifths===m.fifths&&!annotated.has(b.id)&&b.sampleIndex==null&&
      !b.review&&!unresolved.has(b.id)&&JSON.stringify(b.candidates)===JSON.stringify(m.candidates)&&
      !needsOwnBar(b)&&JSON.stringify(b.regions)===JSON.stringify(m.regions));
    if(folded)folds.set(i,n);

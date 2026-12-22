@@ -23,6 +23,19 @@ const score=raw=>project(indexMusic(raw));
 const create=part=>createScore({...part.music,title:'Synthetic',genre:'Test',concert:'Test'});
 const triplet=note(12,'<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>');
 async function exercise(){
+ {
+   const {setHairpin}=await import('/ramps.mjs');
+   const c=create(score(doc(measure(1,attrs()+note(96)+note(96))+measure(2,note(192)))));
+   setHairpin(c.bars.flat(),'crescendo');
+   const raw=xml(c),back=create(score(raw));
+   check(raw.match(/<wedge /g).length===2,'T11 one start and stop');
+   check(back.bars.flat().map(n=>n.wedgePhase).join()==='start,continue,stop','T11 through bar line');
+   check(readRecord(record(c)).bars[1][0].wedgePhase==='stop','T11 saved end');
+   for(const i of [0,1])check(system(back,layout(back,[i],1),-1,-1,true).includes('data-hairpin="1"'),'T11 open system edge');
+   let refused=false;
+   try{score(raw.replace('<wedge type="stop"/>',''))}catch{refused=true}
+   check(refused,'T11 missing endpoint');
+ }
  for(const words of ['Fine molto','D.C.','To　Coda','D.S. al Coda','𝄎 2拍反復','𝄋','Coda']){
    const c=create(score(doc(measure(1,attrs()+note(192)))));
    c.bars[0][0].words=words;
@@ -485,6 +498,9 @@ async function exercise(){
    styleGroup(bar,0,3,['yes','actual','below',2.5]);
    bar[0].chord=[{p:35,a:-1,tie:true}];bar[1].chord=[{p:35,a:-1}];
    const written=xml(c),copy=projectVoices(indexMusic(written)).music.bars[0];
+   const {studioWarnings}=await import('/exchange-ui.mjs');
+   const warnings=studioWarnings(c,indexMusic(written));
+   check(warnings.includes('編集譜 1小節目')&&warnings.includes('原文のパート1 1小節目'),'T02 identify risky bars in both editions');
    check(copy[0].chord[0].tie&&String(total(copy))==='4,1','T02 deep chord and tie');
    check(JSON.stringify(copy.map(levels))===JSON.stringify(bar.map(levels)),'T02 printed hierarchy');
    check(JSON.stringify(copy[0].tupletStyles)===JSON.stringify(bar[0].tupletStyles),'T02 style roundtrip');
@@ -569,6 +585,34 @@ async function exercise(){
      check(window.every(Number.isFinite)&&window.some(v=>Math.abs(v)>.001)&&
        window.subarray(span-200).every(v=>v===0),'T12 rendered GM percussion '+(i+35));
    }
+ }
+ {
+   const {setSlur,spans}=await import('/model.mjs');
+   const {splitGroup,setPair,setStrokes}=await import('/rhythm.mjs');
+   const {laneAction}=await import('/voices.mjs');
+   const {finishEdit}=await import('/document.mjs');
+   const c=create(score(doc(measure(1,attrs()+note(24).repeat(8)))));
+   const dlg=document.createElement('dialog');
+   document.body.append(dlg);
+   const open=()=>laneAction({c,u:{lane:1},at:0,j:0,op:'strokes',dlg,
+     dialog:(_title,body)=>{dlg.innerHTML=body;dlg.showModal()},
+     edit:fn=>{const before=structuredClone(c);fn();finishEdit(c,before)}});
+   open();
+   dlg.querySelector('form').elements.groups.value='2+2';
+   dlg.querySelector('[value=groups]').click();
+   const grouped=projectVoices(indexMusic(xml(c))).music.bars[0];
+   check(grouped.filter(n=>n.beam==='begin').length===2&&grouped[3].beam==='end','T03 explicit beam groups');
+   open();dlg.querySelector('[value=reset]').click();dlg.remove();
+   const b=c.bars[0];
+   splitGroup(b,0,3,2);setPair(b,0,4);setStrokes(b,2,'roll');
+   b[0].chord=[{p:37,a:0}];b[1].chord=[{p:38,a:0}];
+   b[3].beam='none';
+   for(const [a,z] of [[0,6],[0,3],[1,3],[3,5],[2,7]])setSlur(c.bars,b[a],b[z]);
+   const written=xml(c),copy=projectVoices(indexMusic(written)).music;
+   const out=copy.bars[0];
+   check(out[0].pair==='start'&&out[1].pair==='stop'&&out[1].chord[0].p===38&&out[2].roll,'T01 chord tremolo in triplet');
+   check(String(out[0].ratio)==='6,2'&&String(total(out))==='4,1'&&out[3].beam==='none','T03 nested pair length and break');
+   check(JSON.stringify(spans(copy.bars))===JSON.stringify(spans(c.bars)),'T04 shared endpoints');
  }
 }
 try{await exercise();document.body.textContent='MusicXML OK'}

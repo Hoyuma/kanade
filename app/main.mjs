@@ -1,3 +1,4 @@
+import {setHairpin,hairpinSteps,exitLevel} from './ramps.mjs';
 import {pressures} from './expression.mjs';
 import {baseLine,setClef} from './clefs.mjs';
 import {dots,printed,outgoingTie} from './rhythm.mjs';
@@ -417,12 +418,13 @@ function enterPitch(p,forward){
  n().r=false;n().p=p;if(forward)stepBy(1)
  })
 }
+import {removeSlur} from './connections.mjs';
 function slur(){
  if(u.from){u.from=null;render();return}
  const all=c.bars.flat();
  if(n().slur){
  const pair=spans(c.bars).find(([a,b,k])=>k==='slur'&&(all[a]===n()||all[b]===n()));
- return edit(()=>{for(const k of pair.slice(0,2)){delete all[k].slur;delete all[k].slurNumber}})
+ return edit(()=>removeSlur(all[pair[0]],all[pair[1]],pair[4]??1))
  }
  if(n().r)throw Error('音符を選択してください');
  u.mode='select';u.from=[at,j];notice('スラーの終点を選んでください');render()
@@ -657,13 +659,14 @@ async function play(preview,offset){
    return costs.get(m);
  };
  playback=!preview&&(u.workspace==='practice'||u.rehearse?.id)?{bars:shown,times:[]}:null;
+ const ramps=hairpinSteps(c.measures,time);
  let route,positionInRoute,end;
  function fill(){
    const originOffset=positionInRoute;
    const slice=playbackSlice(route,originOffset,range,cost,end);
    positionInRoute=slice.next;end=slice.end;
    const visits=slice.visits,order=visits.map(v=>v.measure);
-   const timing=tempoMap(slice.clock,slice.start,visits.length,bpm,u.rate);
+   const timing=tempoMap(slice.clock,slice.start,visits.length,bpm,u.rate,ramps);
    beat=timing.beats[0];
    if(playback&&!shown.length){
      // Record the practice range, independently of the audio buffer.
@@ -703,7 +706,8 @@ async function play(preview,offset){
          const e=lane[k],idx=k,start=seconds(offset);offset+=time(e)/2;
          const len=seconds(offset)-start;
          if(e.dyn)level=levels[e.dyn]??level;
-         scheduleNote(sound,lane,idx,t+start,len,timing.beats[cursor],level*.72,voice,chromatic,styles.get(e)??e,sustain[visit][number][idx]);
+         scheduleNote(sound,lane,idx,t+start,len,timing.beats[cursor],level*.72,voice,chromatic,styles.get(e)??e,sustain[visit][number][idx],ramps.get(e));
+         level=exitLevel(level,ramps.get(e));
 
        }
      }
@@ -714,7 +718,8 @@ async function play(preview,offset){
      const len=timing.lengths[cursor];
      if(e.dyn)volume=levels[e.dyn];
      cursor++;
-     scheduleNote(sound,events,index,t,len,beat,volume,activeTone,chromatic,styles.get(e)??e,sustain[visit][1][index]);
+     scheduleNote(sound,events,index,t,len,beat,volume,activeTone,chromatic,styles.get(e)??e,sustain[visit][1][index],ramps.get(e));
+     volume=exitLevel(volume,ramps.get(e));
      t+=len;
      }
    }
@@ -806,6 +811,12 @@ async function act(key){
  }
  if(c&&u.lane>1&&['clearLane','undo','redo','workspace'].includes(op))u.laneSlur=null;
  if(c&&['workspace','lane','clearLane','mode','tool','prev','next'].includes(op))u.rangeId=null;
+ if(c&&op==='wedge'){
+   const current=focusedEvent();
+   if(!current)return notice('声部に音符を入力してください');
+   const range=selection(selectedVoice(),u.rangeId,current);
+   return edit(()=>setHairpin(range.length?range:[current],v));
+ }
  if(c&&u.lane===1&&u.rangeId&&['triplet','beam','dur','tie','slur','semi','dyn','bow','finger','art','wedge','words'].includes(op)){
    const selected=selection(c.bars,u.rangeId,n());
    if(selected.length>1){
@@ -814,7 +825,7 @@ async function act(key){
      return edit(()=>{const id=n().id;applyRange(c,selected,op,arg,transpose);j=c.bars[at].findIndex(t=>t.id===id)});
    }
  }
- if(c&&(u.lane>1&&['step','scale','dot','triplet','tie','slur'].includes(op)||['memberTie','drum','tuning','lane','laneAdd','laneRest','laneShift','laneSelect','clearLane','rhythm'].includes(op)||
+ if(c&&(u.lane>1&&['step','scale','dot','triplet','tie','slur'].includes(op)||['pair','tremolo','strokes','memberTie','drum','tuning','lane','laneAdd','laneRest','laneShift','laneSelect','clearLane','rhythm'].includes(op)||
     ((u.lane>1||n()?.slot)&&['dur','rest','semi'].includes(op)))){
    return laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset:goto,render,transpose});
  }
@@ -1270,15 +1281,6 @@ async function act(key){
    if(m[key]===v)delete m[key];else m[key]=v;
    m.routeEdited=true;
  });
- case 'pair':return edit(()=>{
-   const bar=c.bars[at],a=bar[j],b=bar[j+1];
-   if(a.pair==='start'&&b?.pair==='stop'){
-     for(const e of [a,b]){e.d/=2;delete e.ratio;delete e.pair;delete e.tremolo}return;
-   }
-   if(!b||a.d!==b.d||[a,b].some(e=>e.tri||e.ratio||e.pair||e.r||outgoingTie(e)||!types[e.d*2]))throw Error('隣接する同じ音価の音を選択してください');
-   for(const [i,e] of [a,b].entries()){e.d*=2;e.ratio=[2,1];e.tremolo=3;e.pair=i?'stop':'start'}
- });
- case 'tremolo':return edit(()=>{if(focusedEvent().r)throw Error('音符を選択してください');focusedEvent().tremolo=+v});
  case 'key':return edit(()=>{delete c.measures[at].atonal;c.measures[at].fifths=+v});
  case 'chord':return edit(()=>{
    const root=focusedEvent();
@@ -1369,7 +1371,7 @@ async function act(key){
  case 'redo':return swap(redo,undo);
  case 'pitch':return edit(()=>{if(!(u.lane>1))prepareRest();const note=focusedEvent();note.p=Math.max(7,fit(note.p+Number(v),56));note.r=false});
  case 'alt':return edit(()=>{if(!(u.lane>1))prepareRest();const note=focusedEvent();note.r=false;note.a=+v});
- case 'rest':return edit(()=>{prepareRest();n().r=!n().r;n().finger=n().art=n().bow='';n().grace=n().a=0;delete n().courtesy;delete n().tremolo;delete n().chord;delete n().extraArts;for(const key of [...detailKeys,'stem','tech','arpeggio','parenthesized','graceType','longGrace','fermataShape','head','string','fret','drum','cue','beam'])delete n()[key]});
+ case 'rest':return edit(()=>{prepareRest();n().r=!n().r;n().finger=n().art=n().bow='';n().grace=n().a=0;delete n().courtesy;delete n().tremolo;delete n().roll;delete n().chord;delete n().extraArts;for(const key of [...detailKeys,'stem','tech','arpeggio','parenthesized','graceType','longGrace','fermataShape','head','string','fret','drum','cue','beam'])delete n()[key]});
  case 'append':if(c.bars.length<512)return edit(()=>{
    reset(c.bars.length);
    const meter=c.meters.at(-1),v=meterLength(meter),p=c.clefs.at(-1)?20:32;

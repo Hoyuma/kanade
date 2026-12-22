@@ -146,7 +146,7 @@ export function validate(c) {
 export const notationVersion=3;
 import {validFormat} from './engraving.mjs';
 import {detailKeys} from './expression.mjs';
-const extendedNote=n=>n.slurNumber||detailKeys.some(k=>n[k]!=null)||n.parenthesized||n.arpeggio||!Number.isInteger(n.a)||n.chord?.some(t=>t.tie||t.string||t.fret!=null||t.drum!=null||!Number.isInteger(t.a))||n.drum!=null||n.ratio||n.motif||n.beatPattern||n.slot||n.cue||n.head||n.fret!=null||n.string||n.words!=null||n.lyric!=null||
+const extendedNote=n=>n.wedgePhase||n.moreSlurs||n.roll||n.slurNumber||detailKeys.some(k=>n[k]!=null)||n.parenthesized||n.arpeggio||!Number.isInteger(n.a)||n.chord?.some(t=>t.tie||t.string||t.fret!=null||t.drum!=null||!Number.isInteger(t.a))||n.drum!=null||n.ratio||n.motif||n.beatPattern||n.slot||n.cue||n.head||n.fret!=null||n.string||n.words!=null||n.lyric!=null||
  n.stem||n.tempo||n.metric||n.beam||n.tech||n.fermataShape||n.pair||n.longGrace||n.graceType||n.tremolo>3||
  ![.125,.25,.5,.75,1,1.5,2,3,4,6,8].includes(n.d)||
  [n.art,...n.extraArts??[]].some(k=>!['','staccato','tenuto','accent','trill','fermata','staccatissimo','strong-accent','turn','mordent'].includes(k))||

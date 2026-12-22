@@ -1,3 +1,4 @@
+import {exitLevel,hairpinSteps} from './ramps.mjs';
 import {time,marksOf} from './model.mjs';
 import {metricRatios,pressures} from './expression.mjs';
 
@@ -32,7 +33,7 @@ function pauses(m){
 
 // Integrate the conductor voice once. All other layers and clicks query this
 // same piecewise linear map, including notes spanning a change in speed.
-export function tempoMap(visits,first,count,bpm,percent=100){
+export function tempoMap(visits,first,count,bpm,percent=100,ramps=hairpinSteps([...new Set(visits.map(v=>v.measure))],time)){
  if(!Number.isFinite(percent)||percent<25||percent>200)throw Error('練習倍率を25〜200%にしてください');
  let speed=bpm,original,prior,previous=-1,levels=[.16];
  const dynamics=[],silences=[],rests=[];
@@ -50,11 +51,14 @@ export function tempoMap(visits,first,count,bpm,percent=100){
    if(!entries.has(index))entries.set(index,{speed,original,prior,levels});
    previous=index;
    if(v>=first)dynamics.push(levels);
+   const inherited=levels[0];
    levels=levels.slice();
    for(const voice of [1,2,3,4]){
      const events=voice===1?measure.events:measure.layers?.[voice];
-     const last=events?.findLast(e=>e.dyn);
-     if(last)levels[voice-1]=pressures[last.dyn];
+     for(const n of events??[]){
+       if(n.dyn)levels[voice-1]=pressures[n.dyn];
+       if(ramps.has(n))levels[voice-1]=exitLevel(levels[voice-1]??inherited,ramps.get(n));
+     }
    }
    if(measure.endDynamics?.length)levels[0]=pressures[measure.endDynamics.at(-1)];
    let start=0,t=0;const segments=[],firstNote=lengths.length;

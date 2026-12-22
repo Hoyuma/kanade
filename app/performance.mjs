@@ -3,7 +3,7 @@ import {drumSound} from './drums.mjs';
 import {midi} from './score.mjs';
 const hz=p=>440*2**((p-69)/12);
 export function playCost(e){
- const strikes=e.tremolo||e.effect==='tremolo'||e.ornament||marksOf(e).some(m=>['turn','inverted-turn','mordent','inverted-mordent','trill'].includes(m))?64:1;
+ const strikes=e.roll||e.tremolo||e.effect==='tremolo'||e.ornament||marksOf(e).some(m=>['turn','inverted-turn','mordent','inverted-mordent','trill'].includes(m))?64:1;
  return (e.pair?12:1+(e.chord?.length??0))*strikes+(e.grace?1:0);
 }
 // Each physical edge is checked at the actual visit. Starting within a
@@ -88,7 +88,7 @@ export function similePlan(measures){
    for(const [e,value] of styles)map.set(e,value);
  return map;
 }
-export function scheduleNote(sound,events,index,t,total,beat,volume,instrument,chromatic,e=events[index],sustain){
+export function scheduleNote(sound,events,index,t,total,beat,volume,instrument,chromatic,e=events[index],sustain,ratio=1){
  if(e.r||e.cue)return;
  const marks=marksOf(e),ornament=e.ornament;
  const conventional=marks.find(m=>['turn','inverted-turn','mordent','inverted-mordent'].includes(m));
@@ -96,15 +96,16 @@ export function scheduleNote(sound,events,index,t,total,beat,volume,instrument,c
    turn:[2,0,-2,0],'inverted-turn':[-2,0,2,0],mordent:[0,-2,0],'inverted-mordent':[0,2,0]})[ornament??conventional];
  const trill=marks.includes('trill')||ornament==='trill';
  const tremolo=e.tremolo||(e.effect==='tremolo'||ornament==='picking'?3:0);
- const strikes=pattern?.length??(trill?Math.max(2,Math.min(64,Math.round(total*12))):
-   tremolo?Math.max(1,Math.min(64,Math.round(total/beat*2**tremolo))):1);
+ const strikes=pattern?.length??(e.roll?Math.max(2,Math.min(64,Math.round(total*22))):trill?Math.max(2,Math.min(64,Math.round(total*12))):
+   tremolo?Math.max(1,Math.min(64,Math.round((e.pair?time(e)/2:total/beat)*2**tremolo))):1);
  const delay=e.grace?Math.min(total*(e.longGrace?.45:.18),beat*({eighth:.5,'16th':.25,'32nd':.125}[e.graceType]??.125)):0;
  const shift=chromatic+12*(e.octave??0)+(e.effect==='harmonics'?12:0);
  if(delay)sound(t+(e.afterGrace?total-delay:0),hz(midi({p:e.p+e.grace,a:0})+shift),delay*.95,volume*.75,instrument);
  const duration=(total-delay)/strikes;
  for(let r=0;r<strikes;r++){
    const other=events[index+(e.pair==='start'?1:-1)];
-   const note=e.pair&&other&&(r%2===1)!==(e.pair==='stop')?other:e;
+   const swap=e.pair==='stop'&&strikes%2===0;
+   const note=e.pair&&other&&(r%2===1)!==swap?other:e;
    const group=[note,...note.chord??[]];
    for(const [member,tone] of group.entries()){
      if(sustain?.[member]===0)continue;
@@ -117,8 +118,8 @@ export function scheduleNote(sound,events,index,t,total,beat,volume,instrument,c
        e.short||marks.includes('staccatissimo')?.22:marks.includes('staccato')?.4:
        marks.includes('detached-legato')?.72:marks.includes('breath-mark')?.78:e.pedal?1.35:marks.includes('tenuto')?1:.98;
      sound(t+(e.afterGrace?0:delay)+r*span+lag,hz(pitch),(span-lag)*length,
-       (marks.includes('strong-accent')?volume*1.5:marks.includes('accent')?volume*1.35:marks.includes('stress')?volume*1.18:marks.includes('unstress')?volume*.82:volume)/Math.sqrt(group.length),tone.drum!=null?drumSound(tone.drum):instrument,
-       {glideTo,vibrato:e.vibrato,effect:e.effect});
+       (marks.includes('strong-accent')?volume*1.5:marks.includes('accent')?volume*1.35:marks.includes('stress')?volume*1.18:marks.includes('unstress')?volume*.82:volume)*ratio**(r/strikes)/Math.sqrt(group.length),tone.drum!=null?drumSound(tone.drum):instrument,
+       {glideTo,vibrato:e.vibrato,effect:e.effect,levelRatio:ratio**(1/strikes)});
    }
  }
 }

@@ -7,6 +7,7 @@ import {notePoint,inRow,storedU} from './alignment.mjs';
 import {labels} from './route.mjs';
 import {patternNumber} from './simile.mjs';
 import {dots,beamAt,beamLevels} from './rhythm.mjs';
+import {metricBeams} from './beaming.mjs';
 import paths from './glyphs.mjs';
 import {name,esc} from './score.mjs';
 import {time,sum,spans,keyAlter,baseDuration,dotted,marksOf,fullRest} from './model.mjs';
@@ -38,24 +39,39 @@ function tupletBands(c,ids){
 // Simultaneous starts share one column. Deep tuplets must not divide the
 // width of a single printed note into hundreds of subpixel positions.
 function columns(rows){
- if(!rows.some(row=>row.some(n=>n.ratio))||rows.some(row=>row.some(n=>n.u!=null)))return;
- const times=new Map(),notes=new Map();
- for(const row of rows){
+ const percussion=rows.some(row=>row.some(n=>n.drum!=null));
+ if(!percussion&&(!rows.some(row=>row.some(n=>n.ratio))||rows.some(row=>row.some(n=>n.u!=null))))return;
+ const times=new Map(),notes=new Map(),hits=new Map();
+ for(const [voice,row] of rows.entries()){
    let pos=[0,1];
    for(const n of row){
      const key=pos.join('/');
+     if(n.drum!=null){
+       if(!hits.has(key))hits.set(key,[]);
+       for(const t of [n,...n.chord??[]])hits.get(key).push({t,voice});
+     }
      times.set(key,pos[0]/pos[1]);notes.set(n,key);pos=add(pos,length(n));
    }
  }
  const sorted=[...times].sort((a,b)=>a[1]-b[1]);
  const xs=new Map(sorted.map(([key],i)=>[key,(i+.5)/sorted.length]));
- return {count:xs.size,x:n=>xs.get(notes.get(n))};
+ const drums=new Map();
+ let depth=0;
+ for(const [key,stack] of hits){
+   depth=Math.max(depth,stack.length);
+   stack.forEach(({t,voice},i)=>drums.set(t,{offset:(i-(stack.length-1)/2)*16,row:i,voice,u:xs.get(key)}));
+ }
+ return {count:xs.size,x:n=>xs.get(notes.get(n)),drums,depth};
 }
 export function layout(c,ids,cols,options={}){
  const bars=[],notes=[],baseIndex=options.baseIndex??c.bars.slice(0,ids[0]).reduce((s,b)=>s+b.length,0);
  let min=0,max=8;
  for(const i of ids)for(const bar of [c.bars[i],...Object.values(c.measures?.[i]?.layers??{})])for(const n of bar){
- if(n.r)continue;
+ if(n.r){
+   const rows=[n.words||n.tempo||n.metric,n.motif,n.beatPattern,n.systemText,n.soundName,n.harmony,n.curve,n.fermataShape].filter(Boolean).length+marksOf(n).length;
+   max=Math.max(max,8+Math.max(0,rows-1)*4);
+   continue;
+ }
  const l=n.p-baseLine(c.measures?.[i],c.clefs[i]);
  for(const t of n.chord??[]){
    const degree=l+t.p-n.p;
@@ -76,7 +92,8 @@ export function layout(c,ids,cols,options={}){
  const extraBelow=Math.max(0,...linked.map(m=>m.staffKind==='TAB'?0:m.tuning.length));
  const line=99+(max-8)*5+pad+bands.above.length*20+extraAbove;
  const tabTop=line+72-min*5+pad;
- const h=line+53-min*5+pad+bands.below.length*20+(extraBelow?32+extraBelow*12:0);
+ const labelTop=line+53-min*5+pad+bands.below.length*20+(extraBelow?32+extraBelow*12:0);
+ let h=labelTop;
  let x=3,offset=baseIndex;
  ids.forEach((i,idx)=>{
  const f=c.clefs[i],head=!idx&&options.prefix!==false;
@@ -86,10 +103,12 @@ export function layout(c,ids,cols,options={}){
  const signature=clef||(i&&prior!==fifths)?fifths:0;
  const cancel=i&&prior!==fifths&&prior!==0&&fifths===0?prior:0;
  const prefix=(clef?36:0)+(meter?meterSize(c.meters[i]):0)+(signature||cancel?Math.abs(signature||cancel)*13+5:0)+(c.measures?.[i]?.repeatStart?15:0),b=c.bars[i],base=baseLine(c.measures?.[i],f);
- const rows=[b,...Object.values(c.measures?.[i]?.layers??{})];
+ const rows=[b,...[2,3,4].map(k=>c.measures?.[i]?.layers?.[k]??[])];
  const positions=options.sourceWidths?.has(i)?null:columns(rows);
  const events=positions?rows.flat():b;
- const natural=Math.max(182,(positions?.count??b.length)*Math.max(events.some(n=>n.grace)?58:events.some(n=>n.a)?38:30,...events.map(n=>24+5*(dots(n.d)||0)))+16);
+ const drumWidth=positions?.depth?Math.max(88,positions.depth*16+10):0;
+ if(drumWidth)h=Math.max(h,labelTop+positions.depth*14+3);
+ const natural=Math.max(182,(positions?.count??b.length)*Math.max(drumWidth,events.some(n=>n.grace)?58:events.some(n=>n.a)?38:30,...events.map(n=>24+5*(dots(n.d)||0)))+16);
  const regions=c.measures?.[i]?.regions;
  const measured=regions?.length&&regions.every(r=>r.pageRatio)?regions.reduce((w,r)=>w+10*r.w*r.pageRatio/r.staffSpace,0):0;
  // The bitmap and its overlay share the same staff-space units. Natural
@@ -99,14 +118,14 @@ export function layout(c,ids,cols,options={}){
  if(sourceWidth==null)x+=format?.horizontal??0;
  const width=sourceWidth??Math.max(100,(measured?Math.max(natural,Math.min(460,measured)):natural)*(format?.scale??100)/100);
  const left=x+prefix,step=width/(positions?.count??b.length);
- const bar={positions,restSpan:options.printed?.folds.get(i),x,left,i,id:c.measures?.[i].id,w:width+prefix,width,clef,f,meter,step,base,signature,cancel,natural};
+ const bar={positions,signatureMeter:c.meters[i],restSpan:options.printed?.folds.get(i),x,left,i,id:c.measures?.[i].id,w:width+prefix,width,clef,f,meter,step,base,signature,cancel,natural};
  if(options.sourceParts?.has(i))bar.parts=options.sourceParts.get(i);
  bars.push(bar);
  b.forEach((n,j)=>{
  const point=positions?{u:positions.x(n),v:n.r?2:4-(n.p-base)/2,estimated:true}:notePoint(b,j,f,base),level=8-2*point.v;
  if(!positions&&Object.keys(c.measures?.[i]?.layers??{}).length&&point.estimated)point.u=.08+.84*sum(b.slice(0,j))/sum(b);
  const [nx,ny]=inRow(bar,line,point);
- notes.push({x:nx,y:ny,level,n,i,j,step,k:offset+j,bar,whole:fullRest(n,b,c.meters[i]),estimated:point.estimated});
+ notes.push({x:nx+(positions?.drums.get(n)?.offset??0),y:ny,level,n,i,j,step,k:offset+j,bar,whole:fullRest(n,b,c.meters[i]),estimated:point.estimated});
  });
  const row=notes.slice(-b.length);
  row.forEach((p,j)=>{
@@ -117,7 +136,9 @@ export function layout(c,ids,cols,options={}){
  for(let m=i;m<next;m++)offset+=c.measures?.[m]?.events?.length??c.bars[m].length;
  x+=bar.w;
  });
- return {w:x+4+Math.max(0,cols-ids.length)*182,h,line,tabTop,bands,bars,notes,end:x};
+ const rampTop=h+8;
+ for(const v of [1,2,3,4])if(ids.some(i=>(v===1?c.bars[i]:c.measures?.[i]?.layers?.[v])?.some(n=>n.wedgePhase)))h+=14;
+ return {rampTop,w:x+4+Math.max(0,cols-ids.length)*182,h,line,tabTop,labelTop,bands,bars,notes,end:x};
 }
 export function locate(g,x,y){
  const b=g.bars.find(b=>x>=b.x&&x<=b.x+b.w);
@@ -164,7 +185,8 @@ function note(pos,line,prev,active,beam,tab=0){
  if(n.mirror)s+='</g>';
  if(d>=16)s+=path('M'+(x-8)+' '+(y-6)+'v12m16 -12v'+(d===32?32:12),2);
  for(const t of n.chord??[]){
-   const level=l+t.p-n.p,cy=line-level*5,cx=Math.abs(t.p-n.p)<=1?x+10*sgn:x;
+   const drums=pos.bar.positions?.drums;
+   const level=l+t.p-n.p,cy=line-level*5,cx=drums?.has(t)?x+drums.get(t).offset-drums.get(n).offset:Math.abs(t.p-n.p)<=1?x+10*sgn:x;
    if(t.drum!=null)s+='<title>'+esc(drumNames[t.drum])+'</title>';
    else if((prev.get(t.p)||0)!==t.a)s+=text(cx-17,cy+5,15,pitchSign(t.a));
    prev.set(t.p,t.a);
@@ -175,9 +197,11 @@ function note(pos,line,prev,active,beam,tab=0){
  }
  if(n.d<8)s+=path('M'+tx+' '+y+'V'+ty,1.3);
  if(d<=1&&!beam)for(let k=0;k<flags(d);k++)s+='<path class="flag" d="M'+tx+' '+(ty+k*sgn*6)+'q14 '+(9*sgn)+' 7 '+(21*sgn)+' q3 '+(-9*sgn)+' -7 '+(-15*sgn)+'Z"/>';
- for(let k=0;k<n.tremolo;k++)s+=path('M'+(tx-6)+' '+(y-(12+5*k)*sgn)+'l12 -4',2.5);
+ if(!n.pair)for(let k=0;k<n.tremolo;k++)s+=path('M'+(tx-6)+' '+(y-(12+5*k)*sgn)+'l12 -4',2.5);
+ if(n.roll)s+='<g class="buzz-roll">'+path('M'+(tx-6)+' '+(y-16*sgn-4)+'h12l-12 8h12',2.3)+'</g>';
  }
- let t=tab?line-Math.max(52,(tab-1)*10+16):Math.min(line-47,y-10,n.d===8?y:ty)-3-(n.tri?14:0);
+ }
+ let t=n.r?line-54:tab?line-Math.max(52,(tab-1)*10+16):Math.min(line-47,y-10,n.d===8?y:ty)-3-(n.tri?14:0);
  for(const art of marksOf(n)){
  if(art==='fermata')s+=path('M'+(x-8)+' '+t+'q8 -15 16 0',1.7)+dot(x,t-2,1.7);
  else if(art==='staccato')s+=dot(x,t-2,2.1);
@@ -219,11 +243,10 @@ function note(pos,line,prev,active,beam,tab=0){
  if(n.lyric)s+=text(x,line+48,12,n.lyric,'text-anchor="middle"');
  if(n.finger){s+=text(x,t,13,n.finger);t-=15}
  if(n.bow)s+=bow(n.bow,x,t);
- }
  if(!pos.whole)for(let z=0;z<dots(n.d);z++)s+='<g class="augmentation">'+dot(x+11+5*z,tab?line+8:(n.r?line-20:y)-(l%2?0:4),1.75)+'</g>';
  const low=tab?line+26:Math.max(line+26,y+19);
  if(n.dyn||n.extraDynamics?.length)s+=text(x,low,19,[...n.extraDynamics??[],n.dyn].join(' '),'font-weight="bold" font-style="italic"');
- if(n.wedge){
+ if(n.wedge&&!n.wedgePhase){
  const a=x-7,b=Math.min(pos.bar.x+pos.bar.w-3,x+step*.9),up=n.wedge==='crescendo',v=low+12;
  s+=path('M'+(up?b:a)+' '+(v-4)+'L'+(up?a:b)+' '+v+'L'+(up?b:a)+' '+(v+4),1.15)
  }
@@ -231,15 +254,36 @@ function note(pos,line,prev,active,beam,tab=0){
 }
 function beams(notes){
  const groups=new Map();let s='';
+ // Project automatic beams without changing manually edited events.
+ const projected=[];
+ for(let i=0;i<notes.length;){
+   let end=i+1;
+   while(end<notes.length&&notes[end].i===notes[i].i)end++;
+   const points=notes.slice(i,end);
+   const plan=metricBeams(points.map(p=>p.n),notes[i].bar.signatureMeter??'4/4',undefined,true);
+   points.forEach((p,j)=>projected.push(plan[j]&&!p.n.beam?{...p,n:{...p.n,beam:plan[j]}}:p));
+   i=end;
+ }
+ notes=projected;
  for(let q=0;q<notes.length;q++){
- const t=notes[q];let end=q+(t.n.tri===1?3:2);
- if(t.n.beam==='begin'){
-   end=q+1;while(notes[end]?.i===t.i&&notes[end].n.beam==='continue')end++;
-   if(notes[end]?.i!==t.i||notes[end]?.n.beam!=='end')continue;
-   end++;
- }else if(t.n.beam||notes.slice(q,end).some(p=>p.n.beam))continue;
+ const t=notes[q],other=notes[q+1];
+ if(t.n.pair==='start'&&other?.n.pair==='stop'&&other.i===t.i){
+   const explicit=t.n.stem??other.n.stem;
+   const sgn=explicit?explicit==='up'?1:-1:t.level+other.level<8?1:-1;
+   const y=(sgn>0?Math.min:Math.max)(t.y,other.y)-sgn*31;
+   const left=t.x+sgn*5.25+2,right=other.x+sgn*5.25-2;
+   s+='<g class="between-tremolo">';
+   for(let mark=0;mark<t.n.tremolo;mark++)s+=path('M'+left+' '+(y+sgn*(3+mark*5))+'H'+right,3.2);
+   s+='</g>';
+   for(const p of [t,other])groups.set(p.k,{sgn,ty:y});
+   q++;continue;
+ }
+ if(t.n.beam!=='begin')continue;
+ let end=q+1;while(notes[end]?.i===t.i&&notes[end].n.beam==='continue')end++;
+ if(notes[end]?.i!==t.i||notes[end].n.beam!=='end')continue;
+ end++;
  const group=notes.slice(q,end);
- if(t.n.r||baseDuration(t.n.d)>1||t.n.tri>1||group.length<2||!group.every(p=>!p.n.r&&p.i===t.i&&(t.n.beam==='begin'?beamLevels(p.n)>0:p.n.d===t.n.d&&!!p.n.tri===!!t.n.tri)))continue;
+ if(group.some(p=>!beamLevels(p.n)||p.n.pair))continue;
  const stems=new Set(group.map(p=>p.n.stem).filter(Boolean));
  if(stems.size>1)continue;
  const sgn=stems.size?stems.has('up')?1:-1:group.reduce((v,e)=>v+e.level,0)/group.length<4?1:-1;
@@ -251,7 +295,7 @@ function beams(notes){
    const y=ty+sgn*(level-1)*6;
    let from;
    for(const [i,p] of group.entries()){
-     const kind=t.n.beam?beamAt(events,i,level):i===0?'begin':i===group.length-1?'end':'continue';
+     const kind=beamAt(events,i,level);
      const x=p.x+sgn*5.25;
      if(kind==='begin')from=x;
      else if(kind==='end')s+=path('M'+from+' '+y+'H'+x,4.6);
@@ -353,6 +397,11 @@ export function system(c,g,at,j,source=false){
  const lines=m?.staffKind==='TAB'?m.tuning?.length??6:m?.staffLines??5;
  if(lines===1)s+='<g data-staff-lines="1">'+path('M'+x+' '+(line-20)+'h'+w,.85)+'</g>';
  else for(let k=0;k<lines;k++)s+=path('M'+x+' '+(line-k*10)+'h'+w,.85);
+ for(const [t,{row,voice,u}] of b.positions?.drums??[]){
+   const label=(voice+1)+'声 '+drumNames[t.drum];
+   s+=text(b.left+u*b.width,g.labelTop+12+row*14,11,label,'data-drum="'+t.drum+'"'+
+     (label.length*11>b.step-4?' textLength="'+(b.step-4)+'" lengthAdjust="spacingAndGlyphs"':''));
+ }
  if(m?.tuning&&m.staffKind!=='TAB'){
    const span=(m.tuning.length-1)*12;
    s+='<g data-tab-lines="'+m.tuning.length+'">'+path('M'+x+' '+g.tabTop+'v'+span+'M'+(x+w)+' '+g.tabTop+'v'+span);
@@ -408,7 +457,7 @@ export function system(c,g,at,j,source=false){
      let offset=0;const points=[];
      for(const [j,n] of events.entries()){
        const level=n.r?4:n.p-bar.base;
-       const x=bar.left+bar.width*(bar.positions?.x(n)??(.08+.84*offset/sum(events)));
+       const x=bar.left+bar.width*(bar.positions?.x(n)??(.08+.84*offset/sum(events)))+(bar.positions?.drums.get(n)?.offset??0);
        if(events[j-1]?.glide)s+=path('M'+(points.at(-1).x+8)+' '+points.at(-1).y+'L'+(x-8)+' '+(line-level*5),1.5);
        points.push({bar,n,level,x,y:line-level*5,i:bar.i,k:j,step:bar.width/events.length,whole:fullRest(n,events,m.meter)});
        offset+=time(n);
@@ -416,10 +465,9 @@ export function system(c,g,at,j,source=false){
      const layerBeams=beams(points);s+=(m.staffKind==='TAB'?'':layerBeams.s)+drawTuplets(points,g,voice,layerBeams.groups);
      for(const p of points){
        const frets=drawFrets(p,m,g,false);
+       if(g.print&&p.n.slot)continue;
        s+=note(p,line,prev,false,layerBeams.groups.get(p.k),frets&&m.staffKind==='TAB'?m.tuning?.length??6:0);
        s+=frets;
-       if(p.n.r&&(p.n.motif||p.n.beatPattern))
-         s+=text(p.x,line-59,12,'𝄎 '+(p.n.motif?'音型 '+p.n.motif:p.n.beatPattern+'拍'));
      }
      for(const p of points)layerPoints.set(p.n,p);
      s+='</g>';
@@ -428,7 +476,7 @@ export function system(c,g,at,j,source=false){
  if(includeLayers&&layerPoints.size)for(const voice of [2,3,4]){
    const lanes=c.measures.map(m=>m.layers?.[voice]??[]),all=lanes.flat();
    const color=['','','#007d70','#bd5a22','#8353aa'][voice];
-   for(const [from,to,kind,member] of spans(lanes)){
+   for(const [from,to,kind,member,number=1] of spans(lanes)){
      const a=layerPoints.get(all[from]),b=layerPoints.get(all[to]);
      const between=kind==='slur'?all.slice(from,to+1).map(e=>layerPoints.get(e)).filter(Boolean):[];
      if(!a&&!b&&!between.length)continue;
@@ -437,7 +485,7 @@ export function system(c,g,at,j,source=false){
      const anchor=t=>!t?0:t.y-(kind==='tie'?(pitch-t.n.p)*5:0);
      const y=Math.max(anchor(a),anchor(b),...between.map(p=>p.y))+9;
      s+='<g color="'+color+'" data-link="'+voice+'-'+kind+'">'+
-       path('M'+x+' '+y+'q'+(z-x)/2+' '+(kind==='tie'?10:16)+' '+(z-x)+' 0',1.5)+'</g>';
+       path('M'+x+' '+y+'q'+(z-x)/2+' '+(kind==='tie'?10:16+(number-1)*5)+' '+(z-x)+' 0',1.5)+'</g>';
    }
  }
  const beam=beams(notes.filter(p=>c.measures?.[p.i]?.staffKind!=='TAB'));
@@ -459,20 +507,38 @@ export function system(c,g,at,j,source=false){
  if(p.n.glide&&notes[k+1]?.i===p.i)s+=path('M'+(p.x+8)+' '+p.y+'L'+(notes[k+1].x-8)+' '+notes[k+1].y,1.5);
  const m=c.measures?.[p.i],active=!source&&at===p.i&&j===p.j;
  const frets=drawFrets(p,m,g,active),tab=frets&&m.staffKind==='TAB';
- if(p.n.r&&(p.n.motif||p.n.beatPattern))
-   s+=text(p.x,line-59,12,'𝄎 '+(p.n.motif?'音型 '+p.n.motif:p.n.beatPattern+'拍'));
+ if(g.print&&p.n.slot)continue;
  s+=note(p,line,prev,active,beam.groups.get(p.k),tab?m.tuning?.length??6:0);
  s+=frets;
  }
+ // Keep open edges on continuation systems. Each voice has its own
+ // baseline, below the notation and outside the linked TAB.
+ let track=0;
+ for(const voice of [1,2,3,4]){
+   if(voice!==1&&!layerPoints.size)continue;
+   const points=voice===1?notes:bars.flatMap(({i})=>(c.measures[i].layers?.[voice]??[]).map(n=>layerPoints.get(n)).filter(Boolean));
+   if(!points.some(p=>p.n.wedgePhase))continue;
+   const y=g.rampTop+track++*14;
+   for(let i=0;i<points.length;i++){
+     const first=points[i];
+     if(!first.n.wedgePhase)continue;
+     while(i+1<points.length&&points[i].n.wedgePhase!=='stop')i++;
+     const last=points[i],up=first.n.wedge==='crescendo';
+     const start=first.n.wedgePhase==='start',stop=last.n.wedgePhase==='stop';
+     const x=start?first.x-6:bars[0].left,z=stop?Math.min(last.bar.x+last.bar.w-2,last.x+last.step*.8):end-2;
+     const l=start?(up?0:5):2.5,r=stop?(up?5:0):2.5;
+     s+='<g data-hairpin="'+voice+'">'+path('M'+x+' '+(y-l)+'L'+z+' '+(y-r)+'M'+x+' '+(y+l)+'L'+z+' '+(y+r),1.2)+'</g>';
+   }
+ }
  const eventList=c.bars.flat();
- for(const [a,b,type,member] of spans(c.bars)){
+ for(const [a,b,type,member,number=1] of spans(c.bars)){
  if(b<notes[0].k||a>notes.at(-1).k)continue;
  const p=notes.find(n=>n.k===a),q=notes.find(n=>n.k===b),x=p?p.x+4:bars[0].left-5,z=q?q.x-4:end-1;
  const pitch=member==null?(type==='tie'?eventList[a].p:null):eventList[a].chord[member].p;
  const anchor=t=>!t?0:t.y-(pitch==null?0:(pitch-t.n.p)*5);
  const y=type==='tie'?Math.max(anchor(p),anchor(q))+8:Math.max(line+7,...notes.filter(n=>n.k>=a&&n.k<=b).map(n=>n.y+12));
- const lift=type==='tie'?8:13+6*((eventList[a].slurNumber??1)-1);
- s+='<path d="M'+x+' '+y+'q'+(z-x)/2+' '+lift+' '+(z-x)+' 0q'+(x-z)/2+' '+(lift+3.6)+' '+(x-z)+' 0"/>'
+ const lift=type==='tie'?8:13+5*(number-1);
+ s+='<path data-link="1-'+type+'" d="M'+x+' '+y+'q'+(z-x)/2+' '+lift+' '+(z-x)+' 0q'+(x-z)/2+' '+(lift+3.6)+' '+(x-z)+' 0"/>'
  }
  if(!source)for(const p of notes)s+='<rect class="hit" data-do="select:'+p.i+':'+p.j+'" role="button" tabindex="0" aria-label="'+(p.i+1)+'小節目 '+(p.j+1)+'音目 '+name(p.n)+'" x="'+p.hitStart+'" y="23" width="'+(p.hitEnd-p.hitStart)+'" height="'+(h-23)+'" fill="transparent"/>';
  return s+'<g class="marks"></g></svg>'

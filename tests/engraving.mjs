@@ -115,3 +115,15 @@ test('T12 edited part PDF groups systems, honors page breaks and excludes privat
  assert.match(b,/data-voice="2"/);assert.doesNotMatch(a+b,/data-do|private|NaN|原譜/);
  assert.throws(()=>printPlan(c,{cols:0}));
 });
+
+test('T08 a direction on a rest is printed even with multirests collapsed',()=>{
+ const bars=[[tone(30,8,true)],[{...tone(30,8,true),words:'Andante',tempo:80,art:'caesura'}]];
+ const measures=bars.map((events,i)=>({events,id:'m'+i,number:String(i+1),meter:'4/4'}));
+ measures[0].restSpan=2;
+ const c={title:'Rest',measures,bars,meters:['4/4','4/4'],clefs:[false,false]};
+ for(const openRests of [true,false]){
+   const svg=printPlan(c,{openRests}).svg(0);
+   assert.ok(svg.includes('Andante')&&svg.includes('=80')&&svg.includes('>//<'));
+   assert.ok(!svg.includes('data-rest-count'));
+ }
+});

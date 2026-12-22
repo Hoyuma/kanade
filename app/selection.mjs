@@ -1,6 +1,7 @@
 import {outgoingTie} from './rhythm.mjs';
 import {setSlur,spans,marksOf,tieOK,baseDuration} from './model.mjs';
 import {changeLength} from './score.mjs';
+import {removeSlur} from './connections.mjs';
 
 export function selection(bars,id,n){
  const all=bars.flat(),a=all.findIndex(t=>t.id===id),b=all.indexOf(n);
@@ -9,10 +10,12 @@ export function selection(bars,id,n){
 }
 // Caller applies this as one edit. Duration changes use a working copy so any
 // invalid end or overlap leaves all measures, including slur endpoints, intact.
+import {setHairpin} from './ramps.mjs';
 export function applyRange(c,chosen,op,v,transpose){
  if(!chosen.length)throw Error('範囲を選択してください');
  if(chosen.some(n=>n.slot))throw Error('選択範囲に未入力の声部があります');
  const bars=c.bars,first=chosen[0],last=chosen.at(-1),notes=chosen.filter(t=>!t.r);
+ if(op==='wedge')return setHairpin(chosen,v);
  if(op==='triplet'){
    const b=bars.find(bar=>bar.includes(first));
    if(chosen.length!==2||!b?.includes(last)||first.d!==last.d||
@@ -57,9 +60,10 @@ export function applyRange(c,chosen,op,v,transpose){
    const on=!links.every(t=>t.tie);for(const t of links)t.tie=on;
  }else if(op==='slur'){
    const all=bars.flat();
-   if(spans(bars).some(([a,b,k])=>k==='slur'&&first===all[a]&&last===all[b])){delete first.slur;delete last.slur;delete first.slurNumber;delete last.slurNumber}
+   const link=spans(bars).find(([a,b,k])=>k==='slur'&&first===all[a]&&last===all[b]);
+   if(link)removeSlur(first,last,link[4]);
    else setSlur(bars,first,last);
- }else if(op==='words'||op==='dyn'||op==='wedge'){
+ }else if(op==='words'||op==='dyn'){
    if(notes[0][op]===v){if(op==='words')delete notes[0][op];else notes[0][op]=''}
    else notes[0][op]=v;
  }else if(op==='art'){

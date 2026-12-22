@@ -1,6 +1,7 @@
 import {pressures,validExpression,barlines} from './expression.mjs';
 import {validTab} from './tab.mjs';
 import {validDrums} from './drums.mjs';
+import {slurs,writeSlurs} from './connections.mjs';
 import {itinerary,validCount,validEnding,validSigns} from './route.mjs';
 export const meters={'32/4':64,'11/8':11,'13/8':13,'3+2+3/8':8,'8/4':16,'16/4':32,'2/4':4,'3/4':6,'4/4':8,'5/4':10,'6/4':12,
  '3/8':3,'4/8':4,'5/8':5,'6/8':6,'7/8':7,'9/8':9,'12/8':12,'2/2':8,'3/2':12};
@@ -57,7 +58,7 @@ export function tieOK(a,b,t=a){
 export function addTriplet(b,i){
  const n=b[i];
  if(n.curve)throw Error('速度変化の区間を保つため、先に速度変化を解除してください');
- if(n.ratio||n.chord?.length||n.drum!=null||marksOf(n).some(t=>['caesura','breath-mark','fermata'].includes(t)))return splitGroup(b,i,3,2);
+ if(n.ratio||n.chord?.length||n.drum!=null||n.moreSlurs||n.wedge||marksOf(n).some(t=>['caesura','breath-mark','fermata'].includes(t)))return splitGroup(b,i,3,2);
  if(n.tri||!typeOf(n.d/2)||n.tie||n.chord?.some(t=>t.tie)||n.slur==='stop')throw Error('分割できる音符か休符を選択してください');
  const part={...n,d:n.d/2};
  b.splice(i,1,{...part,tri:1},...[2,3].map(tri=>({p:n.p,a:n.a,r:n.r,art:'',finger:'',dyn:'',d:part.d,tri})));
@@ -151,22 +152,31 @@ export function spans(bars){
      throw Error('タイの両端に同じ高さの和音構成音が必要です');
    pairs.push([k,k+1,'tie',member]);
  }
- const id=n.slurNumber??1;
- if(n.slurNumber!=null&&(!n.slur||!Number.isInteger(id)||id<1||id>16))throw Error('スラー番号は1〜16です');
- if(n.slur==='start'){if(open.has(id)||n.r)throw Error('同じ番号のスラーが重なっています');open.set(id,k)}
- if(n.slur==='stop'){if(!open.has(id)||n.r)throw Error('スラーの端を確認してください');pairs.push([open.get(id),k,'slur']);open.delete(id)}
+ for(const [type,id] of slurs(n)){
+   if(type==='start'){if(open.has(id)||n.r)throw Error('同じ番号のスラーが重なっています');open.set(id,k)}
+   else{
+     if(!open.has(id)||n.r)throw Error('スラーの端を確認してください');
+     pairs.push(id===1?[open.get(id),k,'slur']:[open.get(id),k,'slur',undefined,id]);
+     open.delete(id);
+   }
+ }
  });
  if(open.size)throw Error('スラーの終点が必要です');
  return pairs
 }
 export function setSlur(bars,a,b){
  const all=bars.flat(),i=all.indexOf(a),j=all.indexOf(b);
- if(i<0||j<=i||a.r||b.r||a.slur||b.slur)throw Error('後ろの音符を終点に選んでください');
- const taken=new Set(spans(bars).filter(([left,right,k])=>k==='slur'&&left<j&&i<right).map(([left])=>all[left].slurNumber??1));
+ if(i<0||j<=i||a.r||b.r)throw Error('後ろの音符を終点に選んでください');
+ const taken=new Set();
+ for(const [left,right,kind,,id=1] of spans(bars)){
+   if(kind!=='slur')continue;
+   if(left===i&&right===j)throw Error('同じスラーがすでにあります');
+   if(left<j&&i<right)taken.add(id);
+ }
  let id=1;while(taken.has(id))id++;
  if(id>16)throw Error('スラーの同時使用は16本までです');
- if(id>1)a.slurNumber=b.slurNumber=id;
- a.slur='start';b.slur='stop';spans(bars)
+ writeSlurs(a,[...slurs(a),['start',id]]);
+ writeSlurs(b,[...slurs(b),['stop',id]]);
 }
 export const alterations=[-2,-1.5,-1,-.5,0,.5,1,1.5,2];
 export const arts=['','staccato','tenuto','accent','trill','fermata','staccatissimo','strong-accent','turn','mordent','inverted-turn','inverted-mordent','breath-mark','caesura','detached-legato','stress','unstress'];
@@ -175,6 +185,7 @@ function exactBar(b,ticks){
  const [a,d]=total(b);
  return a*12===ticks*d;
 }
+import {validHairpins} from './ramps.mjs';
 export function check(bars,ms=[],attributes=[]){
  try{
  if(!Array.isArray(bars)||!bars.length||bars.length>512)return false;
@@ -202,6 +213,7 @@ export function check(bars,ms=[],attributes=[]){
  if(n.extraArts!=null&&(!Array.isArray(n.extraArts)||n.extraArts.length>10||n.extraArts.some(mark=>!mark||!arts.includes(mark))))return false;
  if(n.extraDynamics!=null&&(!Array.isArray(n.extraDynamics)||n.extraDynamics.length>16||n.extraDynamics.some(d=>!d||!dynamics.includes(d))))return false;
  if((n.courtesy!=null&&typeof n.courtesy!=='boolean')||![0,1,2,3,4].includes(n.tremolo??0))return false;
+ if(n.roll!=null&&(n.roll!==true||n.r||n.pair||n.tremolo||n.ornament||n.effect==='tremolo'))return false;
  if(n.chord!=null){
    if(n.r||!Array.isArray(n.chord)||n.chord.length>11)return false;
    for(const member of n.chord){
@@ -216,10 +228,11 @@ export function check(bars,ms=[],attributes=[]){
  if(n.ratio!=null&&(!Array.isArray(n.ratio)||n.ratio.length!==2||n.tri))return false;
  if(n.pair!=null){
    const start=n.pair==='start',other=b[k+(start?1:-1)];
-   if(!['start','stop'].includes(n.pair)||other?.pair!==(start?'stop':'start')||n.r||!n.tremolo||n.tremolo!==other.tremolo||other.d!==n.d)return false;
+   if(!['start','stop'].includes(n.pair)||other?.pair!==(start?'stop':'start')||n.r||!n.tremolo||n.tremolo!==other.tremolo||other.d!==n.d||
+      n.ratio&&(n.ratio[0]%2||String(other.ratio)!==String(n.ratio)))return false;
  }
  if(n.tri&&(![1,2,3].includes(n.tri)||!typeOf(n.d*2)||![1,2,3].every(t=>b[k-n.tri+t]?.tri===t&&b[k-n.tri+t]?.d===n.d)))return false;
  }}
- spans(bars);return true
+ spans(bars);return validHairpins(bars)
  }catch{return false}
 }

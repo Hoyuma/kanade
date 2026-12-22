@@ -79,7 +79,9 @@ export function sound(ac,voices,when,hz,len,amp,tone,expression={}){
  const peak=when+Math.min(tone?.attack??.01,(end-when)*.28);
  g.gain.setValueAtTime(.0001,when);
  g.gain.linearRampToValueAtTime(amp,peak);
- if(tone&&!tone.decay)g.gain.linearRampToValueAtTime(amp*.74,end-Math.min(.07,(end-peak)*.4));
+ if(expression.levelRatio&&expression.levelRatio!==1)
+   g.gain.linearRampToValueAtTime(amp*expression.levelRatio,end-Math.min(.04,(end-peak)*.25));
+ else if(tone&&!tone.decay)g.gain.linearRampToValueAtTime(amp*.74,end-Math.min(.07,(end-peak)*.4));
  g.gain.exponentialRampToValueAtTime(.0001,end);
  g.connect(ac.destination);track(o);
 }

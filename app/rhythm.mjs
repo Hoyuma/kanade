@@ -1,4 +1,5 @@
 // Exact quarter-note time. Printed ratios deliberately do not pass through reduce().
+import {removeSlur,slurs} from './connections.mjs';
 export const outgoingTie=n=>!!(n?.tie||n?.chord?.some(t=>t.tie));
 export function fraction(a,b=1){
  if(!Number.isSafeInteger(a)||!Number.isSafeInteger(b)||b<=0)throw Error('音価の精度を確認してください');
@@ -54,14 +55,15 @@ export const defaultStyle=['yes','both','auto',1];
 const validStyle=s=>Array.isArray(s)&&s.length===4&&['auto','yes','no'].includes(s[0])&&
  ['both','actual','none'].includes(s[1])&&['above','below','auto'].includes(s[2])&&Number.isFinite(s[3])&&s[3]>=.5&&s[3]<=4;
 export function outerRatio(n){
- if(!n.innerRatio)return n.ratio;
+ if(!n.innerRatio&&!n.pair)return n.ratio;
  const result=[...n.ratio];
- for(const ratio of [n.innerRatio,...n.tupletLayers??[]])for(let i=0;i<2;i++)result[i]/=ratio[i];
+ if(n.pair)result[0]/=2;
+ if(n.innerRatio)for(const ratio of [n.innerRatio,...n.tupletLayers??[]])for(let i=0;i<2;i++)result[i]/=ratio[i];
  return result;
 }
 export function levels(n){
  if(n?.tri)return [[3,2,n.tri===1,n.tri===3]];
- if(!n?.ratio||n.pair)return [];
+ if(!n?.ratio||n.pair&&!n.groupStart&&!n.groupStop&&!n.innerRatio&&String(n.ratio)==='2,1')return [];
  const rows=[[...outerRatio(n),!!n.groupStart,!!n.groupStop]];
  if(n.innerRatio)rows.push([...n.innerRatio,!!n.innerStart,!!n.innerStop],...n.tupletLayers??[]);
  return rows;
@@ -70,9 +72,9 @@ const validPair=([a,b])=>[a,b].every(x=>Number.isInteger(x)&&x>=1&&x<=4096);
 export function withLevels(note,rows,styles=note.tupletStyles??[]){
  const n={...note};
  for(const key of ['ratio','tri','groupStart','groupStop','innerRatio','innerStart','innerStop','tupletLayers','tupletStyles'])delete n[key];
- if(!rows.length)return n;
+ if(!rows.length){if(n.pair)n.ratio=[2,1];return n}
  if(rows.length>maxDepth)throw Error('連符の入れ子は8段までです');
- n.ratio=[1,1];
+ n.ratio=[n.pair?2:1,1];
  for(const [i,[a,b,start,stop]] of rows.entries()){
    if(!validPair([a,b]))throw Error('連符の比率を確認してください');
    n.ratio[0]*=a;n.ratio[1]*=b;
@@ -100,7 +102,7 @@ export function nestedValid(bar){
  for(const n of bar){
    if(n.innerRatio!=null&&(!Array.isArray(n.innerRatio)||n.innerRatio.length!==2||!n.ratio)||
       n.tupletLayers!=null&&(!n.innerRatio||!Array.isArray(n.tupletLayers)||!n.tupletLayers.length||n.tupletLayers.length>maxDepth-2)||
-      (n.groupStart||n.groupStop)&&(!n.ratio||n.pair)||(n.innerStart||n.innerStop)&&!n.innerRatio)return false;
+      (n.groupStart||n.groupStop)&&!n.ratio||(n.innerStart||n.innerStop)&&!n.innerRatio)return false;
    // Old time-modification records may not have a printed group.
    if(!active.length&&!n.groupStart&&!n.groupStop&&!n.innerRatio&&!n.tupletStyles)continue;
    const rows=levels(n);
@@ -185,6 +187,42 @@ function commitGroup(bar,next){
  divisions([next]);
  bar.splice(0,bar.length,...next);
 }
+// MusicXML 4.0 <tremolo> multiplies the time modification by 2:1
+// inside a tuplet. Never consume a tuplet level for the tremolo itself.
+export function setPair(bar,index,marks=3){
+ const start=bar[index]?.pair==='stop'?index-1:index;
+ const work=expanded(bar,start),a=work[start],b=work[start+1];
+ if(!Number.isInteger(marks)||marks<1||marks>4||!a||!b)throw Error('2音間のトレモロは隣接する2音を選択してください');
+ const clear=a.pair==='start'&&b.pair==='stop';
+ if(!clear&&(a.d!==b.d||!kinds[a.d*2]||outgoingTie(work[start-1])||work[start-1]?.glide||
+    [a,b].some(n=>n.r||n.pair||n.grace||n.glide||n.cue||n.drum!=null||n.roll||n.ornament||n.tremolo||
+      n.beam&&n.beam!=='none'||outgoingTie(n)||n.ratio&&!groupAt(work,work.indexOf(n)))||
+    levels(a).some(r=>r[3])||levels(b).some(r=>r[2])||String(a.ratio)!==String(b.ratio)))
+   throw Error('同じ組の同じ音価で、タイ・連桁・トレモロのない2音を選択してください');
+ const pair=[a,b].map((n,i)=>{
+   const result={...n,d:n.d*(clear?.5:2)};
+   if(clear){delete result.tremolo;delete result.pair}
+   else{result.pair=i?'stop':'start';result.tremolo=marks}
+   return withLevels(result,levels(n));
+ });
+ if(!kinds[pair[0].d])throw Error('解除後の音価を確認してください');
+ commitGroup(bar,work.toSpliced(start,2,...pair));
+}
+export function setStrokes(bar,index,marks){
+ const n=bar[index];
+ if(!n||n.r||n.ornament||n.effect==='tremolo'||marks!=='roll'&&(!Number.isInteger(marks)||marks<0||marks>4))
+   throw Error('他の装飾がない音符を選択してください');
+ if(n.pair){
+   if(!marks)return setPair(bar,index);
+   if(marks==='roll')throw Error('2音間のトレモロを先に解除してください');
+   const other=bar[index+(n.pair==='start'?1:-1)];
+   n.tremolo=other.tremolo=marks;
+ }else{
+   delete n.tremolo;delete n.roll;
+   if(marks==='roll')n.roll=true;
+   else if(marks)n.tremolo=marks;
+ }
+}
 export function splitGroup(bar,index,actual,normal,style=defaultStyle){
  ratioCheck(actual,normal);
  const work=expanded(bar,index),n=work[index];
@@ -199,6 +237,11 @@ export function splitGroup(bar,index,actual,normal,style=defaultStyle){
      for(const key of ['id','u','tempo','metric','unit','dottedBeat','lyric','words','extraDynamics','wedge','systemText','staffLine','systemLine','harmony','figures','motif','beatPattern'])delete copy[key];
      copy.dyn='';
      if(copy.chord)copy.chord=copy.chord.map(({id,tie,...t})=>t);
+   }
+   if(n.wedge){
+     copy.wedge=n.wedge;
+     copy.wedgePhase=!i&&(!n.wedgePhase||n.wedgePhase==='start')?'start':
+       i===actual-1&&(!n.wedgePhase||n.wedgePhase==='stop')?'stop':'continue';
    }
    if(n.beam&&n.beam!=='none'&&(i&&n.beam==='begin'||i<actual-1&&n.beam==='end'))copy.beam='continue';
    return copy;
@@ -299,12 +342,11 @@ export function undisplaced(bars,at,j,d,rest,allowRemoval){
      for(const tone of item.chord??[])delete tone.tie;
    }
    if(item.glide&&(removed.has(all[i+1])||item===n&&extra.length))delete item.glide;
-   const id=item.slurNumber??1;
-   if(item.slur==='start')starts.set(id,item);
-   if(item.slur==='stop'){
-     const start=starts.get(id);starts.delete(id);
-     if(start&&(removed.has(start)||removed.has(item))){
-       delete item.slur;delete item.slurNumber;delete start.slur;delete start.slurNumber;
+   for(const [type,id] of slurs(item)){
+     if(type==='start')starts.set(id,item);
+     else{
+       const start=starts.get(id);starts.delete(id);
+       if(start&&(removed.has(start)||removed.has(item)))removeSlur(start,item,id);
      }
    }
  }

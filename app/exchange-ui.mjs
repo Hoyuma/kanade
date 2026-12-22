@@ -9,6 +9,38 @@ const $=id=>document.getElementById(id);
 const limit=4*1024**2;
 const key=(song,hash)=>['xml-archive',song,hash];
 const idHash=c=>digest(sourceFile(JSON.stringify(c.measures.map(m=>[m.id,...m.events.map(n=>n.id)]))));
+// Studio 4.7.8 can add rests or fail when reimporting nested tuplets.
+// Warn before generating an edition, including voices kept in the source.
+export function studioWarnings(c,index){
+ const edited=[],linked=[],source=new Map(),active=new Map();
+ for(const [i,m] of c.measures.entries()){
+   if([m.events,...Object.values(m.layers??{})].some(row=>row.some(n=>n.innerRatio)))edited.push(i+1);
+   if(m.tuning&&m.staffKind!=='TAB')linked.push(i+1);
+ }
+ for(const e of index?.events??[]){
+   if(e.chord||e.grace)continue;
+   const count=(active.get(e.lane)??0)+e.el.querySelectorAll('tuplet[type="start"]').length;
+   if(count>1){
+     if(!source.has(e.p))source.set(e.p,new Set());
+     source.get(e.p).add(e.i+1);
+   }
+   active.set(e.lane,Math.max(0,count-e.el.querySelectorAll('tuplet[type="stop"]').length));
+ }
+ const ranges=nums=>{
+   const spans=[];
+   for(const i of nums){
+     if(spans.at(-1)?.[1]===i-1)spans.at(-1)[1]=i;
+     else spans.push([i,i]);
+   }
+   return spans.map(([a,b])=>a===b?a:a+'〜'+b).join('、')+'小節目';
+ };
+ const locations=edited.length?['編集譜 '+ranges(edited)]:[];
+ for(const [p,measures] of source)locations.push('原文のパート'+(p+1)+' '+ranges(measures));
+ const messages=[];
+ if(locations.length)messages.push('入れ子連符（'+locations.join(' ／ ')+'）は MuseScore Studio 4.7.8 で余分な休符が入るか、変換に失敗することがあります。変換後の音価と拍数を原譜と照合してください。');
+ if(linked.length)messages.push('五線とTABの併記（'+ranges(linked)+'）は MuseScore Studio 4.7.8 で調弦やフレットが失われることがあります。運指を渡すときはTABのみの表示で書き出してください。');
+ return messages.join(' ');
+}
 const archive=async(io,song,file)=>{
  if(!file?.size||file.size>64*1024**2)throw Error('退避上限は 64 MiB です。元のファイルを別途保管してください');
  const hash=await digest(file);
@@ -105,6 +137,9 @@ async function output(c,io,originals){
 export async function partDialog({c,io,originals,dialog}){
  dialog('パート譜','<section id="partCopies"><p>編集中の五線をMusicXMLで保存します。入力した声部を含み、原文だけにある記号・他の五線は含みません。</p><button class="prime" id="saveStaff">編集した五線を書き出す</button><div id="partSource"></div><p role="status" id="partMessage"></p></section>');
  const status=$('partMessage'),target=$('partSource');
+ const notice=document.createElement('p');
+ notice.textContent=studioWarnings(c);notice.hidden=!notice.textContent;
+ $('saveStaff').before(notice);
  const save=fn=>{try{fn();status.textContent='MusicXMLの保存を開始しました'}catch(e){status.textContent=e.message}};
  $('saveStaff').onclick=()=>save(()=>download(sourceFile(xml(c)),c.title+'-edited.musicxml'));
  if(!c.measures[0].xmlLink){status.textContent='原文からのパート抽出はMusicXMLを読み込んだ曲で使えます';return}
@@ -113,6 +148,7 @@ export async function partDialog({c,io,originals,dialog}){
    if(!file||await digest(file)!==c.measures[0].xmlLink.hash)throw Error('元のMusicXMLをこの端末で確認してください');
    const index=indexMusic(await musicText(file)),parts=partList(index);
    if(!target.isConnected)return;
+   notice.textContent=studioWarnings(c,index);notice.hidden=!notice.textContent;
    const label=document.createElement('label'),choice=document.createElement('select'),button=document.createElement('button');
    label.className='field';label.textContent='原文から抽出（全五線・全声部を含み、奏の編集は含みません）';
    for(const p of parts)choice.add(new Option((p.p+1)+'　'+p.name+'　'+p.count+'小節',p.p));
@@ -141,12 +177,14 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
  const link=c.measures[0].xmlLink;
  dialog('MuseScore と往復','<h3>'+esc(c.title)+'</h3>'+
    (link?'<p>'+esc(link.summary)+'</p><p class="hint">校訂・再生は取り込めた声部が対象です。音高修正は原文に戻せます。ほかの声部、異なる音価の和音、未対応の記号は原文で確認してください。曲名やパート名は原文のままです。</p>':'')+
-   '<div class="row" id="xmlActions"></div><details id="xmlInfo" hidden><summary>原文の第 '+(at+1)+' 小節（四分音符単位）</summary><pre style="white-space:pre-wrap"></pre></details>'+
+   '<p id="studioWarning" role="status" hidden></p><div class="row" id="xmlActions"></div><details id="xmlInfo" hidden><summary>原文の第 '+(at+1)+' 小節（四分音符単位）</summary><pre style="white-space:pre-wrap"></pre></details>'+
    '<p class="hint" id="xmlLimit"></p><section id="editions"></section>'+
    '<h3>戻りの差分を確認</h3><p>浄書・印刷は MuseScore で行います。編集後に保存し、下の欄で MusicXML を選んでください。PC 通常版は生成した .mscz からも戻せます。</p>'+
    '<input aria-label="戻りの MusicXML" type="file" id="returned" accept=".musicxml,.xml,.mxl"><select id="returnLane" aria-label="戻す声部" hidden></select>'+
    '<p id="xmlStatus" role="status"></p><section id="returnInfo"></section>');
  const status=$('xmlStatus'),actions=$('xmlActions'),editions=$('editions'),info=$('returnInfo'),lane=$('returnLane');
+ const notice=$('studioWarning');
+ notice.textContent=studioWarnings(c);notice.hidden=!notice.textContent;
  const present=()=>status.isConnected&&status.closest('dialog').open;
  const initial=JSON.stringify(c);
  const stillCurrent=()=>present()&&initial===JSON.stringify(c);
@@ -241,6 +279,7 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
      const index=indexMusic(await musicText(raw));
      sourceIndex=index;
      if(!present())return;
+     notice.textContent=studioWarnings(c,index);notice.hidden=!notice.textContent;
      $('xmlInfo').hidden=false;
      $('xmlInfo').querySelector('pre').textContent=xmlReport(index.events,at);
      full=await preserve(c,raw);

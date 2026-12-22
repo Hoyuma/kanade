@@ -141,7 +141,7 @@ export function adjust(draft,i,j,op,value){
  }else if(op==='step'){n.p+=value;n.r=false}
  else if(op==='alter'){n.a=value;n.r=false}
  else throw Error('下書きの操作を確認してください。');
- if(!check([bar.map(n=>({...n,tie:false,slur:''}))],[meter],[inspect(draft).score.attributes[i]]))
+ if(!check([bar.map(({slurNumber,moreSlurs,wedgePhase,...n})=>({...n,tie:false,slur:'',chord:n.chord?.map(t=>({...t,tie:false}))}))],[meter],[inspect(draft).score.attributes[i]]))
    throw Error('拍数・音域を確認してください。全休符は先に音価を短くできます。');
  if(state.confirmed)delete state.confirmed[i];
  n.manual=true;

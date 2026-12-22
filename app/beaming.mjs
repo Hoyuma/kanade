@@ -1,0 +1,43 @@
+import {add,length,beamLevels} from './rhythm.mjs';
+
+// Groups count denominator units. An additive signature is already a
+// grouping. For simple meters use beats, for compound meters dotted beats.
+export function defaultGroups(meter){
+ const [top,bottom]=meter.split('/');
+ if(top.includes('+'))return top;
+ const n=+top;
+ if(+bottom>=8&&n>=6&&n%3===0)return Array(n/3).fill(3).join('+');
+ if(+bottom>=8&&n>=4)return [...Array((n-(n%2?3:0))/2).fill(2),...(n%2?[3]:[])].join('+');
+ return Array(n).fill(1).join('+');
+}
+export function metricBeams(events,meter,groups=defaultGroups(meter),respectManual=false){
+ const [top,unit]=meter.split('/');
+ const count=s=>s.split('+').reduce((a,v)=>a+Number(v),0);
+ if(!/^[1-9]\d?(?:\+[1-9]\d?){0,98}$/.test(groups)||count(groups)!==count(top))
+   throw Error('連桁の拍群は拍子の分子と同じ合計にしてください');
+ const boundaries=groups.split('+').map(Number);
+ const result=events.map(n=>respectManual?n.beam:undefined);
+ let at=[0,1],limit=0,beat=0,run=[],direction;
+ const flush=()=>{
+   if(run.length>1)run.forEach((i,j)=>{result[i]=!j?'begin':j===run.length-1?'end':'continue'});
+   else if(run.length)result[run[0]]='none';
+   run=[];direction=null;
+ };
+ for(const [i,n] of events.entries()){
+   if(at[0]*unit>=limit*4*at[1]){
+     flush();
+     while(beat<boundaries.length&&at[0]*unit>=limit*4*at[1])limit+=boundaries[beat++];
+   }
+   if(n.groupStart||n.tri===1||n.stem&&direction&&n.stem!==direction)flush();
+   at=add(at,length(n));
+   if(!beamLevels(n)||n.pair||result[i]||at[0]*unit>limit*4*at[1])flush();
+   else{run.push(i);direction??=n.stem}
+   if(n.groupStop||n.tri===3)flush();
+ }
+ flush();
+ return result;
+}
+export function applyBeams(events,meter,groups){
+ const result=metricBeams(events,meter,groups);
+ events.forEach((n,i)=>{if(result[i])n.beam=result[i];else delete n.beam});
+}

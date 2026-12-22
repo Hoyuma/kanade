@@ -55,7 +55,7 @@ export function confirmedOnly(before,candidate,coverage,selection=null,pending=n
        links.push([stack.pop()??implicit,end]);
        if(!stack.length)implicit=i+1;
      }
-     if(i&&[m.events,...Object.values(m.layers??{})].some(row=>row[0]?.motif))links.push([i-1,i]);
+     if(i&&[m.events,...Object.values(m.layers??{})].some(row=>row[0]?.motif||['continue','stop'].includes(row[0]?.wedgePhase)))links.push([i-1,i]);
      if(m.pattern)links.push([i-m.pattern,i]);
      if(m.restSpan)links.push([i,i+m.restSpan-1]);
    }
