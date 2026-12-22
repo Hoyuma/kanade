@@ -337,3 +337,5 @@ npm run build の後で node tools/notation-commands.mjs を実行して更新�
 | 327 | レイアウト | ページ設定・スタイル | pagination |
 | 328 | レイアウト | パート譜 | parts |
 | 329 | レイアウト | ミキサー・音源 | playSettings |
+
+台帳の329件とは別に、0.5.0 で `figureRepeat:all`（全声部の音型を直後に反復）、`portamento`（ポルタメント）、`ossia`（代替譜を追加）を検索できる。

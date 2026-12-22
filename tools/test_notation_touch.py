@@ -152,6 +152,10 @@ window.notationStatus=()=>[!!c.measures[0].layers[2][0].chord[0].tie,
 """
 
 
+# A page opens about 100 modules at once; the default backlog of 5 refuses some.
+http.server.ThreadingHTTPServer.request_queue_size = 128
+
+
 class Static(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass

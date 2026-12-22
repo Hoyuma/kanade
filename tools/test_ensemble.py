@@ -245,6 +245,7 @@ if __name__ == '__main__':
 
     folder = pathlib.Path(os.environ.get('KANADE_DIST', 'dist'))
     assert (folder / 'ensemble-route.mjs').is_file(), 'Run npm run build first'
+    http.server.ThreadingHTTPServer.request_queue_size = 128
     with http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Local, directory=str(folder))) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
