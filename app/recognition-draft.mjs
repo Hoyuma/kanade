@@ -13,7 +13,7 @@ const read=xml=>{
  catch{
    const p=firstReadable(indexMusic(xml));
    if(p.parts.length!==1)throw Error('複数パートは原文を確認してください。');
-   return p;
+   return p.lost.size?p:{...p,summary:''};
  }
 };
 

@@ -58,6 +58,7 @@
 | ADR08-77　代替譜の新設は別の曲に書く | C08-84　選択小節を複製した ossia の五線を持つ XML から新しい曲を作る。元の曲、編集版、原文は変更しない。範囲をまたぐ線・タイ・連符、途中の属性がある範囲は拒否 | ossia・main | browser/musicxml、tools/test_new_notation X02 |
 | ADR08-78　全声部の音型反復を一括で適用 | C08-85　1つの時間範囲を全声部へ適用。1声部でも条件を満たさなければ全体を変更しない | simile・main・route-ui | tests/route、tools/test_new_notation R03 |
 | ADR08-79　移調の書き戻しと合図譜の確認用コピー | C08-86　利用者が範囲を指定した移調だけを原文の写しに補う。楽器の宣言が複数、途中の音源変更、複数五線、TAB・打楽器は拒否。合図譜の確認用コピーは、他の発音の危険が残る曲では作らない | exchange・studio-copy・studio-risks・exchange-ui | browser/musicxml、tools/test_instrument_range・test_cue_counts I05・X02 |
+| ADR08-80　欠落の指摘は変換結果から求める | C08-87　記号の有無から推測せず、採用と同じ読み取りで編集譜に残らない声部・五線・構成音・構成音だけの記号・他声部の指示を小節別に返す。読めない曲は従来どおり全該当小節を保留。欠落がない場合だけ曲全体の変換の保留を外す | exchange・result-review・job-ui・recognition-draft | browser/musicxml、tools/test_mobile review I06 |
 | ADR08-75　記譜音数と演奏の分離 | C08-82　通常、キュー、参照、休符等を別集計。和音内キューを保持し発音を抑止。録音の先頭発音を全声部で確認し同時異音なら音高差を保留 | ensemble-counts・ensemble-ui・exchange・voices・performance・take | tests/cue-counts、tools/test_cue_counts・test_ensemble T04・11・12 |
 | ADR08-73　Studio向け編集譜と演奏専用コピーの分離 | C08-80　構成音スラー、複声部のオクターブ線・後打音の変化を検出。画面とPCの生成処理で編集版を保留。音域・タイ・同時重複を検査し、演奏専用コピーだけ複声部オクターブ線を展開 | studio-risks・studio-copy・exchange-ui・tools/muse | tests/studio-repeats・octave-play、tools/test_member_slurs・test_octaves・verify_member_studio・verify_octave_play T04・11・12 |
 | ADR08-72　書音と移調適用後の音を分ける | C08-79　位置、声部、音価、装飾、移調後の半音数を別集計。休符・非音高・キューを除外した分母も明示。旧結果の流用、比較不能と実差の混同を防ぐ | tools/verify_notation_matrix | tools/test_notation_matrix T11・14 |
