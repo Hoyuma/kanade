@@ -1,5 +1,6 @@
-import {indexMusic,project,linkSource,preserve,compareReturn} from '/exchange.mjs';
+import {extractPart,partList,indexMusic,project,linkSource,preserve,compareReturn} from '/exchange.mjs';
 import {createScore,record,readRecord} from '/document.mjs';
+import {routePanel,wireRoute} from '/route-ui.mjs';
 import {expandRepeats} from '/model.mjs';
 import {recognitionDraft,inspect,adjust,readyScore} from '/recognition-draft.mjs';
 import {splitGroup,collapseGroup,total} from '/rhythm.mjs';
@@ -21,6 +22,23 @@ const score=raw=>project(indexMusic(raw));
 const create=part=>createScore({...part.music,title:'Synthetic',genre:'Test',concert:'Test'});
 const triplet=note(12,'<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>');
 async function exercise(){
+ const page=document.createElement('div'),ui={expand:true};
+ const long={measures:Array.from({length:320},(_,i)=>({id:'m'+i,repeatStart:true,repeatEnd:8}))};
+ let position;
+ page.innerHTML=routePanel(long,ui);wireRoute(page,long,ui,p=>position=p);
+ const route=page.querySelector('.route-panel');
+ check(route.querySelectorAll('.visit').length===32,'T13 bounded route list');
+ route.track(319*8+5,'第320小節 6/8回');
+ const last=route.querySelector('.visit[aria-current]');
+ check(last?.dataset.offset==='2552'&&ui.routeGroup===9,'T13 current group');
+ last.querySelector('[aria-label="開始回"]').value=6;
+ last.dispatchEvent(new Event('submit',{cancelable:true}));
+ check(position===2557,'T07 sixth pass in last section');
+ route.dispatchEvent(new Event('wheel'));
+ route.track(2,'第1小節 3/8回');
+ check(ui.routePaused&&ui.routeGroup===9,'T13 manual scroll retained');
+ route.querySelector('[data-follow]').click();
+ check(!ui.routePaused&&ui.routeGroup===0&&route.querySelector('.visit[aria-current]').dataset.offset==='0','T13 resume current pass');
  const nested=create(score(doc(measure(1,attrs()+note(192)))));
  const group=nested.measures[0].events;
  splitGroup(group,0,5,4);
@@ -82,6 +100,8 @@ async function exercise(){
  dc.measures[0].signs={fine:'yes'};dc.measures[2].signs={dacapo:'yes'};dc.measures[2].jumpMode='plain';
  const dcCopy=createScore({...parse(xml(dc)),title:'DC',genre:'',concert:''});
  check(expandRepeats(dcCopy.measures).map(m=>m.number).join()==='1,2,3,1,2,3,4','explicit DC must play past Fine');
+ const additive=create(score(doc(measure(1,attrs('3+3+2',16)+note(96)))));
+ check(create(score(xml(additive))).meters[0]==='3+3+2/16','T11 additive meter');
  const metricCodes=['qd','dq','hq','qh','ee','qe'];
  const mods=create(score(doc(metricCodes.map((v,i)=>measure(i+1,(i?'':attrs())+note(192))).join(''))));
  mods.measures.forEach((m,i)=>m.events[0].metric=metricCodes[i]);
@@ -127,6 +147,16 @@ async function exercise(){
  const changed=compareReturn(c,returning.music);
  check(changed.differences.length===1,'only the actual pitch correction differs');
  const raw=doc(measure(1,attrs()+note(48).repeat(4)));
+ const orchestral=raw.replace('</part-list>','<score-part id="P2"><part-name>Drums</part-name></score-part></part-list>')
+   .replace('</score-partwise>','<part id="P2">'+measure(1,attrs()+'<note><unpitched><display-step>D</display-step><display-octave>4</display-octave></unpitched><duration>192</duration><staff>2</staff><notations><unknown>keep</unknown></notations></note>')+'</part></score-partwise>');
+ const ensemble=indexMusic(orchestral);
+ check(partList(ensemble)[1].name==='Drums','T12 part list');
+ const drum=indexMusic(extractPart(ensemble,1));
+ check(drum.parts.length===1&&drum.parts[0].id==='P2'&&drum.events[0].pitch==='打楽器 D4'&&drum.events[0].staff==='2'&&drum.doc.querySelector('unknown')?.textContent==='keep','T12 original percussion part');
+ check(ensemble.parts.length===2&&ensemble.doc.querySelectorAll('score-part').length===2,'T12 untouched original');
+ let rejected=false;
+ try{extractPart(indexMusic(orchestral.replaceAll('P2','P1')),0)}catch{rejected=true}
+ check(rejected,'T12 duplicate part ID');
  const rewritten=score(raw),song=create(rewritten);
  await linkSource(song,new Blob([raw]),rewritten);
  const melody=song.measures[0].events;

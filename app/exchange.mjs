@@ -2,7 +2,7 @@ import {musicText} from './mxl.mjs';
 // MusicXML stays intact in the received file. This index is a transient view,
 // never a replacement for other parts, voices, lyrics, layout or unknown data.
 import {parse,name,accidental,diatonicSteps} from './score.mjs';
-import {spans,alterations,meters,ticks,keyAlter,implicitBar} from './model.mjs';
+import {spans,alterations,meterLength,ticks,keyAlter,implicitBar} from './model.mjs';
 import {newMeasure,digest} from './document.mjs';
 
 import {fraction,add} from './rhythm.mjs';
@@ -45,7 +45,8 @@ export function indexMusic(text){
        if(!lanes.has(lane))lanes.set(lane,{p,staff,voice});
        const onset=chord?last.onset:pos;
        const event={p,i,staff,voice,lane,el,chord,grace,onset,duration,transpose,fifths,meter,
-         pitch:value(el,'pitch > step')?value(el,'pitch > step')+value(el,'pitch > octave'):'休符',
+         pitch:value(el,'pitch > step')?value(el,'pitch > step')+value(el,'pitch > octave'):
+           el.querySelector(':scope > unpitched')?'打楽器 '+(value(el,'unpitched > display-step')??'')+(value(el,'unpitched > display-octave')??''):'休符',
          alter:Number(value(el,'pitch > alter')||0),beams:[...el.querySelectorAll('beam')].map(n=>n.textContent),
          tuplet:value(el,'time-modification > actual-notes'),ties:[...el.querySelectorAll('tie')].map(n=>n.getAttribute('type'))};
        events.push(event);
@@ -59,6 +60,32 @@ export function indexMusic(text){
    return {doc,parts,events,lanes:new Map([[first,{p:0,staff:'1',voice:'1'}],...lanes])};
  }
  return {doc,parts,events,lanes};
+}
+
+// A part copy is taken from the source tree, never reconstructed from a
+// single projected voice. Retain all staves, instruments and unknown marks.
+export function partList(index){
+ const ids=new Set(),items=[...index.doc.querySelectorAll('part-list > score-part')];
+ if(items.length!==index.parts.length)throw Error('原文のパート数と一覧が一致しません');
+ return index.parts.map((part,p)=>{
+   const id=part.getAttribute('id'),matches=items.filter(el=>el.getAttribute('id')===id);
+   if(!id||ids.has(id)||matches.length!==1)throw Error('原文のパートIDが重複または欠落しています');
+   ids.add(id);
+   return {id,p,name:value(matches[0],'part-name')||'パート '+(p+1),count:part.querySelectorAll(':scope > measure').length};
+ });
+}
+export function extractPart(index,p){
+ const selected=partList(index)[p];
+ if(!selected||!Number.isInteger(p))throw Error('パートを選択してください');
+ const doc=index.doc.cloneNode(true);
+ for(const el of doc.querySelectorAll('part-list > part-group'))el.remove();
+ for(const el of doc.querySelectorAll('part-list > score-part,score-partwise > part')){
+   if(el.getAttribute('id')!==selected.id)el.remove();
+ }
+ const copy=new XMLSerializer().serializeToString(doc).replace(/^<\?xml\s+[^?]*\?>/i,'');
+ const result=indexMusic(copy);
+ if(result.parts.length!==1||!result.parts[0].isEqualNode(index.parts[p]))throw Error('パート譜を原文と照合できません');
+ return copy;
 }
 
 // Select a continuous staff and voice. Reject gaps instead of moving notes in time.
@@ -123,7 +150,7 @@ export function projectVoices(index,lane){
  const primary=project(index,lane),{p,staff,voice}=index.lanes.get(primary.lane);
  if(voice!=='1')return primary;
  const music=primary.music;
- const sizes=music.meters.map((meter,i)=>music.attributes[i].pickup?music.attributes[i].pickup/6:meters[meter]);
+ const sizes=music.meters.map((meter,i)=>music.attributes[i].pickup?music.attributes[i].pickup/6:meterLength(meter));
  for(const [key,other] of index.lanes){
    if(other.p!==p||other.staff!==staff||!['2','3','4'].includes(other.voice))continue;
    try{

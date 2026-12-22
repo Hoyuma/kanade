@@ -99,6 +99,39 @@ test('a melody shifted by two whole bars is blocked even when each has just one 
  p.bars[0]=p.bars[2];p.bars[1]=p.bars[3];
  assert.match(compareReturn(c,p).blocked.join(),/2 小節離れた/);
 });
+import {clickPositions,meterLength} from '../app/model.mjs';
+test('T11 additive meter click positions and all-voice resize are atomic',()=>{
+ assert.equal(meterLength('3+3+2/16'),4);
+ assert.deepEqual(clickPositions('3+2+2/8'),[0,1.5,2.5]);
+ assert.deepEqual(restFill(7,30,'3+2+2/8').map(n=>n.d),[3,2,2]);
+ for(const bad of ['0/4','3+/8','12/3','5+0/8','99/4','3/8/4','3/8<'])assert.equal(meterLength(bad),0);
+ const c=make(),m=c.measures[0];
+ m.layers={2:structuredClone(c.bars[1]).map(n=>({...n,id:'n-'+crypto.randomUUID()}))};
+ m.events[3].r=true;
+ const before=structuredClone(c);
+ assert.throws(()=>changeMeter(c,0,'3+2+2/8'),/休符/);
+ assert.deepEqual(structuredClone(c),before);
+ changeMeter(c,0,'3+2+2+2/8');
+ finishEdit(c,before);
+ const restored=readRecord(structuredClone(record(c)));
+ assert.equal(restored.measures[0].layers[2].at(-1).d,1);
+ assert.equal(restored.meters[0],'3+2+2+2/8');
+});
+import {setClef,sameClef} from '../app/clefs.mjs';
+test('T04/A06 split and join preserve octave and C clefs, reject a mid-bar change',()=>{
+ for(const code of ['C3','C4','G1','F-1']){
+   const c=make();setClef(c.measures[0],code);c.measures[0].barline='light-heavy';
+   splitMeasure(c,0,2);
+   const copy=readRecord(structuredClone(record(c)));
+   assert.ok(sameClef(copy.measures[0],copy.measures[1]));
+   assert.equal(copy.measures[0].barline,undefined);
+   assert.equal(copy.measures[1].barline,'light-heavy');
+   setClef(copy.measures[1],code==='C3'?'C4':code==='C4'?'C3':code[0]);
+   assert.throws(()=>joinMeasures(copy,0),/途中/);
+   joinMeasures(c,0);validate(c);
+   assert.equal(c.measures[0].barline,'light-heavy');
+ }
+});
 test('insert, delete, split and join keep IDs and do not guess how to move marks',()=>{
  const c=make(),ids=c.bars.flat().map(n=>n.id);
  insertEmpty(c,0);removeMeasure(c,0);

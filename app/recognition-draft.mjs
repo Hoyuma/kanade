@@ -1,11 +1,11 @@
 import {reviewRows} from './result-review.mjs';
 import {parse,tone,resize,check} from './score.mjs';
-import {meters,ticks} from './model.mjs';
+import {meterLength,ticks} from './model.mjs';
 import {firstReadable,indexMusic} from './exchange.mjs';
 
 const serialize=node=>new XMLSerializer().serializeToString(node);
 const silent=(bar,meter)=>bar.length>0&&bar.every(n=>n.r&&n.grace==null)&&
-  bar.reduce((sum,n)=>sum+ticks(n),0)===meters[meter]*6;
+  bar.reduce((sum,n)=>sum+ticks(n),0)===meterLength(meter)*6;
 const read=xml=>{
  try{return {music:parse(xml),summary:''}}
  catch{
@@ -23,7 +23,7 @@ function isolate(rows){
  const missing={},carry=new Map();
  for(const [i,row] of rows.entries()){
    const {m,meter,clef,number}=row;
-   if(!Object.hasOwn(meters,meter)||!['F4','G2'].includes(clef))
+   if(!meterLength(meter)||!['F4','G2'].includes(clef))
      throw Error('第 '+(i+1)+' 小節の拍子または音部記号を確定できません。');
    const part=m.cloneNode(true);
    const prefix='<score-partwise><part-list><score-part id="P1"><part-name>Draft</part-name></score-part></part-list><part id="P1">';
@@ -43,7 +43,7 @@ function isolate(rows){
      for(const key of ['bars','attributes','meters','clefs'])music[key].push(p[key][0]);
    }catch(e){
      missing[i]=e.message;
-     music.bars.push([tone(clef==='F4'?21:33,meters[meter],true)]);
+     music.bars.push([tone(clef==='F4'?21:33,meterLength(meter),true)]);
      music.meters.push(meter);music.clefs.push(clef==='F4');
      const get=(k,s)=>m.querySelector('attributes > '+k+' '+s)?.textContent;
      const prev=music.attributes.at(-1)||{};
@@ -131,7 +131,7 @@ export function adjust(draft,i,j,op,value){
  if(!n)throw Error('選択中の音を確認してください。');
  if(op==='silence'){
    (state.confirmed??={})[i]=true;
-   state.changes[i]=[{...tone(music.clefs[i]?21:33,meters[meter],true),manual:true}];
+   state.changes[i]=[{...tone(music.clefs[i]?21:33,meterLength(meter),true),manual:true}];
    return;
  }
  if(op==='length')resize(bar,j,value,meter);

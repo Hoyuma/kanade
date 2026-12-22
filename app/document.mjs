@@ -1,7 +1,7 @@
 import {checkPattern} from './simile.mjs';
 import {divisions} from './rhythm.mjs';
 import {check, valid, xml} from './score.mjs';
-import {meters,ticks} from './model.mjs';
+import {meterLength,ticks} from './model.mjs';
 import {region, rowPoint, splitStroke} from './alignment.mjs';
 
 export const schemaVersion=2;
@@ -54,7 +54,7 @@ export function validate(c) {
       requireValid(i>=until&&Number.isInteger(m.restSpan)&&m.restSpan>=2&&i+m.restSpan<=c.measures.length);
       until=i+m.restSpan;
     }
-    if(i<until&&(Object.keys(m.layers??{}).length||!m.events.every(n=>n.r&&!n.grace)||m.events.reduce((s,n)=>s+ticks(n),0)!==meters[m.meter]*6))
+    if(i<until&&(Object.keys(m.layers??{}).length||!m.events.every(n=>n.r&&!n.grace)||m.events.reduce((s,n)=>s+ticks(n),0)!==meterLength(m.meter)*6))
       throw Error('長休符は休みの小節だけをまとめられます。先に「長休符」でまとめを解除してください。');
   }
   const used=new Set(), targets=new Map();
@@ -94,7 +94,7 @@ export function validate(c) {
     }
     if(m.returnHash!=null)requireValid(typeof m.returnHash==='string'&&/^[0-9a-f]{64}$/.test(m.returnHash));
     if(m.returnIds!=null)requireValid(typeof m.returnIds==='string'&&/^[0-9a-f]{64}$/.test(m.returnIds)&&short(m.returnLane));
-    requireValid(short(m.number) && bool(m.clef) && typeof m.meter==='string' && Object.hasOwn(meters,m.meter) &&
+    requireValid(short(m.number) && bool(m.clef) && typeof m.meter==='string' && meterLength(m.meter) &&
       Array.isArray(m.events) && Array.isArray(m.regions) && Array.isArray(m.candidates) &&
       (c.sourceId || !(m.regions.length || m.candidates.length)) &&
       m.regions.every(validRegion) && m.candidates.every((r,i)=>validRegion(r,i) && !r.manual));
@@ -146,7 +146,7 @@ const extendedNote=n=>n.parenthesized||n.arpeggio||!Number.isInteger(n.a)||n.cho
  [n.dyn,...n.extraDynamics??[]].some(k=>!['','ppp','pp','p','mp','mf','f','ff','fff','sfz','fp'].includes(k));
 export const storageVersion=c=>c.measures.some(m=>m.voicesEdited||m.routeEdited||m.layers||m.signs||m.pattern||
  m.cLine||m.clefShift||m.breakBefore||m.barline||m.endingStart||m.endingStop||m.repeatEnd>2||
- ['32/4','11/8','13/8','3+2+3/8','8/4','16/4'].includes(m.meter)||m.events.some(extendedNote))?notationVersion:schemaVersion;
+ !['2/4','3/4','4/4','5/4','6/4','3/8','4/8','5/8','6/8','7/8','9/8','12/8','2/2','3/2'].includes(m.meter)||m.events.some(extendedNote))?notationVersion:schemaVersion;
 
 export function record(c) {
   validate(c);

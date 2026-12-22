@@ -1,11 +1,11 @@
 import {selection,applyRange} from './selection.mjs';
-import {addTriplet,meters,restFill,spans,time} from './model.mjs';
+import {addTriplet,meterLength,restFill,spans,time} from './model.mjs';
 import {changeLength,tone,esc,name} from './score.mjs';
 import {kinds,collapseGroup,splitGroup,printed,dots,base} from './rhythm.mjs';
 
 const id=()=> 'n-'+crypto.randomUUID();
 const row=(m,v)=>v===1?m.events:m.layers?.[v]??[];
-const size=m=>m.pickup?m.pickup/6:meters[m.meter];
+const size=m=>m.pickup?m.pickup/6:meterLength(m.meter);
 const stamp=b=>b.forEach(n=>{n.id??=id();for(const t of n.chord??[])t.id??=id()});
 export function clearVoice(c,i,v){
  const m=c.measures[i],bar=row(m,v);

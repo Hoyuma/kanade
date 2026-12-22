@@ -1,5 +1,6 @@
+import {sameClef} from './clefs.mjs';
 import {insertMeasure,newMeasure} from './document.mjs';
-import {meters,ticks,restFill} from './model.mjs';
+import {meterLength,ticks,restFill} from './model.mjs';
 
 // Operations are called inside the same transaction as ordinary note edits.
 // Never guess new coordinates for annotations when a measured area is split.
@@ -21,7 +22,7 @@ function moveSource(a,b){
 }
 export function insertEmpty(c,i){
  const neighbor=c.measures[Math.max(0,i-1)],number=label(c);
- const m=insertMeasure(c,i,restFill(meters[neighbor.meter],30,neighbor.meter));
+ const m=insertMeasure(c,i,restFill(meterLength(neighbor.meter),30,neighbor.meter));
  m.number=number;
  if(!i)moveSource(neighbor,m);
 }
@@ -37,8 +38,8 @@ export function splitMeasure(c,i,j){
  unbound(c,m);
  if(j<=0||!m.events[j]||m.events[j].tri>1||c.measures.length>=512)throw Error('2 音目以降、連符の途中以外を選んでください（上限 512 小節）');
  const tail=newMeasure(m.events.splice(j),label(c),m.meter,m.clef);
- for(const k of ['fifths','chromatic','diatonic'])if(m[k]!=null)tail[k]=m[k];
- for(const k of ['repeatEnd','endingStop','endingType','endDynamics'])if(m[k]!=null){tail[k]=m[k];delete m[k]}
+ for(const k of ['fifths','chromatic','diatonic','cLine','clefShift','routeEdited'])if(m[k]!=null)tail[k]=m[k];
+ for(const k of ['repeatEnd','endingStop','endingType','endDynamics','barline'])if(m[k]!=null){tail[k]=m[k];delete m[k]}
  for(const part of [m,tail]){
    part.pickup=part.events.reduce((v,n)=>v+ticks(n),0);
    part.implicit=true;
@@ -50,15 +51,16 @@ export function joinMeasures(c,i){
  const a=c.measures[i],b=c.measures[i+1];
  if(!b)throw Error('後ろに小節がありません');
  unbound(c,a);unbound(c,b);
- if(a.signs||b.signs||a.repeatEnd||a.endingStop!=null||a.endDynamics?.length||b.repeatStart||b.endingStart!=null||b.rehearsal||a.clef!==b.clef||a.meter!==b.meter||a.diatonic!==b.diatonic||
+ if(a.signs||b.signs||a.repeatEnd||a.endingStop!=null||a.endDynamics?.length||b.repeatStart||b.endingStart!=null||b.rehearsal||a.barline||b.breakBefore||!sameClef(a,b)||a.meter!==b.meter||a.diatonic!==b.diatonic||
    (a.chromatic||0)!==(b.chromatic||0)||(a.fifths||0)!==(b.fifths||0))throw Error('途中の記号や拍子・調号の変更を確認してください');
  const total=a.events.concat(b.events).reduce((v,n)=>v+ticks(n),0);
- if(total>meters[a.meter]*6)throw Error('合わせた長さが拍子を超えています');
+ if(total>meterLength(a.meter)*6)throw Error('合わせた長さが拍子を超えています');
  a.events.push(...b.events);
+ if(b.routeEdited)a.routeEdited=true;
  for(const n of a.events)delete n.u;
- a.pickup=total<meters[a.meter]*6?total:null;
+ a.pickup=total<meterLength(a.meter)*6?total:null;
  if(!a.pickup)delete a.implicit;
- for(const k of ['repeatEnd','endingStop','endingType','endDynamics'])if(b[k]!=null)a[k]=b[k];
+ for(const k of ['repeatEnd','endingStop','endingType','endDynamics','barline'])if(b[k]!=null)a[k]=b[k];
  c.measures.splice(i+1,1);
 }
 

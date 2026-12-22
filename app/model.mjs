@@ -2,6 +2,23 @@ import {pressures,validExpression,barlines} from './expression.mjs';
 import {itinerary,validCount,validEnding,validSigns} from './route.mjs';
 export const meters={'32/4':64,'11/8':11,'13/8':13,'3+2+3/8':8,'8/4':16,'16/4':32,'2/4':4,'3/4':6,'4/4':8,'5/4':10,'6/4':12,
  '3/8':3,'4/8':4,'5/8':5,'6/8':6,'7/8':7,'9/8':9,'12/8':12,'2/2':8,'3/2':12};
+// Length is measured in eighth notes. The palette is only a list of presets.
+export function meterLength(m){
+ if(typeof m!=='string'||!/^([1-9]\d?)(?:\+[1-9]\d?){0,7}\/(1|2|4|8|16|32)$/.test(m))return 0;
+ const [beats,unit]=m.split('/');
+ const length=beats.split('+').reduce((sum,x)=>sum+Number(x),0)*8/Number(unit);
+ return length<=64?length:0;
+}
+export function clickPositions(m){
+ if(!meterLength(m))throw Error('拍子を確認してください');
+ const [beats,unit]=m.split('/');
+ if(beats.includes('+')){
+   let k=0;return beats.split('+').map(group=>{const start=k;k+=Number(group)*4/Number(unit);return start});
+ }
+ const out=[];
+ for(let k=0;k<meterLength(m)/2;k+=metronomeStep(m))out.push(k);
+ return out;
+}
 export const metronomeStep=m=>['6/8','9/8','12/8'].includes(m)?1.5:4/Number(m.split('/')[1]);
 export const expandRepeats=order=>itinerary(order).map(v=>v.measure);
 import {nestedValid,kinds,dots,printed,length,total,fraction} from './rhythm.mjs';
@@ -9,7 +26,7 @@ export {kinds};
 export const dotted=d=>dots(d)>0;
 export const baseDuration=d=>printed(d)??d;
 export const marksOf=n=>[n.art,...(n.extraArts??[])].filter(Boolean);
-export const fullRest=(n,bar,meter)=>n.r&&!n.tri&&bar.length===1&&n.d===meters[meter];
+export const fullRest=(n,bar,meter)=>n.r&&!n.tri&&bar.length===1&&n.d===meterLength(meter);
 // A formerly final short bar can move inside the piece after an append.
 export const implicitBar=(m,i,count)=>!!m?.pickup&&
   (i>0&&i<count-1||(m.implicit??(i<count-1)));
@@ -52,6 +69,17 @@ export function restFill(d,p=30,meter,offset=0){
    for(const size of paths[remainder])r.push({p,d:size/2048,r:true,a:0,art:'',dyn:'',finger:''});
    d-=cost[remainder]/2048;offset+=cost[remainder]/2048;
  }
+ if(meter?.includes('+')&&meterLength(meter)){
+   let stop=0;
+   for(const size of meter.split('/')[0].split('+')){
+     stop+=Number(size)*8/Number(meter.split('/')[1]);
+     if(stop<=offset)continue;
+     const len=Math.min(d,stop-offset);
+     r.push(...restFill(len,p));d-=len;offset+=len;
+     if(!d)return r;
+   }
+   if(d>0)throw Error('小節末を越えるため、変更できません');
+ }
  if(compound(meter)){
    // Fill to the next dotted-quarter boundary first. A whole-bar rest
    // in the source remains a single event until the user shortens it.
@@ -67,18 +95,26 @@ export function restFill(d,p=30,meter,offset=0){
  return r
 }
 export function changeMeter(c,i,m){
- if(!Object.hasOwn(meters,m))throw Error('未対応の拍子です');
+ if(!meterLength(m))throw Error('未対応の拍子です');
  const old=c.measures?.[i];
- if(old?.pickup&&meters[m]*6>old.pickup){old.meter=m;return}
- const b=c.bars[i],diff=meters[m]-(old?.pickup?old.pickup/6:meters[c.meters[i]]);
- if(fullRest(b[0],b,c.meters[i]))b[0].d=meters[m];
- else if(diff>=0)b.push(...restFill(diff,30,m,meters[m]-diff));
- else {
- let keep=b.length,left=-diff;
- while(left>0&&b[keep-1]?.r&&!b[keep-1].tri)left-=b[--keep].d;
- if(left>0)throw Error('小節末尾の休符が足りません。音符は削除しません。');
- b.splice(keep,b.length-keep,...restFill(-left,30,m,meters[m]+left))
- }
+ if(old?.pickup&&meterLength(m)*6>old.pickup){old.meter=m;return}
+ const size=meterLength(m),diff=size-(old?.pickup?old.pickup/6:meterLength(c.meters[i]));
+ // Prepare all voices before mutating any, including newly required rest IDs.
+ const actions=[c.bars[i],...Object.values(old?.layers??{})].map((b,lane)=>{
+   if(fullRest(b[0],b,c.meters[i]))return ()=>{b[0].d=size};
+   let keep=b.length,left=-diff;
+   while(left>0){
+     const n=b[keep-1];
+     if(!n?.r||n.tri||n.ratio||n.dyn||n.words||n.tempo||n.metric||n.art||n.lyric||n.wedge||n.extraDynamics?.length)
+       throw Error('小節末尾の休符が足りません。音符は削除しません。');
+     left-=n.d;keep--;
+   }
+   const rests=restFill(-left,30,m,size+left);
+   if(lane)for(const n of rests)n.id='n-'+crypto.randomUUID();
+   return ()=>b.splice(keep,b.length-keep,...rests);
+ });
+ for(const apply of actions)apply();
+ if(old&&actions.length>1&&diff)old.voicesEdited=true;
  if(old){old.meter=m;delete old.pickup;delete old.implicit}else c.meters[i]=m
 }
 export function spans(bars){
@@ -108,7 +144,7 @@ export function check(bars,ms=[],attributes=[]){
  try{
  if(!Array.isArray(bars)||!bars.length||bars.length>512)return false;
  for(const [i,b] of bars.entries()){
- const {pickup,fifths=0,chromatic=0}=attributes[i]??{},total=meters[ms[i]??'4/4']*6;
+ const {pickup,fifths=0,chromatic=0}=attributes[i]??{},total=meterLength(ms[i]??'4/4')*6;
  if(!Number.isInteger(fifths)||Math.abs(fifths)>7||!Number.isInteger(chromatic)||Math.abs(chromatic)>48)return false;
  if(pickup!=null&&(!Number.isInteger(pickup*4)||pickup<=0||pickup>=total))return false;
  const {rehearsal='',repeatStart=false,repeatEnd=0}=attributes[i]??{};
@@ -123,7 +159,7 @@ export function check(bars,ms=[],attributes=[]){
  if(!Array.isArray(endDynamics)||endDynamics.length>16||endDynamics.some(d=>!d||!dynamics.includes(d)))return false;
  if(diatonic!=null&&(!Number.isInteger(diatonic)||Math.abs(diatonic)>35))return false;
  if(typeof rehearsal!=='string'||rehearsal.length>80||/[\x00-\x1f]/.test(rehearsal)||typeof repeatStart!=='boolean'||repeatEnd!==0&&!validCount(repeatEnd)||!validSigns(attributes[i]?.signs))return false;
- if(!Array.isArray(b)||!b.length||b.length>4096||!Object.hasOwn(meters,ms[i]??'4/4')||!exactBar(b,pickup??total)||!nestedValid(b))return false;
+ if(!Array.isArray(b)||!b.length||b.length>4096||!meterLength(ms[i]??'4/4')||!exactBar(b,pickup??total)||!nestedValid(b))return false;
  for(const [k,n] of b.entries()){
  if(!Number.isInteger(n.p)||n.p<7||n.p>56||typeof n.r!=='boolean'||!alterations.includes(n.a)||typeof n.d!=='number'||(!typeOf(n.d)&&!n.slot&&!fullRest(n,b,ms[i]))||!arts.includes(n.art)||!dynamics.includes(n.dyn)||typeof n.finger!=='string'||!/^[0-7]?$/.test(n.finger))return false;
  if(n.extraArts!=null&&(!Array.isArray(n.extraArts)||n.extraArts.length>10||n.extraArts.some(mark=>!mark||!arts.includes(mark))))return false;

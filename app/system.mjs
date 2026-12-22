@@ -14,6 +14,7 @@ const text=(x,y,size,label,extra='')=>'<text x="'+x+'" y="'+y+'" font-size="'+si
 const dot=(x,y,r)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'"/>';
 const head=(x,y,open=false)=>'<ellipse cx="'+x+'" cy="'+y+'" rx="5.8" ry="3.85" transform="rotate(-20 '+x+' '+y+')" stroke="currentColor" stroke-width="1.65" fill="'+(open?'#fffefb':'currentColor')+'"/>';
 const bow=(k,x,y)=>path(k==='up-bow'?'M'+(x-5)+' '+(y-10)+'l5 11 5 -11':'M'+(x-5)+' '+y+'v-10h10v10',1.65)+(k==='down-bow'?path('M'+(x-5)+' '+(y-9)+'h10',3):'');
+const meterSize=m=>Math.max(23,m.split('/')[0].length*13+4);
 export function layout(c,ids,cols,options={}){
  const bars=[],notes=[],baseIndex=c.bars.slice(0,ids[0]).reduce((s,b)=>s+b.length,0);
  let min=0,max=8;
@@ -36,7 +37,7 @@ export function layout(c,ids,cols,options={}){
  const fifths=c.measures?.[i]?.fifths??0,prior=c.measures?.[i-1]?.fifths??0;
  const signature=clef||(i&&prior!==fifths)?fifths:0;
  const cancel=i&&prior!==fifths&&prior!==0&&fifths===0?prior:0;
- const prefix=(clef?36:0)+(meter?23:0)+(signature||cancel?Math.abs(signature||cancel)*13+5:0)+(c.measures?.[i]?.repeatStart?15:0),b=c.bars[i],base=baseLine(c.measures?.[i],f);
+ const prefix=(clef?36:0)+(meter?meterSize(c.meters[i]):0)+(signature||cancel?Math.abs(signature||cancel)*13+5:0)+(c.measures?.[i]?.repeatStart?15:0),b=c.bars[i],base=baseLine(c.measures?.[i],f);
  const natural=Math.max(182,b.length*(b.some(n=>n.grace)?58:b.some(n=>n.a)?38:30)+16);
  const regions=c.measures?.[i]?.regions;
  const measured=regions?.length&&regions.every(r=>r.pageRatio)?regions.reduce((w,r)=>w+10*r.w*r.pageRatio/r.staffSpace,0):0;
@@ -172,7 +173,7 @@ export function prefixGlyphs(c,b,line){
    dx+=13;
  }
  if(key)dx+=5;
- if(meter)for(const [k,n] of c.meters[i].split('/').entries())s+=text(dx+10,line-21.5+k*20,26,n,'font-weight="bold"');
+ if(meter)for(const [k,n] of c.meters[i].split('/').entries())s+=text(dx+meterSize(c.meters[i])/2,line-21.5+k*20,26,n,'font-weight="bold"');
  return s;
 }
 export function system(c,g,at,j,source=false){

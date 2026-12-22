@@ -1,4 +1,4 @@
-import {kinds as types,check,restFill,ticks,meters as lengths,dotted,marksOf,keyAlter,fullRest,implicitBar} from './model.mjs';
+import {kinds as types,check,restFill,ticks,meterLength,dotted,marksOf,keyAlter,fullRest,implicitBar} from './model.mjs';
 import {writeClef,sameClef} from './clefs.mjs';
 import {beatUnits,metricRatios} from './expression.mjs';
 import {beatStyles,patternXML,readPattern} from './simile.mjs';
@@ -301,11 +301,11 @@ export function parse(text){
  }
  const [beats,den]=total(b),size=beats*12/den;
  if(remaining){
-   if(!b.length||!b.every(n=>n.r)||size!==lengths[meter]*6||m.querySelector('grace'))
+   if(!b.length||!b.every(n=>n.r)||size!==meterLength(meter)*6||m.querySelector('grace'))
      throw Error('長休符と実際の休みが一致しません。原譜の小節数を確認してください。');
    remaining--;
  }
- const partial=(!i||i===measures.length-1||m.getAttribute('implicit')==='yes')&&size<lengths[meter]*6;
+ const partial=(!i||i===measures.length-1||m.getAttribute('implicit')==='yes')&&size<meterLength(meter)*6;
  const start=!!m.querySelector('barline repeat[direction="forward"]'),end=m.querySelector('barline repeat[direction="backward"]');
  const endings={};
  for(const ending of m.querySelectorAll('barline > ending')){

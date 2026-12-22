@@ -45,11 +45,36 @@ export function editRoute({c,at,dialog,edit,dlg,preset,mode}){
    });
  };
 }
+const windowSize=32;
+export function visitRow(rows,offset){
+ let lo=0,hi=rows.length;
+ while(lo+1<hi){
+   const mid=(lo+hi)>>1;
+   if(rows[mid].offset<=offset)lo=mid;else hi=mid;
+ }
+ return lo;
+}
 export function routePanel(c,u){
- let body;
+ return '<aside class="palette route-panel"><div class="route-heading"><div class="row between"><strong>演奏順</strong><button type="button" data-follow>追従中</button><button data-do="route">閉じる</button></div><div class="route-place"></div></div><div class="row"><button data-do="expand">'+(u.expand?'譜面通り':'反復省略')+'</button><button data-do="jumpRepeat">戻った後も反復 '+(u.afterJump?'あり':'なし')+'</button></div><div class="row">選択小節から '+[1,2,4].map(n=>'<button data-do="pattern:'+n+'">'+n+'小節反復</button>').join('')+'</div><div class="row">選択音から <button data-do="beatPattern:1">1拍反復</button><button data-do="beatPattern:2">2拍反復</button></div><small>空の小節に直前の音型を写します。再操作で省略を解除し、音符を残します。</small><div class="route-list"></div></aside>';
+}
+export function wireRoute(page,c,u,play){
+ const panel=page.querySelector('.route-panel');
+ if(!panel)return;
+ const list=panel.querySelector('.route-list'),button=panel.querySelector('[data-follow]');
+ let visits,rows;
  try{
-   const visits=itinerary(c.measures,{skip:!u.expand,afterJump:u.afterJump});
-   body=sections(visits).map(r=>{
+   visits=itinerary(c.measures,{skip:!u.expand,afterJump:u.afterJump});
+   rows=sections(visits);
+ }catch(e){
+   list.setAttribute('role','alert');list.textContent=e.message;button.disabled=true;return;
+ }
+ const pageCount=Math.ceil(rows.length/windowSize);
+ let group=-1,current=-1,label='';
+ const show=g=>{
+   group=u.routeGroup=Math.max(0,Math.min(g,pageCount-1));
+   const first=group*windowSize;
+   const nav=pageCount>1?'<div class="row"><button data-shift="-1" '+(group?'':'disabled')+'>前へ</button>'+ (group+1)+' / '+pageCount+'<button data-shift="1" '+(group+1===pageCount?'disabled':'')+'>次へ</button></div>':'';
+   list.innerHTML=nav+rows.slice(first,first+windowSize).map(r=>{
      const range=r.index===r.end?String(r.index+1):(r.index+1)+'–'+(r.end+1);
      const exit=visits[r.offset+r.times*(r.end-r.index+1)];
      return '<form class="visit" data-offset="'+r.offset+'" data-width="'+(r.end-r.index+1)+'"><strong>'+range+
@@ -57,7 +82,39 @@ export function routePanel(c,u){
        '<small>'+(exit?' → 第'+(exit.index+1)+'小節':' 終止')+'</small><div class="row"><label>小節 <input aria-label="開始小節" type="number" required min="'+(r.index+1)+'" max="'+(r.end+1)+'" value="'+(r.index+1)+'"></label>'+
        (r.times>1?'<label>回 <input aria-label="開始回" type="number" required value="1" min="1" max="'+r.times+'"></label>':'')+
        '<button>ここから再生</button></div></form>';
-   }).join('');
- }catch(e){body='<p role="alert">'+esc(e.message)+'</p>'}
- return '<aside class="palette route-panel"><div class="row between"><strong>演奏順</strong><button data-do="route">閉じる</button></div><div class="row"><button data-do="expand">'+(u.expand?'譜面通り':'反復省略')+'</button><button data-do="jumpRepeat">戻った後も反復 '+(u.afterJump?'あり':'なし')+'</button></div><div class="row">選択小節から '+[1,2,4].map(n=>'<button data-do="pattern:'+n+'">'+n+'小節反復</button>').join('')+'</div><div class="row">選択音から <button data-do="beatPattern:1">1拍反復</button><button data-do="beatPattern:2">2拍反復</button></div><small>空の小節に直前の音型を写します。再操作で省略を解除し、音符を残します。</small>'+body+'</aside>';
+   }).join('')+nav;
+   for(const form of list.querySelectorAll('.visit'))form.onsubmit=e=>{
+     e.preventDefault();
+     const [bar,pass]=form.querySelectorAll('input');
+     const offset=+form.dataset.offset+(+(pass?.value||1)-1)*Number(form.dataset.width)+Number(bar.value)-Number(bar.min);
+     u.routePaused=false;button.textContent='追従中';play(offset);
+   };
+   for(const move of list.querySelectorAll('[data-shift]'))move.onclick=()=>{
+     pause();show(group+Number(move.dataset.shift));panel.scrollTop=list.offsetTop-panel.offsetTop-panel.querySelector('.route-heading').offsetHeight;
+   };
+ };
+ const pause=()=>{u.routePaused=true;button.textContent='追従再開'};
+ const track=(offset,value)=>{
+   current=offset;label=value;
+   panel.querySelector('.route-place').textContent=label;
+   const i=visitRow(rows,offset),g=Math.floor(i/windowSize);
+   if(!u.routePaused&&g!==group)show(g);
+   const row=list.querySelector('[data-offset="'+rows[i].offset+'"]');
+   for(const item of list.querySelectorAll('[aria-current]'))item.removeAttribute('aria-current');
+   if(!row)return;
+   row.setAttribute('aria-current','step');
+   if(u.routePaused)return;
+   const rect=row.getBoundingClientRect(),top=panel.querySelector('.route-heading').getBoundingClientRect().bottom;
+   if(rect.top<top||rect.bottom>panel.getBoundingClientRect().bottom)panel.scrollTop+=rect.top-top;
+ };
+ panel.track=track;
+ show(u.routeGroup||0);
+ if(u.routePaused)pause();
+ for(const event of ['wheel','touchmove'])panel.addEventListener(event,pause,{passive:true});
+ panel.addEventListener('focusin',e=>{if(e.target.matches('input'))pause()});
+ button.onclick=()=>{
+   if(!u.routePaused)return pause();
+   u.routePaused=false;button.textContent='追従中';
+   if(current>=0)track(current,label);
+ };
 }

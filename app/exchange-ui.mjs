@@ -3,7 +3,7 @@ import {xml,esc} from './score.mjs';
 import {digest} from './document.mjs';
 import {desktop,post} from './sync.mjs';
 import {download} from './transfer.mjs';
-import {indexMusic,project,projectVoices,linkSource,preserve,compareReturn,sourceFile,matchingLane} from './exchange.mjs';
+import {partList,extractPart,indexMusic,project,projectVoices,linkSource,preserve,compareReturn,sourceFile,matchingLane} from './exchange.mjs';
 
 const $=id=>document.getElementById(id);
 const limit=4*1024**2;
@@ -102,6 +102,26 @@ async function output(c,io,originals){
  }
  return preserve(c,await original(c,io,originals));
 }
+export async function partDialog({c,io,originals,dialog}){
+ dialog('パート譜','<section id="partCopies"><p>編集中の五線をMusicXMLで保存します。入力した声部を含み、原文だけにある記号・他の五線は含みません。</p><button class="prime" id="saveStaff">編集した五線を書き出す</button><div id="partSource"></div><p role="status" id="partMessage"></p></section>');
+ const status=$('partMessage'),target=$('partSource');
+ const save=fn=>{try{fn();status.textContent='MusicXMLの保存を開始しました'}catch(e){status.textContent=e.message}};
+ $('saveStaff').onclick=()=>save(()=>download(sourceFile(xml(c)),c.title+'-edited.musicxml'));
+ if(!c.measures[0].xmlLink){status.textContent='原文からのパート抽出はMusicXMLを読み込んだ曲で使えます';return}
+ try{
+   const file=await original(c,io,originals);
+   if(!file||await digest(file)!==c.measures[0].xmlLink.hash)throw Error('元のMusicXMLをこの端末で確認してください');
+   const index=indexMusic(await musicText(file)),parts=partList(index);
+   if(!target.isConnected)return;
+   const label=document.createElement('label'),choice=document.createElement('select'),button=document.createElement('button');
+   label.className='field';label.textContent='原文から抽出（全五線・全声部を含み、奏の編集は含みません）';
+   for(const p of parts)choice.add(new Option((p.p+1)+'　'+p.name+'　'+p.count+'小節',p.p));
+   choice.value=String(index.lanes.get(c.measures[0].xmlLink.lane)?.p??0);
+   label.append(choice);button.textContent='原文のパート譜を書き出す';
+   button.onclick=()=>save(()=>download(sourceFile(extractPart(index,+choice.value)),c.title+'-part-'+(+choice.value+1)+'.musicxml'));
+   target.append(label,button);
+ }catch(e){status.textContent=e.message}
+}
 export async function exportMusic(c,io,originals){
  try{download(sourceFile(await output(c,io,originals)),c.title+'.musicxml')}
  catch(e){
@@ -120,7 +140,7 @@ const xmlReport=(events,i)=>{
 export async function musicDialog({c,at,io,originals,dialog,edit}){
  const link=c.measures[0].xmlLink;
  dialog('MuseScore と往復','<h3>'+esc(c.title)+'</h3>'+
-   (link?'<p>'+esc(link.summary)+'</p><p class="hint">校訂・再生は選んだ声部のみ。音高修正は原文に戻せます。ほかの声部、異なる音価の和音、未対応の記号は原文で確認してください。曲名やパート名は原文のままです。</p>':'')+
+   (link?'<p>'+esc(link.summary)+'</p><p class="hint">校訂・再生は取り込めた声部が対象です。音高修正は原文に戻せます。ほかの声部、異なる音価の和音、未対応の記号は原文で確認してください。曲名やパート名は原文のままです。</p>':'')+
    '<div class="row" id="xmlActions"></div><details id="xmlInfo" hidden><summary>原文の第 '+(at+1)+' 小節（四分音符単位）</summary><pre style="white-space:pre-wrap"></pre></details>'+
    '<p class="hint" id="xmlLimit"></p><section id="editions"></section>'+
    '<h3>戻りの差分を確認</h3><p>浄書・印刷は MuseScore で行います。編集後に保存し、下の欄で MusicXML を選んでください。PC 通常版は生成した .mscz からも戻せます。</p>'+
