@@ -1,4 +1,5 @@
 import {kinds as types,check,restFill,ticks,meters as lengths,dotted,marksOf,keyAlter,fullRest,implicitBar} from './model.mjs';
+import {writeClef,sameClef} from './clefs.mjs';
 import {beatUnits} from './expression.mjs';
 import {beatStyles,patternXML,readPattern} from './simile.mjs';
 import {readSigns,signXML} from './route.mjs';
@@ -63,13 +64,14 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering){
  s+='<measure number="'+esc(measure?.number??i+1)+'"'+(measure?' id="'+esc(measure.id)+'"':'')+(implicit?' implicit="yes"':'')+'>';
  if(measure?.breakBefore)s+='<print '+(measure.breakBefore==='page'?'new-page':'new-system')+'="yes"/>';
  const patternMark=patternXML(last?.pattern,measure?.pattern);
- if(patternMark||keyChange||transpose||m!==meter||clef!==f||measure?.restSpan){
+ const clefChange=!i||clef!==f||!sameClef(measure,last);
+ if(clefChange||patternMark||keyChange||transpose||m!==meter||clef!==f||measure?.restSpan){
  s+='<attributes>'+(!i?'<divisions>'+divs+'</divisions>':'')+(keyChange?'<key><fifths>'+key+'</fifths></key>':'');
  if(!i||m!==meter){
    const [beats,unit]=m.split('/');
    s+='<time><beats>'+beats+'</beats><beat-type>'+unit+'</beat-type></time>';
  }
- if(!i||clef!==f)s+='<clef><sign>'+(f?'F':'G')+'</sign><line>'+(f?4:2)+'</line></clef>';
+ if(clefChange)s+=writeClef(measure,f);
  if(transpose)s+='<transpose>'+(legacy?'':'<diatonic>'+steps+'</diatonic>')+'<chromatic>'+trans+'</chromatic></transpose>';
  if(measure?.restSpan)s+='<measure-style><multiple-rest>'+Number(measure.restSpan)+'</multiple-rest></measure-style>';
  s+=patternMark+'</attributes>';meter=m;clef=f
@@ -150,9 +152,9 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering){
 export function parse(text){
  if(/<!ENTITY|<!\[|\0/i.test(text))throw Error('特殊な XML は扱えません');
  const doc=new DOMParser().parseFromString(text,'application/xml');
- const v=(e,k)=>e.querySelector(k)?.textContent.trim(),bad=doc.querySelector('parsererror,chord,backup,forward,unpitched,octave-shift,pedal,glissando,clef-octave-change');
+ const v=(e,k)=>e.querySelector(k)?.textContent.trim(),bad=doc.querySelector('parsererror,chord,backup,forward,unpitched,octave-shift,pedal,glissando');
  if(bad||doc.documentElement.tagName!=='score-partwise'||doc.querySelectorAll('part').length!==1)throw Error('未対応の記号または形式です '+(bad?.tagName||''));
- let div=0,meter='',wedge='',grace,graceType,longGrace,clef;
+ let div=0,meter='',wedge='',grace,graceType,longGrace,clef,cLine,clefShift;
  let fifths=0,chromatic=0,diatonic;
  const attributes=[];
  const meters=[],clefs=[],numbers=[],measureIds=[],ids=new Set(['P1']);
@@ -194,7 +196,11 @@ export function parse(text){
  }
  if(v(x,'clef sign')){
  const sign=v(x,'clef sign');clef=sign==='F';
- if(b.length||!['G','F'].includes(sign)||+v(x,'clef line')!==(clef?4:2))throw Error('小節頭のト音・ヘ音に対応しています');
+ const line=+v(x,'clef line');
+ cLine=sign==='C'?line:undefined;
+ clefShift=Number(v(x,'clef-octave-change')||0);
+ if(b.length||!['G','F','C'].includes(sign)||!(sign==='C'?[3,4].includes(line):line===(clef?4:2))||![-2,-1,0,1,2].includes(clefShift))
+   throw Error('小節頭のト音・ヘ音・アルト・テノール記号に対応しています');
  }
  if(x.tagName==='direction'){
    const text=v(x,'direction-type > words');
@@ -293,7 +299,7 @@ export function parse(text){
    if(key==='endingStop')endings.endingType=ending.getAttribute('type');
  }
  const br=m.querySelector(':scope > print');
- attributes.push({...readPattern(m,attributes.at(-1)?.pattern),...(marks.length&&+marks[0].textContent>1?{restSpan:+marks[0].textContent}:{}),
+ attributes.push({...(cLine?{cLine}:{}),...(clefShift?{clefShift}:{}),...readPattern(m,attributes.at(-1)?.pattern),...(marks.length&&+marks[0].textContent>1?{restSpan:+marks[0].textContent}:{}),
    ...(br?.getAttribute('new-page')==='yes'?{breakBefore:'page'}:br?.getAttribute('new-system')==='yes'?{breakBefore:'system'}:{}),
    fifths,chromatic,pickup:partial?size:null,rehearsal:v(m,'rehearsal')||'',
    ...(partial?{implicit:m.getAttribute('implicit')==='yes'}:{}),

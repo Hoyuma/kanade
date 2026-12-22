@@ -52,7 +52,7 @@ export function palette(c,u,at,j){
  group('アーティキュレーション',grid('art',[['staccato','•','スタッカート'],['tenuto','–','テヌート'],['accent','>','アクセント'],['strong-accent','∧','マルカート'],['staccatissimo','▾','スタッカティッシモ'],['fermata','𝄐','フェルマータ']],n.art,'sym'))+
  group('装飾音・装飾記号',grid('grace',[[1,'上の前打音'],[-1,'下の前打音']],n.grace,'wide')+grid('art',[['trill','tr','トリル'],['turn','∽','ターン'],['mordent','⌁','モルデント']],n.art,'sym'))+
  group('弓順・'+(c.bass?'ポジション':'運指'),grid('bow',[['down-bow','Π 下げ弓'],['up-bow','∨ 上げ弓']],n.bow,'wide')+grid('finger',(c.bass?'1234567':'01234').split('').map(s=>[s,s]),n.finger))+
- group('拍子・音部記号',grid('meter',Object.keys(meters).map(t=>[t,t]),c.meters[at])+grid('clef',[[0,'ト音'],[1,'ヘ音']],+c.clefs[at],'wide')+'<small>選択小節のみ変更</small>')+
+ group('拍子・音部記号',grid('meter',Object.keys(meters).map(t=>[t,t]),c.meters[at])+grid('clef',[[0,'ト音'],[1,'ヘ音']],measure.cLine||measure.clefShift?null:+c.clefs[at],'wide')+grid('staffClef',[['C3','アルト'],['C4','テノール']],measure.cLine?'C'+measure.cLine:null,'wide')+'<small>選択小節のみ変更</small>')+
  group('和音',grid('chord',[2,3,4,5,6,7,8].map(k=>[k,k+'度']))+b('clearChord','追加音を外す')+'<p>'+esc((n.chord??[]).map(name).join('・'))+'</p>',false)+
  group('小節と記号','<div class="cells wide">'+b('restGroup','長休符')+b('rehearsal','練習番号')+b('expand','反復展開',u.expand)+b('repeat:start','反復開始',measure.repeatStart)+b('repeat:end','反復終了',!!measure.repeatEnd)+b('alt:-2','♭♭')+b('alt:2','×',false,'ダブルシャープ')+b('courtesy','括弧付き',n.courtesy)+b('tremolo:'+(((n.tremolo||0)+1)%4),'トレモロ '+(n.tremolo||0))+'</div>',false)+
  group('調号',grid('key',[0,1,2,3,4,5,6,7,-1,-2,-3,-4,-5,-6,-7].map(k=>[k,k?(k>0?'♯':'♭')+Math.abs(k):'♮']),c.measures?.[at]?.fifths??0)+'<small>選択小節の調号を変更し、音高を維持します。</small>',false)+'</aside>'

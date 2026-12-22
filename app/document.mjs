@@ -145,7 +145,7 @@ const extendedNote=n=>n.parenthesized||n.arpeggio||!Number.isInteger(n.a)||n.cho
  [n.art,...n.extraArts??[]].some(k=>!['','staccato','tenuto','accent','trill','fermata','staccatissimo','strong-accent','turn','mordent'].includes(k))||
  [n.dyn,...n.extraDynamics??[]].some(k=>!['','ppp','pp','p','mp','mf','f','ff','fff','sfz','fp'].includes(k));
 export const storageVersion=c=>c.measures.some(m=>m.voicesEdited||m.routeEdited||m.layers||m.signs||m.pattern||
- m.breakBefore||m.barline||m.endingStart||m.endingStop||m.repeatEnd>2||
+ m.cLine||m.clefShift||m.breakBefore||m.barline||m.endingStart||m.endingStop||m.repeatEnd>2||
  ['32/4','11/8','13/8','3+2+3/8','8/4','16/4'].includes(m.meter)||m.events.some(extendedNote))?notationVersion:schemaVersion;
 
 export function record(c) {
@@ -186,6 +186,8 @@ export function insertMeasure(c,index,events) {
   requireValid(Number.isInteger(index) && index>=0 && index<=c.measures.length && c.measures.length<512);
   const prev=c.measures[Math.max(0,index-1)];
   const m=newMeasure(events.map(n=>({...n,id:uid('n')})),c.measures.length+1,prev.meter,prev.clef);
+  if(prev.cLine)m.cLine=prev.cLine;
+  if(prev.clefShift)m.clefShift=prev.clefShift;
   if(prev.fifths)m.fifths=prev.fifths;
   if(prev.chromatic)m.chromatic=prev.chromatic;
   if(prev.diatonic!=null)m.diatonic=prev.diatonic;

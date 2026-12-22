@@ -1,4 +1,5 @@
 import {pressures} from './expression.mjs';
+import {baseLine,setClef} from './clefs.mjs';
 import {dots,printed} from './rhythm.mjs';
 import {laneAction} from './voices.mjs';
 import {itinerary} from './route.mjs';
@@ -128,7 +129,7 @@ function openStudy(tab,filter=false){
    },
    stamp:(i,k,text)=>{
      jump(i,k,null,true);u.visible=true;u.group='self';
-     const m=c.measures[i],p=notePoint(m.events,k,m.clef);
+     const m=c.measures[i],p=notePoint(m.events,k,m.clef,baseLine(m));
      edit(()=>c.notes.push(...annotation(c,{at:i,j:k,x:p.u,y:Math.min(-68,(p.v-6)*10),text,bpm,group:'self'})));
    }
  });
@@ -1151,7 +1152,7 @@ async function act(key){
    if(confirm('ここから '+copied.events.length+' 小節の音と休符を置き換えますか？'))return edit(()=>{pasteRange(c,at,copied);goto(at,0)});
    return;
  }
- case 'clef':return edit(()=>c.measures[at].clef=!!+v);
+ case 'staffClef':case 'clef':return edit(()=>setClef(c.measures[at],op==='staffClef'?v:+v?'F':'G'));
  case 'tie':return edit(()=>{n().tie=!n().tie;spans(c.bars)});
  case 'slur':return slur();
  case 'grace':case 'dyn':case 'art':case 'bow':case 'finger':case 'wedge':return edit(()=>{

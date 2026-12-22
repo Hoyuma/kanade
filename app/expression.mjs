@@ -31,6 +31,8 @@ export function catalogOp(x){
  if(art)return 'art:'+art;
  const tech={'開放':'open-string','ミュート（ストップ）':'stopped','ハーモニクス':'harmonic','スナップ・ピチカート':'snap-pizzicato','左手ピチカート':'left-pizzicato'}[name];
  if(tech)return 'tech:'+tech;
+ const clef={'アルト記号':'C3','テノール記号':'C4','ト音記号 8va 上':'G1','ト音記号 15ma 上':'G2','ト音記号 8vb 下（テノール声部）':'G-1','ヘ音記号 8vb 下':'F-1','ヘ音記号 8va 上':'F1'}[name];
+ if(clef)return 'staffClef:'+clef;
  const extra={'微分音の臨時記号':'quarterTone','括弧付きの符頭':'parenthesized','アルペジオ':'arpeggio','書き込み付き原譜 PDF を書き出す':'travel','1 行の小節数 1 / 2 / 3 / 4 / 6':'chooseCols','短いフェルマータ':'fermata:angled','長いフェルマータ':'fermata:square','短前打音（アッチャカトゥーラ）':'appoggiatura:eighth','長前打音（アッポジャトゥーラ）':'appoggiatura:eighth:long','16 分の前打音':'appoggiatura:16th','32 分の前打音':'appoggiatura:32nd','臨時記号なし':'alt:0','強弱記号を入力':'pressure','右手 / 左手（m.d. / m.s.）':'hand','ポジション（Pos.）':'positionText','ミキサー・音源':'playSettings','ページ設定・スタイル':'pagination','通常の符頭':'head:normal','normal（ord.）':'words:ord.','cresc.（線）':'wedge:crescendo','dim.（線）':'wedge:diminuendo'}[name];
  if(extra)return extra;
  if(/^[124] 小節の反復$/.test(name))return 'pattern:'+name[0];

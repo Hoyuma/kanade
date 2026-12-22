@@ -3,6 +3,7 @@ import {createScore,record,readRecord} from '/document.mjs';
 import {expandRepeats} from '/model.mjs';
 import {recognitionDraft,inspect,adjust,readyScore} from '/recognition-draft.mjs';
 import {splitGroup,collapseGroup,total} from '/rhythm.mjs';
+import {baseLine,setClef} from '/clefs.mjs';
 import {base} from '/rhythm.mjs';
 import {restFill} from '/model.mjs';
 import {tone} from '/score.mjs';
@@ -32,6 +33,12 @@ async function exercise(){
  check(read.length===7&&undo.z===2&&undo.a===0,'T02 no deletion before confirmation');
  read.splice(undo.a,undo.z+1,undo.value);
  check(String(total(read))==='4,1'&&String(read[0].ratio)==='5,4','T02 outer survives');
+ const clefs=create(score(doc(measure(1,attrs()+note(192))+[2,3,4,5,6,7].map(i=>measure(i,note(192))).join(''))));
+ const clefCodes=['C3','C4','F-1','G2','G1','G-1','G'];
+ clefs.measures.forEach((m,i)=>setClef(m,clefCodes[i]));
+ const restoredClefs=create(score(xml(clefs)));
+ check(restoredClefs.measures.map(m=>baseLine(m)).join()==='24,22,11,44,37,23,30','A06 clef positions');
+ check(restoredClefs.bars.every(b=>b[0].p===32),'A06 no double transposition');
  const poly=create(score(doc(measure(1,attrs()+note(192)))));
  poly.measures[0].layers={};
  for(const v of [2,3,4]){

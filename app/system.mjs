@@ -1,3 +1,4 @@
+import {baseLine,sameClef} from './clefs.mjs';
 import {pitchSign} from './score.mjs';
 import {outerRatio} from './rhythm.mjs';
 import {playingMarks,beatLabel} from './expression.mjs';
@@ -18,7 +19,7 @@ export function layout(c,ids,cols,options={}){
  let min=0,max=8;
  for(const i of ids)for(const n of c.bars[i]){
  if(n.r)continue;
- const l=n.p-(c.clefs[i]?18:30);
+ const l=n.p-baseLine(c.measures?.[i],c.clefs[i]);
  for(const t of n.chord??[]){
    const degree=l+t.p-n.p;
    max=Math.max(max,degree);min=Math.min(min,degree);
@@ -30,12 +31,12 @@ export function layout(c,ids,cols,options={}){
  let x=3,offset=baseIndex;
  ids.forEach((i,idx)=>{
  const f=c.clefs[i],head=!idx&&options.prefix!==false;
- const clef=head||(!!i&&f!==c.clefs[i-1]);
+ const clef=head||(!!i&&(f!==c.clefs[i-1]||!sameClef(c.measures?.[i],c.measures?.[i-1])));
  const meter=(head&&options.prefixTime!==false&&(!i||options.prefix))||(!!i&&c.meters[i]!==c.meters[i-1]);
  const fifths=c.measures?.[i]?.fifths??0,prior=c.measures?.[i-1]?.fifths??0;
  const signature=clef||(i&&prior!==fifths)?fifths:0;
  const cancel=i&&prior!==fifths&&prior!==0&&fifths===0?prior:0;
- const prefix=(clef?36:0)+(meter?23:0)+(signature||cancel?Math.abs(signature||cancel)*13+5:0)+(c.measures?.[i]?.repeatStart?15:0),b=c.bars[i],base=f?18:30;
+ const prefix=(clef?36:0)+(meter?23:0)+(signature||cancel?Math.abs(signature||cancel)*13+5:0)+(c.measures?.[i]?.repeatStart?15:0),b=c.bars[i],base=baseLine(c.measures?.[i],f);
  const natural=Math.max(182,b.length*(b.some(n=>n.grace)?58:b.some(n=>n.a)?38:30)+16);
  const regions=c.measures?.[i]?.regions;
  const measured=regions?.length&&regions.every(r=>r.pageRatio)?regions.reduce((w,r)=>w+10*r.w*r.pageRatio/r.staffSpace,0):0;
@@ -48,7 +49,7 @@ export function layout(c,ids,cols,options={}){
  if(options.sourceParts?.has(i))bar.parts=options.sourceParts.get(i);
  bars.push(bar);
  b.forEach((n,j)=>{
- const point=notePoint(b,j,f),level=8-2*point.v;
+ const point=notePoint(b,j,f,base),level=8-2*point.v;
  if(Object.keys(c.measures?.[i]?.layers??{}).length&&point.estimated)point.u=.08+.84*sum(b.slice(0,j))/sum(b);
  const [nx,ny]=inRow(bar,line,point);
  notes.push({x:nx,y:ny,level,n,i,j,step,k:offset+j,bar,whole:fullRest(n,b,c.meters[i]),estimated:point.estimated});
@@ -157,10 +158,17 @@ function beams(notes){
 export function prefixGlyphs(c,b,line){
  const {i,x,clef,f,meter,signature,cancel}=b;
  let s=clef?glyph(f?'F':'G',x+1,line,.04):'',dx=x+(clef?36:0);
+ const m=c.measures?.[i];
+ if(clef&&m?.cLine){
+   const y=line-(m.cLine-1)*10;
+   s=path('M'+(x+5)+' '+(y-21)+'v42',4)+path('M'+(x+10)+' '+(y-21)+'v42',1.4)+
+     path('M'+(x+12)+' '+y+'l5 -6q11 8 11 -5q0 -14 -12 -7M'+(x+12)+' '+y+'l5 6q11 -8 11 5q0 14 -12 7',3);
+ }
+ if(clef&&m?.clefShift)s+=text(x+12,line+(m.clefShift>0?-52:19),12,Math.abs(m.clefShift)===1?'8':'15');
  const key=signature||cancel,sharp=key>0;
  const steps=sharp?[0,3,-1,2,5,1,4]:[4,1,5,2,6,3,7];
  for(const n of steps.slice(0,Math.abs(key))){
-   s+=glyph(cancel?'natural':sharp?'sharp':'flat',dx,line-40+5*(n+(f?2:0))+4,sharp&&!cancel?.026:.032);
+   s+=glyph(cancel?'natural':sharp?'sharp':'flat',dx,line-40+5*(n+(m?.cLine===3?1:m?.cLine===4?-1:f?2:0))+4,sharp&&!cancel?.026:.032);
    dx+=13;
  }
  if(key)dx+=5;
@@ -197,7 +205,7 @@ export function system(c,g,at,j,source=false){
      const prev=new Map();
      let offset=0;const points=[];
      for(const [j,n] of events.entries()){
-       const level=8-2*notePoint(events,j,bar.f).v;
+       const level=8-2*notePoint(events,j,bar.f,bar.base).v;
        const x=bar.left+bar.width*(.08+.84*offset/sum(events));
        points.push({x,y:line-level*5});
        s+=note({bar,n,level,x,y:line-level*5,step:bar.width/events.length,whole:fullRest(n,events,m.meter)},line,prev,false);

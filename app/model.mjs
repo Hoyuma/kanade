@@ -113,6 +113,8 @@ export function check(bars,ms=[],attributes=[]){
  if(pickup!=null&&(!Number.isInteger(pickup*4)||pickup<=0||pickup>=total))return false;
  const {rehearsal='',repeatStart=false,repeatEnd=0}=attributes[i]??{};
  const {endingStart,endingStop,endingType,implicit,endDynamics=[],diatonic}=attributes[i]??{};
+ if(attributes[i]?.cLine!=null&&(![3,4].includes(attributes[i].cLine)||attributes[i].clef))return false;
+ if(attributes[i]?.clefShift!=null&&![-2,-1,0,1,2].includes(attributes[i].clefShift))return false;
  if(attributes[i]?.jumpMode!=null&&(!['plain','fine','coda'].includes(attributes[i].jumpMode)||!(attributes[i].signs?.dacapo||attributes[i].signs?.dalsegno)))return false;
  if(attributes[i]?.barline!=null&&!barlines.includes(attributes[i].barline))return false;
  if(implicit!=null&&typeof implicit!=='boolean')return false;
