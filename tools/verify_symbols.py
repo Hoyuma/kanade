@@ -23,6 +23,13 @@ const s=make([[tone(30),tone(30,2,true),tone(31),tone(32)],
   [{...tone(31),a:0.5,glide:true},{...tone(33),a:-0.5},tone(34,4)]]);
 beatPattern(s.measures[0],1,1);
 samples.push(record(s).musicxml);
+const tab=make([[tone(30),tone(32),tone(31),tone(30)]]);
+const m=tab.measures[0];
+m.staffKind='TAB';m.tuning=[64,59,55,50,45,40];
+m.events.forEach((n,i)=>Object.assign(n,{string:1,fret:[0,3,1,0][i]}));
+Object.assign(m.events[0],{tech:'harmonic',overtone:'natural',partial:3});
+Object.assign(m.events[1],{tech:'harmonic',overtone:'artificial',partial:4});
+samples.push(record(tab).musicxml);
 console.log(JSON.stringify(samples));
 """
 
@@ -38,7 +45,7 @@ def main():
         ["node", "--input-type=module", "-e", GENERATE], cwd=Path(__file__).resolve().parents[1], timeout=30
     )
     samples = json.loads(output)
-    assert len(samples) == 4
+    assert len(samples) == 5
     for size, xml in zip((1, 2, 4), samples[:3], strict=True):
         bars = inspect(xml)
         assert len(bars) == 2 * size + 1
@@ -63,7 +70,7 @@ def main():
             for first, second in zip(a, b, strict=True):
                 for key in ("voice", "pitch", "alter", "start", "duration", "chord"):
                     assert first[key] == second[key]
-    beat, glide = inspect(samples[-1])
+    beat, glide = inspect(samples[3])
     assert beat["marks"] == ["beat-repeat:start:", "beat-repeat:stop:"]
     assert [e["start"] for e in beat["events"]] == list("0123")
     assert [e["pitch"] for e in beat["events"]] == ["E4", "E4", "F4", "G4"]
@@ -72,6 +79,16 @@ def main():
     assert [a["alter"], b["alter"], last["alter"]] == ["1/2", "-1/2", "0"]
     assert a["links"] == [["glissando", "start", "1"]]
     assert b["links"] == [["glissando", "stop", "1"]] and not last["links"]
+    from qwen_local_harness.scores import techniques
+    bar, = inspect(samples[4])
+    assert bar["playing"]["tuning"] == [64, 59, 55, 50, 45, 40] and not techniques.hold(bar)
+    entries = bar["playing"]["entries"]
+    assert [e["midi"] for e in entries] == [64, 67, 65, 64]
+    assert [(e["harmonic"], e["partial"], e["touch"]) for e in entries[:2]] == [
+        ("natural", 3, "1/3"), ("artificial", 4, "1/4")]
+    for old, new in [("partial 4", "partial 7"), ("<fret>3</fret>", "<fret>2</fret>")]:
+        assert techniques.hold(music.inspect(music.parse(samples[4].replace(old, new).encode()))[0])
+    print("Yui XML: tuned TAB, two harmonics and inconsistent playing data OK")
     print("Yui XML: 1/2/4 bars, four voices, beat, glissando and fractional alterations OK")
 
 

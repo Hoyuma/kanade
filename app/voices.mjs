@@ -111,7 +111,7 @@ export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose
      e.preventDefault();
      const i=+f.member.value,p=+f.pitch.value+7,a=alterations[+f.alter.value];
      dlg.close();
-     if(tones[i].p!==p||tones[i].a!==a)commit(()=>changeMember(rows,cur,i,p,a,f.chain.checked));
+     if(tones[i].p!==p||tones[i].a!==a)edit(()=>changeMember(rows,cur,i,p,a,f.chain.checked));
    };
  }else if(op==='strokes'){
    if(!cur||cur.slot)throw Error('音符を入力してください');

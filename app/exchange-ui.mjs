@@ -11,7 +11,7 @@ import {partList,extractPart,indexMusic,project,projectVoices,linkSource,preserv
 const $=id=>document.getElementById(id);
 const limit=4*1024**2;
 const key=(song,hash)=>['xml-archive',song,hash];
-const idHash=c=>digest(sourceFile(JSON.stringify(c.measures.map(m=>[m.id,...m.events.map(n=>n.id)]))));
+const idHash=c=>digest(sourceFile(JSON.stringify(c.measures.map(m=>[m.id,...m.events.map(n=>n.chord?.length?[n.id,n.p,n.a,...n.chord.map(t=>[t.id,t.p,t.a])]:n.id)]))));
 // Studio 4.7.8 can add rests or fail when reimporting nested tuplets.
 // Warn before generating an edition, including voices kept in the source.
 export function studioWarnings(c,index){
@@ -283,7 +283,7 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
          // A returned part cannot replace other parts in the original score.
          if(!link)await linkSource({measures:next},file,result,true);
          const hash=await archive(io,c.id,file);
-         next[0].returnIds=await idHash(c);
+         next[0].returnIds=await idHash({measures:next});
          next[0].returnLane=result.lane;
          if(!stillCurrent()||token!==revision||lane.value!==result.lane||!report.isConnected)throw Error('対象が変わりました。再度照合してください');
          next[0].returnHash=hash;

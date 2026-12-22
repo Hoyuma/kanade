@@ -112,7 +112,11 @@ export function validate(c) {
           (k.manualBefore===undefined||typeof k.manualBefore==='string'&&k.manualBefore.length>0&&k.manualBefore.length<=16384)));
     }
     if(m.xmlLink!=null){
-      const {hash,lane,summary,returned,ids}=m.xmlLink;
+      const {hash,lane,summary,returned,ids,chordIds}=m.xmlLink;
+      if(m.xmlLink.returnChordHash!=null)requireValid(returned&&typeof m.xmlLink.returnChordHash==='string'&&/^[0-9a-f]{64}$/.test(m.xmlLink.returnChordHash));
+      if(chordIds!=null)requireValid(!returned&&Array.isArray(chordIds)&&chordIds.length<=512&&
+        chordIds.every(row=>Array.isArray(row)&&row.length<=4096&&row.every(group=>Array.isArray(group)&&
+          group.length>=2&&group.length<=12&&group.every(xmlId))));
       requireValid(typeof hash==='string'&&/^[0-9a-f]{64}$/.test(hash)&&short(lane)&&short(summary)&&
         bool(returned)&&Array.isArray(ids)&&ids.length<=512&&ids.every(row=>Array.isArray(row)&&row.length<=4097&&row.every(xmlId)));
     }
@@ -180,7 +184,7 @@ function memberDestination(measures){
   }
   return false;
 }
-export const storageVersion=c=>c.ensemble!=null||memberDestination(c.measures)||c.measures.some(m=>m.voicesEdited||m.routeEdited||m.layers||m.signs||m.pattern||
+export const storageVersion=c=>c.ensemble!=null||memberDestination(c.measures)||c.measures.some(m=>m.xmlLink?.chordIds||m.xmlLink?.returnChordHash||m.voicesEdited||m.routeEdited||m.layers||m.signs||m.pattern||
  m.format||m.endClef||m.timeSymbol||m.free||m.staffKind||m.staffLines||m.tuning||m.atonal||m.cLine||m.clefShift||m.breakBefore||m.barline||m.endingStart||m.endingStop||m.repeatEnd>2||
  !['2/4','3/4','4/4','5/4','6/4','3/8','4/8','5/8','6/8','7/8','9/8','12/8','2/2','3/2'].includes(m.meter)||m.events.some(extendedNote))?notationVersion:schemaVersion;
 

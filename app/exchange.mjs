@@ -277,9 +277,14 @@ function returnedStructure(c,p){
  const old=canonical(c.measures),next=canonical(incoming);
  return i=>old&&next?eq(old[i],next[i]):eq(structure(c.measures[i]),structure(incoming[i]));
 }
+const chordIdentity=m=>m.events.filter(n=>n.chord?.length).map(n=>members(n).map(t=>t.id));
+const ordered=n=>members(n).map(t=>[t.p,t.a]);
+const chordHash=c=>digest(new Blob([JSON.stringify(c.measures.map(m=>m.events.filter(n=>n.chord?.length)
+  .map(n=>members(n).map(t=>[t.id,t.p,t.a]))))]));
 export async function linkSource(c,file,edition,returned=false){
+ const chords=c.measures.map(chordIdentity);
  c.measures[0].xmlLink={layoutKnown:true,hash:await digest(file),lane:edition.lane,summary:edition.summary,
-   ids:c.measures.map(identity),...(edition.roles?.length?{staffRoles:edition.roles}:{}),returned};
+   ids:c.measures.map(identity),...(chords.some(row=>row.length)?returned?{returnChordHash:await chordHash(c)}:{chordIds:chords}:{}),...(edition.roles?.length?{staffRoles:edition.roles}:{}),returned};
 }
 
 // Studio engraves stems even when no stem direction was specified. Keep
@@ -291,11 +296,55 @@ function returnedEvent(before,after){
  delete event.stem;
  return event;
 }
+// Patch only identified chord tones, never a pitch-sorted projection.
+// Reuse ensemble verification to keep other staves and following accidentals.
+async function patchMembers(c,source,raw,edition){
+ const old=edition.music.bars.flat(),notes=c.measures.flatMap(m=>m.events);
+ if(!eq(source.ids,c.measures.map(identity))||notes.length!==old.length)throw Error('音や小節の追加・削除後は原文に安全に反映できません');
+ const ids=c.measures.map(chordIdentity);
+ if(source.chordIds&&!eq(source.chordIds,ids))throw Error('和音の構成音が変更されました');
+ if(!ids.some(row=>row.length)&&!old.some(n=>n.chord?.length))return edition;
+ const reordered=source.returned&&source.returnChordHash&&source.returnChordHash===await chordHash(c);
+ const changes=[];
+ for(let k=0;k<notes.length;k++){
+   const n=notes[k],prior=old[k];
+   if((n.chord?.length??0)!==(prior.chord?.length??0))throw Error('和音の音数が変わりました');
+   if(n.chord?.length&&reordered&&samePitch(n,prior))continue;
+   if(n.chord?.length&&!source.chordIds&&!eq(ordered(n),ordered(prior)))throw Error('和音の構成音の対応が不明です');
+   if(!n.r&&!prior.r&&!matchesTone(n,prior))changes.push({k,j:0,initial:prior,t:n});
+   for(const [j,t] of (n.chord??[]).entries()){
+     const initial=prior.chord[j];
+     if(!matchesTone(initial,t))changes.push({k,j:j+1,initial,t});
+   }
+ }
+ if(!changes.length)return edition;
+ const {ensemble,changePart,ensembleXML}=await import('./ensemble.mjs');
+ const session=ensemble(raw),groups=[];
+ for(const [serial,e] of session.index.events.entries()){
+   if(e.lane!==source.lane||e.grace)continue;
+   if(!e.chord)groups.push([]);
+   groups.at(-1).push(serial);
+ }
+ if(groups.length!==notes.length)throw Error('和音の所属を特定できません');
+ for(const {k,j,initial,t} of changes){
+   const serial=groups[k][j],r=session.records.get(serial);
+   if(groups[k].length!==1+(notes[k].chord?.length??0)||!r||r.member!==j||!matchesTone(r.t,initial)||
+      r.el.querySelector('technical, unpitched, accidental-text, play, listen, cue, instrument, rest, accidental[smufl]')||
+      !/^step( alter)? octave$/.test([...r.el.querySelector(':scope > pitch')?.children??[]].map(e=>e.localName).join(' '))||
+      j&&[...r.el.children].some(e=>!['chord','pitch','duration','voice','type','dot','accidental','stem','notehead','staff','beam','notations','lyric'].includes(e.localName))||r.n.octave)
+     throw Error('和音の構成音を原文に安全に反映できません');
+   changePart(session,serial,t.p,t.a);
+ }
+ return project(indexMusic(ensembleXML(session)),source.lane);
+}
+
 export async function preserve(c,file){
- const source=c.measures[0].xmlLink;
+ const link=c.measures[0].xmlLink,source=structuredClone(link);
  if(!file||!source||await digest(file)!==source.hash)throw Error('対応する XML 原文をこの端末で取得してください');
  if(c.measures.some(m=>m.voicesEdited||m.events.some(n=>n.slot)))throw Error('声部の変更を原文に反映できません。編集譜を別に書き出してください');
- const edition=project(indexMusic(await musicText(file)),source.lane);
+ const raw=await musicText(file);
+ const edition=await patchMembers(c,source,raw,project(indexMusic(raw),source.lane));
+ if(link!==c.measures[0].xmlLink||!eq(link,source))throw Error('原文との対応が変更されました');
  const {music,doc,notes}=edition;
  const {p,staff}=edition.lanes.get(source.lane);
  for(const trans of edition.parts[p].querySelectorAll('attributes > transpose')){

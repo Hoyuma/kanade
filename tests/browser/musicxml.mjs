@@ -561,6 +561,64 @@ async function exercise(){
  const melody=song.measures[0].events;
  melody[0].p++;
  melody[1].a=1;
+ {
+   const {changeMember}=await import('/member-pitch.mjs');
+   const member=note(48,'<notehead>diamond</notehead><notations><other-notation type="single">keep</other-notation></notations>')
+     .replace('<note>','<note><chord/>').replace('<step>G','<step>B');
+   const original=new Blob([doc(measure(1,attrs()+note(48)+member+note(48).replace('<step>G','<step>B')+note(96)))]);
+   const projected=score(await original.text()),x=create(projected);
+   await linkSource(x,original,projected);
+   changeMember(x.bars,x.bars[0][0],1,34,-1,false);
+   check(record(x).schemaVersion===3,'T04 prevent old clients discarding the source mapping');
+   const copy=readRecord(record(x));
+   const out=await preserve(copy,original),after=score(out),extra=after.events[1].el;
+   check(extra.querySelector('notehead').textContent==='diamond'&&extra.querySelector('other-notation').textContent==='keep'&&
+      after.events[1].alter===-1&&after.events[2].el.querySelector('accidental')?.textContent==='natural'&&
+      score(await original.text()).events[1].alter===0,'T04 member-only correction preserves source marks and cancels the new accidental');
+   for(const stale of [false,true]){
+     const changed=structuredClone(record(x));
+     if(stale)changed.measures[0].events[0].chord[0].id='n-stale';
+     else delete changed.measures[0].xmlLink.chordIds;
+     let rejected=false;
+     try{await preserve(readRecord(changed),original)}catch{rejected=true}
+     check(rejected,'T04 missing chord identity never patches a guessed note');
+   }
+   const refuse=async(pending,label)=>{
+     let failed=false;
+     try{await pending}catch{failed=true}
+     check(failed,label);
+   };
+   const snapshot={measures:structuredClone(create(projected).measures)};
+   await linkSource(snapshot,original,projected,true);
+   check(score(await preserve(snapshot,original)).events.length===4,'T04 returned layout snapshot needs no bar getter');
+   const legacy=create(projected);
+   await linkSource(legacy,original,projected);
+   delete legacy.measures[0].xmlLink.chordIds;
+   for(const target of [snapshot,legacy]){
+     const rows=target.measures.map(m=>m.events),chord=rows[0][0];
+     for(const [pos,p,a] of [[0,30,.5],[1,32,0],[0,34,0]])changeMember(rows,chord,pos,p,a,false);
+     await refuse(preserve(target,original),'T04 same pitch set cannot mask an exchange of chord identities');
+   }
+   const pending=preserve(copy,original);
+   copy.measures[0].xmlLink={...copy.measures[0].xmlLink,lane:'other'};
+   await refuse(pending,'T04 relinking during verification cancels the patch');
+   for(const detail of ['<accidental smufl="accidentalSharp">other</accidental>','<cue/>','<instrument id="P1-I1"/>','<listen/>',
+     '<unknown/>','<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>']){
+     const raw=(await original.text()).replace('<notehead>',detail+'<notehead>'),file=new Blob([raw]),part=score(raw),s=create(part);
+     await linkSource(s,file,part);
+     changeMember(s.bars,s.bars[0][0],1,34,-1,false);
+     await refuse(preserve(s,file),'T04 unsupported member semantics '+detail);
+   }
+   const g=note(48).replace('<note>','<note><chord/>');
+   const multi=doc(measure(1,attrs()+note(48)+member+note(48).replace('<step>G','<step>A')+g+member+note(96)));
+   const group=score(multi),two=create(group),file=new Blob([multi]);
+   await linkSource(two,file,group);
+   changeMember(two.bars,two.bars[0][0],0,32,1,false);
+   changeMember(two.bars,two.bars[0][0],1,34,-1,false);
+   const fixed=score(await preserve(two,file));
+   check([3,4].every(i=>fixed.events[i].el.querySelector('accidental')?.textContent==='natural'),
+     'T04 changed lead and member both cancel in the following chord');
+ }
  const corrected=await preserve(song,new Blob([raw]));
  const signs=score(corrected).notes.map(n=>n.el.querySelector('accidental')?.textContent??'-');
  check(signs.join()==='-,sharp,natural,-','avoid extra natural and restore cancellation');
