@@ -203,12 +203,12 @@ export function locate(g,x,y){
  p:Math.max(7,Math.min(56,(selected?.noteBase??b.base)+Math.round((g.line-y)/5)))}
 }
 export {note as ensembleNote};
-function note(pos,line,prev,active,beam,tab=0){
+function note(pos,line,prev,active,beam,tab=0,accent='#4a3cc0'){
  prev=pos.accidentals??prev;
  const {n,x,y,level:l,step}=pos,sgn=beam?.sgn??(n.stem?n.stem==='up'?1:-1:l<4?1:-1),tx=x+5.25*sgn,ty=beam?.ty??y-stemHeight(baseDuration(n.d))*sgn;
  pos.stemDirection=sgn;
- let s=active?'<rect x="'+(x-step*.46)+'" y="'+(line-54)+'" width="'+step*.92+'" height="68" rx="4" fill="#4a3cc01a"/>':'';
- s+='<g class="'+(tab?'tab-expression':'event')+'"'+(active?' color="#4a3cc0"':'')+'>';
+ let s=active?'<rect x="'+(x-step*.46)+'" y="'+(line-54)+'" width="'+step*.92+'" height="68" rx="4" fill="'+accent+'1f"/>':'';
+ s+='<g class="'+(tab?'tab-expression':'event')+'"'+(active?' color="'+accent+'"':'')+'>';
  if(n.slot)return s+text(x,line-17,13,'未入力','text-anchor="middle"')+'</g>';
  const d=pos.whole?8:baseDuration(n.d);
  if(n.r){
@@ -683,6 +683,7 @@ export function system(c,g,at,j,source=false){
    const m=c.measures?.[bar.i];
    for(const [voice,events] of Object.entries(m?.layers??{})){
      const color=['','','#007d70','#bd5a22','#8353aa'][voice];
+     const chosen=g.focus?.voice===Number(voice)&&bar.i===at?g.focus.index:-1;
      s+='<g color="'+color+'" data-voice="'+voice+'">';
      let prev=keySigns(m.fifths),key;
      let offset=0;const points=[];
@@ -699,7 +700,7 @@ export function system(c,g,at,j,source=false){
        s+=writtenChange(p,line);
        const frets=drawFrets(p,m,g,false);
        if(g.print&&p.n.slot)continue;
-       s+=note(p,line,prev,false,layerBeams.groups.get(p.k),frets&&m.staffKind==='TAB'?m.tuning?.length??6:0);
+       s+=note(p,line,prev,p.k===chosen,layerBeams.groups.get(p.k),frets&&m.staffKind==='TAB'?m.tuning?.length??6:0,color);
        s+=frets;
      }
      for(const p of points)layerPoints.set(p.n,p);
@@ -725,6 +726,7 @@ export function system(c,g,at,j,source=false){
  }
  const beam=beams(notes.filter(p=>c.measures?.[p.i]?.staffKind!=='TAB'));
  if(g.fanRows?.[1]!=null)s+=tabFans(notes.filter(p=>c.measures[p.i]?.staffKind==='TAB'),g.fanRows[1]);
+ if(layerPoints.size)s+='<g class="first-voice">';
  s+=beam.s+drawTuplets(notes,g,1,beam.groups);let prev,key;
  for(const [k,p] of notes.entries()){
  s+=writtenChange(p,line);
@@ -740,12 +742,13 @@ export function system(c,g,at,j,source=false){
    }
    continue;
  }
- const m=c.measures?.[p.i],active=!source&&at===p.i&&j===p.j;
+ const m=c.measures?.[p.i],active=!source&&!g.focus&&at===p.i&&j===p.j;
  const frets=drawFrets(p,m,g,active),tab=frets&&m.staffKind==='TAB';
  if(g.print&&p.n.slot)continue;
  s+=note(p,line,prev,active,beam.groups.get(p.k),tab?m.tuning?.length??6:0);
  s+=frets;
  }
+ if(layerPoints.size)s+='</g>';
  // Keep open edges on continuation systems. Each voice has its own
  // baseline, below the notation and outside the linked TAB.
  let track=0;
@@ -815,6 +818,15 @@ export function system(c,g,at,j,source=false){
  const lift=type==='tie'?8:13+5*(number-1);
  s+='<path data-link="1-'+type+'" d="M'+x+' '+y+'q'+(z-x)/2+' '+lift+' '+(z-x)+' 0q'+(x-z)/2+' '+(lift+3.6)+' '+(x-z)+' 0"/>'
  }
- if(!source)for(const p of notes)s+='<rect class="hit" data-do="select:'+p.i+':'+p.j+'" role="button" tabindex="0" aria-label="'+(p.i+1)+'小節目 '+(p.j+1)+'音目 '+name(p.n)+'" x="'+p.hitStart+'" y="23" width="'+(p.hitEnd-p.hitStart)+'" height="'+(h-23)+'" fill="transparent"/>';
+ // Fixing another voice makes its own entries selectable in the score.
+ if(!source&&g.focus)for(const {i,left,width} of bars){
+   const events=(c.measures[i].layers?.[g.focus.voice]??[]).map((e,k)=>({e,k,x:layerPoints.get(e)?.x})).filter(p=>p.x!=null);
+   for(const [k,p] of events.entries()){
+     // Split the space halfway between neighbours so close entries stay apart.
+     const from=k?(events[k-1].x+p.x)/2:left,to=k+1<events.length?(p.x+events[k+1].x)/2:left+width;
+     s+='<rect class="hit lane-hit" data-do="laneAt:'+i+':'+p.k+'" role="button" tabindex="0" aria-label="'+(i+1)+'小節目 声部'+g.focus.voice+' '+(p.k+1)+'番目 '+name(p.e)+'" x="'+from+'" y="23" width="'+Math.max(1,to-from)+'" height="'+(h-23)+'" fill="transparent"/>';
+   }
+ }
+ if(!source)for(const p of notes)if(!g.focus||!c.measures[p.i].layers?.[g.focus.voice]?.length)s+='<rect class="hit" data-do="select:'+p.i+':'+p.j+'" role="button" tabindex="0" aria-label="'+(p.i+1)+'小節目 '+(p.j+1)+'音目 '+name(p.n)+'" x="'+p.hitStart+'" y="23" width="'+(p.hitEnd-p.hitStart)+'" height="'+(h-23)+'" fill="transparent"/>';
  return s+'<g class="marks"></g></svg>'
 }
