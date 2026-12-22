@@ -1,3 +1,5 @@
+import {studioRisks} from './studio-risks.mjs';
+export {studioRisks};
 import {musicText,isMxl} from './mxl.mjs';
 import {xml,esc} from './score.mjs';
 import {digest} from './document.mjs';
@@ -327,7 +329,13 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
    full=null;
    $('xmlLimit').textContent=e.message+'　選択声部版では他の声部・未知の記号・組版が省かれます。';
  }
- if(!desktop()||!present())return;
+ if(!present())return;
+ const risks=studioRisks(full??copy);
+ if(risks.length){
+   notice.hidden=false;
+   notice.textContent+=' '+risks.join(' ')+' 編集用 .mscz の生成を保留します。元の編集譜と MusicXML を保持してください。';
+ }
+ if(!desktop())return;
  let navigation,hold;
  const warn=text=>{notice.hidden=false;notice.textContent+=' '+text};
  const tieMessage=bars=>{
@@ -375,7 +383,9 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
      if(held)throw Error(held);
      await linkSource(snapshot,file,result,true);
      const prepared=compatible(await preserve(snapshot,file),'戻りの組版');
-     if(!prepared.unknown&&!prepared.nested){
+     const issues=studioRisks(prepared.text);
+     if(issues.length)throw Error(issues.join(' '));
+     if(!prepared.unknown&&!prepared.nested&&!risks.length){
        layout=prepared.text;
        layoutHash=await digest(sourceFile(layout));
      }
@@ -415,17 +425,24 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
  if(layout)action(actions,'戻りの組版で .mscz を再生成',async()=>{
    await api('make',{xml:layout,navigation:layoutNavigation});await list();
  },true);
- if(!prepared.unknown&&!prepared.nested&&!hold)action(actions,(full?'':'選択声部版の ')+'.mscz を生成・再生成'+(layout?'（組版をリセット）':''),async()=>{
+ if(!prepared.unknown&&!prepared.nested&&!hold&&!risks.length)action(actions,(full?'':'選択声部版の ')+'.mscz を生成・再生成'+(layout?'（組版をリセット）':''),async()=>{
    await api('make',{xml:current,navigation});await list();
  },!layout);
  const tuplets=nestedMeasures(c.measures);
- if(navigation||tuplets){
+ if(navigation||tuplets||risks.length){
    notice.hidden=false;
+   if(risks.length)warn('演奏専用版は発音確認用です。スラーの所属音や音のつながりは保証されません。');
+   if(c.measures.some(m=>Object.keys(m.layers??{}).length&&[m.events,...Object.values(m.layers)].some(row=>row.some(n=>n.octave))))
+     warn('演奏専用版では各声部のオクターブ線を外し、その高低を音符に反映します。');
+   if(c.measures.some(m=>[m.events,...Object.values(m.layers??{})].some(row=>row.some(n=>n.grace||n.graces?.length))))
+     warn('Studio では装飾音とその前後の音の発音時刻が変わることがあります。');
    if(tuplets)warn('演奏専用版は入れ子を同じ実長の単層の音符やタイに置き換えます。括弧や比率は変わります。');
    notice.textContent+=' 演奏専用コピーは選択した五線の声部だけを演奏順に展開します。戻った後は譜面に指定された箇所のみ反復します。原文の他パートや組版は含みません。編集譜には戻せません。展開後512小節・8,192音までです。';
-   action(actions,tuplets?'連符を換算した演奏専用 .mscz を別に作成':'反復を展開した演奏専用 .mscz を別に作成',async()=>{
+   action(actions,risks.length?'発音確認用の演奏専用 .mscz を別に作成':tuplets?'連符を換算した演奏専用 .mscz を別に作成':'反復を展開した演奏専用 .mscz を別に作成',async()=>{
      if(!stillCurrent())throw Error('編集譜が変わりました。開き直してください');
-     await api('make',playbackCopy(c));await list();
+     const copy=playbackCopy(c),issues=studioRisks(copy.xml,{playback:true});
+     if(issues.length)throw Error(issues.join(' ')+' 演奏専用版を保留します。');
+     await api('make',copy);await list();
    });
  }
  try{await list()}catch{status.textContent='PC 保管庫の一覧を取得できませんでした。'}

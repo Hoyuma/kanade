@@ -6,6 +6,7 @@ import {join,isAbsolute} from 'node:path';
 import {spawn} from 'node:child_process';
 import {itinerary,validSigns,labels,codaChains} from '../app/route.mjs';
 import {nestedXML} from '../app/tuplet-studio.mjs';
+import {studioRisks} from '../app/studio-risks.mjs';
 
 const hash=data=>createHash('sha256').update(data).digest('hex');
 const limit=4*1024**2;
@@ -166,6 +167,10 @@ export async function muse(home,{song,mode,xml,edition,navigation,playback}){
         !xml.includes('<movement-title>【奏・演奏専用】')||navigation!=null)
        throw Error('演奏専用コピーの小節対応を確認してください');
      navigation=playback.map(()=>({}));
+   }
+   if(mode==='make'){
+     const warnings=studioRisks(xml,{playback:playback!=null});
+     if(warnings.length)throw Error(warnings.join(' ')+' .mscz の生成を保留します。');
    }
    await mkdir(folder,{recursive:true,mode:0o700});
    const dir=await mkdtemp(join(folder,Date.now()+'-'));

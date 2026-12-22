@@ -1,11 +1,14 @@
 import {indexMusic} from './exchange.mjs';
-import {privateNotation,xml} from './score.mjs';
+import {privateNotation,xml,midi} from './score.mjs';
 import {indexedRoute} from './route.mjs';
 import {playingStyles,sustainPlan} from './performance.mjs';
 import {slurPoints} from './connections.mjs';
 import {tempoMap} from './tempo.mjs';
 import {pressures} from './expression.mjs';
-import {time} from './model.mjs';
+import {time,members,marksOf,check,checkLayer} from './model.mjs';
+import {graceNotes} from './graces.mjs';
+import {validOctaves} from './octaves.mjs';
+import {duration,divisions} from './rhythm.mjs';
 import {curveSteps,hairpinSteps} from './ramps.mjs';
 import {studioTuplets,nestedXML} from './tuplet-studio.mjs';
 
@@ -143,6 +146,90 @@ function restoreEntrances(visits,source,styles,measures){
    }
  }
 }
+// Studio 4.7.8 interprets simultaneous per-voice octave directions as
+// staff-wide. Bake the shift into *only* the detached performance copy.
+// Retain the instrument's chromatic transpose, key and spelling: these
+// are independent of the octave direction. Never add a clef shift here.
+function soundOctaves(measures){
+ // In a polyphonic bar Studio can reattach the final grace after a
+ // primary note to the start of another voice after <backup>. Do not
+ // export an audition that changes both the owner and timing.
+ for(const [i,m] of measures.entries())if(Object.keys(m.layers??{}).length&&
+   rows(m).some(row=>row.some(n=>graceNotes(n).some(g=>g.after))))
+   throw Error('第'+(i+1)+'小節の複数声部の後打音をStudioで再現できません。奏で確認してください');
+ if(!measures.some(m=>Object.keys(m.layers??{}).length&&rows(m).some(row=>row.some(n=>n.octave))))return;
+ const fail=i=>{throw Error('第'+(i+1)+'小節のオクターブ線の実音を確定できません。奏で確認してください')};
+ const shifted=new Set();
+ if(!check(measures.map(m=>m.events),measures.map(m=>m.meter),measures))
+   throw Error('オクターブ線の両端と声部を確認してください');
+ for(const voice of [1,2,3,4]){
+   const bars=measures.map(m=>voice===1?m.events:m.layers?.[voice]??[]);
+   if(!validOctaves(bars)||voice!==1&&!checkLayer(measures,voice))
+     throw Error('オクターブ線の両端と声部を確認してください');
+   let prior;
+   for(const [i,row] of bars.entries()){
+     const transpose=measures[i].chromatic??0;
+     for(const n of row){
+       const previous=prior;prior=n;
+       if(!n.octave)continue;
+       shifted.add(n);
+       if(!n.r){
+         if(n.partial||n.overtone||n.tech==='harmonic'||n.effect==='harmonics'||
+            n.ornament||n.trillPhase||n.pair||n.glide||n.delivery==='slide'||
+            marksOf(n).some(a=>['trill','turn','inverted-turn','mordent','inverted-mordent'].includes(a))||
+            n.drum!=null||n.cue)fail(i);
+         if(previous&&members(previous).some(t=>t.tie)&&n===row[0]&&
+            (measures[i-1]?.chromatic??0)!==transpose)fail(i);
+         const shift=n.octave;
+         const written=t=>{
+           const p=t.p+7*shift,key=midi(t)+12*shift+transpose;
+           if(!Number.isInteger(p)||p<7||p>56||!Number.isInteger(t.a)||t.drum!=null||
+              !Number.isInteger(key)||key<0||key>127||midi({...t,p})+transpose!==key)fail(i);
+           return p;
+         };
+         // Extended grace arrays still belong to the source, whereas
+         // legacy grace is a relative interval from the principal note.
+         if(n.graces)n.graces=n.graces.map(t=>({...t,p:written(t)}));
+         else if(n.grace)for(const g of graceNotes(n))written(g);
+         for(const tone of members(n))tone.p=written(tone);
+       }
+       delete n.octave;delete n.octaveNumber;delete n.octavePhase;
+     }
+     if(!row.length)prior=undefined;
+   }
+ }
+ // Interchange through a single MIDI track cannot represent two
+ // independently released voices at the same pitch. Never collapse
+ // such a pair, even if the two notes have different spellings.
+ for(const [i,m] of measures.entries()){
+   const lanes=rows(m);
+   if(!lanes.some(row=>row.some(n=>shifted.has(n))))continue;
+   const div=divisions(lanes),attacks=[];
+   for(const row of lanes){
+     let tick=0;
+     for(const n of row){
+       const end=tick+duration(n,div);
+       if(!n.r&&!n.cue){
+         // Grace attacks are sequential in their own voice. Their
+         // precise share of the note varies across players; reserve
+         // the containing interval against other voices, not themselves.
+         const tones=members(n),keys=new Set(tones.map(midi)),changed=shifted.has(n);
+         if(changed&&keys.size!==tones.length)fail(i);
+         for(const grace of graceNotes(n))keys.add(midi(grace));
+         for(const key of keys)attacks.push([tick,end,key,changed]);
+       }
+       tick=end;
+     }
+   }
+   const active=new Map(),baked=new Map();
+   for(const [tick,end,key,changed] of attacks.sort((a,b)=>a[0]-b[0])){
+     if((changed?active:baked).get(key)>tick)fail(i);
+     if(changed)baked.set(key,end);
+     active.set(key,Math.max(end,active.get(key)??0));
+   }
+ }
+}
+
 // An audition is a detached, one-way score. Keep the actual sounding
 // events, including all selected voices, but never unfold the original
 // file, local annotations, physical measure IDs or edit history.
@@ -207,6 +294,7 @@ export function playbackCopy(c){
    if(m.layers)copy.layers=Object.fromEntries(Object.entries(m.layers).map(([v,row])=>[v,duplicate(row)]));
    return copy;
  });
+ soundOctaves(measures);
  restoreEntrances(visits,c.measures,styles,measures);
  let count=0;
  const flatten=row=>{

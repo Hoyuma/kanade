@@ -41,6 +41,8 @@ window.octaveXML=async()=>{
  const {setOctave}=await import('/octaves.mjs');
  const check=(ok,message)=>{if(!ok)throw Error(message)};
  const raw=record(c).musicxml,read=text=>projectVoices(indexMusic(text));
+ const {studioRisks}=await import('/exchange-ui.mjs');
+ check(studioRisks(raw).some(s=>s.includes('オクターブ線')),'voice loss not warned');
  const create=music=>createScore({genre:'',concert:'',...music});
  const expected=read(raw),back=create(expected.music);
  const pitches=t=>ensemblePlan(ensemble(t),0,2).sounds.map(e=>Math.round(69+12*Math.log2(e[1]/440)));
@@ -78,6 +80,7 @@ window.octaveXML=async()=>{
  row[1].chord=[{id:'third',p:31,a:0}];
  row[1].grace=1;
  const single=xml(one);
+ check(!studioRisks(single).length,'unexpected hold on a single voice');
  const grace=project(indexMusic(single)).music.bars[0][1];
  check(grace.chord[0].p===31&&grace.grace===1&&grace.p===29&&grace.octave===1,'shifted grace / chord');
  const plain=()=>[tone(35,2),tone(36,2),tone(37,2),tone(38,2)];

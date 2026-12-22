@@ -42,6 +42,8 @@ window.memberSlurXML=async()=>{
  const check=(ok,message)=>{if(!ok)throw Error(message)};
  const raw=record(c).musicxml,read=text=>projectVoices(indexMusic(text));
  const create=music=>createScore({genre:'',concert:'',...music});
+ const {studioRisks}=await import('/exchange-ui.mjs');
+ check(studioRisks(raw).some(t=>t.includes('構成音')),'missing Studio member loss warning');
  const expected=read(raw),back=create(expected.music);
  const file=new Blob([raw]);
  await linkSource(back,file,expected);

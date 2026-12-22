@@ -130,3 +130,28 @@ test('T07 guard skipped glissandi including other voices, original staves and a 
  f[3].signs={dacapo:'yes'};f[3].jumpMode='fine';
  assert.equal(studioNavigation(f)[1].slideDeparture,true);
 });
+
+test('T04 T12 guard the exact edited Studio copy without rejecting XML archival',async t=>{
+ const dir=await scratch(t);
+ const {studioRisks}=await import('../app/studio-risks.mjs');
+ const mark='<direction><direction-type><octave-shift type="up" size="8"/></direction-type></direction>';
+ const note='<note><voice>1</voice><staff>01</staff></note>';
+ const other='<note><voice>2</voice></note>';
+ const part=body=>'<part><measure>'+body+'</measure></part>';
+ const doc=body=>'<score-partwise>'+body+'</score-partwise>';
+ const slur='<note><chord/><notations><slur type="start"/></notations></note>';
+ const after='<note><grace steal-time-previous="18"/><voice>1</voice></note>';
+ const separate=doc(part(note+mark)+part(other+'<!--'+slur+'-->'));
+ assert.deepEqual(studioRisks(separate),[]);
+ const opaque=doc(part(note+other+mark+after)).replace(/<voice>(\d)<\/voice>/g,'<voice><![CDATA[$1]]></voice>');
+ assert.match(studioRisks(opaque).join(''),/CDATA/);
+ assert.ok(studioRisks(doc(part(note+other.replace('2','&#50;')+mark))).length);
+ assert.deepEqual(studioRisks(doc(part(note+slur)),{playback:true}),[]);
+ for(const data of [mark+note+other,note+slur,after+other]){
+   const xml=doc(part(note)+part(data));
+   const req={song:'test',xml};
+   assert.equal(studioRisks(xml).length,1);
+   await assert.rejects(muse(dir,{...req,mode:'make'}),/生成を保留/);
+   await muse(dir,{...req,mode:'save'});
+ }
+});
