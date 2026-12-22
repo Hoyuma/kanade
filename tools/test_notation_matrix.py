@@ -23,6 +23,57 @@ class MatrixTests(unittest.TestCase):
             (arms[1]/'scan'/'scan.pdf').write_bytes(b'changed')
             self.assertEqual(len(check()), 3)
 
+    def test_transposition_across_bars_and_other_voices(self):
+        def pitches(bars):
+            return matrix.observations(matrix.score('Control', bars), transposed=True)
+        change = '<transpose><chromatic>-2.0</chromatic><octave-change>-1</octave-change></transpose>'
+        one = matrix.note('C4')
+        two = matrix.note('C4', voice=2)
+        rewind = '<backup><duration>96</duration></backup>'
+        bar = matrix.attr()+one+'<attributes>'+change+'</attributes>'+one+rewind+two+two
+        rows = pitches([bar, one])
+        self.assertEqual([next(iter(v)) for v in rows.values()],
+                         [str((str(k),'1',False)) for k in [60,60,46,46,46]])
+        other = pitches([bar.replace('<transpose>', '<transpose number="2">'), one])
+        self.assertEqual(matrix.summarize(matrix.compare(rows,other))['wrong'], 3)
+        self.assertEqual(matrix.summarize(matrix.compare(rows,{},'unevaluated'))['unevaluated'], 5)
+
+    def test_cues_ambiguous_shifts_and_archives(self):
+        def fixture(attrs, note=matrix.note('C4')):
+            return matrix.score('Control', [matrix.attr(extra=attrs)+note])
+        def observe(score):
+            return matrix.observations(score,transposed=True)
+        shift = '<transpose number=" +01 "><chromatic>-2</chromatic></transpose>'
+        text = fixture(shift)
+        self.assertEqual(observe(text), observe(fixture(shift.replace(' +01 ','1'))))
+        self.assertNotEqual(observe(text), observe(fixture(shift.replace(' +01 ','2'))))
+        cue = fixture(shift, matrix.note('C4').replace('<note>', '<note><cue/>'))
+        self.assertFalse(observe(cue))
+        self.assertTrue(any(k[6]=='cue' for k in matrix.observations(cue)))
+        for attrs in (shift+shift,shift.replace('</transpose>','<chromatic>0</chromatic></transpose>')):
+            with self.assertRaises(ValueError):
+                observe(fixture(attrs))
+        for counts in ({}, {'transposed':matrix.summarize([])}):
+            with self.assertRaises(ValueError):
+                matrix.verify_pitch_rows(text, [], counts)
+        rows = matrix.compare(observe(text),observe(text))
+        matrix.verify_pitch_rows(text, rows, {'transposed':matrix.summarize(rows)})
+        rows[0][8]='bad'
+        with self.assertRaises(ValueError):
+            matrix.verify_pitch_rows(text, rows, {'transposed':matrix.summarize(rows)})
+
+    def test_transposition_loss_is_not_a_written_pitch_error(self):
+        _, text, _ = next(f for f in matrix.fixtures() if f[0]=='meter')
+        lost = text.replace('<chromatic>-2</chromatic>', '<chromatic>0</chromatic>')
+        original, changed = [matrix.observations(s,transposed=True) for s in (text,lost)]
+        rows = matrix.compare(original,changed)
+        self.assertEqual(matrix.summarize(rows)['wrong'], 28)
+        events = matrix.compare(matrix.observations(text), matrix.observations(lost))
+        self.assertEqual(sum(r[6]=='event' and r[-1]=='correct' for r in events), 28)
+        candidate = dict(mode='edition',held=[1], **{'global':False})
+        self.assertFalse(matrix.unflagged(candidate, events))
+        self.assertEqual(len(matrix.unflagged(candidate, rows)), 24)
+
     @staticmethod
     def cases():
         bars = [matrix.attr()+matrix.line('G4 A4 F4 D4'), matrix.line('D4 B4 D4 G4')]
@@ -57,6 +108,7 @@ class MatrixTests(unittest.TestCase):
             report = matrix.confirmation(edition, matrix.compare(truth, {}, issue), 2)
             self.assertEqual(report['bars']['unavailable'], [1, 2])
             self.assertEqual(report['evaluated'], 0)
+            self.assertEqual(matrix.confirmation_report({'case': report})['verdict'], 'unavailable')
             with self.assertRaises(RuntimeError):
                 matrix.verify_confirmation(matrix.confirmation_report({'fixture':report}))
 

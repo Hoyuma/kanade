@@ -13,6 +13,8 @@ Comparison status and Yui holds are independent of exact XML agreement.
 confirmation.json gives the denominator of actual, unheld edition bars.
 The separate positive and negative controls never contribute to it.
 An empty denominator or an unflagged difference fails the verification.
+Transposed-pitch events compare pitch + timing, excluding cues, unpitched
+notes and rests. This is not an audio rendering of octave lines or playback.
 """
 from collections import Counter, defaultdict
 from contextlib import contextmanager
@@ -224,17 +226,38 @@ def leaf(node):
     return ' '.join((node.text or '').split())
 
 
-def observations(text):
+def staff_id(raw):
+    digits = raw.strip().removeprefix('+')
+    if not digits.isascii() or not digits.isdecimal() or int(digits) < 1:
+        raise ValueError('Invalid staff number')
+    return str(int(digits))
+
+
+def verify_pitch_rows(truth, rows, counts):
+    if 'transposed' not in counts:
+        raise ValueError('Old measurements did not evaluate transposed pitch')
+    data = [row for row in rows if row[6]=='transposed-pitch']
+    actual = Counter((*r[:7], r[7]) for r in data if r[7] is not None)
+    expected = Counter((*key,value) for key,values in observations(truth,transposed=True).items()
+                       for value in values.elements())
+    if (actual != expected or summarize(data) != counts['transposed'] or any(
+            r[-1] == 'correct' and (r[7] is None or r[7] != r[8]) for r in data)):
+        raise ValueError('Transposed pitch details disagree with reference')
+
+
+def observations(text, *, transposed=False):
     """Use independent MusicXML cursors, not app time or Yui's bar index."""
     entries = defaultdict(Counter)
     for part_no, part in enumerate(ET.fromstring(text).findall('part'), 1):
         divisions = None
+        shifts = {}
         for bar_no, bar in enumerate(part.findall('measure'), 1):
             now = Fraction()
             end = Fraction()
             anchor = None
+            changes, pitched = [], []
             for tag in bar:
-                staff = tag.findtext('staff', '1')
+                staff = staff_id(tag.findtext('staff', '1'))
                 voice = tag.findtext('voice', '1')
                 onset = now
 
@@ -255,6 +278,16 @@ def observations(text):
                             emit('E05','time-symbol',time_tag.get('symbol'))
                     for key in tag.findall('key'):
                         emit('A05','key',key.findtext('fifths'),key.get('number','1'))
+                    if transposed:
+                        for item in tag.findall('transpose'):
+                            if (item.find('double') is not None or len(item.findall('chromatic')) != 1
+                                    or len(item.findall('octave-change')) > 1):
+                                raise ValueError('Ambiguous sounding pitch')
+                            shift = Fraction(item.findtext('chromatic')) + 12*int(item.findtext('octave-change','0'))
+                            lane = staff_id(item.get('number')) if 'number' in item.attrib else None
+                            if any(at==now and (other==lane or None in (other,lane)) for at,other,_ in changes):
+                                raise ValueError('Conflicting simultaneous transposition')
+                            changes.append((now, lane, shift))
                     if tag.find('transpose') is not None:
                         emit('I05','transpose',tag.findtext('transpose/chromatic'))
                     if tag.find('staves') is not None:
@@ -308,6 +341,12 @@ def observations(text):
                              (tag.findtext('pitch/step'),str(Fraction(tag.findtext('pitch/alter','0'))),
                               tag.findtext('pitch/octave')))
                     emit('A01','event',(pitch,str(duration),grace))
+                    if tag.find('cue') is not None:
+                        emit('I05','cue',(pitch,str(duration)))
+                    elif transposed and tag.find('pitch') is not None:
+                        step, alter, octave = pitch
+                        number = 12*(int(octave)+1) + (0,2,4,5,7,9,11)['CDEFGAB'.index(step)] + Fraction(alter)
+                        pitched.append((onset, staff, voice, number, duration, grace))
                     if grace:
                         emit('E04','grace',(pitch,tag.findtext('type'),tag.find('grace').get('slash','no')))
                     if tag.findall('dot'):
@@ -341,8 +380,29 @@ def observations(text):
                                          'I02' if item.tag=='harmonic' else
                                          'I04' if item.tag in ['hammer-on','pull-off','fret','string'] else 'I01')
                                 emit(group,item.tag,(item.get('type'),leaf(item),tuple(x.tag for x in item)))
+            if transposed:
+                # The next voice can rewind across a transpose instruction.
+                # Use score time, not the last instruction in document order.
+                changes.sort(key=lambda x:x[0])
+                cursor = 0
+                for onset, staff, voice, number, duration, grace in sorted(pitched, key=lambda x:x[0]):
+                    while cursor < len(changes) and changes[cursor][0] <= onset:
+                        _, lane, shift = changes[cursor]
+                        if lane is None:
+                            shifts.clear()
+                        shifts[lane] = shift
+                        cursor += 1
+                    note = number + shifts.get(staff, shifts.get(None, 0))
+                    key = (part_no,bar_no,staff,voice,str(onset),'I05','transposed-pitch')
+                    entries[key][str((str(note),str(duration),grace))] += 1
+                for _, lane, shift in changes[cursor:]:
+                    if lane is None:
+                        shifts.clear()
+                    shifts[lane] = shift
             entries[(part_no,bar_no,'*','*','0','A05','measure-duration')][str(end)] += 1
     assert entries
+    if transposed:
+        return {k:v for k,v in entries.items() if k[6]=='transposed-pitch'}
     return entries
 
 
@@ -379,7 +439,7 @@ def unflagged(candidate, rows):
     if candidate.get('mode')!='edition' or candidate.get('global'):
         return []
     held = set(candidate['held'])
-    return [r for r in rows if r[-1]!='correct' and r[1] not in held]
+    return [r for r in rows if r[-1] in ('wrong','extra','missing') and r[1] not in held]
 
 
 def confirmation(candidate, rows, n):
@@ -439,8 +499,9 @@ def archived_confirmation(directory):
         detail = json.loads((directory/name/'details.json').read_bytes())
         rows = detail['rows']['kanade']
         for kind in ('events', 'marks'):
-            if summarize([r for r in rows if (r[6]=='event') == (kind=='events')]) != item['counts']['kanade'][kind]:
+            if summarize([r for r in rows if r[6]!='transposed-pitch' and (r[6]=='event') == (kind=='events')]) != item['counts']['kanade'][kind]:
                 raise ValueError('Summary and details disagree: '+name)
+        verify_pitch_rows(truth, rows, item['counts']['kanade'])
         n = max(k[1] for k in observations(truth))
         if n != item['bars']:
             raise ValueError('Reference bar count changed: '+name)
@@ -617,6 +678,7 @@ def review_controls(page):
 
 def analyze(page, python, directory, truth, scale):
     truth_items = observations(truth)
+    pitch_truth = observations(truth, transposed=True)
     stages, meta, errors = {}, {}, {}
     result_file = directory/'omr.json'
     packet = json.loads(result_file.read_bytes()) if result_file.is_file() else {}
@@ -666,11 +728,20 @@ def analyze(page, python, directory, truth, scale):
             except (ArithmeticError, ValueError, AssertionError, ET.ParseError, TypeError) as error:
                 errors[label] = type(error).__name__
                 rows = compare(truth_items, {}, 'uncomparable')
-        details[label] = rows
+        if label not in stages or label in errors:
+            sounds = compare(pitch_truth, {}, 'uncomparable' if label in errors else 'unevaluated')
+        else:
+            try:
+                sounds = compare(pitch_truth, observations(stages[label], transposed=True))
+            except (ArithmeticError, ValueError, AssertionError, ET.ParseError, TypeError) as error:
+                errors[label+'-transposed'] = type(error).__name__
+                sounds = compare(pitch_truth, {}, 'uncomparable')
+        details[label] = rows + sounds
         marks = [r for r in rows if r[6]!='event']
         counts[label] = {
             'events':summarize([r for r in rows if r[6]=='event']),
             'marks':summarize(marks),
+            'transposed':summarize(sounds),
             'by_kind':{k:summarize([r for r in marks if r[5]+'/'+r[6]==k])
                        for k in sorted({r[5]+'/'+r[6] for r in marks})}}
     by_kind = defaultdict(Counter)
