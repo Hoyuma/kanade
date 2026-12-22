@@ -240,14 +240,29 @@ export function prefixGlyphs(c,b,line){
  if(meter)for(const [k,n] of c.meters[i].split('/').entries())s+=text(dx+meterSize(c.meters[i])/2,line-21.5+k*20,26,n,'font-weight="bold"');
  return s;
 }
+function barGlyph(x,top,style){
+ const stroke=(offset,size=1.2)=>path('M'+(x-offset)+' '+top+'v40',size);
+ switch(style){
+ case 'light-light':return stroke(4)+stroke(0);
+ case 'heavy-light':return stroke(5,3)+stroke(0);
+ case 'light-heavy':return stroke(5)+stroke(0,3);
+ case 'heavy-heavy':return stroke(6,3)+stroke(0,3);
+ case 'heavy':return stroke(0,3);
+ case 'short':return path('M'+x+' '+(top+10)+'v20',1.2);
+ case 'dotted':return Array.from({length:9},(_,k)=>dot(x,top+5*k,1.1)).join('');
+ case 'dashed':return Array.from({length:5},(_,k)=>path('M'+x+' '+(top+9*k)+'v4',1.2)).join('');
+ default:return stroke(0);
+ }
+}
 export function system(c,g,at,j,source=false){
  const {w,h,bars,notes,line,end}=g,top=line-40;
  let s='<svg class="system" viewBox="0 0 '+w+' '+h+'" font-family="Times New Roman,Georgia,serif" fill="currentColor" text-anchor="middle" aria-label="第'+(bars[0].i+1)+'小節からの'+(source?'原譜':'編集譜')+'">';
  for(let k=0;k<5;k++)s+=path('M3 '+(top+k*10)+'H'+end,.85);
  for(const b of bars){
  const {i,x,w,clef,f,meter}=b;
- s+=path('M'+(x+w)+' '+top+'v40',i+(b.restSpan||1)===c.bars.length?3:1.2);
- if(i+(b.restSpan||1)===c.bars.length)s+=path('M'+(x+w-5)+' '+top+'v40');
+ const boundary=c.measures?.[i+(b.restSpan||1)-1];
+ const style=boundary?.barline??(i+(b.restSpan||1)===c.bars.length?'light-heavy':'regular');
+ s+='<g class="barline">'+barGlyph(x+w,top,style)+'</g>';
  s+=prefixGlyphs(c,b,line);
  const m=c.measures?.[i];
  if(m?.format?.section)s+=path('M'+(x+2)+' '+top+'v40m4 -40v40',1.8);

@@ -2,7 +2,7 @@
 export const techniques=['pizz.','arco','div.','unis.','sul G','sul D','sul pont.','sul tasto','con sord.','senza sord.','dolce','cantabile','espressivo','legato','m.d.','m.s.','simile','flutter','slap','pop'];
 export const tempoNames=['Grave','Largo','Lento','Larghetto','Adagio','Andante','Andantino','Moderato','Allegretto','Allegro','Vivace','Presto','Prestissimo','a tempo','Tempo primo'];
 export const symbols={diamond:'菱形',cross:'十字',slash:'スラッシュ',normal:'通常'};
-export const barlines=['regular','light-light','light-heavy','dashed','dotted','short','heavy','heavy-heavy'];
+export const barlines=['regular','light-light','light-heavy','dashed','dotted','short','heavy','heavy-heavy','heavy-light'];
 export const pressures={pppp:.03,ppp:.045,pp:.065,p:.09,mp:.12,mf:.16,f:.2,ff:.24,fff:.28,ffff:.32,sfz:.25,fp:.2,pf:.12,sf:.24,sff:.28,sffz:.32,sfp:.2,rf:.23,rfz:.26,fz:.26};
 export const beatUnits={half:2,quarter:1,eighth:.5};
 const metricSymbols={q:'♩',d:'♩·',h:'𝅗𝅥',e:'♪'};

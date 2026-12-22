@@ -128,6 +128,21 @@ async function exercise(){
    const reread=parse(xml(beat)).bars[0];
    check(reread.length===4&&reread[k].beatPattern===k,'T08 beat pattern '+k);
  }
+ const counted=create(score(doc(measure(1,attrs()+note(48).repeat(4)))));
+ counted.measures[0].repeatEnd=8;
+ const printCount=xml(counted),countedAgain=parse(printCount);
+ check((printCount.match(/<words>×8<\/words>/g)||[]).length===1&&countedAgain.attributes[0].repeatEnd===8&&
+   !countedAgain.bars[0].some(n=>n.words==='×8'),'T05 visible total does not leak into note text');
+ const variants=new Set();
+ for(const style of ['regular','light-light','light-heavy','heavy-light','heavy-heavy','dashed','dotted','heavy','short']){
+   counted.measures[0].barline=style;
+   const written=xml(counted);
+   check(parse(written).attributes[0].barline===style,'T12 barline '+style);
+   const canvas=document.createElement('div');
+   canvas.innerHTML=system(counted,layout(counted,[0],1),0,0);
+   variants.add(canvas.querySelector('g.barline').innerHTML);
+ }
+ check(variants.size===9,'barline glyphs are distinct');
  const dc=create(score(doc(measure(1,attrs()+note(192))+[2,3,4].map(i=>measure(i,note(192))).join(''))));
  dc.measures[0].signs={fine:'yes'};dc.measures[2].signs={dacapo:'yes'};dc.measures[2].jumpMode='plain';
  const dcCopy=createScore({...parse(xml(dc)),title:'DC',genre:'',concert:''});

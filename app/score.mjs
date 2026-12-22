@@ -124,6 +124,9 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering){
  const styles=voice==='1'&&measure?beatStyles(measure):new Map();
  for(const [position,n] of events.entries()){
  s+=styles.get(position)??'';
+ // A playback attribute alone does not engrave a repeat count in Studio.
+ if(voice==='1'&&measure?.repeatEnd>2&&position===events.length-1)
+   s+='<direction placement="above"><direction-type><words>×'+measure.repeatEnd+'</words></direction-type>'+part+'</direction>';
  if(n.beatPattern===2)s+=dir('<words>𝄎 2拍反復</words>');
  s+=harmonyXML(n);
  for(const [k,value] of Object.entries({systemText:n.systemText,systemLine:n.systemLine,staffLine:n.staffLine,curve:n.curve&&n.curve+'.',soundName:n.soundName,effect:n.effect})){
@@ -273,7 +276,9 @@ export function parse(text){
      }
    }
    const text=v(x,'direction-type > words');
-   if(text==='𝄎 2拍反復')beatPattern=2;
+   const endCount=m.querySelector('barline repeat[direction="backward"]')?.getAttribute('times');
+   if(x.getAttribute('placement')==='above'&&endCount&&text==='×'+endCount&&+endCount>2){/* printed counterpart of the repeat */}
+   else if(text==='𝄎 2拍反復')beatPattern=2;
    else if(text&&!/^(D\.[SC]\.|Fine|To Coda|Coda|Segno|\uE047|\uE048)/.test(text))words=text;
    const units=[...x.querySelectorAll('metronome > beat-unit')];
    if(units.length>1){
