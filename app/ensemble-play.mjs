@@ -40,7 +40,7 @@ function renderWindow(run,offset){
    const tone=name=>instruments.find(t=>t.name===name)??instrument;
    const staff=clock.map(({index,restore})=>({index,restore,measure:sheet.measures[index]}));
    const plan=sustainPlan(staff.slice(start),timing);
-   const styles=playingStyles(staff,start);
+   const styles=playingStyles(staff,start,sheet.measures);
    const levels=tempoMap(staff,start,visits.length,bpm,rate,ramps,curves).dynamics;
    for(const [at,{index:i}] of visits.entries()){
      const m=sheet.measures[i],entry=levels[at];

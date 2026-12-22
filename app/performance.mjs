@@ -1,4 +1,4 @@
-import {marksOf,time} from './model.mjs';
+import {marksOf,time,keyAlter,matchesTone,members} from './model.mjs';
 import {graceTiming} from './graces.mjs';
 import {drumSound} from './drums.mjs';
 import {midi} from './score.mjs';
@@ -30,7 +30,7 @@ export function sustainPlan(visits,timing){
        const end=clock(q),length=end-start-gap;
        while(cursor<rests.length&&rests[cursor][1]<=start+1e-8)cursor++;
        const interrupted=gap||cursor<rests.length&&rests[cursor][0]<end-1e-8;
-       const reattack=e.tremolo||e.roll||e.effect==='tremolo'||e.ornament==='picking';
+       const reattack=e.tremolo||e.roll||e.effect==='tremolo'||e.ornament==='picking'||e.trillPhase;
        const last=e.cue||reattack?null:active.get(voice),next=new Map(),durations=[];
        for(const [i,n] of [e,...e.chord??[]].entries()){
          if(strings&&!e.r&&!e.cue&&n.string)strings.push([start,end-gap,n.string,voice]);
@@ -56,10 +56,39 @@ export function sustainPlan(visits,timing){
    return plan;
  });
 }
+// An explicit upper-neighbour accidental belongs to the line, never to
+// subsequent notes in that measure. Inline keys apply to all voices.
+function trillSteps(measure,events,prior){
+ if(!events.some(n=>n.trillPhase))return;
+ const changes=[],previous=new Map(),steps=new Map();
+ let q=0,fifths=measure.fifths??0;
+ for(const n of measure.events){
+   if(n.inline?.fifths!=null)changes.push([q,n.inline.fifths]);
+   q+=time(n);
+ }
+ let index=0;q=0;
+ for(const n of events){
+   while(index<changes.length&&changes[index][0]<=q+1e-9){
+     fifths=changes[index++][1];previous.clear();
+   }
+   if(n.trillPhase){
+     const p=n.p+1,a=n.trillAlter??previous.get(p)??keyAlter(fifths,p);
+     steps.set(n,midi({p,a})-midi(n));
+   }
+   if(!n.r)for(const t of members(n)){
+     if(!t.courtesy&&members(prior).some(p=>p.tie&&matchesTone(p,t)))continue;
+     previous.set(t.p,t.a);
+   }
+   prior=n;
+   q+=time(n);
+ }
+ return steps;
+}
 // Replay only the compressed prefix and the current audio buffer. Every
 // backwards edge restores the first entrance, as it does for tempoMap.
-export function playingStyles(visits,first=0){
+export function playingStyles(visits,first=0,score){
  const entries=new Map(),saved=new Map(),needed=new Set(),result=[];
+ const written=score?null:new Map(visits.map(({index,measure})=>[index,measure]));
  for(let i=0;i<first;i++)if(visits[i].restore!=null)needed.add(visits[i].restore);
  let state={voices:[]},last=-1;
  for(const [i,{index,measure,restore}] of visits.entries()){
@@ -73,6 +102,8 @@ export function playingStyles(visits,first=0){
      for(const voice of [1,2,3,4]){
        const events=voice===1?measure.events:measure.layers?.[voice];
        if(!events?.length||events[0].slot)continue;
+       const prior=score?score[index-1]:written.get(index-1);
+       const steps=styles&&trillSteps(measure,events,(voice===1?prior?.events:prior?.layers?.[voice])?.at(-1));
        let {previous,carry,pizz=false,mute,contact}=state.voices[voice]??{};
        for(const e of events){
          const word=e.words?.trim().toLowerCase();
@@ -93,7 +124,8 @@ export function playingStyles(visits,first=0){
            previous=marks.length||e.short||e.vibrato?
              {art:marks[0]??'',extraArts:marks.slice(1),short:e.short,vibrato:e.vibrato}:null;
          }else previous=carry;
-         if(styles&&(carry||pizz||mute||contact))styles.set(e,{...e,...carry,pizz,mute,contact});
+         if(styles&&(carry||pizz||mute||contact||e.trillPhase))styles.set(e,{...e,...carry,pizz,mute,contact,
+           ...(e.trillPhase?{trillStep:steps.get(e)}:{})});
        }
        voices[voice]={previous,carry,pizz,mute,contact};
      }
@@ -117,8 +149,10 @@ export function scheduleNote(sound,events,index,t,total,beat,volume,instrument,c
  const pattern=({up:[-2,0,2,0],down:[2,0,2,0],prall:[0,2,0],
    turn:[2,0,-2,0],'inverted-turn':[-2,0,2,0],mordent:[0,-2,0],'inverted-mordent':[0,2,0]})[ornament??conventional];
  const trill=marks.includes('trill')||ornament==='trill';
+ const trillStep=e.trillPhase?e.trillStep??midi({p:e.p+1,a:e.trillAlter??0})-midi(e):2;
+ if(e.trillPhase&&trillStep<=0)throw Error('トリルの補助音が主音以下です。調号と補助音の臨時記号を確認してください');
  const tremolo=e.tremolo||(e.effect==='tremolo'||ornament==='picking'?3:0);
- const strikes=pattern?.length??(e.roll?Math.max(2,Math.min(64,Math.round(total*22))):trill?Math.max(2,Math.min(64,Math.round(total*12))):
+ const strikes=pattern?.length??(e.roll?Math.max(2,Math.min(64,Math.round(total*22))):e.trillPhase?Math.max(2,Math.min(64,2*Math.round(total*6))):trill?Math.max(2,Math.min(64,Math.round(total*12))):
    tremolo?Math.max(1,Math.min(64,Math.round(time(e)/2*2**tremolo))):1);
  const {lead,tail,attacks}=graceTiming(e,total,beat),delay=lead+tail;
  const shift=chromatic+12*(e.octave??0)+(e.effect==='harmonics'?12:0);
@@ -140,7 +174,7 @@ export function scheduleNote(sound,events,index,t,total,beat,volume,instrument,c
      const exact=metered&&!(sustain?.[member]>total+1e-7);
      const span=exact?point(r+1)-point(r):sustain?.[member]==null?duration:(sustain[member]-delay)/strikes;
      const lag=e.arpeggio?member*Math.min(.045,span*.5/group.length):0;
-     const pitch=midi(tone)+shift+(pattern?.[r]??(trill&&r%2?2:0));
+     const pitch=midi(tone)+shift+(pattern?.[r]??(trill&&r%2?trillStep:0));
      const target=(e.glide||e.delivery==='slide')&&events[index+1];
      const glideTo=target?hz(midi(target)+chromatic+12*(target.octave??0)):undefined;
      const length=['slap','pop','ghost'].includes(e.delivery)?.42:e.pizz||['snap-pizzicato','left-pizzicato'].includes(e.tech)?.28:

@@ -61,7 +61,7 @@ export function tieOK(a,b,t=a){
 export function addTriplet(b,i){
  const n=b[i];
  if(n.curve)throw Error('速度変化の区間を保つため、先に速度変化を解除してください');
- if(n.ratio||n.chord?.length||n.drum!=null||n.moreSlurs||n.wedge||marksOf(n).some(t=>['caesura','breath-mark','fermata'].includes(t)))return splitGroup(b,i,3,2);
+ if(n.ratio||n.chord?.length||n.drum!=null||n.moreSlurs||n.wedge||n.trillPhase||marksOf(n).some(t=>['caesura','breath-mark','fermata'].includes(t)))return splitGroup(b,i,3,2);
  if(n.tri||!typeOf(n.d/2)||n.tie||n.chord?.some(t=>t.tie)||n.slur==='stop')throw Error('分割できる音符か休符を選択してください');
  const part={...n,d:n.d/2};
  b.splice(i,1,{...part,tri:1},...[2,3].map(tri=>({p:n.p,a:n.a,r:n.r,art:'',finger:'',dyn:'',d:part.d,tri})));
@@ -196,6 +196,7 @@ function exactBar(b,ticks){
  return a*12===ticks*d;
 }
 import {validHairpins,validCurves} from './ramps.mjs';
+import {validTrills} from './trills.mjs';
 export function check(bars,ms=[],attributes=[]){
  try{
  if(!Array.isArray(bars)||!bars.length||bars.length>512)return false;
@@ -233,7 +234,7 @@ export function check(bars,ms=[],attributes=[]){
  if(n.chord!=null){
    if(n.r||!Array.isArray(n.chord)||n.chord.length>11)return false;
    for(const member of n.chord){
-     if(member.fan!=null)return false;
+     if(member.fan!=null||member.trillPhase!=null||member.trillNumber!=null||member.trillAlter!=null)return false;
      if(member.tie!=null&&typeof member.tie!=='boolean')return false;
      if(!Number.isInteger(member.p)||member.p<7||member.p>56||!alterations.includes(member.a))return false;
    }
@@ -250,6 +251,6 @@ export function check(bars,ms=[],attributes=[]){
  }
  if(n.tri&&(![1,2,3].includes(n.tri)||!typeOf(n.d*2)||![1,2,3].every(t=>b[k-n.tri+t]?.tri===t&&b[k-n.tri+t]?.d===n.d)))return false;
  }}
- spans(bars);return validHairpins(bars)&&validCurves(bars)
+ spans(bars);return validHairpins(bars)&&validCurves(bars)&&validTrills(bars)
  }catch{return false}
 }

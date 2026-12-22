@@ -23,6 +23,7 @@ export function wholeRest(c,i,v,k){
  }else{
    const bars=v===1?c.bars:c.measures.map(m=>row(m,v)),n=bar[k];
    if(!n)throw Error('音符を選択してください');
+   if(n.trillPhase||n.fan)throw Error('トリル延長線・加減速連桁を先に解除してください');
    changeLength(bars,i,k,8,m.meter);
    const all=bars.flat();
    for(const [a,b,type,,number] of spans(bars))if(type==='slur'&&(all[a]===n||all[b]===n)){
@@ -60,6 +61,7 @@ export function voicePanel(m,v,j){
   (v===1&&!empty?'':'<div class="row">'+b('laneAdd','＋ 音符')+b('laneRest','休符')+
   (empty?'':b('laneShift:-1','↓ 半音')+b('laneShift:1','↑ 半音'))+'</div>')+
   (!n?.chord?.length?'':'<div class="row"><small>タイ</small>'+[n,...n.chord].map((t,i)=>b('memberTie:'+i,esc(name(t)),!!t.tie)).join('')+'</div>')+
+  (['start','single'].includes(n?.trillPhase)?'<div class="row">'+b('trillPitch','トリルの補助音',n.trillAlter!=null)+'</div>':'')+
   '<div class="row">'+b('rhythm','音価・連符')+(n?.harmony||n?.figures?b('hearHarmony','和声を試聴'):'')+b('freeTime','無拍子',!!m.free)+b('inline','途中の音部・調・拍子',!!n?.inline)+b('playingTech','奏法・倍音',!!(n?.partial||n?.delivery||n?.mute||n?.subFinger||n?.slidePosition))+b('graceRun','前打音・後打音',!!(n?.grace||n?.graces))+b('strokes','トレモロ・連桁',!!(n?.roll||n?.tremolo||n?.beam))+b('tuning','調弦・TAB',!!m.tuning)+b('drum','打楽器',m.staffKind==='percussion')+b('clearLane','この声部を削除')+'</div></div>';
 }
 const choices=(name,label,options)=>'<label class="field">'+label+'<select name="'+name+'">'+
@@ -250,6 +252,7 @@ export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose
        u.laneIndex=0;
      }else{
        if(!rest&&!cur.r)throw Error('入力先の休符を選択してください');
+       if(cur.trillPhase||cur.fan)throw Error('トリル延長線・加減速連桁を先に解除してください');
        cur.r=op==='rest'?!cur.r:rest;
        if(cur.r){const event={...tone(cur.p,cur.d,true),id:cur.id};
          for(const name of ['ratio','groupStart','groupStop','innerRatio','innerStart','innerStop','tupletLayers','tupletStyles','tri','dyn','extraDynamics','words','tempo','metric','unit','dottedBeat','curve','curvePhase','wedge','wedgePhase'])if(cur[name]!=null)event[name]=cur[name];

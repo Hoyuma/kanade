@@ -1,4 +1,5 @@
 import {setHairpin,hairpinSteps,exitLevel,setCurve,curveSteps} from './ramps.mjs';
+import {setTrill,setTrillAlter} from './trills.mjs';
 import {pressures} from './expression.mjs';
 import {baseLine,setClef} from './clefs.mjs';
 import {dots,printed,outgoingTie} from './rhythm.mjs';
@@ -687,7 +688,7 @@ async function play(preview,offset){
      t+=meterLength(meter)/2*beat;lead=false;
    }
    const sustain=sustainPlan(visits,timing);
-   const expression=playingStyles(slice.clock,slice.start);
+   const expression=playingStyles(slice.clock,slice.start,c.measures);
    let cursor=0;
    const levels=pressures,rests=[],edges=[];
    for(const [visit,measure] of order.entries()){
@@ -827,6 +828,23 @@ async function act(key){
    return edit(()=>setCurve(range.length?range:[n()],i));
  }
  if(c&&['grace','appoggiatura','afterGrace'].includes(op)&&focusedEvent()?.graces)return act('graceRun');
+ if(c&&op==='detail'&&v==='ornament'&&i==='trill'){
+   const current=focusedEvent();
+   if(!current||current.r)return notice('音符を選択してください');
+   const range=selection(selectedVoice(),u.rangeId,current);
+   if(view==='source')view='both';
+   return edit(()=>setTrill(range.length?range:[current],u.lane));
+ }
+ if(c&&op==='trillPitch'){
+   const current=focusedEvent();
+   if(!['single','start'].includes(current?.trillPhase))return notice('トリル延長線の先頭を選択してください');
+   if(v==null)return dialog('トリルの上の補助音','<p>延長線の全音に適用します。</p><div class="row">'+
+     btn('trillPitch:auto','調号と臨時記号に従う',current.trillAlter==null)+
+     ['𝄫','−150¢','♭','−50¢','♮','+50¢','♯','+150¢','𝄪'].map((sign,k)=>
+       btn('trillPitch:'+(k/2-2),sign,current.trillAlter===k/2-2)).join('')+'</div>');
+   dlg.close();
+   return edit(()=>setTrillAlter(selectedVoice().flat(),current,v==='auto'?null:Number(v)));
+ }
  if(c&&op==='wedge'){
    const current=focusedEvent();
    if(!current)return notice('声部に音符を入力してください');

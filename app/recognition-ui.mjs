@@ -1,5 +1,6 @@
 import {adjust,inspect,readyScore,recognitionDraft} from './recognition-draft.mjs';
 import {staff} from './staff.mjs';
+import {layout,system} from './system.mjs';
 import {esc,midi,name} from './score.mjs';
 import {ticks} from './model.mjs';
 import {io} from './storage.mjs';
@@ -82,16 +83,40 @@ export async function openRecognition(root,{result,song,spec,attempt,db,source,c
    }
    measure();
  }
+ const thumbnails=new WeakMap();
  function draw(){
    const {issues,score}=inspect(draft);
    const bar=score.bars[i],n=bar[j]||bar[j=0],group=draft.groups.find(g=>g.i===i);
+   const sheet={...score,measures:score.bars.map((events,k)=>({...score.attributes[k],number:score.numbers[k],events,
+     clef:score.clefs[k],meter:score.meters[k],regions:[]}))};
+   function renderBar(k,selected=-1){
+     const notes=score.bars[k],preview=selected<0;
+     if(preview&&thumbnails.has(notes))return thumbnails.get(notes);
+     let svg;
+     try{
+       const g=layout(sheet,[k],1,{prefix:true});
+       g.print=preview;
+       svg=system(sheet,g,k,selected,preview).replace('class="system"','class="staff"');
+     }catch{
+       // In-progress drafts can still have dangling ties between bars.
+       svg='<small>接続記号を確認してください</small>'+staff(notes,score.clefs[k],k,selected,preview,score.meters[k]);
+     }
+     if(preview)thumbnails.set(notes,svg);
+     return svg;
+   }
    grid.innerHTML=score.bars.map((b,k)=>btn('pick:'+k,'<small>第 '+(k+1)+' 小節'+
      (issues.has(k)?' ・ 要修正':coverage.local.has(k)?' ・ 原譜未確認':draft.state.changes[k]||draft.state.counts[k]!=null?' ・ 修正済み':'')+
-     '</small>'+staff(b,score.clefs[k],k,-1,true,score.meters[k]),(issues.has(k)?'issue ':'')+(k===i?'chosen':''))).join('');
+     '</small>'+renderBar(k),(issues.has(k)?'issue ':'')+(k===i?'chosen':''))).join('');
    const cell=grid.children[i];
    const diff=cell.getBoundingClientRect().top-grid.getBoundingClientRect().top;
    if(diff<0||diff+cell.offsetHeight>grid.clientHeight)grid.scrollTop+=diff-4;
    const loc=source&&result.boxes[i];
+   const fragment=draft.fragments[i];
+   const partial=fragment&&!draft.state.changes[i]?'<div class="repair-count"><label>読めた音を残す　'+
+     esc(fragment.bar.map(name).join('・'))+'<br>不足分（四分音符 '+fragment.left/2+' 個分）の位置<select name="gap">'+
+     fragment.bar.map((t,k)=>'<option value="'+k+'">'+(k+1)+'個目の'+esc(name(t))+'の前</option>').join('')+
+     '<option value="'+fragment.bar.length+'">最後の音の後</option></select></label>'+btn('place','仮の休符を入れる')+'</div>':
+     draft.state.placed?.[i]&&!draft.state.confirmed?.[i]?'<p>不足分を原譜と照合し、音符・休符と長さを修正してください。</p>'+btn('approveGap','不足分の位置と音を確認した'):'';
    panel.innerHTML='<div class="row between"><strong>第 '+(i+1)+' / '+score.bars.length+' 小節</strong>'+
      (issues.size?btn('next','要修正 '+issues.size+' 件 ›'):'<small>構造の修正不要</small>')+'</div>'+
      '<p class="hint">'+esc(coverage.summary)+' ・ 原譜要確認 '+coverage.local.size+' 小節</p>'+
@@ -99,13 +124,21 @@ export async function openRecognition(root,{result,song,spec,attempt,db,source,c
      [...coverage.global,...coverage.local.get(i)??[]].map(t=>'<p class="repair-warning">'+esc(t)+'</p>').join('')+
      (issues.has(i)?'<p class="repair-warning">'+esc(issues.get(i).join(' '))+'</p>':'')+
      (loc&&loc.page<=pages()?'<canvas aria-label="原譜の推定位置"></canvas>':'')+
-     (group?'<div class="repair-count"><label>長休符　<input type="number" min="0" max="'+group.limit+'" value="'+
+     partial+(group?'<div class="repair-count"><label>長休符　<input type="number" min="0" max="'+group.limit+'" value="'+
        (draft.state.counts[i]??group.count)+'"> 小節</label> '+btn('count','範囲を確定')+
        '<small>認識は '+esc(group.label)+' 小節。0 でまとめを解除します。小節の追加や削除はしません。</small></div>':'')+
-     '<div class="repair-notes">'+staff(bar,score.clefs[i],i,j,false,score.meters[i]).replace('<svg ','<svg style="min-width:'+Math.max(280,58+bar.length*48)+'px" ').replaceAll('data-do="select:'+i+':','data-repair="note:')+'</div>'+
+     '<div class="repair-notes">'+renderBar(i,j).replace('<svg ','<svg style="min-width:'+Math.max(280,58+bar.length*48)+'px" ').replaceAll('data-do="select:'+i+':','data-repair="note:')+'</div>'+
      '<div class="row">'+btn('prev','‹ 前')+btn('forward','次 ›')+btn('play','ここから再生')+'</div>'+
-     '<div class="row"><strong>'+name(n)+'</strong>'+btn('step:-1','下げる')+btn('step:1','上げる')+btn('alter:-1','♭')+btn('alter:0','♮')+btn('alter:1','♯')+'</div>'+
+     '<div class="row"><strong>'+[n,...n.chord??[]].map(name).join('＋')+(n.head==='cross'?' ×符頭':'')+(n.arpeggio?' アルペジオ':'')+'</strong>'+btn('step:-1','下げる')+btn('step:1','上げる')+btn('alter:-1','♭')+btn('alter:0','♮')+btn('alter:1','♯')+'</div>'+
      '<div class="row">'+btn('rest',n.r?'音符に':'休符に')+[[8,'全'],[4,'二分'],[2,'四分'],[1,'八分'],[.5,'十六分']].map(([d,l])=>btn('length:'+d,l,n.d===d?'on':'')).join('')+'</div>'+
+     (!n.r?'<details><summary>和音・符頭と四分音</summary><div class="row">'+btn('cross',n.head==='cross'?'×符頭を解除':'×符頭')+(n.chord?.length?btn('arpeggio',n.arpeggio?'アルペジオを解除':'アルペジオ'):'')+btn('alter:-0.5','−50¢')+btn('alter:0.5','+50¢')+
+       [1,2,3,4,5,6,7].map(v=>btn('stack:'+v,'上に'+(v+1)+'度')).join('')+'</div></details>':'')+
+     '<details><summary>奏法・コード・数字付き低音・歌詞</summary>'+
+     (n.r?'':'<div class="row">'+btn('hammer',n.delivery==='hammer'?'ハンマリングを解除':'ハンマリング')+
+       btn('pull',n.delivery==='pull'?'プリングを解除':'プリング')+'</div>')+
+     [['harmony','コード','C/E'],['figures','数字付き低音','6 4'],['lyric','歌詞','']].map(([field,label,hint])=>
+       '<div class="row"><label>'+label+' <input name="'+field+'" placeholder="'+hint+'" value="'+esc(n[field]??'')+'"></label>'+
+       btn(field,'反映')+'</div>').join('')+'</details>'+
      '<div class="row">'+btn('silence','小節休みに確定')+btn('restore','認識時に戻す')+'</div>'+
      '<div class="row">'+btn('undo','元に戻す')+btn('redo','やり直す')+btn('apply','検証して全小節を採用','prime')+'</div>';
    const disable=(op,v)=>panel.querySelector('[data-repair="'+op+'"]').disabled=v;
@@ -152,7 +185,8 @@ export async function openRecognition(root,{result,song,spec,attempt,db,source,c
        try{
          if(op==='undo'){future.push(history.pop());replay();i=future.at(-1)[0];j=0}
          else{
-           const change=op==='redo'?future.pop():[i,j,op,op==='count'?panel.querySelector('input').valueAsNumber:Number(v||0)];
+           const change=op==='redo'?future.pop():[i,j,op,['harmony','figures','lyric'].includes(op)?panel.querySelector('[name='+op+']').value:
+             op==='count'?panel.querySelector('.repair-count input').valueAsNumber:op==='place'?Number(panel.querySelector('[name=gap]').value):Number(v||0)];
            if(op!=='redo')future=[];
            adjust(draft,...change);history.push(change);i=change[0];j=change[1];
          }

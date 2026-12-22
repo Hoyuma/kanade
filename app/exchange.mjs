@@ -113,6 +113,8 @@ export function project(index,lane=[...index.lanes.keys()][0],fill=null){
    if(next&&ownership.get(next)!==lane)item.remove();
  }
  events.forEach((e,j)=>{
+   if(e.lane===lane&&e.chord&&e.el.querySelector('wavy-line'))
+     throw Error('和音の追加音に指定されたトリル延長線は原文で確認してください');
    if(e.lane===lane&&e.chord&&e.el.querySelector(':scope > beam[fan]:not([fan="none"])'))
      throw Error('和音の追加音に指定された加速・減速連桁は原文で確認してください');
    if(e.lane!==lane||e.chord)nodes[j].remove();

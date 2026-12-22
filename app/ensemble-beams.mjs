@@ -53,7 +53,7 @@ export function crossed(session,at){
 export function validCrossing(session,records){
  const run=records;
  if(!run.length||run.some(r=>r.member||r.n.r||r.n.pair||r.n.chord?.length||r.n.ratio||r.n.tri||r.n.slur||r.n.tie||
-    r.n.fan||r.n.glide||r.n.grace||r.n.graces||r.n.octave||r.n.delivery||r.n.drum!=null||!beamLevels(r.n)||r.sheet.voices[0]!==r.voice||
+    r.n.fan||r.n.trillPhase||r.n.glide||r.n.grace||r.n.graces||r.n.octave||r.n.delivery||r.n.drum!=null||!beamLevels(r.n)||r.sheet.voices[0]!==r.voice||
     r.el.querySelector('tie,tied,glissando,slide,bend,hammer-on,pull-off,harmonic')||
     r.display!==r.sheet.staff&&!staffChoices(session,r).some(s=>s.staff===r.display)))return false;
  return run[0].n.beam==='begin'&&run.at(-1).n.beam==='end'&&run.slice(1,-1).every(r=>r.n.beam==='continue');

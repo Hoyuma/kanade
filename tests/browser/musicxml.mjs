@@ -817,6 +817,36 @@ async function exercise(){
    check(!c.bars[0][0].fan&&c.bars[0][0].beam==='begin'&&c.bars[0][4].fan==='rit','X01 selective removal');
  }
  {
+   const {setTrill,setTrillAlter}=await import('/trills.mjs');
+   const {finishEdit}=await import('/document.mjs');
+   const c=create(score(doc(measure(1,attrs()+note(48).repeat(4))+measure(2,note(48).repeat(4)))));
+   const all=c.bars.flat(),before=structuredClone(c);
+   setTrill([all[0]]);setTrill(all.slice(2,7));setTrillAlter(all,all[2],1);
+   finishEdit(c,before);
+   const raw=xml(c),back=projectVoices(indexMusic(raw)).music;
+   check(!compareReturn(c,back).differences.length&&back.bars[1][2].trillPhase==='stop'&&
+     back.bars[1][0].trillAlter===1,'E04 inclusive cross-measure wavy-line and explicit upper accidental');
+   const line='<wavy-line type="stop" number="1"/>';
+   const missing=raw.replace('<accidental-mark placement="above">sharp</accidental-mark>','');
+   const diff=compareReturn(c,score(missing).music);
+   check(diff.differences.length===5&&diff.blocked.filter(s=>s.includes('手修正')).length===5,'E04 Studio dropped auxiliary pitch protected');
+   for(const bad of [raw.replace(line,''),raw.replace(line,'<wavy-line type="stop" number="2"/>'),
+     raw.replace(line,line+line),raw.replace('placement="above"','placement="below"'),
+     raw.replace('<trill-mark/>','<trill-mark start-note="upper"/>'),
+     raw.replace(line,'<wavy-line type="stop" beats="6"/>'),
+     raw.replace(/(<accidental-mark[\s\S]+?<\/note>)([\s\S]+?)<\/note>/,'$1$2<notations><ornaments><wavy-line/></ornaments></notations></note>'),
+     raw.replace('<trill-mark/>',''),raw.replace('type="start" number="1"','type="continue" number="1"')]){
+     let rejected=false;
+     try{score(bad)}catch{rejected=true}
+     check(rejected,'E04 refuse ambiguous trill lines');
+   }
+   const low=c.measures.flatMap(m=>(m.layers={2:newMeasure([tone(26,4),tone(26,4)],1,'4/4',false).events})[2]);
+   setTrill(low,2);
+   const poly=projectVoices(indexMusic(xml(c))).music;
+   check(poly.bars[1][2].trillPhase==='stop'&&poly.attributes[0].layers[2][1].trillNumber===2&&
+     poly.attributes[1].layers[2][1].trillPhase==='stop','E04 different voices and independent line numbers');
+ }
+ {
    const {ensemble,ensembleXML,changePart,stepPart,draftPart,restorePart}=await import('/ensemble.mjs');
    const raw=await (async()=>{
    const {tone,xml}=await import('/score.mjs');

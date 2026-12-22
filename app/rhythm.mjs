@@ -245,6 +245,10 @@ export function splitGroup(bar,index,actual,normal,style=defaultStyle){
      copy.wedgePhase=!i&&(!n.wedgePhase||n.wedgePhase==='start')?'start':
        i===actual-1&&(!n.wedgePhase||n.wedgePhase==='stop')?'stop':'continue';
    }
+   if(n.trillPhase){
+     copy.trillPhase=!i&&['start','single'].includes(n.trillPhase)?'start':
+       i===actual-1&&['stop','single'].includes(n.trillPhase)?'stop':'continue';
+   }
    if(n.beam&&n.beam!=='none'&&(i&&n.beam==='begin'||i<actual-1&&n.beam==='end'))copy.beam='continue';
    return copy;
  });
@@ -258,6 +262,7 @@ export function collapseGroup(bar,index){
  const {a,z,ratio,depth}=group;
  const events=bar.slice(a,z+1);
  if(events.slice(1).some(n=>n.inline))throw Error('途中の譜表変更を先に移動してください');
+ if(events.some(n=>n.trillPhase))throw Error('連符を解除する前にトリル延長線を解除してください');
  const d=events.reduce((s,n)=>s+n.d,0)*ratio[1]/ratio[0];
  if(!kinds[d]||events.some(e=>levels(e).length!==depth+1)||!noLink(bar,a,z))
    throw Error('接続線のない連符を内側から解除してください');
@@ -323,6 +328,7 @@ export function undisplaced(bars,at,j,d,rest,allowRemoval){
    const value=withLevels({...work[j],d},levels(work[j]).map(([p,q,start],i)=>[p,q,start,last[i][3]]));
    const replacement=insertWithin(value,[value,...rest(-diff,n.p,0)]);
    const removed=bar.slice(j+1,k);
+   if(removed.some(e=>e.trillPhase||e.fan))throw Error('後続のトリル延長線・加減速連桁を先に解除してください');
    if(removed.some(e=>e.inline))throw Error("途中の譜表変更を先に移動してください");
    if(removed.some(e=>!e.r||e.manual||e.u!=null||e.art||e.dyn||e.extraDynamics?.length||e.words||e.tempo||
       e.metric||e.pedal||e.wedge||e.beam||e.motif||e.beatPattern||e.lyric||e.systemText||e.staffLine||e.harmony||e.figures)){
@@ -339,6 +345,7 @@ export function undisplaced(bars,at,j,d,rest,allowRemoval){
  }
  const extra=rest(-diff,n.p,2*end[0]/end[1]);
  const removed=new Set(bar.slice(j+1,k)),all=bars.flat();
+ if([...removed].some(e=>e.trillPhase||e.fan))throw Error('後続のトリル延長線・加減速連桁を先に解除してください');
  if([...removed].some(e=>e.inline||e.curve||e.wedge||e.metric||e.tempo||e.words||e.pedal||e.graces||e.delivery||e.mute||e.partial||e.subFinger||e.slidePosition))
    throw Error('後続の演奏指示を保つため、先に指示の位置を調整してください');
  const starts=new Map();

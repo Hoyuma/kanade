@@ -104,10 +104,12 @@ export function layout(c,ids,cols,options={}){
  }
  const pad=(options.margin??0)*10;
  const bands=tupletBands(c,ids);
+ bands.trills=[1,2,3,4].filter(voice=>ids.some(i=>
+   (voice===1?c.bars[i]:c.measures?.[i]?.layers?.[voice])?.some(n=>n.trillPhase)));
  const linked=ids.map(i=>c.measures?.[i]).filter(m=>m?.tuning||m?.staffKind==='TAB');
  const extraAbove=Math.max(0,...linked.map(m=>m.staffKind==='TAB'?(m.tuning?.length??6)-6:0))*10;
  const extraBelow=Math.max(0,...linked.map(m=>m.staffKind==='TAB'?0:m.tuning.length));
- const line=99+(max-8)*5+pad+bands.above.length*20+extraAbove;
+ const line=99+(max-8)*5+pad+(bands.above.length+bands.trills.length)*20+extraAbove;
  const tabTop=line+72-min*5+pad;
  // TAB-only measures have no pitched stems. Give each affected voice
  // its own compact rhythm staff below the fret numbers.
@@ -278,7 +280,7 @@ function note(pos,line,prev,active,beam,tab=0){
    s+=text(x,t,12,label,label===n.systemLine?'font-weight="bold"':'')+path('M'+(x-3)+' '+(t+3)+'H'+end+(n.line==='arrow'?'l-5 -3m5 3l-5 3':n.line?'':'v5'));
    t-=17;
  }
- if(n.vibrato||n.ornament){
+ if(n.vibrato||n.ornament&&!n.trillPhase){
    const label=({trill:'tr',picking:'trem.',prall:'𝆗',up:'↗tr',down:'↘tr'})[n.ornament]??'vib.';
    s+=text(x,t,13,label)+path('M'+(x+11)+' '+(t-5)+'q3 -5 6 0t6 0'.repeat(Math.max(1,Math.floor((step*.7-12)/12))));
    t-=14;
@@ -615,6 +617,28 @@ export function system(c,g,at,j,source=false){
  for(const voice of [1,2,3,4]){
    if(voice!==1&&!layerPoints.size)continue;
    const points=voice===1?notes:bars.flatMap(({i})=>(c.measures[i].layers?.[voice]??[]).map(n=>layerPoints.get(n)).filter(Boolean));
+   const trillRow=g.bands.trills.indexOf(voice);
+   if(trillRow>=0){
+     const y=46+(g.bands.above.length+trillRow)*20;
+     for(let i=0;i<points.length;i++){
+       const a=points[i];
+       if(!a.n.trillPhase)continue;
+       const opening=['single','start'].includes(a.n.trillPhase);
+       while(i+1<points.length&&!['single','stop'].includes(points[i].n.trillPhase))i++;
+       const b=points[i],closed=['single','stop'].includes(b.n.trillPhase);
+       const sign=a.n.trillAlter==null?'':a.n.trillAlter===0?'♮':pitchSign(a.n.trillAlter);
+       const x=opening?a.x-8:bars[0].left;
+       const z=closed?Math.min(b.bar.left+b.bar.width-1,b.x+b.step*.55,points[i+1]?points[i+1].x-10:Infinity):end-2;
+       const label=opening?'tr'+sign:'';
+       const width=Math.max(0,Math.min(z-x-8,14+sign.length*7));
+       const begin=opening?x+width:x;
+       const waves=Math.max(1,Math.round((z-begin)/12));
+       const d=Math.max(0,z-begin)/(4*waves);
+       s+='<g data-trill="'+voice+'" data-opening="'+opening+'" data-closed="'+closed+'">'+
+         (opening?text(x+width/2,y+5,14,label,'font-style="italic" font-weight="bold" textLength="'+width+'" lengthAdjust="spacingAndGlyphs"'):'')+
+         path('M'+begin+' '+y+('q'+d+' -6 '+2*d+' 0t'+2*d+' 0').repeat(waves),1.6)+'</g>';
+     }
+   }
    if(!points.some(p=>p.n.wedgePhase))continue;
    const y=g.rampTop+track++*14;
    for(let i=0;i<points.length;i++){
