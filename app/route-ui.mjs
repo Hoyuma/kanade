@@ -1,4 +1,4 @@
-import {labels,itinerary,sections,validEnding,validSigns} from './route.mjs';
+import {labels,indexedRoute,validEnding,validSigns} from './route.mjs';
 import {esc} from './score.mjs';
 
 export function editRoute({c,at,dialog,edit,dlg,preset,mode}){
@@ -63,8 +63,8 @@ export function wireRoute(page,c,u,play){
  const list=panel.querySelector('.route-list'),button=panel.querySelector('[data-follow]');
  let visits,rows;
  try{
-   visits=itinerary(c.measures,{skip:!u.expand,afterJump:u.afterJump});
-   rows=sections(visits);
+   visits=indexedRoute(c.measures,{skip:!u.expand,afterJump:u.afterJump});
+   rows=visits.rows;
  }catch(e){
    list.setAttribute('role','alert');list.textContent=e.message;button.disabled=true;return;
  }
@@ -76,7 +76,7 @@ export function wireRoute(page,c,u,play){
    const nav=pageCount>1?'<div class="row"><button data-shift="-1" '+(group?'':'disabled')+'>前へ</button>'+ (group+1)+' / '+pageCount+'<button data-shift="1" '+(group+1===pageCount?'disabled':'')+'>次へ</button></div>':'';
    list.innerHTML=nav+rows.slice(first,first+windowSize).map(r=>{
      const range=r.index===r.end?String(r.index+1):(r.index+1)+'–'+(r.end+1);
-     const exit=visits[r.offset+r.times*(r.end-r.index+1)];
+     const exit=visits.at(r.offset+r.times*(r.end-r.index+1));
      return '<form class="visit" data-offset="'+r.offset+'" data-width="'+(r.end-r.index+1)+'"><strong>'+range+
        (r.times>1?'　反復 × '+r.times:r.jumped?'　ジャンプ後':r.count>1?'　'+r.pass+'回目':'')+'</strong>'+
        '<small>'+(exit?' → 第'+(exit.index+1)+'小節':' 終止')+'</small><div class="row"><label>小節 <input aria-label="開始小節" type="number" required min="'+(r.index+1)+'" max="'+(r.end+1)+'" value="'+(r.index+1)+'"></label>'+

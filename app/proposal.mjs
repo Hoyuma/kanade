@@ -1,6 +1,6 @@
 import {newMeasure,digest} from './document.mjs';
 import {symbols,attributes} from './notation-identity.mjs';
-import {itinerary} from './route.mjs';
+import {indexedRoute} from './route.mjs';
 import {region} from './alignment.mjs';
 
 // Re-recognition can change bar counts. Never move existing annotations by
@@ -55,7 +55,7 @@ export function applyProposal(c,proposal,target,boxes={},preserve=new Map()) {
     if (!ids && (m.layers || m.routeEdited || m.voicesEdited || m.review || protectedBars.has(m.id) || m.regions.length || m.sampleIndex!=null)) conflict();
     if (m.events.some(n=>n.manual && !ids?.has(n.id))) conflict();
   }
-  if(full)itinerary(next);
+  if(full)indexedRoute(next);
   c.measures=next;
   if (full) c.bass=proposal.bass;
 }

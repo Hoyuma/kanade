@@ -103,3 +103,49 @@ test('T09 implicit repeats are independent, changed navigation is indivisible',(
  assert.deepEqual(ids(part.next.measures),[1,2,3,4,1,2,6]);
  assert.equal(confirmedOnly(c,next,{global:[],local:new Map([[1,['?']]])},new Set([3])),null);
 });
+import {indexedRoute,playbackSlice} from '../app/route.mjs';
+import {tempoMap} from '../app/tempo.mjs';
+test('T05/T13 index 5.12 million visits and start at the final pass without expanding earlier bars',()=>{
+ const bars=score(512);
+ bars[0].repeatStart=true;bars[511].repeatEnd=10000;
+ const plan=indexedRoute(bars);
+ assert.equal(plan.length,5120000);
+ assert.equal(plan.rows.length,1);
+ assert.equal(plan.first('m402'),402);
+ assert.equal(plan.at(5120000),undefined);
+ const end=playbackSlice(plan,5119997);
+ assert.deepEqual(end.visits.map(v=>[v.index,v.pass]),[[509,10000],[510,10000],[511,10000]]);
+ assert.equal(end.clock.length,512);
+ assert.throws(()=>playbackSlice(plan,0),/開始回/);
+ assert.equal(playbackSlice(plan,0,['m0','m1']).visits.length,2);
+});
+test('T05/T11 indexed routes preserve all visits, offsets and conductor speed across successive repeats',()=>{
+ const bars=score(8);
+ for(const m of bars)m.events=[{d:2}];
+ bars[0].events[0].tempo=60;bars[2].events[0].metric='qd';bars[4].events[0].curve='rit';
+ bars[1].repeatStart=true;bars[3].repeatEnd=8;bars[5].repeatEnd=4;
+ for(const skip of [false,true]){
+   const plan=indexedRoute(bars,{skip}),full=itinerary(bars,{skip});
+   assert.deepEqual(plan.rows,sections(full));
+   for(const [i,v] of full.entries()){
+     assert.deepEqual(plan.at(i),v);
+     const s=playbackSlice(plan,i);
+     assert.deepEqual(tempoMap(s.clock,s.start,s.visits.length,76).lengths,tempoMap(full,i,full.length-i,76).lengths);
+   }
+ }
+});
+test('T05/T06 keep rehearsal bounds on pass six, allow omitted endings and stop unexpected exits',()=>{
+ const bars=score(8);
+ bars[2].repeatStart=true;bars[3].repeatEnd=8;
+ const plan=indexedRoute(bars);
+ const selected=['m2','m3'];
+ assert.deepEqual(playbackSlice(plan,12,selected).visits.map(v=>v.pass),[6,6,7,7,8,8]);
+ assert.equal(playbackSlice(plan,17,selected).visits.length,1);
+ assert.throws(()=>playbackSlice(plan,18,selected),/練習範囲/);
+ assert.throws(()=>playbackSlice(plan,3,['m3','m4']),/範囲外/);
+ const alt=score(4);
+ alt[0].repeatStart=true;
+ Object.assign(alt[1],{endingStart:'1',endingStop:'1',repeatEnd:2});
+ Object.assign(alt[2],{endingStart:'2',endingStop:'2'});
+ assert.deepEqual(playbackSlice(indexedRoute(alt,{skip:true}),0,alt.map(m=>m.id)).visits.map(v=>v.index),[0,2,3]);
+});

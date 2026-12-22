@@ -2,7 +2,7 @@ import {pressures} from './expression.mjs';
 import {baseLine,setClef} from './clefs.mjs';
 import {dots,printed} from './rhythm.mjs';
 import {laneAction,wholeRest} from './voices.mjs';
-import {itinerary} from './route.mjs';
+import {indexedRoute,playbackSlice} from './route.mjs';
 import {routePanel,editRoute,wireRoute} from './route-ui.mjs';
 import {preferences,songTools} from './preferences.mjs';
 import {musicText} from './mxl.mjs';
@@ -635,7 +635,7 @@ async function play(preview,offset){
    if(m)logPractice(entry(c,'stop',playback.bars,bpm,u.rehearse?.target,m)).catch(e=>notice(e.message));
    stop();return
  }
- if(offset==null&&!preview&&u.rehearse&&!position(c,u.rehearse))return notice('小節構成が変わりました。練習範囲を選び直してください。');
+ if(!preview&&u.rehearse&&!position(c,u.rehearse))return notice('小節構成が変わりました。練習範囲を選び直してください。');
  previewIds=preview;visitOffset=offset;
  let lead=offset==null&&!preview&&u.rehearse?.lead;
  ac??=new AudioContext();const id=++seq;playing=true;await ac.resume();if(seq!==id)return;
@@ -646,24 +646,19 @@ async function play(preview,offset){
  const sounds=[],markers=[];
  const sound=(...args)=>sounds.push(args);
  let remaining=0,volume=.16,activeTone=u.tone;
- const range=offset==null&&(preview||u.rehearse?.ids);
+ const range=preview||u.rehearse?.ids;
  let order,visits,timing,originOffset;
  try{
-   const all=preview?playOrder(c,preview).map(measure=>({measure,index:c.measures.indexOf(measure),pass:1,count:1})):itinerary(c.measures,{skip:!u.expand,afterJump:u.afterJump});
-   const first=offset??all.findIndex(v=>v.measure.id===(range?range[0]:c.measures[origin].id));
-   if(first<0||first>=all.length)throw Error('開始小節が演奏順にありません');
-   originOffset=first;visits=all.slice(first);
-   if(range){
-     const selected=new Set(range);
-     const end=visits.findIndex(v=>!selected.has(v.measure.id));
-     if(end>=0)visits=visits.slice(0,end);
-     if(!preview&&range.some(id=>!visits.some(v=>v.measure.id===id)))throw Error('指定範囲外への移動があります。演奏順を確認してください');
-   }
+   const direct=preview?playOrder(c,preview).map(measure=>({measure,index:c.measures.indexOf(measure),pass:1,count:1})):null;
+   const route=indexedRoute(c.measures,{skip:!u.expand,afterJump:u.afterJump},direct);
+   originOffset=offset??route.first(range?range[0]:c.measures[origin].id);
+   const slice=playbackSlice(route,originOffset,range);
+   visits=slice.visits;
    order=visits.map(v=>v.measure);
    const costs=new Map();
    for(const m of new Set(order))costs.set(m,[m.events,...Object.values(m.layers??{})].reduce((sum,b)=>sum+b.reduce((n,e)=>n+playCost(e),0),0));
    if(order.reduce((sum,m)=>sum+costs.get(m),0)>200000)throw Error('再生する音符が多すぎます。範囲を指定してください');
-   timing=tempoMap(all,first,visits.length,bpm,u.rate);
+   timing=tempoMap(slice.clock,slice.start,visits.length,bpm,u.rate);
    beat=timing.beats[0];
  }catch(e){stop();return notice(e.message)}
  const shown=[...new Set(order)];
@@ -1007,7 +1002,7 @@ async function act(key){
  }
  case 'workspace':u.route=false;u.lane=1;u.workspace=v;u.pick=null;u.mode='select';u.palette=true;break;
  case 'visible':u.visible=!u.visible;if(!u.visible&&u.workspace==='ink')u.mode='select';break;
- case 'prefix':case 'prefixTime':u[v]=!u[v];break;
+ case 'prefix':case 'prefixTime':u[op]=!u[op];break;
  case 'layout':
  u.whole=false;
  if(v==='page'&&!ready)return notice('先に原譜を追加してください');

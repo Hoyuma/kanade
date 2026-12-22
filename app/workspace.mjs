@@ -105,7 +105,7 @@ export function shortcut(e){
 const actions={'長休符（指定小節休み）':'restGroup','録音':'study:2','小節を分割 / 結合':'bars','コピー / 貼り付け':'bars','ダブルシャープ':'alt:2','ダブルフラット':'alt:-2','括弧付き臨時記号（注意喚起）':'courtesy',
  '反復の始まり':'repeat:start','反復の終わり':'repeat:end','反復を展開して再生':'expand',
  'トレモロ 8 分（単音）':'tremolo:1','トレモロ 16 分（単音）':'tremolo:2','トレモロ 32 分（単音）':'tremolo:3',
- 'MuseScore で開く（浄書・パート譜・印刷）':'muse','棚を開く':'recent','原譜どおりに配置':'layout:page','小節で組む':'layout:reflow',
+ 'MuseScore で開く（浄書・パート譜・印刷）':'muse','棚を開く':'library','原譜どおりに配置':'layout:page','小節で組む':'layout:reflow',
  '行頭に音部記号と調号を補う':'prefix','行頭に拍子記号も補う':'prefixTime',
  '原譜だけ表示':'view:source','原譜と編集譜を重ねる':'view:overlay','編集譜だけ表示':'view:edit',
  '原譜と編集譜を上下に並べる':'view:both','書き込みの表示':'visible','メトロノーム':'tick','反復範囲を選ぶ':'practicePlan',

@@ -6,7 +6,7 @@ npm run build の後で node tools/notation-commands.mjs を実行して更新�
 
 | 番号 | 分類 | コマンド | 操作先 |
 |---|---|---|---|
-| 1 | 奏 | 棚を開く | recent |
+| 1 | 奏 | 棚を開く | library |
 | 2 | 奏 | 練習モード | workspace:practice |
 | 3 | 奏 | 校訂モード | workspace:correct |
 | 4 | 奏 | 書き込みモード | workspace:ink |
@@ -15,7 +15,7 @@ npm run build の後で node tools/notation-commands.mjs を実行して更新�
 | 7 | 奏 | 原譜に合わせる（提案を採用） | decision:accepted |
 | 8 | 奏 | 保留にする | decision:held |
 | 9 | 奏 | この小節を結に依頼する | yui |
-| 10 | 奏 | 結にまとめて依頼する | yui |
+| 10 | 奏 | 結にまとめて依頼する | draftBatch |
 | 11 | 奏 | 原譜どおりに配置 | layout:page |
 | 12 | 奏 | 小節で組む | layout:reflow |
 | 13 | 奏 | 1 行の小節数 1 / 2 / 3 / 4 / 6 | chooseCols |

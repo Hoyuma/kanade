@@ -33,7 +33,7 @@ export function signXML(signs,mode){
  (['segno','coda'].includes(k)?'<'+k+'/>':'<words>'+labels[k]+(['dacapo','dalsegno'].includes(k)?mode==='coda'?' al Coda':mode==='fine'?' al Fine':mode==='plain'?' (最後まで)':'':'')+'</words>')+
  '</direction-type><sound '+k+'="'+v+'"/></direction>').join('');
 }
-export function itinerary(bars,{skip=false,afterJump=false,limit=32768}={}){
+export function itinerary(bars,{skip=false,afterJump=false,limit=32768,compact=false}={}){
  const fail=(i,s)=>{throw Error('第'+(i+1)+'小節　'+s)};
  const endings=()=>{throw Error('番括弧の範囲・番号と反復回数を確認してください')};
  const targets=new Map(),stack=[],blocks=new Map(),pointers=new Map();
@@ -86,6 +86,12 @@ export function itinerary(bars,{skip=false,afterJump=false,limit=32768}={}){
    if(s.dalsegno&&s.dacapo)fail(i,'ジャンプ命令が重複しています');
    if(s.dalsegno&&dest(i,'segno',s.dalsegno)>=i)fail(i,'D.S. の戻り先を確認してください');
    if(s.tocoda&&dest(i,'coda',s.tocoda)<=i)fail(i,'コーダの進行が循環します');
+ }
+ // The position of a bar in a plain repeat is arithmetic. Keep the
+ // original bounded interpreter for jumps, nested blocks and voltas.
+ if(compact&&!skip&&!bars.some(m=>m.signs||m.endingStart)){
+   const parts=[...blocks.values()].sort((a,b)=>a.from-b.from);
+   if(parts.every((b,i)=>!i||parts[i-1].to<b.from))return simpleIndex(bars,parts);
  }
  let budget=limit*3;
  function sequence(once){
@@ -148,4 +154,64 @@ export function sections(visits){
    else grouped.push({...row,times:1});
  }
  return grouped;
+}
+
+function simpleIndex(bars,blocks){
+ const rows=[];
+ let length=0,from=0;
+ const add=(index,end,count)=>{
+   if(index>end)return;
+   rows.push({offset:length,index,end,count,times:count,pass:1,jumped:false,outerFinal:count===1,measure:bars[index]});
+   length+=(end-index+1)*count;
+ };
+ for(const b of blocks){
+   add(from,b.from-1,1);add(b.from,b.to,b.count);from=b.to+1;
+ }
+ add(from,bars.length-1,1);
+ function at(offset){
+   if(!Number.isSafeInteger(offset)||offset<0||offset>=length)return;
+   let lo=0,hi=rows.length;
+   while(lo+1<hi){
+     const mid=(lo+hi)>>1;
+     if(rows[mid].offset<=offset)lo=mid;else hi=mid;
+   }
+   const r=rows[lo],delta=offset-r.offset,width=r.end-r.index+1;
+   const pass=1+Math.floor(delta/width),index=r.index+delta%width;
+   return {index,pass,count:r.count,outerFinal:pass===r.count,jumped:false,measure:bars[index]};
+ }
+ return {rows,length,at,first(id){
+   const i=bars.findIndex(m=>m.id===id);
+   const r=rows.find(r=>r.index<=i&&i<=r.end);
+   return r?r.offset+i-r.index:-1;
+ },prefix(offset){
+   // tempoMap restores the entrance state on every backward edge. A
+   // completed plain repeat therefore contributes exactly one pass.
+   return bars.slice(0,at(offset).index).map((measure,index)=>({index,measure}));
+ }};
+}
+export function indexedRoute(bars,options,preview){
+ const v=preview??itinerary(bars,{...options,compact:true});
+ if(!Array.isArray(v))return v;
+ return {rows:sections(v),length:v.length,at:i=>v[i],
+   first:id=>v.findIndex(x=>x.measure.id===id),prefix:i=>v.slice(0,i)};
+}
+export function playbackSlice(route,first,range){
+ if(!Number.isSafeInteger(first)||first<0||first>=route.length)throw Error('開始小節が演奏順にありません');
+ const selected=range&&new Set(range),visits=[];
+ for(let i=first;i<route.length;i++){
+   const v=route.at(i);
+   if(selected&&!selected.has(v.measure.id))break;
+   if(visits.length>=32768)throw Error('一度に再生できるのは32768小節です。開始回や範囲を指定してください');
+   visits.push(v);
+ }
+ if(!visits.length)throw Error('開始小節が演奏範囲にありません。練習範囲を確認してください');
+ if(selected){
+   const heard=new Set(visits.map(v=>v.measure.id));
+   // Omitted endings and measures preceding the chosen pass are not
+   // missing. A jump outside the selection before a later target is.
+   for(const id of selected)if(!heard.has(id)&&route.first(id)>=first)
+     throw Error('指定範囲外への移動があります。演奏順を確認してください');
+ }
+ const prefix=route.prefix(first);
+ return {visits,clock:[...prefix,...visits],start:prefix.length};
 }

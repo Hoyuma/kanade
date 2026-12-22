@@ -1,6 +1,6 @@
 import {jobBase,ensure} from './jobs.mjs';
 import {hydrate,validate} from './document.mjs';
-import {itinerary} from './route.mjs';
+import {indexedRoute} from './route.mjs';
 import {spans} from './model.mjs';
 
 // Only combine stable one-to-one measures. Never infer a correspondence from
@@ -95,6 +95,6 @@ export function confirmedOnly(before,candidate,coverage,selection=null,pending=n
    if(held.has(i))bars[i]=structuredClone(m);
    else adopted.push(i+1);
  }
- try{itinerary(bars);validate(next)}catch{return null}
+ try{indexedRoute(bars);validate(next)}catch{return null}
  return {next,adopted,held:[...held].filter(i=>!pending||pending.has(original[i].id)).sort((a,b)=>a-b)};
 }

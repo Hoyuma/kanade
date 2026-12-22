@@ -103,7 +103,7 @@ export function catalogOp(x){
  }
  return ({'倍全音符':'dur:16','ロンガ':'dur:32','複付点':'rhythm:dots','音価を倍に':'scale:2','音価を半分に':'scale:0.5',
   '原譜に合わせる（提案を採用）':'decision:accepted','保留にする':'decision:held',
-  'この小節を結に依頼する':'yui','結にまとめて依頼する':'yui','小節番号・練習番号へ移動':'navigator','リハーサルマーク':'rehearsal',
+  'この小節を結に依頼する':'yui','結にまとめて依頼する':'draftBatch','小節番号・練習番号へ移動':'navigator','リハーサルマーク':'rehearsal',
   '立ち上がり':'art:accent','全休符を入れる':'wholeRest','A〜G で音名入力':'noteNames','リピッチ':'repitch','向きの反転':'flipStem','パート譜':'parts','ページ設定':'pagination','音源':'playSettings','改段':'break:system','改ページ':'break:page',
   '拍子を作る（変拍子・追加拍子）':'customMeter','C（4/4）':'meter:4/4','¢（アラ・ブレーヴェ）':'meter:2/2','譜表テキスト':'words','発想標語':'words','歌詞':'lyric',
   '通常の符頭':'head:normal','ハーモニクスの符頭（菱形）':'head:diamond','十字の符頭':'head:cross','スラッシュ':'head:slash',
