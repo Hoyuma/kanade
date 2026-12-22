@@ -2,7 +2,7 @@ import {musicText} from './mxl.mjs';
 // MusicXML stays intact in the received file. This index is a transient view,
 // never a replacement for other parts, voices, lyrics, layout or unknown data.
 import {parse,name,accidental,diatonicSteps} from './score.mjs';
-import {alterations,meters,ticks,keyAlter,marksOf,implicitBar} from './model.mjs';
+import {spans,alterations,meters,ticks,keyAlter,marksOf,implicitBar} from './model.mjs';
 import {newMeasure,digest} from './document.mjs';
 
 import {fraction,add} from './rhythm.mjs';
@@ -130,9 +130,9 @@ export function projectVoices(index,lane){
      const layer=project(index,key,sizes).music;
      const bars=layer.bars.map((bar,i)=>{
        if(bar[0].slot)return null;
-       if((layer.attributes[i].pickup??null)!==(music.attributes[i].pickup??null)||bar.some(n=>n.tie||n.slur))
+       if((layer.attributes[i].pickup??null)!==(music.attributes[i].pickup??null))
          throw Error('声部の拍数・接続線を確認してください');
-       return newMeasure(bar,i+1,layer.meters[i],layer.clefs[i]).events;
+       spans([bar]);return newMeasure(bar,i+1,layer.meters[i],layer.clefs[i]).events;
      });
      bars.forEach((bar,i)=>{if(bar)(music.attributes[i].layers??={})[other.voice]=bar});
      primary.summary+=' ・ 声部'+other.voice+'を表示';

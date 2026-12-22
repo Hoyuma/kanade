@@ -29,8 +29,10 @@ export function inkTools(u){
  (brush==='pencil'?'':colors.map((color,i)=>b('color:'+i,'<span class="swatch" style="background:'+strokeStyle({color:i,tool:brush}).stroke+'"></span>',i===u.color,palette[i])).join(''))+b('thick','太線',u.thick)+b('stylus','指でスクロール',u.stylus,'ペンで書いて指でスクロール')+'</div>'
 }
 export function palette(c,u,at,j){
- const n=c.bars[at][j];
  const measure=c.measures?.[at]??{};
+ const row=u.lane>1?measure.layers?.[u.lane]??[]:c.bars[at];
+ const pos=u.lane>1?Math.max(0,Math.min(row.length-1,u.laneIndex||0)):j;
+ const n=row[pos]??{slot:true,r:true,d:u.duration||2};
  const actions='<div class="row review-tools">'+b('route','演奏順')+b('routeEdit','反復・ジャンプ')+b('hear','前後を聴く')+b('magnify','原譜ルーペ')+b('yui','結に依頼')+'</div>'+
    (measure.candidates?.length?'<div class="row review-tools">'+(!measure.regions.length?b('useFrame','候補枠を採用'):'')+b('skipFrame','候補枠を外す')+'</div>':'');
  const concerns=c.measures?outstanding(c,measure):[];
@@ -39,11 +41,11 @@ export function palette(c,u,at,j){
    '<div class="row">'+(measure.review.changes.length?b('decision:accepted','採用'):'')+b('decision:held','保留')+b('decision:kept',measure.review.changes.length?'このまま':'確認した')+'</div>':'')+'</div>':'');
  const grid=(key,list,now,cls='')=>'<div class="cells '+cls+'">'+list.map(([v,s,t])=>b(key+':'+v,s,key==='art'?marksOf(n).includes(v):v===now,t||'')).join('')+'</div>';
  const group=(label,body,open=true)=>'<details '+(open?'open':'')+'><summary>'+label+'</summary>'+body+'</details>';
- const beat=+(1+sum(c.bars[at].slice(0,j))/2).toFixed(2);
- return '<aside class="palette"><div class="focus"><div class="row between"><small>第'+(at+1)+'小節　'+beat+'拍目'+(c.sourceHash&&n.u==null?'　横位置は推定':'')+'</small>'+b('more','この楽譜')+'</div><div class="row between"><strong>'+name(n)+'</strong>'+b('step:-1','‹',false,'前の音')+b('step:1','›',false,'次の音')+b('palette','×',false,'校訂欄を閉じる')+'</div></div>'+
+ const beat=+(1+sum(row.slice(0,pos))/2).toFixed(2);
+ return '<aside class="palette"><div class="focus"><div class="row between"><small>第'+(at+1)+'小節　'+beat+'拍目'+(c.sourceHash&&n.u==null?'　横位置は推定':'')+'</small>'+b('more','この楽譜')+'</div><div class="row between"><strong>'+(n.slot?'未入力':name(n))+'</strong>'+b('step:-1','‹',false,'前の音')+b('step:1','›',false,'次の音')+b('palette','×',false,'校訂欄を閉じる')+'</div></div>'+
  group('音高 ・ 臨時記号','<div class="cells sym">'+b('semi:-1','↓',false,'半音下げる')+b('semi:1','↑',false,'半音上げる')+b('respell','異名')+'</div>'+grid('alt',[[-1,'♭','フラット'],[0,'♮','ナチュラル'],[1,'♯','シャープ']],n.r?null:n.a,'sym'))+
- (measure.events?voicePanel(measure,u.lane||1,u.lane===1?j:u.laneIndex||0):'')+(u.lane===1?'<div class="row">'+b('rangeSelect','範囲選択',!!u.rangeId)+b('rangeMeasure','小節全体')+(u.rangeId?b('beam:join','連桁を結ぶ')+b('beam:break','切る')+b('beam:auto','自動'):'')+'</div>':'')+decisions+actions+'<div class="draft-editor"></div>'+group('音価','<div class="cells">'+lengths.slice().reverse().map(([d,t])=>b('dur:'+d,icon(d),d===(u.mode==='input'?u.duration:n.d),t)).join('')+b('rest','休',n.r,'休符と音符を切り替え')+'</div>')+
- group('つながり ・ 入力','<div class="cells wide">'+b('tie','タイ',n.tie)+b('slur','スラー',!!n.slur||!!u.from)+b('triplet','3連符',!!n.tri)+b('mode:input','音符入力',u.mode==='input')+'</div>')+
+ (measure.events?voicePanel(measure,u.lane||1,pos):'')+(u.lane===1?'<div class="row">'+b('rangeSelect','範囲選択',!!u.rangeId)+b('rangeMeasure','小節全体')+(u.rangeId?b('beam:join','連桁を結ぶ')+b('beam:break','切る')+b('beam:auto','自動'):'')+'</div>':'')+decisions+actions+'<div class="draft-editor"></div>'+group('音価','<div class="cells">'+lengths.slice().reverse().map(([d,t])=>b('dur:'+d,icon(d),d===(u.mode==='input'?u.duration:n.d),t)).join('')+b('rest','休',n.r,'休符と音符を切り替え')+'</div>')+
+ group('つながり ・ 入力','<div class="cells wide">'+b('tie','タイ',n.tie)+b('slur',u.laneSlur&&u.lane>1?'終点を選び再度押す':'スラー',!!n.slur||!!u.from||!!u.laneSlur)+b('triplet','3連符',!!n.tri)+b('mode:input','音符入力',u.mode==='input')+'</div>')+
  group('演奏指示・奏法',grid('words',techniques.map(x=>[x,x]),n.words,'wide')+b('words','譜表テキスト')+b('tempoMark','速度指定')+b('cue','キュー音符',n.cue)+b('pair','2音間トレモロ',!!n.pair)+b('tremolo:4','64分トレモロ',n.tremolo===4),false)+
  group('符頭・弦・歌詞',grid('head',Object.entries(symbols),n.head,'wide')+grid('string',[1,2,3,4,5,6].map(x=>[x,x+'弦']),n.string)+b('fret','フレット')+b('lyric','歌詞')+b('break:system','改段')+b('break:page','改ページ'),false)+
  group('強弱記号',grid('dyn',dynamics.slice(1).map(t=>[t,t]),n.dyn,'dynamics')+grid('wedge',[['crescendo','＜','クレッシェンド'],['diminuendo','＞','ディミヌエンド']],n.wedge,'wide'))+

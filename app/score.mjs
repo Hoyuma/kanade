@@ -91,15 +91,16 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering){
    prev=null;
  }
  const part=layers.length?'<voice>'+voice+'</voice>':'';
+ const dir=s=>'<direction><direction-type>'+s+'</direction-type>'+part+'</direction>';
  const styles=voice==='1'&&measure?beatStyles(measure):new Map();
  for(const [position,n] of events.entries()){
  s+=styles.get(position)??'';
  if(n.beatPattern===2)s+=dir('<words>𝄎 2拍反復</words>');
  if(n.words)s+=dir('<words>'+esc(n.words)+'</words>');
- if(n.tempo)s+='<direction><direction-type><metronome><beat-unit>'+(n.unit??'quarter')+'</beat-unit>'+(n.dottedBeat?'<beat-unit-dot/>':'')+'<per-minute>'+n.tempo/(beatUnits[n.unit??'quarter']*(n.dottedBeat?1.5:1))+'</per-minute></metronome></direction-type><sound tempo="'+n.tempo+'"/></direction>';
+ if(n.tempo)s+='<direction><direction-type><metronome><beat-unit>'+(n.unit??'quarter')+'</beat-unit>'+(n.dottedBeat?'<beat-unit-dot/>':'')+'<per-minute>'+n.tempo/(beatUnits[n.unit??'quarter']*(n.dottedBeat?1.5:1))+'</per-minute></metronome></direction-type>'+part+'<sound tempo="'+n.tempo+'"/></direction>';
  for(const dynamic of [...(n.extraDynamics??[]),n.dyn])if(dynamic)s+=dir('<dynamics><'+dynamic+'/></dynamics>');
  if(n.wedge)s+=dir('<wedge type="'+n.wedge+'"/>');
- if(n.grace)s+='<note><grace slash="'+(n.longGrace?'no':'yes')+'"/>'+pitch(n.p+n.grace)+'<type>'+(n.graceType??'eighth')+'</type></note>';
+ if(n.grace)s+='<note><grace slash="'+(n.longGrace?'no':'yes')+'"/>'+pitch(n.p+n.grace)+part+'<type>'+(n.graceType??'eighth')+'</type></note>';
  const ties=tag=>(prev?.tie?'<'+tag+' type="stop"/>':'')+(n.tie?'<'+tag+' type="start"/>':'');
  const whole=!legacy&&fullRest(n,events,m);
  const type=whole?'':'<type>'+types[n.d]+'</type>'+'<dot/>'.repeat(dots(n.d));

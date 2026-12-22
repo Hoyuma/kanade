@@ -195,12 +195,17 @@ export function system(c,g,at,j,source=false){
      const color=['','','#007d70','#bd5a22','#8353aa'][voice];
      s+='<g color="'+color+'" data-voice="'+voice+'">';
      const prev=new Map();
-     let offset=0;
+     let offset=0;const points=[];
      for(const [j,n] of events.entries()){
        const level=8-2*notePoint(events,j,bar.f).v;
        const x=bar.left+bar.width*(.08+.84*offset/sum(events));
+       points.push({x,y:line-level*5});
        s+=note({bar,n,level,x,y:line-level*5,step:bar.width/events.length,whole:fullRest(n,events,m.meter)},line,prev,false);
        offset+=time(n);
+     }
+     for(const [from,to,kind] of spans([events])){
+       const a=points[from],b=points[to],y=Math.max(a.y,b.y)+9;
+       s+=path('M'+a.x+' '+y+'q'+(b.x-a.x)/2+' '+(kind==='tie'?10:16)+' '+(b.x-a.x)+' 0',1.5);
      }
      s+='</g>';
    }

@@ -1,4 +1,5 @@
 import {pressures} from './expression.mjs';
+import {dots,printed} from './rhythm.mjs';
 import {laneAction} from './voices.mjs';
 import {itinerary} from './route.mjs';
 import {routePanel,editRoute} from './route-ui.mjs';
@@ -216,13 +217,24 @@ async function activate(x){
  }
 }
 const n=()=>c.bars[at][j];
+ const focusedEvent=()=>{
+   if(!(u.lane>1))return n();
+   const events=c.measures[at].layers?.[u.lane]??[];
+   return events[Math.min(u.laneIndex||0,events.length-1)];
+ };
 let copied;
-const snap=()=>({...copy({bass:c.bass,measures:c.measures,notes:c.notes}),at,j,start,rangeId:u.rangeId});
-function restore(r){u.rangeId=r.rangeId;c.bass=r.bass;c.measures=r.measures;c.notes=r.notes;start=r.start;at=r.at;j=r.j;if(at<start||at>=start+count)start=at}
+const snap=()=>({...copy({bass:c.bass,measures:c.measures,notes:c.notes}),at,j,start,rangeId:u.rangeId,lane:u.lane,laneIndex:u.laneIndex});
+function restore(r){u.rangeId=r.rangeId;u.lane=r.lane??1;u.laneIndex=r.laneIndex??0;c.bass=r.bass;c.measures=r.measures;c.notes=r.notes;start=r.start;at=r.at;j=r.j;if(at<start||at>=start+count)start=at}
 function edit(change,manual=true){
  stop();const before=snap();
  try{
- change();spans(c.bars);finishEdit(c,before,manual);
+ change();
+ if(manual&&u.lane>1&&c.measures[at]?.layers?.[u.lane]){
+   const bar=c.measures[at].layers[u.lane];
+   for(const e of bar)for(const t of e.chord??[])t.id??='n-'+crypto.randomUUID();
+   c.measures[at].voicesEdited=true;
+ }
+ spans(c.bars);finishEdit(c,before,manual);
  if(c.notes.filter(m=>m.needsTarget).length>before.notes.filter(m=>m.needsTarget).length)notice('音がなくなったメモは小節に残しました。書き込み一覧で音を指定し直せます。');
  undo.push(before);if(undo.length>50)undo.shift();redo=[];save()
  }catch(e){restore(before);notice(e.message)}
@@ -383,7 +395,10 @@ function prepareRest(){
  if(n().r&&!Object.hasOwn(types,n().d))resize(c.bars[at],j,2,c.meters[at]);
 }
 function enterPitch(p,forward){
- if(u.lane>1)return notice('選択声部の「＋ 音符」を使ってください');
+ if(u.lane>1){
+   const note=focusedEvent();if(!note)return notice('先に声部の「＋ 音符」を使ってください');
+   return edit(()=>{note.p=p;note.r=false;if(forward&&c.measures[at].layers[u.lane][u.laneIndex+1])u.laneIndex++});
+ }
  edit(()=>{
  prepareRest();
  if(u.mode==='input'&&u.duration!==n().d&&!n().tri)resize(c.bars[at],j,u.duration,c.meters[at]);
@@ -651,8 +666,9 @@ async function play(preview,offset){
  const {meter,events,chromatic=0,pickup,endDynamics}=measure;
  for(const lane of Object.values(measure.layers??{})){
    let onset=t,level=volume;
-   for(const e of lane){
-     const len=time(e)*beat/2;
+   for(let k=0;k<lane.length;k++){
+     const e=lane[k];let len=time(e)*beat/2;
+     while(lane[k].tie&&lane[k+1])len+=time(lane[++k])*beat/2;
      if(e.dyn)level=levels[e.dyn]??level;
      if(!e.r&&!e.cue)for(const tone of [e,...e.chord??[]])sound(onset,440*2**((midi(tone)+chromatic-69)/12),len*.96,level*.72,u.tone);
      onset+=len;
@@ -750,6 +766,7 @@ async function act(key){
  if(u.stand&&!['unlock','leaveStand','keepStand','turn','prev','next'].includes(op))return;
  if(view==='source'&&['semi','respell','dot','pitch','dur','art','tie','slur','wedge','grace','dyn','finger','bow','meter','key','courtesy','tremolo','clef','alt','rest','triplet'].includes(op))view='both';
  if(op==='play')return play();
+ if(c&&u.lane>1&&['clearLane','undo','redo','workspace','select'].includes(op))u.laneSlur=null;
  if(c&&['workspace','lane','clearLane','mode','tool','prev','next'].includes(op))u.rangeId=null;
  if(c&&u.lane===1&&u.rangeId&&['triplet','beam','dur','tie','slur','semi','dyn','bow','finger','art','wedge','words'].includes(op)){
    const selected=selection(c.bars,u.rangeId,n());
@@ -759,11 +776,12 @@ async function act(key){
      return edit(()=>{const id=n().id;applyRange(c,selected,op,arg,transpose);j=c.bars[at].findIndex(t=>t.id===id)});
    }
  }
- if(c&&(['lane','laneAdd','laneRest','laneShift','laneSelect','clearLane','rhythm'].includes(op)||
+ if(c&&(u.lane>1&&['step','scale','dot','triplet','tie','slur'].includes(op)||['lane','laneAdd','laneRest','laneShift','laneSelect','clearLane','rhythm'].includes(op)||
     ((u.lane>1||n()?.slot)&&['dur','rest','semi'].includes(op)))){
    return laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset:goto,render,transpose});
  }
- if(c&&u.lane>1&&['respell','pitch','tie','slur','triplet','grace','dyn','finger','art','bow','alt','chord','clearChord','tremolo','wedge','courtesy','mode','meter','scale','head','cue','words','lyric','tempoMark','string','pair','fret','fermata','tech','pulse','appoggiatura','hand','pressure','positionText','quarterTone','parenthesized','arpeggio'].includes(op))
+ if(c&&u.lane>1&&['respell','pitch','grace','dyn','finger','art','bow','alt','chord','clearChord','tremolo','wedge','courtesy','head','cue','words','lyric','string','fret','fermata','tech','appoggiatura','hand','pressure','positionText','quarterTone','parenthesized','arpeggio'].includes(op)&&!focusedEvent())return notice('声部に音符を入力してください');
+ if(c&&u.lane>1&&['mode','meter','pair','pulse','tempoMark'].includes(op))
    return notice('この操作は声部1で使用できます');
  if(op==='bpm')return tempo(bpm+Number(v));
  if(op==='tempo')return tempo(+v);
@@ -799,6 +817,11 @@ async function act(key){
  case 'rangeSelect':u.mode='select';u.from=null;u.rangeId=u.rangeId?null:n().id;break;
  case 'rangeMeasure':u.mode='select';u.from=null;u.rangeId=c.bars[at][0].id;j=c.bars[at].length-1;break;
  case 'select':{
+ if(u.lane>1){
+   const m=c.measures[+v],target=m.layers?.[u.lane]??[];
+   const pos=m.events.slice(0,+i).reduce((s,t)=>s+time(t),0);let end=0;
+   u.laneIndex=Math.max(0,target.findIndex(t=>(end+=time(t))>pos));
+ }
  if(u.workspace==='correct')u.palette=true;
  if(u.from){const [a,k]=u.from;u.from=null;return edit(()=>{setSlur(c.bars,c.bars[a][k],c.bars[+v][+i]);goto(+v,+i)})}
  goto(+v,+i);break}
@@ -976,10 +999,11 @@ async function act(key){
  case 'chooseCols':return dialog('1行の小節数','<div class="row">'+[1,2,3,4,6].map(k=>btn('cols:'+k,k+'小節',u.cols===k)).join('')+'</div>');
  case 'cols':u.whole=false;u.auto=v==='auto';u.cols=u.auto?density(innerWidth):+v;if(at>=start+u.cols*u.rows)start=at;persist();break;
  case 'palette':u.mode='select';u.palette=u.workspace!=='correct'||!u.palette;u.workspace='correct';break;
- case 'semi':case 'respell':return edit(()=>transpose(n(),+v||0));
+ case 'semi':case 'respell':return edit(()=>transpose(focusedEvent(),+v||0));
  case 'dot':{
- const d=({0.5:.75,0.75:.5,1:1.5,1.5:1,2:3,3:2,4:6,6:4})[u.mode==='input'?u.duration:n().d];
- if(!d)throw Error('付点は十六分・八分・四分・二分に対応しています');
+ const value=u.mode==='input'?u.duration:n().d;
+ const d=printed(value)*(dots(value)?1:1.5);
+ if(!types[d])throw Error('音価・連符で付点数を確認してください');
  return act('dur:'+d)
  }
  case 'color':u.color=+v;break;
@@ -1003,41 +1027,41 @@ async function act(key){
    if(label===null)return;
    return edit(()=>{c.measures[at].rehearsal=label.trim()})
  }
- case 'courtesy':return edit(()=>{if(n().r)throw Error('音符を選択してください');n().courtesy=!n().courtesy});
+ case 'courtesy':return edit(()=>{const event=focusedEvent();if(event.r)throw Error('音符を選択してください');event.courtesy=!event.courtesy});
  case 'scale':return act('dur:'+n().d*Number(v));
- case 'quarterTone':return dialog('微分音　半音の半分単位','<div class="row">'+[-1.5,-.5,0,.5,1.5].map(a=>btn('alt:'+a,(a>0?'+':'')+(a*100)+'セント',n().a===a)).join('')+'</div>');
+ case 'quarterTone':return dialog('微分音　半音の半分単位','<div class="row">'+[-1.5,-.5,0,.5,1.5].map(a=>btn('alt:'+a,(a>0?'+':'')+(a*100)+'セント',focusedEvent().a===a)).join('')+'</div>');
  case 'parenthesized':case 'arpeggio':return edit(()=>{
-   if(n().r||op==='arpeggio'&&!n().chord?.length)throw Error(op==='arpeggio'?'和音を選択してください':'音符を選択してください');
-   if(op==='parenthesized')n().head??='normal';
-   if(n()[op])delete n()[op];else n()[op]=true;
+   if(focusedEvent().r||op==='arpeggio'&&!focusedEvent().chord?.length)throw Error(op==='arpeggio'?'和音を選択してください':'音符を選択してください');
+   if(op==='parenthesized')focusedEvent().head??='normal';
+   if(focusedEvent()[op])delete focusedEvent()[op];else focusedEvent()[op]=true;
  });
  case 'pressure':{
-   const value=prompt('強弱記号 '+Object.keys(pressures).join(' '),n().dyn||'mf');
+   const value=prompt('強弱記号 '+Object.keys(pressures).join(' '),focusedEvent().dyn||'mf');
    if(value===null)return;
    if(!Object.hasOwn(pressures,value))return notice('一覧から強弱記号を指定してください');
    return act('dyn:'+value);
  }
- case 'hand':return act('words:'+(n().words==='m.d.'?'m.s.':'m.d.'));
+ case 'hand':return act('words:'+(focusedEvent().words==='m.d.'?'m.s.':'m.d.'));
  case 'positionText':{
-   const value=prompt('ポジション（空欄で解除）',n().words?.replace(/^Pos\. /,'')??'1');
-   if(value!=null)return edit(()=>{if(value)n().words='Pos. '+value;else delete n().words});
+   const value=prompt('ポジション（空欄で解除）',focusedEvent().words?.replace(/^Pos\. /,'')??'1');
+   if(value!=null)return edit(()=>{if(value)focusedEvent().words='Pos. '+value;else delete focusedEvent().words});
    return;
  }
  case 'pulse':return edit(()=>{
-   const e=n();e.tempo=80*beatUnits[v]*(+i?1.5:1);
+   const e=focusedEvent();e.tempo=80*beatUnits[v]*(+i?1.5:1);
    if(v==='quarter'&&!+i){delete e.unit;delete e.dottedBeat}
    else{e.unit=v;e.dottedBeat=!!+i}
  });
  case 'tech':return edit(()=>{
-   if(n().r)throw Error('音符を選択してください');
-   if(n().tech===v)delete n().tech;else n().tech=v;
+   if(focusedEvent().r)throw Error('音符を選択してください');
+   if(focusedEvent().tech===v)delete focusedEvent().tech;else focusedEvent().tech=v;
  });
  case 'appoggiatura':return edit(()=>{
-   if(n().r)throw Error('主音を選択してください');
-   n().grace=n().grace||(n().p===56?-1:1);n().graceType=v;n().longGrace=i==='long';
+   if(focusedEvent().r)throw Error('主音を選択してください');
+   focusedEvent().grace=focusedEvent().grace||(focusedEvent().p===56?-1:1);focusedEvent().graceType=v;focusedEvent().longGrace=i==='long';
  });
  case 'fermata':return edit(()=>{
-   const e=n();if(!marksOf(e).includes('fermata')){
+   const e=focusedEvent();if(!marksOf(e).includes('fermata')){
      if(!e.art)e.art='fermata';else (e.extraArts??=[]).push('fermata');
    }
    e.fermataShape=v;
@@ -1046,16 +1070,16 @@ async function act(key){
    const degree=prompt('追加する音程（2〜8度）','3');
    if(degree&&/^[2-8]$/.test(degree))return act('chord:'+degree);return;
  }
- case 'cue':return edit(()=>{if(n().r||n().tie)throw Error('通常の音を選択してください');n().cue=!n().cue});
- case 'head':case 'string':return edit(()=>{if(n().r)throw Error('音符を選択してください');const value=op==='string'?+v:v;if(n()[op]===value)delete n()[op];else n()[op]=value});
+ case 'cue':return edit(()=>{if(focusedEvent().r||focusedEvent().tie)throw Error('通常の音を選択してください');focusedEvent().cue=!focusedEvent().cue});
+ case 'head':case 'string':return edit(()=>{if(focusedEvent().r)throw Error('音符を選択してください');const value=op==='string'?+v:v;if(focusedEvent()[op]===value)delete focusedEvent()[op];else focusedEvent()[op]=value});
  case 'words':case 'lyric':case 'tempoMark':case 'fret':{
    const field=op==='tempoMark'?'tempo':op;
-   const value=v??prompt(({words:'譜表テキスト',lyric:'歌詞',tempo:'四分音符の速度 20〜360',fret:'フレット 0〜36'})[field],n()[field]??'');
+   const value=v??prompt(({words:'譜表テキスト',lyric:'歌詞',tempo:'四分音符の速度 20〜360',fret:'フレット 0〜36'})[field],focusedEvent()[field]??'');
    if(value==null)return;
    return edit(()=>{
-     if(field==='tempo'){delete n().unit;delete n().dottedBeat}
-     if(!value||n()[field]===value)delete n()[field];
-     else n()[field]=['fret','tempo'].includes(field)?Number(value):value;
+     if(field==='tempo'){delete focusedEvent().unit;delete focusedEvent().dottedBeat}
+     if(!value||focusedEvent()[field]===value)delete focusedEvent()[field];
+     else focusedEvent()[field]=['fret','tempo'].includes(field)?Number(value):value;
    });
  }
  case 'break':case 'barline':return edit(()=>{
@@ -1071,10 +1095,10 @@ async function act(key){
    if(!b||a.d!==b.d||[a,b].some(e=>e.tri||e.ratio||e.pair||e.r||e.tie||!types[e.d*2]))throw Error('隣接する同じ音価の音を選択してください');
    for(const [i,e] of [a,b].entries()){e.d*=2;e.ratio=[2,1];e.tremolo=3;e.pair=i?'stop':'start'}
  });
- case 'tremolo':return edit(()=>{if(n().r)throw Error('音符を選択してください');n().tremolo=+v});
+ case 'tremolo':return edit(()=>{if(focusedEvent().r)throw Error('音符を選択してください');focusedEvent().tremolo=+v});
  case 'key':return edit(()=>{c.measures[at].fifths=+v});
  case 'chord':return edit(()=>{
-   const root=n();
+   const root=focusedEvent();
    if(root.r)throw Error('先に音符を選択してください');
    const delta=/^[a-g]$/.test(v)?('cdefgab'.indexOf(v)-root.p%7+7)%7||7:Number(v)-1;
    const p=root.p+delta;
@@ -1085,7 +1109,7 @@ async function act(key){
    else root.chord.push({p,a:keyAlter(c.measures[at].fifths??0,p)});
    if(!root.chord.length)delete root.chord;
  });
- case 'clearChord':return edit(()=>{delete n().chord});
+ case 'clearChord':return edit(()=>{delete focusedEvent().chord});
  case 'bars':return dialog('第 '+(at+1)+' 小節','<p>表示順の番号を使います。印刷番号と既存の小節 ID は保持します。</p><div class="row">'+btn('insert','前に挿入')+btn('removeBar','小節を削除')+btn('split','選択音の手前で分割')+btn('join','次の小節と結合')+'</div><h3>同じ曲の中で音符・休符をコピー</h3><div class="row">'+btn('copy','この小節')+btn('copyRange','ここから範囲を指定')+btn('paste','ここに貼り付け')+'</div>');
  case 'fold':u.openRests=!u.openRests;break;
  case 'restGroup':{
@@ -1131,18 +1155,18 @@ async function act(key){
  case 'tie':return edit(()=>{n().tie=!n().tie;spans(c.bars)});
  case 'slur':return slur();
  case 'grace':case 'dyn':case 'art':case 'bow':case 'finger':case 'wedge':return edit(()=>{
- if(n().r&&op!=='dyn'&&op!=='wedge')throw Error('音符を選択してください');
+ if(focusedEvent().r&&op!=='dyn'&&op!=='wedge')throw Error('音符を選択してください');
  if(op==='art'){
-   const marks=marksOf(n());
+   const marks=marksOf(focusedEvent());
    const add=v.split(',');
    const next=add.every(mark=>marks.includes(mark))?marks.filter(mark=>!add.includes(mark)):[...new Set([...marks,...add])];
-   if(!next.includes('fermata'))delete n().fermataShape;
-   n().art=next.shift()||'';
-   if(next.length)n().extraArts=next;else delete n().extraArts;
+   if(!next.includes('fermata'))delete focusedEvent().fermataShape;
+   focusedEvent().art=next.shift()||'';
+   if(next.length)focusedEvent().extraArts=next;else delete focusedEvent().extraArts;
    return
  }
- if(op==='grace'){delete n().longGrace;delete n().graceType}
- const value=op==='grace'?+v:v;n()[op]=n()[op]===value?(op==='grace'?0:''):value
+ if(op==='grace'){delete focusedEvent().longGrace;delete focusedEvent().graceType}
+ const value=op==='grace'?+v:v;focusedEvent()[op]=focusedEvent()[op]===value?(op==='grace'?0:''):value
  });
  case 'metadata':return settings(false,x);
  case 'attachHere':if(c!==x&&!await activate(x))return;tab='desk';render();return attach(0);
@@ -1160,8 +1184,8 @@ async function act(key){
  case 'prev':case 'next':if(u.whole)return;if(u.layout==='page')return act('turn:'+(op==='prev'?-1:1));reset(u.printed.ids[advance(u.printed.ids.indexOf(start),u.printed.ids.length,u.unit,u.cols,u.rows,op==='prev'?-1:1)]);break;
  case 'undo':return swap(undo,redo);
  case 'redo':return swap(redo,undo);
- case 'pitch':return edit(()=>{prepareRest();n().p=Math.max(7,fit(n().p+Number(v),56));n().r=false});
- case 'alt':return edit(()=>{prepareRest();n().r=false;n().a=+v});
+ case 'pitch':return edit(()=>{if(!(u.lane>1))prepareRest();const note=focusedEvent();note.p=Math.max(7,fit(note.p+Number(v),56));note.r=false});
+ case 'alt':return edit(()=>{if(!(u.lane>1))prepareRest();const note=focusedEvent();note.r=false;note.a=+v});
  case 'rest':return edit(()=>{prepareRest();n().r=!n().r;n().finger=n().art=n().bow='';n().grace=n().a=0;delete n().courtesy;delete n().tremolo;delete n().chord;delete n().extraArts;for(const key of ['tech','arpeggio','parenthesized','graceType','longGrace','fermataShape','head','string','fret','cue','beam'])delete n()[key]});
  case 'append':if(c.bars.length<512)return edit(()=>{
    reset(c.bars.length);
@@ -1241,7 +1265,7 @@ document.onkeydown=e=>{
  if(key==='escape'){u.rangeId=null;u.mode='select';u.pick=null;u.from=null;render();return}
  if(cmd){e.preventDefault();act(cmd).catch(fail);return}
  if(!mod&&u.mode==='input'&&/^[a-g]$/.test(key)){
- const p=n().p,delta=('cdefgab'.indexOf(key)-p%7+10)%7-3;
+ const p=focusedEvent()?.p??30,delta=('cdefgab'.indexOf(key)-p%7+10)%7-3;
  e.preventDefault();enterPitch(p+delta,true)
  }
 };

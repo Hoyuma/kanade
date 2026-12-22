@@ -32,6 +32,20 @@ async function exercise(){
  check(read.length===7&&undo.z===2&&undo.a===0,'T02 no deletion before confirmation');
  read.splice(undo.a,undo.z+1,undo.value);
  check(String(total(read))==='4,1'&&String(read[0].ratio)==='5,4','T02 outer survives');
+ const poly=create(score(doc(measure(1,attrs()+note(192)))));
+ poly.measures[0].layers={};
+ for(const v of [2,3,4]){
+   const notes=Array.from({length:4},()=>tone(20+v,2));
+   Object.assign(notes[0],{tie:true,slur:'start',words:'voice '+v,dyn:'f'});
+   notes[2].slur='stop';
+   poly.measures[0].layers[v]=newMeasure(notes,1,'4/4',false).events;
+ }
+ const voiceCopy=projectVoices(indexMusic(xml(poly))).music;
+ check(!voiceCopy.bars[0][0].words&&!voiceCopy.bars[0][0].dyn,'T04 independent directions');
+ for(const v of [2,3,4]){
+   const events=voiceCopy.attributes[0].layers?.[v];
+   check(events?.[0].tie&&events[0].slur==='start'&&events[2].slur==='stop'&&events[0].words==='voice '+v,'T04 voice ties and slurs '+v);
+ }
  const micro=create(score(doc(measure(1,attrs()+note(192)))));
  for(const a of [-1.5,-.5,.5,1.5]){
     const root=micro.bars[0][0];
