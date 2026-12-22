@@ -21,6 +21,29 @@ window.notationFixture=()=>{
  c.measures[3].signs={segno:'A'};c.measures[6].signs={dalsegno:'A'};
  render();
 };
+window.turnFixture=()=>{
+ stop();c=demo(0);items=[c];start=at=j=0;undo=[];redo=[];bpm=240;loop=false;
+ Object.assign(u,{workspace:'practice',layout:'page',page:1,mode:'select',lane:1,route:false,expand:true,
+     stand:false,whole:false,afterJump:false,palette:false,rehearse:null,rate:200});
+ for(const [i,m] of c.measures.entries()){
+   m.regions=[region({page:i<4?1:2,x:.1+.4*(i%2),y:.18+.28*(Math.floor(i/2)%2),w:.39,h:.18})];
+   m.events=[{...tone(30+i,8),id:'n-'+crypto.randomUUID()}];
+ }
+ c.measures[2].signs={segno:'A'};c.measures[3].signs={tocoda:'A'};
+ c.measures[6].signs={dalsegno:'A'};c.measures[6].jumpMode='coda';
+ c.measures[7].signs={coda:'A'};
+ render();
+ window.turnTrace=[];
+ const track=()=>{
+   if(currentVisit&&turnTrace.at(-1)?.[0]!==currentVisit.offset){
+     const head=page.querySelector('.sounding');
+     turnTrace.push([currentVisit.offset,u.page,head?.getAttribute('data-play'),currentVisit.label]);
+   }
+   if(playing||!turnTrace.length)requestAnimationFrame(track);
+ };
+ requestAnimationFrame(track);
+ window.turnDone=()=>!playing&&!!turnTrace.length;
+};
 window.figureFixture=()=>{
  stop();c=demo(0);items=[c];start=at=j=0;undo=[];redo=[];
  Object.assign(u,{workspace:'correct',layout:'reflow',mode:'select',lane:1,rangeId:null,route:false,palette:true});
@@ -94,7 +117,22 @@ def check(browser, origin, width, height):
         click('[data-do="figureRepeat"]')
         assert page.evaluate("figureStatus()") == [6, None, 3]
         assert not errors, errors
-        print(width, "member tie, undo/redo, seek 9999, play, stop and figure repeat OK", flush=True)
+        page.evaluate("turnFixture()")
+        click(".play")
+        page.evaluate("""()=>new Promise(resolve=>{
+            const until=performance.now()+15000;
+            function poll(){if(turnDone()||performance.now()>until)resolve();else requestAnimationFrame(poll)}
+            // CSP disallows string evaluation in the page. Assert completion separately.
+            poll();
+        })""")
+        assert page.evaluate("turnDone()"), "D.S. playback did not stop at the end"
+        trace=page.evaluate("turnTrace")
+        expected=[1,2,3,4,5,6,7,3,4,8]
+        assert [(i,p,h) for i,p,h,label in trace]==[
+            (i,1 if m<=4 else 2,f"{m-1}-0") for i,m in enumerate(expected)], trace
+        assert all(row[3].startswith(f"第{m}小節 ") for row,m in zip(trace,expected)),trace
+        assert not errors, errors
+        print(width, "member tie, undo/redo, seek 9999, play, stop, figure repeat and D.S. page return OK", flush=True)
     finally:
         ctx.close()
 

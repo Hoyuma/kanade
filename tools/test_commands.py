@@ -1,17 +1,22 @@
 """After npm run build, run against an isolated, synthetic Chrome context.
 Only the test response contains the fixture. No user profile or remote requests.
+Add --all-widths to exercise touch targets and --keyboard to activate focused results with Enter.
 Drafts stay in IndexedDB. Audio uses an oscillator. The two desktop API calls
 are intercepted to check the outgoing request without launching a desktop app.
 """
-import threading,http.server,functools,pathlib,html
+import threading,http.server,functools,pathlib,html,sys
 
 
-def main():
+def main(width,height):
+    keyboard="--keyboard" in sys.argv
+    print("Chrome",width,height,"Enter" if keyboard else "pointer",flush=True)
     from playwright.sync_api import sync_playwright
     class Static(http.server.SimpleHTTPRequestHandler):
      def log_message(self,*a):pass
      def do_POST(self):self.send_error(403)
-    server=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Static,directory='dist'))
+    class Server(http.server.ThreadingHTTPServer):
+     request_queue_size=128
+    server=Server(('127.0.0.1',0),functools.partial(Static,directory='dist'))
     threading.Thread(target=server.serve_forever,daemon=True).start()
     origin='http://127.0.0.1:'+str(server.server_port)
     expected=[]
@@ -23,7 +28,7 @@ def main():
     assert len(expected)==329
     with sync_playwright() as p:
      b=p.chromium.launch(channel='chrome',headless=True)
-     page=b.new_page(service_workers='block',viewport={'width':1440,'height':940})
+     page=b.new_page(service_workers='block',has_touch=width<1440,viewport={'width':width,'height':height})
      page.set_default_timeout(18000)
      page.route('**/*',lambda route:route.continue_() if route.request.url.startswith(origin+'/') or route.request.url.startswith(('blob:','data:')) else route.abort())
      errors=[]
@@ -83,6 +88,20 @@ def main():
      $('notice').textContent='';
     };
     window.read08=()=>JSON.stringify(c.measures);
+    window.reopen08=async (id,before)=>{
+      const {record,readRecord}=await import('/document.mjs');
+      const saved=record(c),next=readRecord(structuredClone(saved));
+      const after=window.read08();
+      if(record(next).musicxml!==saved.musicxml||JSON.stringify(next.measures)!==after)
+        throw Error('save/reload changed score '+id);
+      if(id===26||id===27)return 'history';
+      if(!undo.length)return 'no history';
+      await act('undo');
+      if(window.read08()!==before)throw Error('undo changed score '+id);
+      await act('redo');
+      if(window.read08()!==after||record(c).musicxml!==saved.musicxml)throw Error('redo changed score '+id);
+      return 'reopened';
+    };
     window.assert08=async op=>{
      const [k,v,i]=op.split(':'),m=c.measures[at],e=m.events[0];
      const target={detail:v,annotation:v,effect:'effect',head:'head',staffClef:'staffKind',flipStem:'stem',curve:'curve',appoggiatura:'graceType',afterGrace:'afterGrace',art:'art',dyn:'dyn',string:'string',finger:'finger',tech:'tech',words:'words',metric:'metric',bow:'bow',wedge:'wedge',tremolo:'tremolo',fermata:'fermataShape'}[k];
@@ -199,9 +218,21 @@ def main():
     };
 
     """))
+     def press(x,y):
+      if keyboard:
+       page.keyboard.press("Enter")
+      elif width<1440:
+       page.touchscreen.tap(x,y)
+      else:
+       page.mouse.click(x,y)
      page.goto(origin)
-     page.wait_for_selector('[data-do="commands"]')
-     data=page.evaluate("""async expected=>{
+     page.expose_function("pressCommand08", press)
+     try:
+      page.wait_for_selector('[data-do="commands"]',timeout=45000)
+     except Exception:
+      print('initialization',errors,page.locator('body').inner_text()[:80])
+      raise
+     data=page.evaluate("""async ([expected,keyboard])=>{
      const rows=[],wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
      const click=op=>document.querySelector('[data-do="'+op+'"]').click();
      window.prompt=(question,value)=>question.includes('強弱記号')?'pp':question.includes('コード')?'F#m7':question.includes('低音上')?'6 4':question.includes('調号')?'2':question.includes('拍子')?'3+2+3/8':String(value||'test');
@@ -229,7 +260,20 @@ def main():
        await window.fixture08(i+1);const before=window.read08();
        click('commands');const button=document.querySelectorAll('#results button')[i],[label,op]=expected[i];
        if(button.querySelector('span').textContent!==label||button.dataset.do!==op)throw Error('catalog mismatch '+(i+1));
-       button.click();await wait(28);
+       button.scrollIntoView({block:'center',inline:'center',behavior:'instant'});
+       const box=button.getBoundingClientRect();
+       const hit=document.elementFromPoint(box.x+box.width/2,box.y+box.height/2);
+       if(!hit||!button.contains(hit)||box.width<24||box.height<24)
+         throw Error('unreachable command '+(i+1)+' '+JSON.stringify(box));
+       if(keyboard){
+         button.focus({preventScroll:true});
+         if(document.activeElement!==button)throw Error('keyboard focus failed '+(i+1));
+       }
+       let pressed=false;
+       button.addEventListener('click',event=>{pressed=event.isTrusted},{once:true});
+       await window.pressCommand08(box.x+box.width/2,box.y+box.height/2);
+       await wait(28);
+       if(!pressed)throw Error('activation failed '+(i+1));
        if(op==='muse'){
          const make=()=>[...document.querySelectorAll('#xmlActions button')].find(e=>e.textContent.includes('.mscz'));
          await until(make);make().click();
@@ -274,14 +318,22 @@ def main():
        if(verified===false)rows.push(['FAILED',i+1,op]);
        const title=document.querySelector('dialog[open] h2')?.textContent;
        const notice=document.querySelector('#notice')?.textContent;
-       rows.push([i+1,op,JSON.stringify(JSON.parse(before))!==window.read08()?'edit':title?'dialog':notice?'notice':'other',title||notice||'',verified]);
+       const edited=before!==window.read08();
+       let reopened=null;
+       if(edited){
+         try{reopened=await window.reopen08(i+1,before)}
+         catch(e){rows.push(['FAILED',i+1,op,e.message])}
+       }
+       rows.push([i+1,op,edited?'edit':title?'dialog':notice?'notice':'other',title||notice||'',reopened,verified]);
      }
      return rows;
-    }""",expected)
+    }""",[expected,keyboard])
      import collections
      print('manual',[(r[0],r[1]) for r in data if r[-1] is None])
      print([r for r in data if r[0]=='FAILED'])
      print('checked',sum(r[-1] is True for r in data))
+     print('storage and history',collections.Counter(r[4] for r in data if r[0]!='FAILED'))
+     print('no history',[(r[0],r[1]) for r in data if r[0]!='FAILED' and r[4]=='no history'])
      print(collections.Counter(r[2] for r in data))
      print([(r[0],r[3][:32]) for r in data if r[2]=='notice'])
      b.close()
@@ -289,7 +341,10 @@ def main():
     assert not errors,errors
     assert len(data)==329 and not any(r[0]=='FAILED' for r in data)
     assert all(r[-1] is True for r in data)
+    assert all(r[4] in ('reopened','history') for r in data if r[2]=='edit')
 
 
 if __name__ == "__main__":
-    main()
+    sizes=[(1440,940),(1180,820),(820,1180),(390,844),(320,700)]
+    for size in sizes if '--all-widths' in sys.argv else sizes[:1]:
+        main(*size)

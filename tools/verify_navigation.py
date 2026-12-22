@@ -2,6 +2,7 @@
 Pass the interpreter containing Yui as the only argument. Uses existing
 MuseScore, Audiveris and Chrome installations. No physical score or account.
 """
+from fractions import Fraction
 import functools
 import hashlib
 import http.server
@@ -52,17 +53,36 @@ CHECK = """async payload=>{
  if(!blocked)throw Error('missing consent');
  recordReview(next,spec,receipt,coverage,true);
  const restored=readRecord(structuredClone(record(next)));
- const tones=b=>JSON.stringify(b.map(m=>m.map(n=>[n.p,n.a,n.d,!!n.r])));
+ const {add,length}=await import('/rhythm.mjs');
+ const tones=b=>JSON.stringify(b.map(m=>{
+   let start=[0,1];
+   return m.map(n=>{
+     const len=length(n),row=[n.p,n.a,!!n.r,start,len];
+     start=add(start,len);
+     return row;
+   });
+ }));
+ const marks=score=>score.measures.flatMap((m,i)=>[
+   ...Object.keys(m.signs??{}).sort(),
+   ...(m.repeatStart?['begin']:[]),
+   ...(m.repeatEnd?['end','count='+m.repeatEnd]:[])
+ ].map(key=>(i+1)+'/'+key));
  const read=text=>createScore({...parse(text),genre:'test',part:'vn',title:'test',concert:'test'});
  const order=s=>itinerary(s.measures).map(v=>v.index+1).join(',');
  const original=read(payload.original);
- for(const value of [restored,read(xml(restored)),read(payload.round)]){
-   if(tones(value.bars)!==tones(original.bars))throw Error('incorrect notes');
+ const expectedMarks=marks(original);
+ const stages={omr:read(data.xml),restored,xml:read(xml(restored)),studio:read(payload.round)};
+ if(payload.played)stages.final=read(payload.played);
+ for(const [stage,value] of Object.entries(stages)){
+   const present=marks(value);
+   const missed=expectedMarks.filter(k=>!present.includes(k)),extra=present.filter(k=>!expectedMarks.includes(k));
+   if(missed.length||extra.length)throw Error(stage+' navigation missed '+missed+' extra '+extra);
+   if(tones(value.bars)!==tones(original.bars))throw Error(stage+' incorrect pitches, rests, rational onsets or durations');
    if(order(value)!==order(original))throw Error('incorrect route '+order(value));
  }
  if(!reviewAudit(restored).unverified)throw Error('missing pending');
  return [order(restored),next.measures.length,restored.bars.flat().length,coverage.local.size,reviewAudit(restored).unverified,blocked,!!payload.round,
-   {xml:xml(restored),navigation:restored.measures.some(m=>m.signs?.dalsegno)?
+   {marks:expectedMarks,xml:xml(restored),navigation:restored.measures.some(m=>m.signs?.dalsegno)?
      restored.measures.map(({signs,jumpMode})=>({signs,jumpMode})):undefined}];
 }"""
 WORKER = """
@@ -116,10 +136,40 @@ import subprocess,sys
 from pathlib import Path
 d=Path(sys.argv[1])
 score,=d.glob('MuseScore/*/*/score.mscz')
-subprocess.run([adapters.executable('musescore', {}),'-o',d/'played.mpos',score],
-               check=True, cwd=d, timeout=90, stdout=subprocess.DEVNULL,
-               creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+for suffix in ('mpos','musicxml'):
+    subprocess.run([adapters.executable('musescore', {}),'-o',d/('played.'+suffix),score],
+                   check=True, cwd=d, timeout=90, stdout=subprocess.DEVNULL,
+                   creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
 """
+
+
+def written_events(raw):
+    """Read MusicXML cursors directly, independently of the app duration model."""
+    result = []
+    parts = ET.fromstring(raw).findall("part")
+    assert len(parts) == 1
+    divisions = None
+    for i, bar in enumerate(parts[0].findall("measure")):
+        cursor = Fraction(0)
+        for node in bar:
+            if node.tag == "attributes" and node.find("divisions") is not None:
+                divisions = Fraction(node.findtext("divisions"))
+                assert divisions > 0
+            if node.tag not in ("forward", "backup", "note"):
+                continue
+            duration = Fraction(node.findtext("duration")) / divisions
+            assert duration > 0
+            if node.tag == "note":
+                # The single-voice fixture contains no chords, grace notes or cues.
+                assert all(node.find(k) is None for k in ("chord", "grace", "cue", "unpitched"))
+                pitch = None if node.find("rest") is not None else (
+                    node.findtext("pitch/step"), Fraction(node.findtext("pitch/alter", "0")),
+                    int(node.findtext("pitch/octave")))
+                result.append((i, cursor, duration, pitch))
+            cursor += -duration if node.tag == "backup" else duration
+            assert cursor >= 0
+        assert cursor == 4
+    return result
 
 
 class Static(http.server.SimpleHTTPRequestHandler):
@@ -138,11 +188,12 @@ def verify(page, kind, python):
         (d/"in.musicxml").write_bytes(source)
         subprocess.run([python, "-c", WORKER, temp, kind], check=True, cwd=ROOT/"tools", timeout=420)
         raw = (d/"in.pdf").read_bytes()
-        result = page.evaluate(CHECK, {
+        payload = {
             "original": source.decode(), "round": (d/"round.musicxml").read_text(encoding="utf8"),
             "data": json.loads((d/"data.json").read_text(encoding="utf8")),
             "hash": hashlib.sha256(raw).hexdigest(), "size": len(raw),
-        })
+        }
+        result = page.evaluate(CHECK, payload)
         expected = [1, 2] + [3, 4]*8 + [5, 6, 7, 8] if kind != "coda" else [1,2,3,4,5,6,7,5,6,8]
         if kind == "pages":
             expected = list(range(1,9)) + [i+8 for i in expected]
@@ -151,10 +202,17 @@ def verify(page, kind, python):
         (d/'edition.json').write_text(json.dumps(result[-1]), encoding='utf8')
         subprocess.run(['node', '--input-type=module', '-e', STUDIO, temp], cwd=ROOT, check=True, timeout=240)
         subprocess.run([python, '-c', TIMELINE, temp], cwd=ROOT/'tools', check=True, timeout=120)
+        payload["played"] = (d/"played.musicxml").read_text(encoding="utf8")
+        assert page.evaluate(CHECK, payload)[:3] == result[:3]
+        baseline = written_events(source)
+        for stage, candidate in (("omr", payload["data"]["xml"]), ("edition", result[-1]["xml"]),
+                                 ("round", payload["round"]), ("final", payload["played"])):
+            assert written_events(candidate) == baseline, (kind, stage)
         events = ET.parse(d/'played.mpos').findall('.//event')
         assert [int(e.get('elid'))+1 for e in events] == expected
         assert all(int(a.get('position')) < int(b.get('position')) for a, b in zip(events, events[1:]))
-        print(kind, len(expected), 'visits', result[3], 'pending, Studio timeline OK')
+        print(kind, len(expected), 'visits', result[3], 'pending, Studio timeline OK',
+              result[-1]['marks'], 'missing 0, extra 0')
 
 
 def main(python):
@@ -168,7 +226,7 @@ def main(python):
                 page = browser.new_page(service_workers="block")
                 page.route("**/*", lambda r: r.continue_() if r.request.url.startswith(origin+"/") else r.abort())
                 page.goto(origin)
-                for kind in ("8 times", "8 volte", "合計8回", "pages", "scan", "eight", "coda"):
+                for kind in ("coda", "pages", "8 times", "8 volte", "合計8回", "scan", "eight"):
                     verify(page, kind, python)
                 browser.close()
         finally:
