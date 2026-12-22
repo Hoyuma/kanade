@@ -103,11 +103,17 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering,print
  const measure=c.measures?.[i];
  const key=measure?.fifths??0,trans=measure?.chromatic??0,last=c.measures?.[i-1];
  const steps=measure?.diatonic??diatonicSteps(trans);
- const restore=last?.events?.some(n=>n.inline);
+ // Keep the exact generation-3 XML for inline-only editions. The stored
+ // digest binds the original key/time/clef restatement to this score.
+ const restore=last?.events?.some(n=>n.inline)&&!last?.endClef;
  if(restore){meter=clef=undefined}
- if(measure?.timeSymbol!==last?.timeSymbol||measure?.free||last?.free)meter=undefined;
+ let priorStaff=last;
+ if(last?.endClef)for(const e of last.events)if(e.inline)priorStaff=changedStaff(priorStaff,e.inline);
+ if(last?.endClef)priorStaff=changedStaff(priorStaff,{clef:last.endClef});
+ if(priorStaff&&priorStaff!==last){meter=priorStaff.meter;clef=priorStaff.clef}
+ if(measure?.timeSymbol!==priorStaff?.timeSymbol||measure?.free||last?.free)meter=undefined;
  let activeKey=key;
- const keyChange=!i||restore||!!measure?.atonal!==!!last?.atonal||key!==(last?.fifths??0),transpose=trans!==(last?.chromatic??0)||steps!==(last?.diatonic??diatonicSteps(last?.chromatic??0));
+ const keyChange=!i||restore||!!measure?.atonal!==!!priorStaff?.atonal||key!==(priorStaff?.fifths??0),transpose=trans!==(last?.chromatic??0)||steps!==(last?.diatonic??diatonicSteps(last?.chromatic??0));
  const alterations=new Map();
  const sign=(n,continuation=false)=>{
    if(n.r||n.drum!=null||continuation&&!n.courtesy&&!oldTies)return '';
@@ -120,7 +126,7 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering,print
  if(measure?.format)s+='<direction><direction-type><other-direction print-object="no">kanade/format '+esc(JSON.stringify(measure.format))+'</other-direction></direction-type></direction>';
  if(measure?.breakBefore)s+='<print '+(measure.breakBefore==='page'?'new-page':'new-system')+'="yes"/>';
  const patternMark=patternXML(last?.pattern,measure?.pattern);
- const clefChange=!i||clef!==f||!sameClef(measure,last);
+ const clefChange=!i||clef!==f||!sameClef(measure,priorStaff);
  const details=measure?.staffLines===1&&last?.staffLines!==1?'<staff-details><staff-lines>1</staff-lines></staff-details>':
    tabDetails(measure,last)||(last?.staffLines===1&&measure?.staffLines!==1?'<staff-details><staff-lines>'+(measure?.staffKind==='TAB'?6:5)+'</staff-lines></staff-details>':'');
  if(clefChange||patternMark||keyChange||transpose||m!==meter||clef!==f||measure?.restSpan||details){
@@ -250,6 +256,7 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering,print
  s+=styles.get(events.length)??'';
  }
  prev=bar.at(-1);
+ if(measure?.endClef)s+=inlineXML({clef:measure.endClef});
  for(const dynamic of measure?.endDynamics??[])s+=dir('<dynamics><'+dynamic+'/></dynamics>');
  if(measure?.repeatEnd||measure?.endingStop!=null||measure?.barline){
    const endType=measure.endingType??(measure.repeatEnd?'stop':'discontinue');
@@ -572,7 +579,11 @@ export function parse(text){
    repeatStart:start,repeatEnd:end?Number(end.getAttribute('times')||2):0});
  if(grace.length)throw Error('小節末の装飾音に主音がありません');
  if(harmony||figures)throw Error('和声記号の対象音がありません');
- if(pendingInline)throw Error('属性変更の対象音がありません');
+ if(pendingInline){
+   if(i+1===measures.length||!pendingInline.clef||Object.keys(pendingInline).length!==1)
+     throw Error('属性変更の対象音がありません');
+   attributes.at(-1).endClef=pendingInline.clef;
+ }
  meters.push(meter);clefs.push(clef);
  if(later)({clef,cLine,clefShift,fifths,meter,timeSymbol,atonal}=later);
  return b;

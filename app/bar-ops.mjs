@@ -5,7 +5,7 @@ import {meterLength,ticks,restFill} from './model.mjs';
 // Operations are called inside the same transaction as ordinary note edits.
 // Never guess new coordinates for annotations when a measured area is split.
 function unbound(c,m){
- if(m.free||m.layers||m.signs||m.events.some(n=>n.inline||n.ratio||n.slot))throw Error('声部・連符・標識の対応を確認してください');
+ if(m.endClef||m.free||m.layers||m.signs||m.events.some(n=>n.inline||n.ratio||n.slot))throw Error('声部・連符・標識の対応を確認してください');
  if(m.sampleIndex!=null||m.regions.length||m.candidates.length||m.review||c.notes.some(a=>a.measureId===m.id))
    throw Error('枠・書き込み・見本・校正履歴のある小節は分割・結合・削除できません');
 }

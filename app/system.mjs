@@ -114,8 +114,9 @@ export function layout(c,ids,cols,options={}){
  let x=3,offset=baseIndex;
  ids.forEach((i,idx)=>{
  const f=c.clefs[i],head=!idx&&options.prefix!==false;
- const priorStaff=ends.get(i-1)?.staff??c.measures?.[i-1];
- const clef=head||(!!i&&(f!==c.clefs[i-1]||!sameClef(c.measures?.[i],priorStaff)));
+ const preceding=ends.get(i-1)?.staff??c.measures?.[i-1];
+ const priorStaff=preceding?.endClef?changedStaff(preceding,{clef:preceding.endClef}):preceding;
+ const clef=head||(!!i&&(f!==(priorStaff?.clef??c.clefs[i-1])||!sameClef(c.measures?.[i],priorStaff)));
  const meter=c.measures?.[i]?.timeSymbol!==priorStaff?.timeSymbol||!!c.measures?.[i]?.free||!!priorStaff?.free||(head&&options.prefixTime!==false&&(!i||options.prefix))||(!!i&&c.meters[i]!== (priorStaff?.meter??c.meters[i-1]));
  const fifths=c.measures?.[i]?.fifths??0,prior=priorStaff?.fifths??0;
  const signature=clef||(i&&prior!==fifths)?fifths:0;
@@ -138,7 +139,7 @@ export function layout(c,ids,cols,options={}){
  const extra=sourceWidth?0:ends.get(i)?.width??0;
  const width=sourceWidth??extra+Math.max(100,(measured?Math.max(natural,Math.min(460,measured)):natural)*(format?.scale??100)/100);
  const left=x+prefix,step=width/(positions?.count??b.length);
- const bar={positions,free:c.measures?.[i]?.free,signatureMeter:c.meters[i],restSpan:options.printed?.folds.get(i),x,left,i,id:c.measures?.[i].id,w:width+prefix,width,clef,f,meter,step,base,signature,cancel,natural};
+ const bar={positions,free:c.measures?.[i]?.free,signatureMeter:c.meters[i],restSpan:options.printed?.folds.get(i),x,left,i,id:c.measures?.[i].id,w:width+prefix+(c.measures?.[i]?.endClef?42:0),width,clef,f,meter,step,base,signature,cancel,natural};
  if(options.sourceParts?.has(i))bar.parts=options.sourceParts.get(i);
  bars.push(bar);
  b.forEach((n,j)=>{
@@ -164,7 +165,7 @@ export function layout(c,ids,cols,options={}){
 }
 export function locate(g,x,y){
  const b=g.bars.find(b=>x>=b.x&&x<=b.x+b.w);
- if(!b)return null;
+ if(!b||x>b.left+b.width+1e-8)return null;
  const selected=g.notes.find(n=>n.i===b.i&&x<=n.hitEnd);
  return {at:b.i,x:(x-b.x)/b.w,musicX:storedU(b,x),y:y-g.line,j:selected?.j??0,
  p:Math.max(7,Math.min(56,(selected?.noteBase??b.base)+Math.round((g.line-y)/5)))}
@@ -458,6 +459,11 @@ export function system(c,g,at,j,source=false){
  const style=boundary?.barline??(i+(b.restSpan||1)===c.bars.length?'light-heavy':'regular');
  s+='<g class="barline">'+barGlyph(x+w,top,style)+'</g>';
  s+=prefixGlyphs(c,b,line);
+ if(m?.endClef){
+   const next=changedStaff({},{clef:m.endClef});
+   s+='<g data-end-clef="'+m.endClef+'">'+prefixGlyphs({measures:[next]},{
+     i:0,x:x+w-41,clef:true,f:next.clef,signature:0,cancel:0},line)+'</g>';
+ }
  if(m?.format?.section)s+=path('M'+(x+2)+' '+top+'v40m4 -40v40',1.8);
  if(m?.format?.caption)s+=text(x+w/2,16,13,m.format.caption,'font-weight="bold"');
  if(m?.rehearsal)s+=text(x+52,17,14,m.rehearsal.slice(0,10),'font-weight="bold"');

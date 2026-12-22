@@ -112,6 +112,24 @@ async function exercise(){
    const mid='<attributes><clef><sign>F</sign><line>4</line></clef></attributes>';
    const carried=parse(doc(measure(1,attrs()+note(48)+mid+note(144))+measure(2,note(192))));
    check(!carried.clefs[0]&&carried.clefs[1],'T02 inherit inline change on external return');
+   for(const inline of [{clef:'F'},{meter:'3/4'},{fifths:1}]){
+     const original=create(score(doc(measure(1,attrs()+note(48).repeat(4))+measure(2,note(192)))));
+     original.bars[0][1].inline=inline;
+     const required='<attributes><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>';
+     check(xml(original).split('</measure>')[1].includes(required),'T10 preserve exact v3 attributes after an inline change');
+   }
+   const courtesy=doc(measure(1,attrs()+note(192)+mid)+measure(2,note(192)));
+   const carry=create(score(courtesy)),backAgain=create(score(xml(carry)));
+   const {reviewRows}=await import('/result-review.mjs');
+   const output=xml(backAgain);
+   check((output.match(/<clef>/g)??[]).length===2&&(output.match(/<key>/g)??[]).length===1&&(output.match(/<time>/g)??[]).length===1,'T02 end clef does not duplicate initial attributes');
+   const effective=layout(backAgain,[0,1],2),first=effective.bars[0];
+   check(!effective.bars[1].clef&&locate(effective,first.x+first.w-22,effective.line)==null,'T02 courtesy is not an editable note and is not repeated');
+   backAgain.measures[1].clef=false;
+   check(layout(backAgain,[0,1],2).bars[1].clef,'T02 explicit return after a courtesy clef');
+   backAgain.measures[1].clef=true;
+   check(reviewRows(courtesy).map(r=>r.clef).join()==='G2,F4','T14 clef effective at the first note');
+   check(backAgain.measures[0].endClef==='F'&&!backAgain.clefs[0]&&backAgain.clefs[1]&&system(backAgain,layout(backAgain,[0],1),-1,-1,true).includes('data-end-clef="F"'),'T14 clef on last barline');
    let failed=false;
    try{parse(doc(measure(1,attrs()+note(192)+mid)))}catch{failed=true}
    check(failed,'T02 no dangling attribute');

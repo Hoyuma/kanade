@@ -202,6 +202,9 @@ export function check(bars,ms=[],attributes=[]){
  const {pickup,fifths=0,chromatic=0}=attributes[i]??{},total=meterLength(ms[i]??'4/4')*6;
  if(!Number.isInteger(fifths)||Math.abs(fifths)>7||!Number.isInteger(chromatic)||Math.abs(chromatic)>48)return false;
  if(pickup!=null&&(!Number.isInteger(pickup*4)||pickup<=0||pickup>=total))return false;
+ const endClef=attributes[i]?.endClef;
+ if(endClef!=null&&(typeof endClef!=='string'||!/^(C[34]|[FG](?:-?[12])?)$/.test(endClef)||
+    i+1===bars.length||attributes[i].staffKind||attributes[i].restSpan||attributes[i].pattern))return false;
  const symbol=attributes[i]?.timeSymbol;
  if(symbol!=null&&(attributes[i]?.free||!(symbol==='common'&&ms[i]==='4/4'||symbol==='cut'&&ms[i]==='2/2')))return false;
  const {rehearsal='',repeatStart=false,repeatEnd=0}=attributes[i]??{};

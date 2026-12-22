@@ -24,14 +24,24 @@ export function reviewRows(xml){
  for(const [p,part] of [...doc.querySelectorAll('score-partwise > part')].entries()){
    let meter='',clef='',div=0;
    for(const [i,m] of [...part.querySelectorAll(':scope > measure')].entries()){
-     const time=m.querySelector('attributes > time'),key=m.querySelector('attributes > clef');
-     if(time)meter=read(time,'beats')+'/'+read(time,'beat-type');
-     if(key)clef=read(key,'sign')+read(key,'line');
-     if(m.querySelector('attributes > divisions'))div=Number(read(m,'attributes > divisions'));
+     let entry,changed=false;
+     const units=new Map();
+     for(const node of m.children){
+       if(node.tagName==='attributes'){
+         const time=node.querySelector('time'),key=node.querySelector('clef');
+         if(time)meter=time.querySelector('senza-misura')?'無拍子':read(time,'beats')+'/'+read(time,'beat-type');
+         if(key)clef=read(key,'sign')+read(key,'line');
+         if(node.querySelector('divisions'))div=Number(read(node,'divisions'));
+       }else if(node.tagName==='note'){
+         entry??={div,meter,clef};
+         changed||=entry.clef!==clef||entry.meter!==meter;
+         units.set(node,div);
+       }
+     }
      const mark=m.querySelector('measure-style > multiple-rest');
      const count=mark?.textContent.trim();
      const rest=mark?(/^[1-9]\d{0,4}$/.test(count)?count:'不明'):'';
-     rows.push({p,i,m,div,meter,clef,rest,number:m.getAttribute('number')||String(i+1)});
+     rows.push({p,i,m,div,meter,clef,...entry,units,changed,rest,number:m.getAttribute('number')||String(i+1)});
    }
  }
  if(!rows.length)throw Error('認識できた小節がありません。');
@@ -51,7 +61,7 @@ function notes(panel,row){
    const lane=lanes.get(voice);
    const step=read(n,'pitch > step'),octave=read(n,'pitch > octave');
    const r=!!n.querySelector('rest'),a=Number(read(n,'pitch > alter'));
-   const d=2*Number(read(n,'duration'))/div;
+   const d=2*Number(read(n,'duration'))/(row.units?.get(n)??div);
    const valid=r||(/^[A-G]$/.test(step)&&/^[1-7]$/.test(octave)&&[-2,-1,0,1,2].includes(a));
    const note=tone(r?28:Number(octave)*7+'CDEFGAB'.indexOf(step),d,r);
    note.a=a;
@@ -64,7 +74,7 @@ function notes(panel,row){
  if(!lanes.size&&!rest)add(panel,'p','音符・休符の認識なし');
  for(const [voice,{bar,labels,simple}] of lanes){
    add(panel,'small',voice);
-   if(simple&&bar.length<=64&&['G2','F4'].includes(clef)&&/^\d{1,2}\/\d{1,2}$/.test(meter)&&!rest){
+   if(!row.changed&&simple&&bar.length<=64&&['G2','F4'].includes(clef)&&/^\d{1,2}\/\d{1,2}$/.test(meter)&&!rest){
      const view=add(panel,'div',null,'review-staff');
      view.innerHTML=staff(bar,clef==='F4',row.i,-1,true,meter);
      view.firstElementChild.style.minWidth=Math.max(245,bar.length*34+58)+'px';
