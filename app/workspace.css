@@ -400,7 +400,7 @@ body.editing:not(.locked) #notice{bottom:calc(84px + env(safe-area-inset-bottom)
 .system .sounding{fill:#ffae2e88;stroke:#c85b00;stroke-width:1.6}
 #pagesForm input,#playOptions input,#voice{min-width:0;width:100%}
 
-.route-panel{overflow:auto;padding:0 12px 12px;min-width:0;overscroll-behavior:contain;position:relative}
+.route-panel{overflow-anchor:none;overflow:auto;padding:0 12px 12px;min-width:0;overscroll-behavior:contain;position:relative}
 .route-heading{position:sticky;top:0;background:#fffefb;padding:6px 0;z-index:2;border-bottom:1px solid var(--line)}
 .route-heading .route-place{font-size:13px;font-weight:650;line-height:1.45}
 .route-panel .visit[aria-current]{background:#e7f6f1;box-shadow:inset 3px 0 var(--accent);padding-left:8px}
@@ -425,3 +425,11 @@ body.editing:not(.locked) #notice{bottom:calc(84px + env(safe-area-inset-bottom)
 .voice-strip button{min-height:38px;min-width:38px}
 .lane-notes{display:flex;gap:5px;overflow-x:auto}
 .lane-notes button{flex-shrink:0}
+
+@media(max-height:510px) and (orientation:landscape){
+ .studio .palette.route-panel{flex-basis:min(54vw,386px)}
+ .route-panel .route-heading{padding:0}
+ .route-panel .route-place{line-height:1.25}
+ .route-panel .visit{padding-block:4px}
+ .route-panel .visit .row{gap:4px;margin:0}
+}

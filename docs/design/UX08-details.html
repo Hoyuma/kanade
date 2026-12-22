@@ -24,7 +24,8 @@
 <article><h2>小節と通過回数で移動</h2>
 <p>第1〜6小節を1万回演奏し、第7小節の D.S. から第4小節へ戻る例です。ジャンプ後も曲頭から通算します。</p>
 <form id="seek">第4小節　<label>通過回数 <input name="nth" type="number" min="1" required value="9999"></label><button>表示</button></form>
-<output id="found" aria-live="polite"></output></article>
+<output id="found" aria-live="polite"></output>
+<button id="toggleVisit" type="button" aria-expanded="true" aria-controls="seek found">一覧を閉じる</button></article>
 <article><h2>選択した音型と奏法</h2>
 <p>声部1　ド♪ ミ♩ レ♪ を選択。続く2拍の休符が反復先です。</p>
 <button id="figure" aria-pressed="false">選択音型を直後に反復</button>
@@ -171,6 +172,12 @@ demoFigure();
 for(const b of document.querySelectorAll('[data-note]'))b.onclick=()=>{
  const on=b.getAttribute('aria-pressed')!=='true';
  b.setAttribute('aria-pressed',on);el(b.dataset.note).setAttribute('visibility',on?'visible':'hidden');
+};
+el('toggleVisit').onclick=()=>{
+ const hidden=!el('seek').hidden;
+ el('seek').hidden=el('found').hidden=hidden;
+ el('toggleVisit').setAttribute('aria-expanded',String(!hidden));
+ el('toggleVisit').textContent=hidden?'一覧を開く':'一覧を閉じる';
 };
 el('seek').onsubmit=e=>{
  e.preventDefault();const n=Number(e.target.elements.nth.value);
