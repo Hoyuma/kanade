@@ -2,6 +2,18 @@
 const content=m=>JSON.stringify(m.events,(k,v)=>['id','manual','u','beatPattern'].includes(k)?undefined:v);
 const agrees=(m,s)=>s&&!s.layers&&!m.layers&&!s.restSpan&&!m.restSpan&&s.meter===m.meter&&
  (s.chromatic??0)===(m.chromatic??0)&&(s.fifths??0)===(m.fifths??0)&&content(m)===content(s);
+// The source is group 1. Count complete groups, even across page breaks.
+export function patternNumber(bars,i){
+ const size=bars[i]?.pattern;
+ if(!size)return;
+ let first=i;
+ while(first>0&&bars[first-1].pattern===size)first--;
+ return (i-first)%size===0?2+(i-first)/size:undefined;
+}
+// Replacing an apparently empty rest must not discard a new kind of
+// direction, annotation or manual placement when notation is extended.
+const plainRest=n=>n.r&&Object.entries(n).every(([k,v])=>
+ ['p','a','r','d','id'].includes(k)||v==null||v===''||v===false);
 export function checkPattern(bars){
  for(const [i,m] of bars.entries()){
    if(m.events.some(n=>n.beatPattern!=null)){
@@ -33,7 +45,7 @@ export function pattern(bars,at,count){
    const s=bars[i-count],m=bars[i];
    if(m.pattern||s.events.some(n=>n.tie||n.slur||n.slot)||bars[i-count-1]?.events.at(-1)?.tie)
      throw Error('前後と接続しない音型を選択してください');
-   if(!agrees(m,s)&&m.events.some(n=>!n.r||n.manual||n.words||n.metric||n.tempo||n.dyn||n.wedge||n.lyric))
+   if(!agrees(m,s)&&!m.events.every(plainRest))
      throw Error('反復先には空の小節か同じ音型を指定してください');
    const events=agrees(m,s)?m.events:structuredClone(s.events);
    if(events!==m.events)for(const n of events)for(const t of [n,...n.chord??[]]){
@@ -80,7 +92,7 @@ export function beatPattern(m,j,count){
  const {a,b}=beatRange(m,j,count),source=m.events.slice(a,j),dest=m.events.slice(j,b);
  if(m.pattern||dest.some(t=>t.beatPattern))throw Error('先に既存の反復を解除してください');
  if(content({events:source})!==content({events:dest})){
-   if(dest.some(t=>!t.r||t.manual||t.dyn||t.metric||t.tempo||t.words||t.lyric||t.wedge||t.art))
+   if(!dest.every(plainRest))
       throw Error('音型が異なります。反復先には未編集の休符を選んでください');
    const notes=structuredClone(source);
    for(const n of notes){

@@ -149,3 +149,18 @@ test('T05/T06 keep rehearsal bounds on pass six, allow omitted endings and stop 
  Object.assign(alt[2],{endingStart:'2',endingStop:'2'});
  assert.deepEqual(playbackSlice(indexedRoute(alt,{skip:true}),0,alt.map(m=>m.id)).visits.map(v=>v.index),[0,2,3]);
 });
+import {beatPattern,patternNumber} from '../app/simile.mjs';
+test('T08 count groups across systems and reject rests containing instructions before any copy',()=>{
+ const bars=Array.from({length:8},(_,i)=>({meter:'4/4',events:[tone(30+i,8,i>=2)]}));
+ bars[3].events[0].pedal=true;
+ const before=structuredClone(bars);
+ assert.throws(()=>pattern(bars,2,2),/反復先/);assert.deepEqual(bars,before);
+ delete bars[3].events[0].pedal;
+ bars[4].breakBefore='page';
+ for(const start of [2,4,6])pattern(bars,start,2);
+ checkPattern(bars);
+ assert.deepEqual(bars.map((m,i)=>patternNumber(bars,i)),[undefined,undefined,2,undefined,3,undefined,4,undefined]);
+ const m={meter:'4/4',events:[tone(30),{...tone(32,2,true),harmony:'Dm7'},tone(29),tone(31)]};
+ assert.throws(()=>beatPattern(m,1,1),/未編集/);
+ assert.equal(m.events[1].harmony,'Dm7');
+});

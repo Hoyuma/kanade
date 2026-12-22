@@ -4,6 +4,7 @@ import {outerRatio} from './rhythm.mjs';
 import {playingMarks,beatLabel} from './expression.mjs';
 import {notePoint,inRow,storedU} from './alignment.mjs';
 import {labels} from './route.mjs';
+import {patternNumber} from './simile.mjs';
 import {dots,beamAt,beamLevels} from './rhythm.mjs';
 import paths from './glyphs.mjs';
 import {name,esc} from './score.mjs';
@@ -258,7 +259,11 @@ export function system(c,g,at,j,source=false){
  if(m?.repeatStart)s+=path('M'+(b.left-12)+' '+top+'v40',3)+dot(b.left-6,top+15,2)+dot(b.left-6,top+25,2);
  // A backward repeat on the last real bar belongs at the right edge of the H.
  const last=b.restSpan?c.measures[i+b.restSpan-1]:m;
- if(m?.pattern)s+=text(x+15,33,13,'𝄎 '+m.pattern+'小節前と同じ');
+ if(m?.pattern){
+   const number=patternNumber(c.measures,i);
+   const caption='𝄎 '+m.pattern+'小節'+(number?' ('+number+')':'');
+   s+=text(x+w/2,m.signs||m.endingStart?line+62:33,12,caption);
+ }
  if(m?.signs)s+=text(x+34,33,12,Object.keys(m.signs).map(k=>labels[k]).join(' '));
  if(last?.repeatEnd>2)s+=text(x+w-6,16,14,'× '+last.repeatEnd,'text-anchor="end" font-weight="bold"');
  if(last?.repeatEnd)s+=path('M'+(x+w)+' '+top+'v40',3)+dot(x+w-7,top+15,2)+dot(x+w-7,top+25,2);
