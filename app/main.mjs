@@ -1,7 +1,7 @@
 import {pressures} from './expression.mjs';
 import {baseLine,setClef} from './clefs.mjs';
 import {dots,printed} from './rhythm.mjs';
-import {laneAction} from './voices.mjs';
+import {laneAction,wholeRest} from './voices.mjs';
 import {itinerary} from './route.mjs';
 import {routePanel,editRoute,wireRoute} from './route-ui.mjs';
 import {preferences,songTools} from './preferences.mjs';
@@ -1073,6 +1073,36 @@ async function act(key){
    if(value!=null)return edit(()=>{if(value)focusedEvent().words='Pos. '+value;else delete focusedEvent().words});
    return;
  }
+ case 'wholeRest':return edit(()=>{
+   const v=u.lane||1;
+   wholeRest(c,at,v,v===1?j:u.laneIndex||0);
+   if(v!==1)u.laneIndex=Math.min(u.laneIndex||0,c.measures[at].layers[v].length-1);
+ });
+ case 'noteNames':case 'repitch':{
+   const selected=focusedEvent(),replace=op==='repitch';
+   if(!selected||selected.slot||replace&&selected.r)return notice('入力先の音符を選択してください');
+   if(selected.chord?.length||selected.tie)return notice('タイ・和音のない音を選択してください');
+   dialog(replace?'リピッチ':'音名入力','<p>音価を維持します。オクターブを省略すると近い音を選びます。</p><form id="noteNames"><label class="field">音名<input name="pitch" autocomplete="off" placeholder="C4、F#4、Bb3" required maxlength="3"></label><p role="alert"></p><button class="prime">適用</button></form>');
+   const form=$('noteNames');form.elements.pitch.focus();
+   form.onsubmit=e=>{
+     e.preventDefault();
+     const matched=form.elements.pitch.value.normalize('NFKC').trim().match(/^([a-g])([#♯♭b♮]?)([1-8]?)$/i);
+     const error=form.querySelector('[role="alert"]');
+     if(!matched){error.textContent='A〜G と臨時記号、オクターブを確認してください';return}
+     const step='CDEFGAB'.indexOf(matched[1].toUpperCase());
+     const p=matched[3]?7*Number(matched[3])+step:selected.p+(step-selected.p%7+10)%7-3;
+     if(p<7||p>56){error.textContent='C1〜C8の範囲を指定してください';return}
+     const a=matched[2]?({'#':1,'♯':1,'♭':-1,b:-1,B:-1,'♮':0})[matched[2]]:keyAlter(c.measures[at].fifths??0,p);
+     dlg.close();edit(()=>{selected.p=p;selected.a=a;selected.r=false});
+   };
+   return;
+ }
+ case 'flipStem':return edit(()=>{
+   const e=focusedEvent();
+   if(!e||e.r||e.d>=8)throw Error('符幹のある音符を選択してください');
+   const up=e.stem?e.stem==='up':e.p-baseLine(c.measures[at])<4;
+   e.stem=up?'down':'up';
+ });
  case 'metric':return edit(()=>{
    const e=focusedEvent();delete e.tempo;delete e.unit;delete e.dottedBeat;
    if(e.metric===v)delete e.metric;else e.metric=v;
@@ -1216,7 +1246,7 @@ async function act(key){
  case 'redo':return swap(redo,undo);
  case 'pitch':return edit(()=>{if(!(u.lane>1))prepareRest();const note=focusedEvent();note.p=Math.max(7,fit(note.p+Number(v),56));note.r=false});
  case 'alt':return edit(()=>{if(!(u.lane>1))prepareRest();const note=focusedEvent();note.r=false;note.a=+v});
- case 'rest':return edit(()=>{prepareRest();n().r=!n().r;n().finger=n().art=n().bow='';n().grace=n().a=0;delete n().courtesy;delete n().tremolo;delete n().chord;delete n().extraArts;for(const key of ['tech','arpeggio','parenthesized','graceType','longGrace','fermataShape','head','string','fret','cue','beam'])delete n()[key]});
+ case 'rest':return edit(()=>{prepareRest();n().r=!n().r;n().finger=n().art=n().bow='';n().grace=n().a=0;delete n().courtesy;delete n().tremolo;delete n().chord;delete n().extraArts;for(const key of ['stem','tech','arpeggio','parenthesized','graceType','longGrace','fermataShape','head','string','fret','cue','beam'])delete n()[key]});
  case 'append':if(c.bars.length<512)return edit(()=>{
    reset(c.bars.length);
    const meter=c.meters.at(-1),v=meterLength(meter),p=c.clefs.at(-1)?20:32;

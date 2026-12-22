@@ -113,6 +113,7 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering){
  s+='<note'+(n.id?' id="'+esc(n.id)+'"':'')+'>'+(n.cue?'<cue/>':'')+(whole?'<rest measure="yes"/>':n.r?'<rest/>':pitch(n.p,n.a))+'<duration>'+duration(n,divs)+'</duration>'+ties('tie')+part+type+sign(n,prev?.tie);
  if(n.ratio)s+='<time-modification><actual-notes>'+n.ratio[0]+'</actual-notes><normal-notes>'+n.ratio[1]+'</normal-notes></time-modification>';
  if(n.tri)s+='<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>';
+ if(n.stem)s+='<stem>'+n.stem+'</stem>';
  if(n.head||n.parenthesized)s+='<notehead'+(n.parenthesized?' parentheses="yes"':'')+'>'+(n.head==='cross'?'x':n.head||'normal')+'</notehead>';
  if(n.beam&&n.beam!=='none')for(let level=1;level<=1+Math.log2(1/printed(n.d));level++)s+='<beam number="'+level+'">'+n.beam+'</beam>';
  let marks=ties('tied')+(n.slur?'<slur type="'+n.slur+'"/>':'');
@@ -267,6 +268,7 @@ export function parse(text){
  if(['begin','continue','end'].includes(beam))n.beam=beam;
  if(x.querySelector('notehead[parentheses="yes"]'))n.parenthesized=true;
  if(x.querySelector('notations > arpeggiate'))n.arpeggio=true;
+ if(!r&&['up','down'].includes(v(x,'stem')))n.stem=v(x,'stem');
  if(v(x,'notehead'))n.head=v(x,'notehead')==='x'?'cross':v(x,'notehead');
  if(x.querySelector('accidental[parentheses="yes"]'))n.courtesy=true;
  const tremolo=x.querySelector('tremolo[type="single"],tremolo:not([type])');

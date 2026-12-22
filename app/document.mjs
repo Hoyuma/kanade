@@ -140,7 +140,7 @@ export function validate(c) {
 // notation reader so those clients skip them instead of editing a projection.
 const notationVersion=3;
 const extendedNote=n=>n.parenthesized||n.arpeggio||!Number.isInteger(n.a)||n.chord?.some(t=>!Number.isInteger(t.a))||n.ratio||n.beatPattern||n.slot||n.cue||n.head||n.fret!=null||n.string||n.words!=null||n.lyric!=null||
- n.tempo||n.metric||n.beam||n.tech||n.fermataShape||n.graceType||n.tremolo>3||
+ n.stem||n.tempo||n.metric||n.beam||n.tech||n.fermataShape||n.graceType||n.tremolo>3||
  ![.125,.25,.5,.75,1,1.5,2,3,4,6,8].includes(n.d)||
  [n.art,...n.extraArts??[]].some(k=>!['','staccato','tenuto','accent','trill','fermata','staccatissimo','strong-accent','turn','mordent'].includes(k))||
  [n.dyn,...n.extraDynamics??[]].some(k=>!['','ppp','pp','p','mp','mf','f','ff','fff','sfz','fp'].includes(k));

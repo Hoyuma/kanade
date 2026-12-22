@@ -2,9 +2,22 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {base,dots,length,total,splitGroup,divisions,duration} from '../app/rhythm.mjs';
 import {tone,study,changeLength,xml} from '../app/score.mjs';
-import {clearVoice} from '../app/voices.mjs';
+import {wholeRest,clearVoice} from '../app/voices.mjs';
 import {createScore,readRecord,record,finishEdit,newMeasure} from '../app/document.mjs';
 const make=()=>createScore({title:'test',genre:'',concert:'',part:'test',bass:false,bars:study(false,false,3)});
+test('T04 whole rest edits one voice and rejects overrun without clearing connections',()=>{
+ const c=make(),m=c.measures[0],before=structuredClone(c);
+ m.events[1].slur='start';m.events[3].slur='stop';
+ const snapshot=structuredClone(c);
+ assert.throws(()=>wholeRest(c,0,1,1),/小節末/);
+ assert.deepEqual(structuredClone(c),snapshot);
+ wholeRest(c,0,3,0);
+ assert.deepEqual(m.events,snapshot.measures[0].events);
+ assert.ok(m.layers[3][0].r&&!m.layers[3][0].slot);
+ wholeRest(c,0,1,0);finishEdit(c,before);
+ assert.ok(m.events[0].r&&m.events[0].d===8&&m.events.length===1);
+ assert.equal(readRecord(structuredClone(record(c))).measures[0].layers[3][0].d,8);
+});
 test('T01 written ratio remains 14:16 and onsets end at four',()=>{
  const c=make(),before=structuredClone(c);c.measures[0].events=[tone(30,8)];
  splitGroup(c.bars[0],0,14,16);finishEdit(c,before);

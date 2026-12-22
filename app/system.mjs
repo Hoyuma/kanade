@@ -14,18 +14,22 @@ const text=(x,y,size,label,extra='')=>'<text x="'+x+'" y="'+y+'" font-size="'+si
 const dot=(x,y,r)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'"/>';
 const head=(x,y,open=false)=>'<ellipse cx="'+x+'" cy="'+y+'" rx="5.8" ry="3.85" transform="rotate(-20 '+x+' '+y+')" stroke="currentColor" stroke-width="1.65" fill="'+(open?'#fffefb':'currentColor')+'"/>';
 const bow=(k,x,y)=>path(k==='up-bow'?'M'+(x-5)+' '+(y-10)+'l5 11 5 -11':'M'+(x-5)+' '+y+'v-10h10v10',1.65)+(k==='down-bow'?path('M'+(x-5)+' '+(y-9)+'h10',3):'');
+const flags=d=>d<=1?1+Math.log2(1/d):0;
+const stemHeight=d=>31+Math.max(0,flags(d)-2)*6;
 const meterSize=m=>Math.max(23,m.split('/')[0].length*13+4);
 export function layout(c,ids,cols,options={}){
  const bars=[],notes=[],baseIndex=c.bars.slice(0,ids[0]).reduce((s,b)=>s+b.length,0);
  let min=0,max=8;
- for(const i of ids)for(const n of c.bars[i]){
+ for(const i of ids)for(const bar of [c.bars[i],...Object.values(c.measures?.[i]?.layers??{})])for(const n of bar){
  if(n.r)continue;
  const l=n.p-baseLine(c.measures?.[i],c.clefs[i]);
  for(const t of n.chord??[]){
    const degree=l+t.p-n.p;
    max=Math.max(max,degree);min=Math.min(min,degree);
  }
- max=Math.max(max,l+3*marksOf(n).length+(n.bow?2:0)+(n.finger?2:0)+(n.tri?2:0));min=Math.min(min,l)
+ const extra=Math.ceil((stemHeight(baseDuration(n.d))-31)/5);
+ min=Math.min(min,l-extra);
+ max=Math.max(max,l+extra+3*marksOf(n).length+(n.bow?2:0)+(n.finger?2:0)+(n.tri?2:0));min=Math.min(min,l)
  }
  const pad=(options.margin??0)*10;
  const line=99+(max-8)*5+pad,h=line+53-min*5+pad;
@@ -38,7 +42,7 @@ export function layout(c,ids,cols,options={}){
  const signature=clef||(i&&prior!==fifths)?fifths:0;
  const cancel=i&&prior!==fifths&&prior!==0&&fifths===0?prior:0;
  const prefix=(clef?36:0)+(meter?meterSize(c.meters[i]):0)+(signature||cancel?Math.abs(signature||cancel)*13+5:0)+(c.measures?.[i]?.repeatStart?15:0),b=c.bars[i],base=baseLine(c.measures?.[i],f);
- const natural=Math.max(182,b.length*(b.some(n=>n.grace)?58:b.some(n=>n.a)?38:30)+16);
+ const natural=Math.max(182,b.length*Math.max(b.some(n=>n.grace)?58:b.some(n=>n.a)?38:30,...b.map(n=>24+5*(dots(n.d)||0)))+16);
  const regions=c.measures?.[i]?.regions;
  const measured=regions?.length&&regions.every(r=>r.pageRatio)?regions.reduce((w,r)=>w+10*r.w*r.pageRatio/r.staffSpace,0):0;
  // The bitmap and its overlay share the same staff-space units. Natural
@@ -73,14 +77,21 @@ export function locate(g,x,y){
  p:Math.max(7,Math.min(56,b.base+Math.round((g.line-y)/5)))}
 }
 function note(pos,line,prev,active,beam){
- const {n,x,y,level:l,step}=pos,sgn=beam?.sgn??(l<4?1:-1),tx=x+5.25*sgn,ty=beam?.ty??y-31*sgn;
+ const {n,x,y,level:l,step}=pos,sgn=beam?.sgn??(n.stem?n.stem==='up'?1:-1:l<4?1:-1),tx=x+5.25*sgn,ty=beam?.ty??y-stemHeight(baseDuration(n.d))*sgn;
  let s=active?'<rect x="'+(x-step*.46)+'" y="'+(line-54)+'" width="'+step*.92+'" height="68" rx="4" fill="#4a3cc01a"/>':'';
- s+='<g'+(active?' color="#4a3cc0"':'')+'>';
+ s+='<g class="event"'+(active?' color="#4a3cc0"':'')+'>';
  if(n.slot)return s+text(x,line-17,13,'未入力','text-anchor="middle"')+'</g>';
  const d=pos.whole?8:baseDuration(n.d);
  if(n.r){
- s+=d<4?glyph(d<=1?'shortrest':'rest',x-6,line,.04):'<rect x="'+(x-6)+'" y="'+(line-(d===8?30:24))+'" width="12" height="4"/>';
- if(d<1)for(let k=0;k<Math.log2(1/d);k++)s+=dot(x-2-k*2,y+6+k*6,2.7)
+ if(d>=16)s+='<rect x="'+(x-3)+'" y="'+(line-30)+'" width="6" height="'+(d===32?20:10)+'"/>';
+ else if(d<=1){
+   const count=flags(d),top=line-25-(count-1)*3;
+   s+=path('M'+(x+5)+' '+top+'l'+(-5-count*2)+' '+(14+(count-1)*6),1.6);
+   for(let k=0;k<count;k++){
+     const u=x+4-k*2,v=top+1+k*6;
+     s+='<g class="rest-flag">'+dot(u-6,v,2.7)+path('M'+(u-6)+' '+(v+2)+'q5 1 7 -3',1.5)+'</g>';
+   }
+ }else s+=d<4?glyph('rest',x-6,line,.04):'<rect x="'+(x-6)+'" y="'+(line-(d===8?30:24))+'" width="12" height="4"/>';
  }else{
  if(n.parenthesized)s+=text(x-11,y+5,16,'(')+text(x+7,y+5,16,')');
  if(n.arpeggio)s+=text(x-27,y,20,'≀');
@@ -98,6 +109,7 @@ function note(pos,line,prev,active,beam){
  else if(n.head==='cross')s+=path('M'+(x-5)+' '+(y-5)+'l10 10m0 -10l-10 10',2);
  else if(n.head==='slash')s+=path('M'+(x-5)+' '+(y+6)+'l10 -12',3);
  else s+=head(x,y,n.d>=4);
+ if(d>=16)s+=path('M'+(x-8)+' '+(y-6)+'v12m16 -12v'+(d===32?32:12),2);
  for(const t of n.chord??[]){
    const level=l+t.p-n.p,cy=line-level*5,cx=Math.abs(t.p-n.p)<=1?x+10*sgn:x;
    if((prev.get(t.p)||0)!==t.a)s+=text(cx-17,cy+5,15,pitchSign(t.a));
@@ -108,7 +120,7 @@ function note(pos,line,prev,active,beam){
    if(n.d<8)s+=path('M'+tx+' '+cy+'V'+ty,1.3);
  }
  if(n.d<8)s+=path('M'+tx+' '+y+'V'+ty,1.3);
- if(d<=1&&!beam)for(let k=0;k<1+Math.log2(1/d);k++)s+='<path d="M'+tx+' '+(ty+k*sgn*7)+'q14 '+(9*sgn)+' 7 '+(21*sgn)+' q3 '+(-9*sgn)+' -7 '+(-15*sgn)+'Z"/>';
+ if(d<=1&&!beam)for(let k=0;k<flags(d);k++)s+='<path class="flag" d="M'+tx+' '+(ty+k*sgn*6)+'q14 '+(9*sgn)+' 7 '+(21*sgn)+' q3 '+(-9*sgn)+' -7 '+(-15*sgn)+'Z"/>';
  for(let k=0;k<n.tremolo;k++)s+=path('M'+(tx-6)+' '+(y-(12+5*k)*sgn)+'l12 -4',2.5);
  let t=Math.min(line-47,y-10,n.d===8?y:ty)-3-(n.tri?14:0);
  for(const art of marksOf(n)){
@@ -128,7 +140,7 @@ function note(pos,line,prev,active,beam){
  if(n.finger){s+=text(x,t,13,n.finger);t-=15}
  if(n.bow)s+=bow(n.bow,x,t);
  }
- if(!pos.whole)for(let z=0;z<dots(n.d);z++)s+=dot(x+11+5*z,y-(l%2?0:4),1.75);
+ if(!pos.whole)for(let z=0;z<dots(n.d);z++)s+='<g class="augmentation">'+dot(x+11+5*z,(n.r?line-20:y)-(l%2?0:4),1.75)+'</g>';
  const low=Math.max(line+26,y+19);
  if(n.dyn||n.extraDynamics?.length)s+=text(x,low,19,[...n.extraDynamics??[],n.dyn].join(' '),'font-weight="bold" font-style="italic"');
  if(n.wedge){
@@ -148,10 +160,12 @@ function beams(notes){
  }else if(t.n.beam||notes.slice(q,end).some(p=>p.n.beam))continue;
  const group=notes.slice(q,end);
  if(t.n.r||baseDuration(t.n.d)>1||t.n.tri>1||group.length<2||!group.every(p=>!p.n.r&&p.i===t.i&&p.n.d===t.n.d&&!!p.n.tri===!!t.n.tri))continue;
- const sgn=group.reduce((v,e)=>v+e.level,0)/group.length<4?1:-1;
- const ty=(sgn===1?Math.min:Math.max)(...group.map(p=>p.y))-29*sgn;
+ const stems=new Set(group.map(p=>p.n.stem).filter(Boolean));
+ if(stems.size>1)continue;
+ const sgn=stems.size?stems.has('up')?1:-1:group.reduce((v,e)=>v+e.level,0)/group.length<4?1:-1;
+ const ty=(sgn===1?Math.min:Math.max)(...group.map(p=>p.y))-stemHeight(baseDuration(t.n.d))*sgn;
  group.forEach(p=>groups.set(p.k,{sgn,ty}));
- for(let r=0;r<1+Math.log2(1/baseDuration(t.n.d));r++)s+=path('M'+(t.x+sgn*5.25)+' '+(ty+sgn*r*7)+'h'+(group.at(-1).x-t.x),4.6);
+ for(let r=0;r<flags(baseDuration(t.n.d));r++)s+=path('M'+(t.x+sgn*5.25)+' '+(ty+sgn*r*6)+'h'+(group.at(-1).x-t.x),4.6);
  q+=group.length-1
  }
  return {groups,s}

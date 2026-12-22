@@ -7,6 +7,31 @@ const id=()=> 'n-'+crypto.randomUUID();
 const row=(m,v)=>v===1?m.events:m.layers?.[v]??[];
 const size=m=>m.pickup?m.pickup/6:meterLength(m.meter);
 const stamp=b=>b.forEach(n=>{n.id??=id();for(const t of n.chord??[])t.id??=id()});
+export function wholeRest(c,i,v,k){
+ const m=c.measures[i],bar=row(m,v);
+ if(!bar.length||bar[0].slot){
+   if(size(m)<8)throw Error('小節末を越えるため、変更できません');
+   const events=[tone(30,8,true),...restFill(size(m)-8,30,m.meter,8)];
+   stamp(events);
+   if(v===1)m.events=events;else(m.layers??={})[v]=events;
+ }else{
+   const bars=v===1?c.bars:[bar],n=bar[k];
+   if(!n)throw Error('音符を選択してください');
+   changeLength(bars,v===1?i:0,k,8,m.meter);
+   const all=bars.flat();
+   let head;
+   for(const e of all){
+     if(e.slur==='start')head=e;
+     if(e.slur==='stop'&&head&&(head===n||e===n)){delete head.slur;delete e.slur}
+   }
+   const previous=all[all.indexOf(n)-1];
+   if(previous?.tie)delete previous.tie;
+   const rest=tone(n.p,8,true);
+   for(const name of ['u','dyn','extraDynamics','words','tempo','metric','unit','dottedBeat','wedge'])if(n[name]!=null)rest[name]=n[name];
+   bar[k]=rest;stamp(bar);
+ }
+ m.voicesEdited=true;
+}
 export function clearVoice(c,i,v){
  const m=c.measures[i],bar=row(m,v);
  if(!bar.length||bar[0].slot)throw Error('未入力の声部です');

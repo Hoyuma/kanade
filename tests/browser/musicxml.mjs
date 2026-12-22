@@ -1,3 +1,4 @@
+import {layout,system} from '/system.mjs';
 import {extractPart,partList,indexMusic,project,linkSource,preserve,compareReturn} from '/exchange.mjs';
 import {createScore,record,readRecord} from '/document.mjs';
 import {routePanel,wireRoute} from '/route-ui.mjs';
@@ -83,6 +84,17 @@ async function exercise(){
  const all=createScore({title:'T03',genre:'',concert:'',part:'Study',bass:false,
    bars:matrix.map(data=>generate(1,data)),meters:matrix.map(()=>'32/4')});
  all.measures.forEach((m,i)=>m.layers=Object.fromEntries([2,3,4].map(v=>[v,newMeasure(generate(v,matrix[i]),i+1,'32/4',false).events])));
+ const drawing=document.createElement('div');
+ for(const [i,{rest}] of matrix.entries()){
+   drawing.innerHTML=system(all,layout(all,[i],1),i,0);
+   const glyphs=[drawing.querySelector('.event'),...[2,3,4].map(v=>drawing.querySelector('[data-voice="'+v+'"] .event'))];
+   const first=[...drawing.querySelectorAll('.event')].find(node=>!node.closest('[data-voice]'));
+   glyphs[0]=first;
+   for(const glyph of glyphs){
+     check(glyph.querySelectorAll('.augmentation').length===Math.floor(i/2)%5,'T03 dot count '+i);
+     check(glyph.querySelectorAll(rest?'.rest-flag':'.flag').length===Math.max(0,Math.floor(i/10)-4),'T03 flag count '+i);
+   }
+ }
  const rebuilt=projectVoices(indexMusic(xml(all))).music;
  for(const [i,{len,rest}] of matrix.entries())for(const voice of [1,2,3,4]){
     const bar=voice===1?rebuilt.bars[i]:rebuilt.attributes[i].layers?.[voice];
@@ -108,11 +120,11 @@ async function exercise(){
  check(create(score(xml(mods))).measures.map(m=>m.events[0].metric).join()===metricCodes.join(),'T11 metric modulations');
  const shaped=create(score(doc(measure(1,attrs()+note(192))+measure(2,'<note><rest/><duration>192</duration></note>')+measure(3,note(192)))));
  const target=shaped.measures[0].events[0];
- Object.assign(target,{tempo:60,unit:'eighth',dottedBeat:true,grace:1,graceType:'16th',longGrace:false,tech:'harmonic',art:'fermata',fermataShape:'square',extraArts:['accent','staccato'],words:'sul G',lyric:'歌',string:3,fret:5,head:'diamond'});
+ Object.assign(target,{stem:'down',tempo:60,unit:'eighth',dottedBeat:true,grace:1,graceType:'16th',longGrace:false,tech:'harmonic',art:'fermata',fermataShape:'square',extraArts:['accent','staccato'],words:'sul G',lyric:'歌',string:3,fret:5,head:'diamond'});
  pattern(shaped.measures,1,1);
  const written=xml(shaped),again=parse(written);
  check(written.includes('<per-minute>80</per-minute>')&&again.attributes[1].pattern===1&&!again.attributes[2].pattern,'T08 written and sounding repeat');
- for(const field of ['tempo','unit','dottedBeat','grace','graceType','longGrace','tech','art','fermataShape','extraArts','words','lyric','string','fret','head']){
+ for(const field of ['stem','tempo','unit','dottedBeat','grace','graceType','longGrace','tech','art','fermataShape','extraArts','words','lyric','string','fret','head']){
    check(JSON.stringify(again.bars[1][0][field])===JSON.stringify(target[field]),'T11/T12 '+field);
  }
  const first=attrs()+'<barline location="left"><repeat direction="forward"/></barline>'+
