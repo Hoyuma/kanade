@@ -196,6 +196,19 @@ async function exercise(){
    const back=create(score(xml(c)));
    check(!back.measures[0].signs&&!back.bars[0][0].beatPattern&&back.bars[0][0].words===words,'Literal '+words);
  }
+ for(const v of [1,2,3,4]){
+   const c=createScore({title:'T08',genre:'',part:'Vn',concert:'',bass:false,bars:Array.from({length:3},()=>[tone(31,8)])});
+   const rows=[[tone(29,4),tone(30),tone(31)],[tone(32),tone(34),tone(33,4,true)],[tone(33,4,true),tone(35,4)]];
+   for(const [i,m] of c.measures.entries()){
+     const events=newMeasure(rows[i],i+1,'4/4',false).events;
+     if(v===1)m.events=events;else m.layers={[v]:events};
+   }
+   const lane=m=>v===1?m.events:m.layers[v],all=c.measures.map(lane);
+   repeatFigure(c.measures,1,1,[...all[0].slice(1),...all[1].slice(0,2)],undefined,v);
+   const back=create(projectVoices(indexMusic(record(c).musicxml))).measures.map(lane);
+   check(back[1][2].motif===4&&[...back[1].slice(2),...back[2].slice(0,2)].map(n=>n.p).join()==='30,31,32,34',
+     'T08 spanning figure in voice '+v);
+ }
  for(const v of [1,2,3,4])for(const beat of [false,true]){
    const c=createScore({title:'T08',genre:'',part:'Vn',concert:'',bass:false,bars:[[tone(31,8)]]});
    const m=c.measures[0];

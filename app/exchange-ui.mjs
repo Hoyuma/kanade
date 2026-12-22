@@ -5,6 +5,7 @@ import {desktop,post} from './sync.mjs';
 import {download} from './transfer.mjs';
 import {ensembleUI} from './ensemble-ui.mjs';
 import {studioCopy,studioNavigation,playbackCopy,isPlayback} from './studio-copy.mjs';
+import {nestedXML,nestedMeasures} from './tuplet-studio.mjs';
 import {orderedLanes} from './staff-roles.mjs';
 import {partList,extractPart,indexMusic,project,projectVoices,linkSource,preserve,compareReturn,sourceFile,matchingLane} from './exchange.mjs';
 
@@ -45,7 +46,7 @@ export function studioWarnings(c,index){
  }
  if(index?.roles?.length||c.measures[0]?.xmlLink?.staffRoles?.length)messages.push('原文に代替譜・校訂案・別表記・合図譜の指定があります。Studio 4.7.8 で指定が失われ、複数の譜表が同時に鳴ることがあります。');
  if(index?.doc.querySelector('other-notation'))messages.push('原文に独自注記があります。MuseScore Studio 4.7.8 では変換が停止することがあります。原文は別に保存してください。');
- if(locations.length)messages.push('入れ子連符（'+locations.join(' ／ ')+'）は MuseScore Studio 4.7.8 で余分な休符が入るか、変換に失敗することがあります。変換後の音価と拍数を原譜と照合してください。');
+ if(locations.length)messages.push('入れ子連符（'+locations.join(' ／ ')+'）は MuseScore Studio 4.7.8 で余分な休符が入るか、異常終了することがあります。入れ子を含む編集用 .mscz の自動生成は保留します。');
  if(linked.length)messages.push('五線とTABの併記（'+ranges(linked)+'）は MuseScore Studio 4.7.8 で調弦やフレットが失われることがあります。運指を渡すときはTABのみの表示で書き出してください。');
  return messages.join(' ');
 }
@@ -340,6 +341,10 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
  if(hold)warn(hold);
  const compatible=(text,label)=>{
    const result=studioCopy(text);
+   if(nestedXML(text)){
+     warn(label+'に入れ子連符があります。元の比率と括弧はMusicXMLで保存してください。');
+     result.nested=true;
+   }
    if(result.moved||result.unknown){
      notice.hidden=false;
      notice.textContent+=' '+label+'　'+(result.unknown?
@@ -368,7 +373,7 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
      if(held)throw Error(held);
      await linkSource(snapshot,file,result,true);
      const prepared=compatible(await preserve(snapshot,file),'戻りの組版');
-     if(!prepared.unknown){
+     if(!prepared.unknown&&!prepared.nested){
        layout=prepared.text;
        layoutHash=await digest(sourceFile(layout));
      }
@@ -408,13 +413,15 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
  if(layout)action(actions,'戻りの組版で .mscz を再生成',async()=>{
    await api('make',{xml:layout,navigation:layoutNavigation});await list();
  },true);
- if(!prepared.unknown&&!hold)action(actions,(full?'':'選択声部版の ')+'.mscz を生成・再生成'+(layout?'（組版をリセット）':''),async()=>{
+ if(!prepared.unknown&&!prepared.nested&&!hold)action(actions,(full?'':'選択声部版の ')+'.mscz を生成・再生成'+(layout?'（組版をリセット）':''),async()=>{
    await api('make',{xml:current,navigation});await list();
  },!layout);
- if(navigation){
+ const tuplets=nestedMeasures(c.measures);
+ if(navigation||tuplets){
    notice.hidden=false;
+   if(tuplets)warn('演奏専用版は入れ子を同じ実長の単層の音符やタイに置き換えます。括弧や比率は変わります。');
    notice.textContent+=' 演奏専用コピーは選択した五線の声部だけを演奏順に展開します。原文の他パートや組版は含みません。編集譜には戻せません。展開後512小節・8,192音までです。';
-   action(actions,'反復を展開した演奏専用 .mscz を別に作成',async()=>{
+   action(actions,tuplets?'連符を換算した演奏専用 .mscz を別に作成':'反復を展開した演奏専用 .mscz を別に作成',async()=>{
      if(!stillCurrent())throw Error('編集譜が変わりました。開き直してください');
      await api('make',playbackCopy(c));await list();
    });

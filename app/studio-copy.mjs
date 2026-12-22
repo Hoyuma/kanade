@@ -7,6 +7,7 @@ import {tempoMap} from './tempo.mjs';
 import {pressures} from './expression.mjs';
 import {time} from './model.mjs';
 import {curveSteps,hairpinSteps} from './ramps.mjs';
+import {studioTuplets,nestedXML} from './tuplet-studio.mjs';
 
 const title='【奏・演奏専用】';
 const rows=m=>[m.events,...Object.values(m.layers??{})];
@@ -183,10 +184,21 @@ export function playbackCopy(c){
    return copy;
  });
  restoreEntrances(visits,c.measures,styles,measures);
+ let count=0;
+ const flatten=row=>{
+   const result=studioTuplets(row);
+   for(const n of result)count+=1+(n.chord?.length??0)+(n.graces?.length??(n.grace?1:0));
+   if(count>8192)throw Error('演奏専用コピーの上限（8,192音）を超えます');
+   return result;
+ };
+ for(const m of measures){
+   m.events=flatten(m.events);
+   for(const voice of Object.keys(m.layers??{}))m.layers[voice]=flatten(m.layers[voice]);
+ }
  const raw=xml({title:title+c.title,part:c.part,bass:c.bass,measures,bars:measures.map(m=>m.events),
    meters:measures.map(m=>m.meter),clefs:measures.map(m=>m.clef)});
  const result=studioCopy(raw);
- if(result.unknown||new TextEncoder().encode(result.text).length>4*1024**2)
+ if(result.unknown||nestedXML(result.text)||new TextEncoder().encode(result.text).length>4*1024**2)
    throw Error('演奏専用コピーの注記または書き出し容量を確認してください');
  return {xml:result.text,playback};
 }

@@ -1,6 +1,7 @@
 import {jobBase,ensure} from './jobs.mjs';
 import {hydrate,validate} from './document.mjs';
 import {indexedRoute} from './route.mjs';
+import {figureWindow} from './simile.mjs';
 import {spans} from './model.mjs';
 
 // Only combine stable one-to-one measures. Never infer a correspondence from
@@ -56,6 +57,13 @@ export function confirmedOnly(before,candidate,coverage,selection=null,pending=n
        if(!stack.length)implicit=i+1;
      }
      if(i&&[m.events,...Object.values(m.layers??{})].some(row=>row[0]?.motif||['continue','stop'].includes(row[0]?.wedgePhase)||['continue','stop'].includes(row[0]?.curvePhase)))links.push([i-1,i]);
+     for(const v of [1,2,3,4]){
+       const events=v===1?m.events:m.layers?.[v]??[];
+       for(const [j,n] of events.entries())if(n.motif){
+         const {start,end}=figureWindow(measures,i,j,v,n.motif);
+         links.push([start,end]);
+       }
+     }
      if(m.pattern)links.push([i-m.pattern,i]);
      if(m.restSpan)links.push([i,i+m.restSpan-1]);
    }

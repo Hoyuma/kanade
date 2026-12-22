@@ -1,3 +1,4 @@
+import {figureWindow} from './simile.mjs';
 import {sameClef} from './clefs.mjs';
 import {insertMeasure,newMeasure} from './document.mjs';
 import {meterLength,ticks,restFill} from './model.mjs';
@@ -67,6 +68,10 @@ export function joinMeasures(c,i){
 export function copyRange(c,first,end){
  if(!Number.isInteger(first)||!Number.isInteger(end)||first<0||end<=first||end>c.measures.length)
    throw Error('小節の範囲を確認してください');
+ for(let i=first;i<end;i++)for(const [j,n] of c.measures[i].events.entries())if(n.motif){
+   const span=figureWindow(c.measures,i,j,1,n.motif);
+   if(span.start<first||span.end>=end)throw Error('反復元と反復先を含めてコピーしてください');
+ }
  return {song:c.id,events:c.measures.slice(first,end).map(m=>m.events.map(({id,u,manual,...n})=>{
    if(n.chord)n.chord=n.chord.map(({id,u,manual,...tone})=>tone);
    return structuredClone(n);

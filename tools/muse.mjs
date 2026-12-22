@@ -5,6 +5,7 @@ import {mkdir,mkdtemp,readFile,writeFile,readdir,stat,rm} from 'node:fs/promises
 import {join,isAbsolute} from 'node:path';
 import {spawn} from 'node:child_process';
 import {itinerary,validSigns,labels,codaChains} from '../app/route.mjs';
+import {nestedXML} from '../app/tuplet-studio.mjs';
 
 const hash=data=>createHash('sha256').update(data).digest('hex');
 const limit=4*1024**2;
@@ -137,6 +138,7 @@ export async function muse(home,{song,mode,xml,edition,navigation,playback}){
  }
  if(mode==='save'||mode==='make'){
    valid(xml);
+   if(mode==='make'&&nestedXML(xml))throw Error('入れ子連符を含む編集用 .mscz の自動生成は保留します');
    if(mode==='make'&&Array.isArray(navigation)){
      const i=navigation.findIndex(m=>m?.tieArrival);
      if(i>=0)throw Object.assign(Error('第'+(i+1)+'小節へ戻った時にタイの終点が再発音されません。演奏専用版で確認してください'),

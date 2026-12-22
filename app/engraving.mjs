@@ -100,7 +100,7 @@ export function insertBefore(bar,index,events,meter){
 }
 export function duplicateSelection(bar,notes,meter){
  const index=bar.indexOf(notes[0]);
- if(index<0||notes.some((e,i)=>bar[i+index]!==e||outgoingTie(e)||e.slur||e.beam||e.glide))throw Error('同じ小節で接続線のない範囲を選択してください');
+ if(index<0||notes.some((e,i)=>bar[i+index]!==e||outgoingTie(e)||e.slur||e.beam||e.glide||e.motif||e.beatPattern))throw Error('同じ小節で接続線や反復記号のない範囲を選択してください');
  const copies=structuredClone(notes);
  for(const n of copies)for(const t of [n,...n.chord??[]]){
    for(const key of ['id','review','point','u','anchor','manual','origin','source'])delete t[key];

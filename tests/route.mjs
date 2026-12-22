@@ -512,3 +512,80 @@ test('T08 protect edited rests in other voices, preserve old overlapping marks w
  s.bars[0][3].beatPattern=1;
  assert.equal(readRecord(structuredClone(record(s))).bars[0][3].beatPattern,1);
 });
+
+test('T08 spanning figures use one contiguous voice and commit all destinations together',()=>{
+ for(const v of [1,2,3,4]){
+   const notes=()=>[tone(31),tone(29),tone(30),tone(32)];
+   const a=notes(),b=[tone(35),tone(34),tone(33,4,true)],c=[tone(32,4,true),tone(32),tone(34)];
+   splitGroup(a,2,3,2);
+   const rows=[a,b,c],song=createScore({title:'T08',genre:'',part:'vn',concert:'',bass:false,bars:rows.map(notes)});
+   const ids=rows.map(row=>row.map(n=>({...n,id:'n-'+crypto.randomUUID()})));
+   for(const [i,m] of song.measures.entries()){
+     if(v===1)m.events=ids[i];else m.layers={[v]:ids[i]};
+   }
+   song.measures[2].breakBefore='page';
+   const row=i=>v===1?song.measures[i].events:song.measures[i].layers[v];
+   const selected=[...row(0).slice(2),...row(1).slice(0,2)];
+   const before=structuredClone(song.measures);
+   assert.throws(()=>repeatFigure(song.measures,1,1,selected,i=>i===1,v),/未編集/);
+   assert.deepEqual(song.measures,before);
+   const other=structuredClone(song.measures.map(m=>m.events));
+   assert.deepEqual(repeatFigure(song.measures,0,2,selected,()=>true,v),[1,2]);
+   if(v!==1)assert.deepEqual(song.measures.map(m=>m.events),other);
+   const echoed=[...row(1).slice(2),...row(2).slice(0,2)];
+   assert.equal(echoed[0].motif,selected.length);
+   assert.deepEqual(echoed.map(n=>[n.p,n.r,n.d,n.ratio]),selected.map(n=>[n.p,n.r,n.d,n.ratio]));
+   assert.equal(new Set([...echoed,...selected].map(n=>n.id)).size,2*selected.length);
+   assert.equal(readRecord(record(song)).measures[2].breakBefore,'page');
+   row(2)[0].p++;
+   assert.throws(()=>checkPattern(song.measures),/音型/);
+   row(2)[0].p--;
+   repeatFigure(song.measures,1,2,[],undefined,v);
+   assert.equal(row(1)[2].motif,undefined);
+   assert.equal(row(2)[0].p,35);
+ }
+});
+
+test('T08 crossing a barline refuses a split note, missing voice or overwritten music',()=>{
+ const c=createScore({title:'T08',genre:'',part:'vn',concert:'',bass:false,
+   bars:[[tone(32,8)],[tone(31,4),tone(30,4,true)],[tone(30,8,true)]]});
+ const selected=()=>[...c.bars[0],c.bars[1][0]];
+ const act=()=>repeatFigure(c.measures,1,0,selected());
+ const old=structuredClone(c.measures);
+ assert.throws(act,/小節線/);
+ assert.deepEqual(c.measures,old);
+ c.bars[0][0].d=4;c.bars[0].push({...tone(32,4),id:'n-'+crypto.randomUUID()});
+ c.bars[2][0].r=false;
+ assert.throws(act,/未編集/);
+ c.bars[2][0].r=true;c.measures[2].fifths=1;
+ assert.throws(act,/拍子/);
+});
+
+test('T08 removing a bar cannot redirect a marked repetition onto identical neighbours',async()=>{
+ const {removeMeasure}=await import('../app/bar-ops.mjs');
+ for(const i of [1,2,3,5,6]){
+   const c=createScore({title:'T08',genre:'',part:'vn',concert:'',bass:false,
+     bars:Array.from({length:8},()=>[tone(32,8)])});
+   repeatFigure(c.measures,3,0,c.bars.slice(1,4).flat());
+   const before=structuredClone(c);
+   removeMeasure(c,i);
+   assert.throws(()=>finishEdit(c,before),/先に音型反復/);
+   const copy=readRecord(record(hydrate(before)));
+   repeatFigure(copy.measures,4,0,[]);
+   const clean=structuredClone(copy);
+   removeMeasure(copy,i);finishEdit(copy,clean);
+   assert.equal(copy.measures.length,7);
+ }
+});
+
+test('T08 pasted marks cannot borrow unrelated neighbouring measures',async()=>{
+ const {copyRange,pasteRange}=await import('../app/bar-ops.mjs');
+ const c=createScore({title:'T08',genre:'',part:'vn',concert:'',bass:false,
+   bars:Array.from({length:14},()=>[tone(32,8)])});
+ repeatFigure(c.measures,3,0,c.bars.slice(1,4).flat());
+ const before=structuredClone(c);
+ for(const [i,end] of [[4,5],[1,6],[2,7]])assert.throws(()=>copyRange(c,i,end),/反復元/);
+ pasteRange(c,8,copyRange(c,1,7));
+ finishEdit(c,before);
+ assert.equal(readRecord(record(c)).bars[11][0].motif,3);
+});

@@ -85,6 +85,16 @@ window.figureFixture=()=>{
  c.measures[0].events=[tone(31,1),tone(34,2),tone(30,1),tone(30,4,true)].map(n=>({...n,id:'n-'+crypto.randomUUID()}));
  render();
 };
+window.spanFixture=()=>{
+ figureFixture();
+ const rows=[[tone(29,4),tone(30),tone(31)],[tone(32),tone(34),tone(33,4,true)],[tone(33,4,true),tone(35,4)]];
+ for(const [i,row] of rows.entries()){
+   c.measures[i].events=row.map(n=>({...n,id:'n-'+crypto.randomUUID()}));
+ }
+ c.measures[2].breakBefore='page';u.cols=2;u.rows=4;
+ goto(0,1);render();
+};
+window.spanStatus=()=>[c.bars[1][2].motif,c.bars[2][0].p,c.bars[2].length,at,j];
 window.polyFixture=()=>{
  figureFixture();
  const id=()=> 'n-'+crypto.randomUUID();
@@ -198,6 +208,16 @@ def check(browser, origin, width, height):
         click('[data-do="figureRepeat"]')
         assert page.evaluate("figureStatus()") == [6, None, 3]
         assert not errors, errors
+        page.evaluate("spanFixture()")
+        click('.palette [data-do="rangeSelect"]')
+        click('[data-do="select:1:1"]')
+        click('.palette [data-do="route"]')
+        click('[data-do="figureRepeat"]')
+        assert page.evaluate("spanStatus()")==[4,32,3,1,2], (page.evaluate("spanStatus()"),page.inner_text("#notice"),errors)
+        click('[data-do="undo"]:visible')
+        assert page.evaluate("spanStatus()")==[None,33,2,1,1]
+        click('[data-do="redo"]:visible')
+        assert page.evaluate("spanStatus()")==[4,32,3,1,2]
         page.evaluate("voiceFigure()")
         click('.voice-strip [data-do="lane:3"]')
         click('.palette [data-do="rangeSelect"]')
