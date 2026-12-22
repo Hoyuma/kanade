@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {mkdir,mkdtemp,readFile,writeFile,readdir,stat,rm} from 'node:fs/promises';
 import {join,isAbsolute} from 'node:path';
 import {spawn} from 'node:child_process';
-import {itinerary,validSigns,labels} from '../app/route.mjs';
+import {itinerary,validSigns,labels,codaChains} from '../app/route.mjs';
 
 const hash=data=>createHash('sha256').update(data).digest('hex');
 const limit=4*1024**2;
@@ -42,7 +42,7 @@ async function fromStudio(file,dest){
 export function nativeNavigation(text,bars){
  if(!Array.isArray(bars)||!bars.length||bars.length>512||
     !/<museScore version="4\.[0-9]+">/.test(text)||/<(?:Jump|Marker)\b/.test(text))return;
- const seen=new Set(),plan=[];
+ const seen=new Set(),plan=[],chains=codaChains(bars);
  let mode;
  for(const bar of bars){
    if(!bar||bar.signs?.dacapo&&bar.signs.dacapo!=='yes'||bar.signs?.fine&&bar.signs.fine!=='yes'||!validSigns(bar.signs)||bar.repeatStart||bar.repeatEnd||bar.endingStart!=null)return;
@@ -51,11 +51,10 @@ export function nativeNavigation(text,bars){
    const k=keys[0];
    plan.push(k);
    if(!k)continue;
-   if(seen.has(k))return;
+   if(seen.has(k)&&!chains)return;
    seen.add(k);
    if(k==='dacapo'||k==='dalsegno')mode=bar.jumpMode;
  }
- const printedMode=mode;
  mode??=seen.has('fine')?'fine':seen.has('tocoda')?'coda':'plain';
  if(seen.has('dacapo')===seen.has('dalsegno')||seen.has('segno')!==seen.has('dalsegno')||
     seen.has('fine')!==(mode==='fine')||seen.has('tocoda')!==(mode==='coda')||
@@ -67,17 +66,19 @@ export function nativeNavigation(text,bars){
    const block=measures[i+1],end=block.indexOf('</Measure>');
    if(end<0)return;
    const isJump=k==='dacapo'||k==='dalsegno';
+   const suffix=chains?.get(i)??'';
    const id=k==='coda'?'codab':k;
-   const value=k==='segno'||k==='coda'?'<sym>'+k+'</sym>':labels[k]+(!isJump?'':printedMode==='coda'?' al Coda':printedMode==='fine'?' al Fine':printedMode==='plain'?' (最後まで)':'');
+   const printed=bars[i].jumpMode;
+   const value=k==='segno'||k==='coda'?'<sym>'+k+'</sym>':labels[k]+(!isJump?'':printed==='coda'?' al Coda':printed==='fine'?' al Fine':printed==='plain'?' (最後まで)':'');
    const title='<text>'+value+'</text>';
    const hits=block.slice(0,end).split('<StaffText>').slice(1)
      .map(part=>part.split('</StaffText>')[0]).filter(t=>t.includes(title));
    if(hits.length!==1||!/^<eid>[^<>]+<\/eid>\s*$/.test(hits[0].split(title)[0].trim())||
       hits[0].split(title).length!==2||hits[0].split(title)[1].trim())return;
-   const native=isJump?'<Jump>'+title+'<jumpTo>'+(k==='dacapo'?'start':'segno')+'</jumpTo><playUntil>'+
-     (mode==='coda'?'tocoda':mode==='fine'?'fine':'end')+'</playUntil><continueAt>'+
-     (mode==='coda'?'codab':'')+'</continueAt></Jump>':
-     '<Marker><markerType>'+id+'</markerType>'+title+'<label>'+id+'</label></Marker>';
+   const native=isJump?'<Jump>'+title+'<jumpTo>'+(k==='dacapo'?'start':'segno'+suffix)+'</jumpTo><playUntil>'+
+     (mode==='coda'?'tocoda'+suffix:mode==='fine'?'fine':'end')+'</playUntil><continueAt>'+
+     (mode==='coda'?'codab'+suffix:'')+'</continueAt></Jump>':
+     '<Marker><markerType>'+id+'</markerType>'+title+'<label>'+id+suffix+'</label></Marker>';
    measures[i+1]=block.replace('<StaffText>'+hits[0]+'</StaffText>','').replace('</Measure>',native+'</Measure>');
  }
  return measures.join('');

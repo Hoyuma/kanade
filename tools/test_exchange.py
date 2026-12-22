@@ -48,22 +48,26 @@ def capture(p, name):
         p.screenshot(path=f"docs/design/K08-{name}.png")
 
 
-def studio_route(p):
-    raw = p.evaluate("""async()=>{
+def studio_route(p, double=False):
+    raw = p.evaluate("""async double=>{
         const {study,xml}=await import('/score.mjs');
         const {createScore}=await import('/document.mjs');
         const c=createScore({bars:study(false),title:'Route',part:'Violin',genre:'test',concert:'test',bass:false});
         for(const [i,k] of ['segno','tocoda','dalsegno','coda'].entries())c.measures[4+i].signs={[k]:'1'};
         c.measures[6].jumpMode='coda';
+        if(double){
+          for(const [i,k] of ['segno','tocoda','dalsegno','coda'].entries())c.measures[i].signs={[k]:'A'};
+          c.measures[2].jumpMode='coda';c.title='Two routes';
+        }
         return xml(c);
-    }""")
+    }""",double)
     attach(p,raw.encode())
     p.click("#meta .prime")
-    p.locator(".song").filter(has_text="Route").wait_for()
+    p.locator(".song").filter(has_text="Two routes" if double else "Route").wait_for()
     tap(p,"more")
     tap(p,"muse")
     p.locator("#xmlActions").get_by_text(".mscz を生成").click()
-    p.locator("#editions").filter(has_text="演奏順を照合済み（10小節分）").wait_for(timeout=60000)
+    p.locator("#editions").filter(has_text=f"演奏順を照合済み（{12 if double else 10}小節分）").wait_for(timeout=60000)
     p.locator("#editions").get_by_text("保存済み .mscz から戻す").click()
     p.locator("#returnInfo p").wait_for(timeout=25000)
     info=p.inner_text("#returnInfo")
@@ -429,6 +433,7 @@ def exercise(browser, url, folder):
     real_part(p,raw,folder)
     studio_order(p,folder)
     studio_route(p)
+    studio_route(p, True)
     assert not errors, errors
     p.close()
     print("K08: MuseScore CLI, file return, pitch diff, adoption, stale score, undo, four viewports OK")

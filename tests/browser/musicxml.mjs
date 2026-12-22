@@ -139,6 +139,30 @@ async function exercise(){
  check(String(read[1].innerRatio)==='3,2'&&read[1].r&&String(total(read))==='4,1','T02 nested time');
  const undo=collapseGroup(read,1);
  check(read.length===7&&undo.z===2&&undo.a===0,'T02 no deletion before confirmation');
+ {
+   const source=create(score(doc(measure(1,attrs()+note(192)))));
+   const chord=source.bars[0];
+   chord[0].chord=[{p:35,a:-1},{p:37,a:0}];
+   splitGroup(chord,0,5,4);
+   splitGroup(chord,1,3,2);
+   chord[0].chord[1].tie=true;
+   chord[1].chord[1].tie=true;
+   chord[2].tie=true;
+   chord[3].chord[0].tie=true;
+   const safe=JSON.stringify(chord);
+   for(const action of [()=>collapseGroup(chord,2),()=>splitGroup(chord,4,3,2)]){
+     let blocked=false;try{action()}catch{blocked=true}
+     check(blocked&&safe===JSON.stringify(chord),'T02 tied group rejection is atomic');
+   }
+   const value=createScore({...source,bars:[chord],measures:undefined});
+   const written=xml(value),data=readRecord(structuredClone(record(value)));
+   for(const group of [projectVoices(indexMusic(written)).music.bars[0],data.bars[0],create(score(written)).bars[0]]){
+     check(group.length===7&&String(total(group))==='4,1','T02 chord total');
+     check(group[1].innerStart&&group[3].innerStop&&group[6].groupStop,'T02 inner endpoints');
+     check(group[0].chord[1].tie&&group[1].chord[1].tie&&group[2].tie&&!group[2].chord[1].tie&&
+       group[3].chord[0].tie&&group[4].chord[0].a===-1,'T02 independent ties across nested group');
+   }
+ }
  read.splice(undo.a,undo.z+1,undo.value);
  check(String(total(read))==='4,1'&&String(read[0].ratio)==='5,4','T02 outer survives');
  const clefs=create(score(doc(measure(1,attrs()+note(192))+[2,3,4,5,6,7].map(i=>measure(i,note(192))).join(''))));

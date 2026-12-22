@@ -5,6 +5,32 @@ export const validCount=n=>Number.isSafeInteger(n)&&n>=2&&n<=10000;
 export const validEnding=s=>typeof s==='string'&&/^[1-9]\d{0,4}(?:,[1-9]\d{0,4}){0,255}$/.test(s);
 export const validSigns=o=>o==null||typeof o==='object'&&!Array.isArray(o)&&Object.entries(o).every(([key,value])=>
  Object.hasOwn(labels,key)&&typeof value==='string'&&/^[A-Za-z0-9_.-]{1,64}$/.test(value));
+// Distinct D.S. al Coda chains can be identified by their order in the
+// score only when both links in every chain are unique and local to it.
+export function codaChains(bars){
+ const sequence=['segno','tocoda','dalsegno','coda'],ids=new Map(),segno=new Set(),coda=new Set();
+ let n=0,start,end;
+ for(const [i,bar] of bars.entries()){
+   if(!bar||!validSigns(bar.signs)||bar.repeatStart||bar.repeatEnd||
+      bar.endingStart!=null||bar.endingStop!=null)return;
+   const keys=Object.keys(bar.signs??{});
+   if(!keys.length)continue;
+   const k=sequence[n%4];
+   if(keys.length!==1||keys[0]!==k)return;
+   const id=bar.signs[k];
+   if(k==='segno'){
+     if(segno.has(id))return;
+     segno.add(id);start=id;
+   }else if(k==='tocoda'){
+     if(coda.has(id))return;
+     coda.add(id);end=id;
+   }else if(k==='dalsegno'){
+     if(id!==start||bar.jumpMode!=null&&bar.jumpMode!=='coda')return;
+   }else if(id!==end)return;
+   ids.set(i,1+Math.floor(n++/4));
+ }
+ if(n>=8&&n%4===0)return ids;
+}
 export function readSigns(m){
  const signs={};let mode;
  for(const el of m.querySelectorAll('sound'))for(const k of Object.keys(labels)){

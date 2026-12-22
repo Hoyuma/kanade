@@ -1,3 +1,4 @@
+import {codaChains} from './route.mjs';
 import {musicText} from './mxl.mjs';
 // MusicXML stays intact in the received file. This index is a transient view,
 // never a replacement for other parts, voices, lyrics, layout or unknown data.
@@ -220,11 +221,21 @@ function printedNumbers(measures){
 }
 const flatten=(p,i)=>({number:p.numbers[i],meter:p.meters[i],clef:p.clefs[i],...p.attributes?.[i]});
 // Studio renames linked markers to segno/codab and drops the qualifier
-// on plain jumps. For a single complete chain, compare the locations and
+// on plain jumps. For independent complete chains, compare locations and
 // pairing of every sign. Never normalize an unmatched or duplicate marker.
 function returnedStructure(c,p){
  const incoming=c.measures.map((_,i)=>flatten(p,i));
  const canonical=rows=>{
+   // A first ending can hide To Coda on a later traversal. The implicit
+   // rule may finish a route where an explicit al Coda must report a fault.
+   const repeated=rows.some(m=>m.repeatStart||m.repeatEnd||m.endingStart!=null||m.endingStop!=null);
+   const chains=codaChains(rows);
+   if(chains)return rows.map((m,i)=>{
+     if(!chains.has(i))return structure(m);
+     const [k]=Object.keys(m.signs);
+     return structure({...m,signs:{[k]:String(chains.get(i))},
+       jumpMode:k==='dalsegno'?'coda':m.jumpMode});
+   });
    const found=new Map();
    for(const m of rows)for(const [key,val] of Object.entries(m.signs??{})){
      if(found.has(key))return;
@@ -237,7 +248,7 @@ function returnedStructure(c,p){
        [k,['segno','dalsegno','coda','tocoda'].includes(k)?'linked':m.signs[k]]));
      const jump=signs?.dacapo||signs?.dalsegno;
      const implied=found.has('fine')?'fine':found.has('tocoda')?'coda':'plain';
-     return structure({...m,signs,jumpMode:jump&&!m.jumpMode?implied:m.jumpMode});
+     return structure({...m,signs,jumpMode:jump&&!repeated&&!m.jumpMode?implied:m.jumpMode});
    });
  };
  const old=canonical(c.measures),next=canonical(incoming);

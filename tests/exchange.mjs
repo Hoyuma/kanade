@@ -302,3 +302,40 @@ test('T12 keep automatic Studio stems in the layout while protecting explicit di
  c.bars[0][0].stem='down';c.bars[0][0].manual=true;
  assert.ok(compareReturn(c,q).blocked.length);
 });
+
+test('T07 two separate D.S. chains keep their own targets and reject crossed links on return',()=>{
+ const c=createScore({title:'T07',part:'Violin',genre:'',concert:'',bars:study(false),bass:false});
+ const keys=['segno','tocoda','dalsegno','coda'];
+ for(const [i,m] of c.measures.entries()){
+   m.signs={[keys[i%4]]:i<4?'A':'B'};
+   if(i%4===2)m.jumpMode='coda';
+ }
+ const q=strip(c);
+ q.attributes=c.measures.map(({signs,jumpMode},i)=>({
+   signs:{[keys[i%4]]:(i%2?'codab':'segno')+(i<4?'1':'2')},jumpMode
+ }));
+ assert.deepEqual(compareReturn(c,q).blocked,[]);
+ for(const i of [0,1,2,3]){
+   const a=q.attributes[i],b=q.attributes[i+4];
+   [a.signs,b.signs]=[b.signs,a.signs];
+   assert.ok(compareReturn(c,q).blocked.length);
+   [a.signs,b.signs]=[b.signs,a.signs];
+ }
+ const words=['<sym>segno</sym>','To Coda','D.S. al Coda','<sym>coda</sym>'];
+ const src='<museScore version="4.70">'+[...words,...words].map(text=>
+   '<Measure><StaffText><eid>e</eid><text>'+text+'</text></StaffText></Measure>').join('')+'</museScore>';
+ const converted=nativeNavigation(src,c.measures);
+ for(const n of [1,2])assert.ok(converted.includes('<jumpTo>segno'+n+'</jumpTo><playUntil>tocoda'+n+'</playUntil><continueAt>codab'+n+'</continueAt>'));
+ c.measures[4].repeatStart=true;c.measures[5].repeatEnd=2;
+ c.measures[5].endingStart=c.measures[5].endingStop='1';
+ delete c.measures[6].jumpMode;
+ q.attributes=c.measures.map(({signs,jumpMode,repeatStart,repeatEnd,endingStart,endingStop})=>
+   ({signs,jumpMode,repeatStart,repeatEnd,endingStart,endingStop}));
+ q.attributes[6].jumpMode='coda';
+ assert.ok(compareReturn(c,q).blocked.length);
+ assert.equal(nativeNavigation(src,c.measures),undefined);
+ delete c.measures[4].repeatStart;delete c.measures[5].repeatEnd;
+ delete c.measures[5].endingStart;delete c.measures[5].endingStop;
+ c.measures[7].signs.coda='A';
+ assert.equal(nativeNavigation(src,c.measures),undefined);
+});
