@@ -1,8 +1,14 @@
-import {outgoingTie} from './rhythm.mjs';
+import {outgoingTie,add,length,total,nestedValid} from './rhythm.mjs';
 // The sounding events always exist. The repeat is an optional engraving layer.
 const content=m=>JSON.stringify(m.events.map(n=>n.r?{...n,p:0,a:0}:n),(k,v)=>['id','manual','u','beatPattern','motif'].includes(k)?undefined:v);
-const agrees=(m,s)=>s&&!s.layers&&!m.layers&&!s.restSpan&&!m.restSpan&&s.meter===m.meter&&
- (s.chromatic??0)===(m.chromatic??0)&&(s.fifths??0)===(m.fifths??0)&&content(m)===content(s);
+const rows=m=>({1:m.events,...m.layers});
+const equalRow=(a,b)=>a&&b&&content({events:a})===content({events:b});
+const agrees=(m,s)=>s&&!s.restSpan&&!m.restSpan&&s.meter===m.meter&&
+ (s.pickup??0)===(m.pickup??0)&&
+ (s.chromatic??0)===(m.chromatic??0)&&(s.fifths??0)===(m.fifths??0)&&[1,2,3,4].every(v=>{
+   const a=rows(m)[v],b=rows(s)[v];
+   return a===b||equalRow(a,b);
+ });
 // The source is group 1. Count complete groups, even across page breaks.
 export function patternNumber(bars,i){
  const size=bars[i]?.pattern;
@@ -15,6 +21,57 @@ export function patternNumber(bars,i){
 // direction, annotation or manual placement when notation is extended.
 const plainRest=n=>n.r&&Object.entries(n).every(([k,v])=>
  ['p','a','r','d','id'].includes(k)||v==null||v===''||v===false);
+function connected(bars,i){
+ const previous=bars[i-1];
+ return Object.values(rows(bars[i])).some(row=>row.some(n=>outgoingTie(n)||n.slur||n.slot||n.glide))||
+   previous&&Object.values(rows(previous)).some(row=>outgoingTie(row.at(-1))||row.at(-1)?.glide);
+}
+// Old drafts may have been saved after connecting a repeat to its
+// neighbour. Leave those readable and reject changes to such connections
+// until the user has removed the repeat or disconnected the notes.
+const linked=n=>outgoingTie(n)||!!n?.glide;
+function crossingNotes(bars){
+ const edges=new Set();
+ function inspect(i,id,onlyFirst=false){
+   const prev=bars[i-1];
+   if(!prev)return;
+   for(const [v,row] of Object.entries(rows(prev))){
+     if(onlyFirst&&v!=='1')continue;
+     const n=row.at(-1);
+     if(!linked(n))continue;
+     if(n.tie||n.glide)edges.add(JSON.stringify([id,v,n.id,!!n.tie,!!n.glide]));
+     for(const t of n.chord??[])if(t.tie)edges.add(JSON.stringify([id,v,t.id]));
+   }
+ }
+ for(const [i,m] of bars.entries()){
+   if(m.pattern){
+     inspect(i-m.pattern,m.id);
+     inspect(i,m.id);
+     inspect(i+1,m.id);
+   }
+   for(const [j,n] of m.events.entries()){
+     if(n.motif){
+       const src=i-Number(!j);
+       const row=bars[src].events,start=(j||row.length)-n.motif;
+       if(!start)inspect(src,n.id,true);
+       else if(row[start-1]?.glide)edges.add(JSON.stringify([n.id,'glide',row[start-1].id]));
+     }
+     if(n.beatPattern){
+       const {a,b}=beatRange(m,j,n.beatPattern);
+       if(!a)inspect(i,n.id,true);
+       for(const t of m.events.slice(Math.max(0,a-1),b))if(t.glide)
+         edges.add(JSON.stringify([n.id,'glide',t.id]));
+     }
+   }
+ }
+ return edges;
+}
+export function checkPatternEdit(bars,before){
+ const edges=crossingNotes(bars);
+ if(!edges.size)return;
+ const old=crossingNotes(before);
+ for(const k of edges)if(!old.has(k))throw Error('反復元と前後の接続を確認してください');
+}
 export function checkPattern(bars){
  for(const [i,m] of bars.entries()){
    let covered=0;
@@ -46,7 +103,14 @@ export function checkPattern(bars){
    }
  }
 }
-export function pattern(bars,at,count){
+function duplicateRow(source){
+ const copy=structuredClone(source);
+ for(const n of copy)for(const t of [n,...n.chord??[]]){
+   delete t.u;t.id='n-'+crypto.randomUUID();
+ }
+ return copy;
+}
+export function pattern(bars,at,count,notes=[]){
  if(bars[at].pattern){
    const size=bars[at].pattern;
    let first=at;while(first&&bars[first-1].pattern===size)first--;
@@ -57,16 +121,26 @@ export function pattern(bars,at,count){
  const copies=[];
  for(let i=at;i<at+count;i++){
    const s=bars[i-count],m=bars[i];
-   if(m.pattern||s.events.some(n=>n.motif)||s.events.some(n=>outgoingTie(n)||n.slur||n.slot)||outgoingTie(bars[i-count-1]?.events.at(-1)))
+   const origin=rows(s),target=rows(m),layers={...m.layers};
+   if(m.pattern||connected(bars,i-count)||connected(bars,i)||s.events.some(n=>n.motif||n.beatPattern))
      throw Error('前後と接続しない音型を選択してください');
-   if(!agrees(m,s)&&!m.events.every(plainRest))
-     throw Error('反復先には空の小節か同じ音型を指定してください');
-   const events=agrees(m,s)?m.events:structuredClone(s.events);
-   if(events!==m.events)for(const n of events)for(const t of [n,...n.chord??[]]){
-     delete t.u;t.id='n-'+crypto.randomUUID();
+   if(Object.keys(target).some(v=>!origin[v])||m.events.some(n=>n.motif||n.beatPattern))
+     throw Error('反復先の声部と反復記号を確認してください');
+   // Only add a missing voice when it has never been manually cleared.
+   // Keep the identities and placements of all matching target events.
+   let events=m.events,added=false;
+   for(const [v,row] of Object.entries(origin)){
+     const old=target[v];
+     if(equalRow(row,old))continue;
+     if(old&&(!old.every(plainRest)||notes.some(mark=>mark.noteId&&old.some(n=>n.id===mark.noteId)))||
+        v!=='1'&&m.voicesEdited)
+       throw Error('反復先には未編集の休符か同じ音型を指定してください');
+     if(v==='1')events=duplicateRow(row);
+     else{layers[v]=duplicateRow(row);added=true}
    }
-   if(!agrees({...m,events},s))throw Error('拍子・調・声部・長休符を確認してください');
-   copies.push({events,pattern:count,routeEdited:true});
+   const copy={events,pattern:count,routeEdited:true,...(added?{layers,voicesEdited:true}:{})};
+   if(!agrees({...m,...copy},s))throw Error('拍子・調・声部・長休符を確認してください');
+   copies.push(copy);
  }
  copies.forEach((x,k)=>Object.assign(bars[at+k],x));
 }
@@ -101,12 +175,13 @@ function beatRange(m,j,count){
    throw Error('反復元と反復先を拍の境界に揃えてください');
  return {a,b};
 }
-export function beatPattern(m,j,count){
+export function beatPattern(m,j,count,marks=[],previous){
  if(m.events[j]?.beatPattern){delete m.events[j].beatPattern;m.routeEdited=true;return}
  const {a,b}=beatRange(m,j,count),source=m.events.slice(a,j),dest=m.events.slice(j,b);
+ if(linked(a?m.events[a-1]:previous)||source.some(n=>n.glide)||dest.some(n=>n.glide))throw Error('前後と接続しない音型を選択してください');
  if(m.pattern||m.events.some(t=>t.motif)||dest.some(t=>t.beatPattern))throw Error('先に既存の反復を解除してください');
  if(content({events:source})!==content({events:dest})){
-   if(!dest.every(plainRest))
+   if(!dest.every(plainRest)||marks.some(mark=>mark.noteId&&dest.some(n=>n.id===mark.noteId)))
       throw Error('音型が異なります。反復先には未編集の休符を選んでください');
    const notes=structuredClone(source);
    for(const n of notes){
@@ -133,7 +208,22 @@ export function beatStyles(m){
 const compatible=(a,b)=>[a,b].every(m=>!m.pattern&&!m.restSpan&&!m.layers&&!m.pickup&&
  !m.events.some(e=>e.beatPattern))&&a.meter===b.meter&&(a.chromatic??0)===(b.chromatic??0)&&
  (a.fifths??0)===(b.fifths??0);
-const plainFigure=notes=>notes.some(n=>!n.r)&&notes.every(n=>!n.slot&&!n.tri&&!n.ratio&&!n.pair&&
+function wholeGroups(notes){
+ let active=false,tri=0;
+ for(const n of notes){
+   if(n.tri){
+     if(active||n.tri!==tri+1)return false;
+     tri=n.tri%3;
+     continue;
+   }
+   if(tri||n.groupStart&&active)return false;
+   if(n.groupStart)active=true;
+   if(!!n.ratio!==active||n.groupStop&&!active)return false;
+   if(n.groupStop)active=false;
+ }
+ return !active&&!tri&&nestedValid(notes);
+}
+const plainFigure=notes=>notes.some(n=>!n.r)&&wholeGroups(notes)&&notes.every(n=>!n.slot&&!n.pair&&
  !outgoingTie(n)&&!n.slur&&!n.glide&&!n.beam&&!n.cue&&!n.lyric&&!n.tempo&&!n.metric&&!n.soundName&&
  !n.systemText&&!n.systemLine&&!n.staffLine&&!n.words&&!n.wedge&&!n.curve&&!n.pedal);
 
@@ -149,13 +239,16 @@ export function repeatFigure(bars,at,j,selected,allowRests=(_,rests)=>rests.ever
  const first=bar.events.indexOf(selected[0]),stop=first+selected.length;
  const to=at+Number(stop===bar.events.length),start=to===at?stop:0,dest=bars[to];
  if(first<0||!dest||selected.length>512||selected.some((n,k)=>n!==bar.events[first+k])||
-    !compatible(bar,dest)||!plainFigure(selected)||outgoingTie(bar.events[first-1])||bar.events[first-1]?.glide)
+    !compatible(bar,dest)||!plainFigure(selected)||linked(first?bar.events[first-1]:bars[at-1]?.events.at(-1)))
    throw Error('同じ小節の、接続や演奏指示を含まない音型を選んでください');
- const span=selected.reduce((s,n)=>s+n.d,0);
- let end=start,d=0;
- while(end<dest.events.length&&d<span)d+=dest.events[end++].d;
+ const [num,den]=total(selected);
+ let end=start,d=[0,1];
+ while(end<dest.events.length&&(d[0]!==num||d[1]!==den)){
+   d=add(d,length(dest.events[end++]));
+   if(d[0]/d[1]>num/den)break;
+ }
  const target=dest.events.slice(start,end);
- if(d!==span||target.some(n=>n.motif))throw Error('反復先の長さを音型に合わせてください');
+ if(d[0]!==num||d[1]!==den||!wholeGroups(target)||target.some(n=>n.motif))throw Error('反復先の長さを音型に合わせてください');
  const copy=content({events:selected})!==content({events:target});
  if(copy){
    if(!target.every(n=>plainRest({...n,manual:false}))||!allowRests(to,target))

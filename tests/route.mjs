@@ -36,7 +36,7 @@ test('T13 320 measures are grouped for the panel',()=>{
 });
 import {confirmedOnly} from '../app/partial-review.mjs';
 import {study} from '../app/score.mjs';
-import {createScore,hydrate} from '../app/document.mjs';
+import {createScore,hydrate,finishEdit,readRecord,record} from '../app/document.mjs';
 test('T09 keep unknown repeat and handwritten bar, adopt five, preserve original',()=>{
  const c=createScore({title:'test',genre:'',concert:'',part:'test',bass:false,bars:study(false,false,8)});
  c.measures[2].repeatStart=true;c.measures[3].repeatEnd=8;
@@ -373,4 +373,79 @@ test('T08 simile continues articulation across a page without repeating notes or
  const playing=similePlan([{events:pluck}]);
  assert.equal(playing.size,3);
  assert.ok(playing.get(pluck[2]).pizz&&!playing.has(pluck[3]));
+});
+
+test('T08 all voices repeat atomically, keep chord IDs separate and protect existing target voices',()=>{
+ for(const count of [1,2,4]){
+   const bars=Array.from({length:count*2},(_,i)=>[tone(30+i,8,i>=count)]);
+   const ms=createScore({title:'repeat',part:'test',genre:'',concert:'',bass:false,bars}).measures;
+   for(let i=0;i<count;i++)ms[i].layers=Object.fromEntries([2,3,4].map(v=>[v,[
+     {...tone(20+i+v,8),id:'n-'+i+v,chord:[{p:25+i+v,a:1,id:'n-c'+i+v}]}
+   ]]));
+   const dest=ms.at(-1);
+   dest.voicesEdited=true;
+   const before=structuredClone(ms);
+   assert.throws(()=>pattern(ms,count,count),/反復先/);
+   assert.deepEqual(ms,before);
+   delete dest.voicesEdited;
+   assert.throws(()=>pattern(ms,count,count,[{noteId:dest.events[0].id}]),/反復先/);
+   dest.layers={2:[tone(33,8)]};
+   assert.throws(()=>pattern(ms,count,count),/反復先/);
+   delete dest.layers;
+   pattern(ms,count,count);
+   checkPattern(ms);
+   for(let i=0;i<count;i++)for(const v of [2,3,4]){
+     const a=ms[i].layers[v][0],b=ms[i+count].layers[v][0];
+     assert.notEqual(a.id,b.id);
+     assert.notEqual(a.chord[0].id,b.chord[0].id);
+     assert.equal(a.chord[0].p,b.chord[0].p);
+   }
+   dest.layers[4][0].chord[0].a=0;
+   assert.throws(()=>checkPattern(ms),/反復元/);
+   assert.equal(ms[count-1].layers[4][0].chord[0].a,1);
+   pattern(ms,count,count);
+   checkPattern(ms);
+   assert.equal(dest.layers[4][0].chord[0].a,0);
+ }
+ for(const v of [1,2,3,4]){
+   const c=createScore({title:'old',part:'test',genre:'',concert:'',bass:false,bars:[0,1,2].map(i=>[tone(32,8,i===2)])});
+   const ms=c.measures;
+   if(v>1)for(const i of [0,1])ms[i].layers={[v]:[{...tone(20,8),id:'n-other'+i}]};
+   pattern(ms,2,1);checkPattern(ms);
+   const before=structuredClone(c);
+   (v===1?ms[0].events:ms[0].layers[v])[0].tie=true;
+   assert.throws(()=>finishEdit(c,before),/反復元/);
+   const old=readRecord(structuredClone(record(c)));
+   assert.equal(old.measures[2].pattern,1);
+   finishEdit(old,structuredClone(old));
+ }
+ const m={meter:'4/4',events:[tone(32),{...tone(32,2,true),id:'n-mark'},tone(34),tone(35)]};
+ assert.throws(()=>beatPattern(m,1,1,[{noteId:'n-mark'}]),/反復先/);
+ assert.ok(m.events[1].r);
+});
+
+import {splitGroup} from '../app/rhythm.mjs';
+test('T08 refuse a new incoming tie on the first beat or a complete tuplet figure across a barline',()=>{
+ const sliding={meter:'4/4',events:[{...tone(31),glide:true},{...tone(31),glide:true},tone(35,4)]};
+ assert.throws(()=>beatPattern(sliding,1,1),/接続/);
+ const local=createScore({title:'slide',part:'test',genre:'',concert:'',bass:false,bars:[[tone(30),tone(31),tone(33,2,true),tone(35)]]});
+ repeatFigure(local.measures,0,1,local.bars[0].slice(1,2));
+ const old=structuredClone(local);
+ local.bars[0][0].glide=true;
+ assert.throws(()=>finishEdit(local,old),/反復元/);
+ for(const beat of [false,true]){
+   const bar=[tone(31,4),tone(30,4,true)];
+   if(!beat)splitGroup(bar,0,5,4);
+   const c=createScore({title:'before',part:'test',genre:'',concert:'',bass:false,bars:[[tone(31,8)],bar]});
+   const prev=c.bars[0][0];
+   const repeat=()=>beat?beatPattern(c.measures[1],1,2,[],prev):repeatFigure(c.measures,1,4,c.bars[1].slice(0,5));
+   prev.tie=true;
+   assert.throws(repeat,/接続/);
+   assert.equal(c.bars[1].at(-1).r,true);
+   delete prev.tie;
+   repeat();
+   const before=structuredClone(c);
+   prev.tie=true;
+   assert.throws(()=>finishEdit(c,before),/反復元/);
+ }
 });

@@ -1,4 +1,4 @@
-import {checkPattern} from './simile.mjs';
+import {checkPattern,checkPatternEdit} from './simile.mjs';
 import {divisions} from './rhythm.mjs';
 import {check, valid, xml} from './score.mjs';
 import {meterLength,ticks,checkLayer} from './model.mjs';
@@ -281,6 +281,7 @@ export function finishEdit(c,before,manual=true) {
     }
   }
   validate(c);
+  checkPatternEdit(c.measures,before.measures);
 }
 
 export async function migrate(value,file) {

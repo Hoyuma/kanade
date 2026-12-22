@@ -84,6 +84,21 @@ async function exercise(){
  const restoredFigure=readRecord(structuredClone(record(figure)));
  const motifBack=createScore({...parse(xml(restoredFigure)),title:'Synthetic',part:'vn',concert:'',genre:'',bass:false});
  check(motifBack.bars[0][3].motif===3&&motifBack.bars[0][4].p===34,'T08 figure round trip');
+ for(const [actual,normal,nest] of [[3,2,false],[5,4,true],[14,16,false]]){
+   const notes=[tone(31,4),tone(30,4,true)];
+   splitGroup(notes,0,actual,normal);
+   if(nest)splitGroup(notes,2,3,2);
+   const rep=createScore({title:'Figure',part:'Vn',genre:'',concert:'',bass:false,bars:[notes]});
+   const count=notes.length-1;
+   const before=xml(rep);
+   let refused=false;
+   try{repeatFigure(rep.measures,0,count-1,rep.bars[0].slice(1,count))}catch{refused=true}
+   check(refused&&before===xml(rep),'T08 partial group');
+   repeatFigure(rep.measures,0,count-1,rep.bars[0].slice(0,count));
+   const back=create(score(xml(readRecord(record(rep)))));
+   check(back.bars[0][count].motif===count&&String(total(back.bars[0]))==='4,1'&&
+     (!nest||back.bars[0][count+2].innerStart),'T08 exact repeated group '+actual);
+ }
  const mixed=createScore({title:'Mixed',part:'vn',concert:'',genre:'',bass:false,
    bars:[[tone(31,4),tone(33,2,true),tone(30,2)],[tone(21,4,true),tone(23,4)]]});
  mixed.measures[1].clef=true;
@@ -184,6 +199,19 @@ async function exercise(){
  for(const v of [2,3,4]){
    const events=voiceCopy.attributes[0].layers?.[v];
    check(events?.[0].tie&&events[0].slur==='start'&&events[2].slur==='stop'&&events[0].words==='voice '+v,'T04 voice ties and slurs '+v);
+ }
+ for(const size of [1,2,4]){
+   const bars=Array.from({length:size*2+1},(_,i)=>[tone(32,8,i>=size)]);
+   const rep=createScore({title:'repeat',part:'Vn',genre:'',concert:'',bass:false,bars});
+   for(let i=0;i<size;i++)rep.measures[i].layers=Object.fromEntries([2,3,4].map(v=>[v,
+     newMeasure([{...tone(20+i+v,8),chord:[{p:25+i+v,a:1}]}],i+1,'4/4',false).events]));
+   pattern(rep.measures,size,size);
+   const saved=readRecord(record(rep)),back=create(projectVoices(indexMusic(xml(saved))));
+   for(let i=0;i<size;i++)for(const v of [2,3,4]){
+     const m=back.measures[i+size],t=m.layers?.[v]?.[0];
+     check(m.pattern===size&&t?.p===20+i+v&&t.chord?.[0]?.p===25+i+v&&t.chord[0].a===1,'T08 polyphonic repeat '+size+' voice '+v);
+   }
+   check(!back.measures.at(-1).pattern,'T08 polyphonic stop');
  }
  const linked=create(score(doc(measure(1,attrs()+note(192))+measure(2,note(192)))));
  for(const [i,m] of linked.measures.entries()){

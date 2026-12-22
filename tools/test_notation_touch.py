@@ -50,6 +50,17 @@ window.figureFixture=()=>{
  c.measures[0].events=[tone(31,1),tone(34,2),tone(30,1),tone(30,4,true)].map(n=>({...n,id:'n-'+crypto.randomUUID()}));
  render();
 };
+window.polyFixture=()=>{
+ figureFixture();
+ const id=()=> 'n-'+crypto.randomUUID();
+ c.measures[0].layers=Object.fromEntries([2,3,4].map(v=>[v,[
+    {...tone(20+v,8),id:id(),chord:[{id:id(),p:25+v,a:1}]}
+ ]]));
+ c.measures[1].events=[{...tone(30,8,true),id:id()}];
+ goto(1,0);render();
+};
+window.polyStatus=()=>[c.measures[1].pattern,c.bars[1][0].p,
+ ...[2,3,4].map(v=>c.measures[1].layers?.[v]?.[0].chord[0].p)];
 window.figureStatus=()=>[c.bars[0].length,c.bars[0][3].motif,j];
 window.notationStatus=()=>[!!c.measures[0].layers[2][0].chord[0].tie,
  !!c.measures[0].layers[2][0].tie,currentVisit?.offset];
@@ -117,6 +128,14 @@ def check(browser, origin, width, height):
         click('[data-do="figureRepeat"]')
         assert page.evaluate("figureStatus()") == [6, None, 3]
         assert not errors, errors
+        page.evaluate("polyFixture()")
+        click('.palette [data-do="route"]')
+        click('.route-panel [data-do="pattern:1"]')
+        assert page.evaluate("polyStatus()") == [1, 31, 27, 28, 29], (page.inner_text("#notice"), errors)
+        click('[data-do="undo"]:visible')
+        assert page.evaluate("polyStatus()") == [None, 30, None, None, None]
+        click('[data-do="redo"]:visible')
+        assert page.evaluate("polyStatus()") == [1, 31, 27, 28, 29]
         page.evaluate("turnFixture()")
         click(".play")
         page.evaluate("""()=>new Promise(resolve=>{
@@ -132,7 +151,7 @@ def check(browser, origin, width, height):
             (i,1 if m<=4 else 2,f"{m-1}-0") for i,m in enumerate(expected)], trace
         assert all(row[3].startswith(f"第{m}小節 ") for row,m in zip(trace,expected)),trace
         assert not errors, errors
-        print(width, "member tie, undo/redo, seek 9999, play, stop, figure repeat and D.S. page return OK", flush=True)
+        print(width, "member tie, undo/redo, seek 9999, play, stop, figure repeat, four voices and D.S. page return OK", flush=True)
     finally:
         ctx.close()
 

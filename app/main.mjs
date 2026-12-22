@@ -834,8 +834,8 @@ async function act(key){
      u.rangeId=null;u.route=false;goto(i,k);
    });
  }
- case 'beatPattern':if(u.lane!==1)return notice('声部1で拍を選択してください');return edit(()=>beatPattern(c.measures[at],j,+v));
- case 'pattern':return edit(()=>{pattern(c.measures,at,+v);j=0});
+ case 'beatPattern':if(u.lane!==1)return notice('声部1で拍を選択してください');return edit(()=>beatPattern(c.measures[at],j,+v,c.notes,c.bars[at-1]?.at(-1)));
+ case 'pattern':return edit(()=>{pattern(c.measures,at,+v,c.notes);j=0});
  case 'routeEdit':return editRoute({c,at,dialog,edit,dlg,preset:v,mode:i});
  case 'jumpRepeat':u.afterJump=!u.afterJump;break;
  case 'playSettings':return playbackOptions();
