@@ -1,6 +1,7 @@
 import {baseLine,sameClef} from './clefs.mjs';
 import {pitchSign} from './score.mjs';
-import {outerRatio} from './rhythm.mjs';
+import {crossHead,drumNames} from './drums.mjs';
+import {levels,defaultStyle,add,length} from './rhythm.mjs';
 import {playingMarks,beatLabel} from './expression.mjs';
 import {notePoint,inRow,storedU} from './alignment.mjs';
 import {labels} from './route.mjs';
@@ -18,8 +19,40 @@ const bow=(k,x,y)=>path(k==='up-bow'?'M'+(x-5)+' '+(y-10)+'l5 11 5 -11':'M'+(x-5
 const flags=d=>d<=1?1+Math.log2(1/d):0;
 const stemHeight=d=>31+Math.max(0,flags(d)-2)*6;
 const meterSize=m=>Math.max(23,m.split('/')[0].length*13+4);
+// Reserve distinct vertical bands by voice and nesting level. A user may
+// place inner and outer brackets on different sides of the same staff.
+function tupletBands(c,ids){
+ const slots={above:new Set(),below:new Set()};
+ for(const i of ids)for(const [voice,row] of Object.entries({1:c.bars[i],...c.measures?.[i]?.layers})){
+   for(const n of row){
+     if(!n.groupStart&&!n.innerStart&&!n.tupletLayers&&!n.tri)continue;
+     levels(n).forEach(([, ,start],depth)=>{
+       if(!start)return;
+       const side=n.tupletStyles?.[depth]?.[2]==='below'?'below':'above';
+       slots[side].add(voice+'-'+depth);
+     });
+   }
+ }
+ return {above:[...slots.above].sort(),below:[...slots.below].sort()};
+}
+// Simultaneous starts share one column. Deep tuplets must not divide the
+// width of a single printed note into hundreds of subpixel positions.
+function columns(rows){
+ if(!rows.some(row=>row.some(n=>n.ratio))||rows.some(row=>row.some(n=>n.u!=null)))return;
+ const times=new Map(),notes=new Map();
+ for(const row of rows){
+   let pos=[0,1];
+   for(const n of row){
+     const key=pos.join('/');
+     times.set(key,pos[0]/pos[1]);notes.set(n,key);pos=add(pos,length(n));
+   }
+ }
+ const sorted=[...times].sort((a,b)=>a[1]-b[1]);
+ const xs=new Map(sorted.map(([key],i)=>[key,(i+.5)/sorted.length]));
+ return {count:xs.size,x:n=>xs.get(notes.get(n))};
+}
 export function layout(c,ids,cols,options={}){
- const bars=[],notes=[],baseIndex=c.bars.slice(0,ids[0]).reduce((s,b)=>s+b.length,0);
+ const bars=[],notes=[],baseIndex=options.baseIndex??c.bars.slice(0,ids[0]).reduce((s,b)=>s+b.length,0);
  let min=0,max=8;
  for(const i of ids)for(const bar of [c.bars[i],...Object.values(c.measures?.[i]?.layers??{})])for(const n of bar){
  if(n.r)continue;
@@ -28,7 +61,8 @@ export function layout(c,ids,cols,options={}){
    const degree=l+t.p-n.p;
    max=Math.max(max,degree);min=Math.min(min,degree);
  }
- const additions=[n.systemLine,n.staffLine,n.line,n.curve,n.harmony,n.motif,n.beatPattern,n.systemText,n.soundName,n.effect,n.octave,n.vibrato||n.ornament,n.short].filter(Boolean).length;
+ const additions=[n.systemLine,n.staffLine,n.line,n.curve,n.harmony,n.motif,n.beatPattern,n.systemText,n.soundName,n.effect,n.octave,n.vibrato||n.ornament,n.short,
+   c.measures?.[i]?.staffKind==='TAB'&&(n.tempo||n.metric||n.words||n.cue)].filter(Boolean).length;
  if(additions)max=Math.max(max,Math.max(8,l)+additions*4);
  if(n.figures)min=Math.min(min,-4);
  const extra=Math.ceil((stemHeight(baseDuration(n.d))-31)/5);
@@ -36,7 +70,13 @@ export function layout(c,ids,cols,options={}){
  max=Math.max(max,l+extra+3*marksOf(n).length+(n.bow?2:0)+(n.finger?2:0)+(n.tri?2:0));min=Math.min(min,l)
  }
  const pad=(options.margin??0)*10;
- const line=99+(max-8)*5+pad,h=line+53-min*5+pad;
+ const bands=tupletBands(c,ids);
+ const linked=ids.map(i=>c.measures?.[i]).filter(m=>m?.tuning);
+ const extraAbove=Math.max(0,...linked.map(m=>m.staffKind==='TAB'?m.tuning.length-6:0))*10;
+ const extraBelow=Math.max(0,...linked.map(m=>m.staffKind==='TAB'?0:m.tuning.length));
+ const line=99+(max-8)*5+pad+bands.above.length*20+extraAbove;
+ const tabTop=line+72-min*5+pad;
+ const h=line+53-min*5+pad+bands.below.length*20+(extraBelow?32+extraBelow*12:0);
  let x=3,offset=baseIndex;
  ids.forEach((i,idx)=>{
  const f=c.clefs[i],head=!idx&&options.prefix!==false;
@@ -46,7 +86,10 @@ export function layout(c,ids,cols,options={}){
  const signature=clef||(i&&prior!==fifths)?fifths:0;
  const cancel=i&&prior!==fifths&&prior!==0&&fifths===0?prior:0;
  const prefix=(clef?36:0)+(meter?meterSize(c.meters[i]):0)+(signature||cancel?Math.abs(signature||cancel)*13+5:0)+(c.measures?.[i]?.repeatStart?15:0),b=c.bars[i],base=baseLine(c.measures?.[i],f);
- const natural=Math.max(182,b.length*Math.max(b.some(n=>n.grace)?58:b.some(n=>n.a)?38:30,...b.map(n=>24+5*(dots(n.d)||0)))+16);
+ const rows=[b,...Object.values(c.measures?.[i]?.layers??{})];
+ const positions=options.sourceWidths?.has(i)?null:columns(rows);
+ const events=positions?rows.flat():b;
+ const natural=Math.max(182,(positions?.count??b.length)*Math.max(events.some(n=>n.grace)?58:events.some(n=>n.a)?38:30,...events.map(n=>24+5*(dots(n.d)||0)))+16);
  const regions=c.measures?.[i]?.regions;
  const measured=regions?.length&&regions.every(r=>r.pageRatio)?regions.reduce((w,r)=>w+10*r.w*r.pageRatio/r.staffSpace,0):0;
  // The bitmap and its overlay share the same staff-space units. Natural
@@ -55,13 +98,13 @@ export function layout(c,ids,cols,options={}){
  const format=c.measures?.[i]?.format;
  if(sourceWidth==null)x+=format?.horizontal??0;
  const width=sourceWidth??Math.max(100,(measured?Math.max(natural,Math.min(460,measured)):natural)*(format?.scale??100)/100);
- const left=x+prefix,step=width/b.length;
- const bar={restSpan:options.printed?.folds.get(i),x,left,i,id:c.measures?.[i].id,w:width+prefix,width,clef,f,meter,step,base,signature,cancel,natural};
+ const left=x+prefix,step=width/(positions?.count??b.length);
+ const bar={positions,restSpan:options.printed?.folds.get(i),x,left,i,id:c.measures?.[i].id,w:width+prefix,width,clef,f,meter,step,base,signature,cancel,natural};
  if(options.sourceParts?.has(i))bar.parts=options.sourceParts.get(i);
  bars.push(bar);
  b.forEach((n,j)=>{
- const point=notePoint(b,j,f,base),level=8-2*point.v;
- if(Object.keys(c.measures?.[i]?.layers??{}).length&&point.estimated)point.u=.08+.84*sum(b.slice(0,j))/sum(b);
+ const point=positions?{u:positions.x(n),v:n.r?2:4-(n.p-base)/2,estimated:true}:notePoint(b,j,f,base),level=8-2*point.v;
+ if(!positions&&Object.keys(c.measures?.[i]?.layers??{}).length&&point.estimated)point.u=.08+.84*sum(b.slice(0,j))/sum(b);
  const [nx,ny]=inRow(bar,line,point);
  notes.push({x:nx,y:ny,level,n,i,j,step,k:offset+j,bar,whole:fullRest(n,b,c.meters[i]),estimated:point.estimated});
  });
@@ -74,7 +117,7 @@ export function layout(c,ids,cols,options={}){
  for(let m=i;m<next;m++)offset+=c.measures?.[m]?.events?.length??c.bars[m].length;
  x+=bar.w;
  });
- return {w:x+4+Math.max(0,cols-ids.length)*182,h,line,bars,notes,end:x};
+ return {w:x+4+Math.max(0,cols-ids.length)*182,h,line,tabTop,bands,bars,notes,end:x};
 }
 export function locate(g,x,y){
  const b=g.bars.find(b=>x>=b.x&&x<=b.x+b.w);
@@ -82,10 +125,10 @@ export function locate(g,x,y){
  return {at:b.i,x:(x-b.x)/b.w,musicX:storedU(b,x),y:y-g.line,j:g.notes.find(n=>n.i===b.i&&x<=n.hitEnd)?.j??0,
  p:Math.max(7,Math.min(56,b.base+Math.round((g.line-y)/5)))}
 }
-function note(pos,line,prev,active,beam){
+function note(pos,line,prev,active,beam,tab=0){
  const {n,x,y,level:l,step}=pos,sgn=beam?.sgn??(n.stem?n.stem==='up'?1:-1:l<4?1:-1),tx=x+5.25*sgn,ty=beam?.ty??y-stemHeight(baseDuration(n.d))*sgn;
  let s=active?'<rect x="'+(x-step*.46)+'" y="'+(line-54)+'" width="'+step*.92+'" height="68" rx="4" fill="#4a3cc01a"/>':'';
- s+='<g class="event"'+(active?' color="#4a3cc0"':'')+'>';
+ s+='<g class="'+(tab?'tab-expression':'event')+'"'+(active?' color="#4a3cc0"':'')+'>';
  if(n.slot)return s+text(x,line-17,13,'未入力','text-anchor="middle"')+'</g>';
  const d=pos.whole?8:baseDuration(n.d);
  if(n.r){
@@ -99,9 +142,11 @@ function note(pos,line,prev,active,beam){
    }
  }else s+=d<4?glyph('rest',x-6,line,.04):'<rect x="'+(x-6)+'" y="'+(line-(d===8?30:24))+'" width="12" height="4"/>';
  }else{
+ if(!tab){
  if(n.parenthesized)s+=text(x-11,y+5,16,'(')+text(x+7,y+5,16,')');
  if(n.arpeggio)s+=text(x-27,y,20,'≀');
- if(!Number.isInteger(n.a))s+=text(x-10,y-9,10,pitchSign(n.a),'text-anchor="end"');
+ if(n.drum!=null)s+='<title>'+esc(drumNames[n.drum])+'</title>';
+ else if(!Number.isInteger(n.a))s+=text(x-10,y-9,10,pitchSign(n.a),'text-anchor="end"');
  else if(n.courtesy||Math.abs(n.a)===2)s+=text(x-16,y+5,14,(n.courtesy?'(':'')+['♭♭','♭','♮','♯','×'][n.a+2]+(n.courtesy?')':''));
  else if((prev.get(n.p)||0)!==n.a)s+=glyph(['flat','natural','sharp'][n.a+1],x-19,y+4,n.a===1?.026:.032);
  prev.set(n.p,n.a);
@@ -113,24 +158,26 @@ function note(pos,line,prev,active,beam){
  }
  if(n.mirror)s+='<g transform="translate('+(10.5*sgn)+' 0)">';
  if(n.head==='diamond')s+=path('M'+(x-6)+' '+y+'l6 -5 6 5-6 5Z',1.5);
- else if(n.head==='cross')s+=path('M'+(x-5)+' '+(y-5)+'l10 10m0 -10l-10 10',2);
+ else if(n.head==='cross'||!n.head&&crossHead(n.drum))s+=path('M'+(x-5)+' '+(y-5)+'l10 10m0 -10l-10 10',2);
  else if(n.head==='slash')s+=path('M'+(x-5)+' '+(y+6)+'l10 -12',3);
  else s+=head(x,y,n.d>=4);
  if(n.mirror)s+='</g>';
  if(d>=16)s+=path('M'+(x-8)+' '+(y-6)+'v12m16 -12v'+(d===32?32:12),2);
  for(const t of n.chord??[]){
    const level=l+t.p-n.p,cy=line-level*5,cx=Math.abs(t.p-n.p)<=1?x+10*sgn:x;
-   if((prev.get(t.p)||0)!==t.a)s+=text(cx-17,cy+5,15,pitchSign(t.a));
+   if(t.drum!=null)s+='<title>'+esc(drumNames[t.drum])+'</title>';
+   else if((prev.get(t.p)||0)!==t.a)s+=text(cx-17,cy+5,15,pitchSign(t.a));
    prev.set(t.p,t.a);
    for(let a=10;a<=level;a+=2)s+=path('M'+(cx-10)+' '+(line-a*5)+'h20');
    for(let a=-2;a>=level;a-=2)s+=path('M'+(cx-10)+' '+(line-a*5)+'h20');
-   s+=head(cx,cy,n.d>=4);
+   s+=crossHead(t.drum)?path('M'+(cx-5)+' '+(cy-5)+'l10 10m0 -10l-10 10',2):head(cx,cy,n.d>=4);
    if(n.d<8)s+=path('M'+tx+' '+cy+'V'+ty,1.3);
  }
  if(n.d<8)s+=path('M'+tx+' '+y+'V'+ty,1.3);
  if(d<=1&&!beam)for(let k=0;k<flags(d);k++)s+='<path class="flag" d="M'+tx+' '+(ty+k*sgn*6)+'q14 '+(9*sgn)+' 7 '+(21*sgn)+' q3 '+(-9*sgn)+' -7 '+(-15*sgn)+'Z"/>';
  for(let k=0;k<n.tremolo;k++)s+=path('M'+(tx-6)+' '+(y-(12+5*k)*sgn)+'l12 -4',2.5);
- let t=Math.min(line-47,y-10,n.d===8?y:ty)-3-(n.tri?14:0);
+ }
+ let t=tab?line-Math.max(52,(tab-1)*10+16):Math.min(line-47,y-10,n.d===8?y:ty)-3-(n.tri?14:0);
  for(const art of marksOf(n)){
  if(art==='fermata')s+=path('M'+(x-8)+' '+t+'q8 -15 16 0',1.7)+dot(x,t-2,1.7);
  else if(art==='staccato')s+=dot(x,t-2,2.1);
@@ -166,15 +213,15 @@ function note(pos,line,prev,active,beam){
  if(n.beatPattern){s+=text(x,t,12,'𝄎 '+n.beatPattern+'拍');t-=15}
  if(n.tech){s+=text(x,t,15,playingMarks[n.tech]);t-=15}
  if(n.fermataShape){s+=text(x,t,11,n.fermataShape==='angled'?'短':'長');t-=13}
- if(n.words||n.tempo||n.metric||n.string||n.fret!=null||n.cue){
-   s+=text(x,t,12,[n.cue?'cue':'',n.tempo||n.metric?beatLabel(n):'',n.words,n.string?n.string+'弦':'',n.fret!=null?n.fret+'F':''].filter(Boolean).join(' '));t-=15;
+ if(n.words||n.tempo||n.metric||!tab&&(n.string||n.fret!=null)||n.cue){
+   s+=text(x,t,12,[n.cue?'cue':'',n.tempo||n.metric?beatLabel(n):'',n.words,!tab&&n.string?n.string+'弦':'',!tab&&n.fret!=null?n.fret+'F':''].filter(Boolean).join(' '));t-=15;
  }
  if(n.lyric)s+=text(x,line+48,12,n.lyric,'text-anchor="middle"');
  if(n.finger){s+=text(x,t,13,n.finger);t-=15}
  if(n.bow)s+=bow(n.bow,x,t);
  }
- if(!pos.whole)for(let z=0;z<dots(n.d);z++)s+='<g class="augmentation">'+dot(x+11+5*z,(n.r?line-20:y)-(l%2?0:4),1.75)+'</g>';
- const low=Math.max(line+26,y+19);
+ if(!pos.whole)for(let z=0;z<dots(n.d);z++)s+='<g class="augmentation">'+dot(x+11+5*z,tab?line+8:(n.r?line-20:y)-(l%2?0:4),1.75)+'</g>';
+ const low=tab?line+26:Math.max(line+26,y+19);
  if(n.dyn||n.extraDynamics?.length)s+=text(x,low,19,[...n.extraDynamics??[],n.dyn].join(' '),'font-weight="bold" font-style="italic"');
  if(n.wedge){
  const a=x-7,b=Math.min(pos.bar.x+pos.bar.w-3,x+step*.9),up=n.wedge==='crescendo',v=low+12;
@@ -255,22 +302,79 @@ function barGlyph(x,top,style){
  default:return stroke(0);
  }
 }
+function drawTuplets(points,g,voice,beams){
+ const open=[];
+ let out='';
+ for(const p of points){
+   if(!p.n.ratio&&!p.n.tri)continue;
+   for(const [depth,[a,b,start,stop]] of levels(p.n).entries()){
+     if(start)open[depth]=p;
+     if(!stop||!open[depth])continue;
+     const first=open[depth];open[depth]=null;
+     const [bracket,show,side,width]=first.n.tupletStyles?.[depth]??(first.n.tri?['yes','actual','auto',1]:defaultStyle);
+     const label=show==='both'?a+':'+b:show==='actual'?String(a):'';
+     const slot=voice+'-'+depth,below=side==='below';
+     const y=below?g.h-12-20*g.bands.below.indexOf(slot):48+20*g.bands.above.indexOf(slot);
+     const x=first.x-6,z=p.x+6,mid=(x+z)/2,gap=label?Math.min(label.length*3.5+3,(z-x)/2):0;
+     const hook=below?-5:5;
+     out+='<g data-tuplet="'+slot+'">';
+     const beam=beams.get(first.k);
+     if(bracket==='yes'||bracket==='auto'&&(!beam||beam.ty!==beams.get(p.k)?.ty))
+       out+=path('M'+x+' '+(y+hook)+'V'+y+'H'+(mid-gap)+'M'+(mid+gap)+' '+y+'H'+z+'v'+hook,width);
+     if(label)out+=text(mid,y+4,13,label,'font-style="italic"');
+     out+='</g>';
+   }
+ }
+ return out;
+}
+function drawFrets(point,m,g,active){
+ const {n,x}=point;
+ if(n.r||(!m?.tuning&&m?.staffKind!=='TAB'))return '';
+ const only=m.staffKind==='TAB',count=m.tuning?.length??6;
+ return [n,...n.chord??[]].map(t=>{
+   if(!t.string||t.string>count||t.fret==null)return '';
+   const y=only?g.line-(count===1?20:(count-t.string)*10):g.tabTop+(t.string-1)*12;
+   return text(x,y+4,12,t.fret,'data-string="'+t.string+'" stroke="white" stroke-width="3" paint-order="stroke"'+
+     (active?' fill="#4a3cc0" font-weight="bold"':''));
+ }).join('');
+}
 export function system(c,g,at,j,source=false){
  const {w,h,bars,notes,line,end}=g,top=line-40;
- let s='<svg class="system" viewBox="0 0 '+w+' '+h+'" font-family="Times New Roman,Georgia,serif" fill="currentColor" text-anchor="middle" aria-label="第'+(bars[0].i+1)+'小節からの'+(source?'原譜':'編集譜')+'">';
- for(let k=0;k<5;k++)s+=path('M3 '+(top+k*10)+'H'+end,.85);
+ let ending;
+ for(let i=bars[0].i-1;i>=0;i--){
+   const m=c.measures?.[i];
+   if(m?.endingStop)break;
+   if(m?.endingStart){ending=m.endingStart;break}
+ }
+ let s='<svg class="system" viewBox="0 0 '+w+' '+h+'" font-family="Times New Roman,Georgia,serif" fill="currentColor" text-anchor="middle" aria-label="第'+esc(c.measures?.[bars[0].i]?.number??bars[0].i+1)+'小節からの'+(source&&!g.print?'原譜':'編集譜')+'">';
  for(const b of bars){
  const {i,x,w,clef,f,meter}=b;
+ const m=c.measures?.[i];
+ const lines=m?.staffKind==='TAB'?m.tuning?.length??6:m?.staffLines??5;
+ if(lines===1)s+='<g data-staff-lines="1">'+path('M'+x+' '+(line-20)+'h'+w,.85)+'</g>';
+ else for(let k=0;k<lines;k++)s+=path('M'+x+' '+(line-k*10)+'h'+w,.85);
+ if(m?.tuning&&m.staffKind!=='TAB'){
+   const span=(m.tuning.length-1)*12;
+   s+='<g data-tab-lines="'+m.tuning.length+'">'+path('M'+x+' '+g.tabTop+'v'+span+'M'+(x+w)+' '+g.tabTop+'v'+span);
+   for(let k=0;k<m.tuning.length;k++)s+=path('M'+x+' '+(g.tabTop+k*12)+'h'+w,.85);
+   if(clef)s+=text(x+14,g.tabTop+span/2+4,11,'TAB','stroke="white" stroke-width="3" paint-order="stroke" font-weight="bold"');
+   s+='</g>';
+ }
  const boundary=c.measures?.[i+(b.restSpan||1)-1];
  const style=boundary?.barline??(i+(b.restSpan||1)===c.bars.length?'light-heavy':'regular');
  s+='<g class="barline">'+barGlyph(x+w,top,style)+'</g>';
  s+=prefixGlyphs(c,b,line);
- const m=c.measures?.[i];
  if(m?.format?.section)s+=path('M'+(x+2)+' '+top+'v40m4 -40v40',1.8);
  if(m?.format?.caption)s+=text(x+w/2,16,13,m.format.caption,'font-weight="bold"');
- if(m?.staffKind==='TAB')s+=path('M'+x+' '+(line-50)+'h'+w,.85);
  if(m?.rehearsal)s+=text(x+52,17,14,m.rehearsal.slice(0,10),'font-weight="bold"');
- if(m?.endingStart)s+=path('M'+(b.left+1)+' 26v-10h'+(b.width-1))+text(b.left+13,30,14,m.endingStart+'.');
+ if(m?.endingStart)ending=m.endingStart;
+ if(ending){
+   const left=m?.endingStart?b.left+1:x;
+   const closed=boundary?.endingStop&&(boundary.endingType??(boundary.repeatEnd?'stop':'discontinue'))==='stop';
+   s+='<g class="volta">'+path('M'+left+(m?.endingStart?' 31V21':' 21')+'H'+(x+w)+(closed?'v10':''))+
+     (m?.endingStart?text(left+6,35,12,ending+'.','text-anchor="start"'):'')+'</g>';
+   if(boundary?.endingStop)ending=null;
+ }
  if(m?.endDynamics?.length)s+=text(x+w-8,line+43,16,m.endDynamics.join(' '),'text-anchor="end" font-style="italic" font-weight="bold"');
  if(m?.repeatStart)s+=path('M'+(b.left-12)+' '+top+'v40',3)+dot(b.left-6,top+15,2)+dot(b.left-6,top+25,2);
  // A backward repeat on the last real bar belongs at the right edge of the H.
@@ -280,13 +384,22 @@ export function system(c,g,at,j,source=false){
    const caption='𝄎 '+m.pattern+'小節'+(number?' ('+number+')':'');
    s+=text(x+w/2,m.signs||m.endingStart?line+62:33,12,caption);
  }
- if(m?.signs)s+=text(x+34,33,12,Object.keys(m.signs).map(k=>labels[k]).join(' '));
+ if(m?.signs){
+   const qualifier={fine:' al Fine',coda:' al Coda',plain:' (最後まで)'}[m.jumpMode]??'';
+   const label=Object.entries(m.signs).map(([k,id])=>labels[k]+(['dacapo','dalsegno'].includes(k)?qualifier:'')+
+     (['segno','tocoda','coda','dalsegno'].includes(k)&&id!=='1'?' ['+id+']':'')).join(' ');
+   s+=text(x+w-6,36,12,label,'text-anchor="end"'+(label.length*7>w-32?' textLength="'+(w-32)+'" lengthAdjust="spacingAndGlyphs"':''));
+ }
  if(last?.repeatEnd>2)s+=text(x+w-6,16,14,'× '+last.repeatEnd,'text-anchor="end" font-weight="bold"');
  if(last?.repeatEnd)s+=path('M'+(x+w)+' '+top+'v40',3)+dot(x+w-7,top+15,2)+dot(x+w-7,top+25,2);
- if(!source)s+='<g class="bar-number" data-do="select:'+i+':0"><rect x="'+x+'" y="1" width="28" height="22" rx="5" fill="'+(i===at?'#ebe8fb':'transparent')+'"/>'+text(x+14,17,12,i+1,'font-family="Yu Gothic UI,system-ui,sans-serif" fill="'+(i===at?'#4a3cc0':'#a39d92')+'"'+(i===at?' font-weight="700"':''))+'</g>';
+ if(g.print)s+=text(x+14,17,12,m?.number??i+1,'font-family="sans-serif"');
+ if(!source)s+='<g class="bar-number" data-do="select:'+i+':0"><rect x="'+x+'" y="1" width="28" height="22" rx="5" fill="'+(i===at?'#ebe8fb':'transparent')+'"/>'+text(x+14,17,12,m?.number??i+1,'font-family="Yu Gothic UI,system-ui,sans-serif" fill="'+(i===at?'#4a3cc0':'#a39d92')+'"'+(i===at?' font-weight="700"':''))+'</g>';
  }
  const layerPoints=new Map();
- if(!source)for(const bar of bars){
+ // Static export and Yui's edited copy suppress controls (at=-1) but
+ // must include the other voices. The reference preview remains separate.
+ const includeLayers=!source||at<0;
+ if(includeLayers)for(const bar of bars){
    const m=c.measures?.[bar.i];
    for(const [voice,events] of Object.entries(m?.layers??{})){
      const color=['','','#007d70','#bd5a22','#8353aa'][voice];
@@ -294,19 +407,25 @@ export function system(c,g,at,j,source=false){
      const prev=new Map();
      let offset=0;const points=[];
      for(const [j,n] of events.entries()){
-       const level=8-2*notePoint(events,j,bar.f,bar.base).v;
-       const x=bar.left+bar.width*(.08+.84*offset/sum(events));
+       const level=n.r?4:n.p-bar.base;
+       const x=bar.left+bar.width*(bar.positions?.x(n)??(.08+.84*offset/sum(events)));
        if(events[j-1]?.glide)s+=path('M'+(points.at(-1).x+8)+' '+points.at(-1).y+'L'+(x-8)+' '+(line-level*5),1.5);
        points.push({bar,n,level,x,y:line-level*5,i:bar.i,k:j,step:bar.width/events.length,whole:fullRest(n,events,m.meter)});
        offset+=time(n);
      }
-     const layerBeams=beams(points);s+=layerBeams.s;
-     for(const p of points)s+=note(p,line,prev,false,layerBeams.groups.get(p.k));
+     const layerBeams=beams(points);s+=(m.staffKind==='TAB'?'':layerBeams.s)+drawTuplets(points,g,voice,layerBeams.groups);
+     for(const p of points){
+       const frets=drawFrets(p,m,g,false);
+       s+=note(p,line,prev,false,layerBeams.groups.get(p.k),frets&&m.staffKind==='TAB'?m.tuning?.length??6:0);
+       s+=frets;
+       if(p.n.r&&(p.n.motif||p.n.beatPattern))
+         s+=text(p.x,line-59,12,'𝄎 '+(p.n.motif?'音型 '+p.n.motif:p.n.beatPattern+'拍'));
+     }
      for(const p of points)layerPoints.set(p.n,p);
      s+='</g>';
    }
  }
- if(!source&&layerPoints.size)for(const voice of [2,3,4]){
+ if(includeLayers&&layerPoints.size)for(const voice of [2,3,4]){
    const lanes=c.measures.map(m=>m.layers?.[voice]??[]),all=lanes.flat();
    const color=['','','#007d70','#bd5a22','#8353aa'][voice];
    for(const [from,to,kind,member] of spans(lanes)){
@@ -321,7 +440,8 @@ export function system(c,g,at,j,source=false){
        path('M'+x+' '+y+'q'+(z-x)/2+' '+(kind==='tie'?10:16)+' '+(z-x)+' 0',1.5)+'</g>';
    }
  }
- const beam=beams(notes);s+=beam.s;let prev;
+ const beam=beams(notes.filter(p=>c.measures?.[p.i]?.staffKind!=='TAB'));
+ s+=beam.s+drawTuplets(notes,g,1,beam.groups);let prev;
  for(const [k,p] of notes.entries()){
  if(!p.j){
    const fifths=c.measures?.[p.i]?.fifths??0;
@@ -337,23 +457,12 @@ export function system(c,g,at,j,source=false){
    continue;
  }
  if(p.n.glide&&notes[k+1]?.i===p.i)s+=path('M'+(p.x+8)+' '+p.y+'L'+(notes[k+1].x-8)+' '+notes[k+1].y,1.5);
- const tab=c.measures?.[p.i]?.staffKind==='TAB'&&p.n.string&&p.n.string<=6&&p.n.fret!=null;
- if((p.n.r||tab)&&(p.n.motif||p.n.beatPattern))
+ const m=c.measures?.[p.i],active=!source&&at===p.i&&j===p.j;
+ const frets=drawFrets(p,m,g,active),tab=frets&&m.staffKind==='TAB';
+ if(p.n.r&&(p.n.motif||p.n.beatPattern))
    s+=text(p.x,line-59,12,'𝄎 '+(p.n.motif?'音型 '+p.n.motif:p.n.beatPattern+'拍'));
- if(tab)s+=text(p.x,line-50+(p.n.string-1)*10+4,12,p.n.fret,'stroke="white" stroke-width="3" paint-order="stroke"');
- else s+=note(p,line,prev,!source&&at===p.i&&j===p.j,beam.groups.get(p.k));
- if(p.n.groupStart&&p.n.ratio){
-   const q=notes.slice(k).find(v=>v.i===p.i&&v.n.groupStop)??p;
-   s+=path('M'+p.x+' '+(top-7)+'v-5H'+q.x+'v5')+text((p.x+q.x)/2,top-15,14,outerRatio(p.n).join(':'));
- }
- if(p.n.innerStart){
-   const q=notes.slice(k).find(v=>v.i===p.i&&v.n.innerStop)??p;
-   s+=path('M'+p.x+' '+(top+3)+'v-5H'+q.x+'v5')+text((p.x+q.x)/2,top-3,12,p.n.innerRatio.join(':'));
- }
- if(p.n.tri===1){
- const t=Math.min(top-11,...notes.slice(k,k+3).map(v=>Math.min(v.y-16,v.level<4?v.y-39:v.y))),x=p.x,x2=notes[k+2].x;
- s+=path('M'+x+' '+t+'v-5h'+(p.step-7)+'m14 0h'+(p.step-7)+'v5')+text((x+x2)/2,t,14,'3','font-style="italic"')
- }
+ s+=note(p,line,prev,active,beam.groups.get(p.k),tab?m.tuning?.length??6:0);
+ s+=frets;
  }
  const eventList=c.bars.flat();
  for(const [a,b,type,member] of spans(c.bars)){

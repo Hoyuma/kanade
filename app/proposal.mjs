@@ -29,6 +29,11 @@ export function applyProposal(c,proposal,target,boxes={},preserve=new Map()) {
     const m=newMeasure(proposal.bars[i],proposal.numbers[i],proposal.meters[i],proposal.clefs[i],old?.id??id);
     if(proposal.attributes?.[i])Object.assign(m,proposal.attributes[i]);
     if (old) {
+      // A single-bar adoption keeps the local measure attributes. Do not
+      // interpret a fingering under another tuning or transposition.
+      if((!full||old.events.some(n=>n.manual))&&
+        (String(old.tuning)!==String(m.tuning)||(old.chromatic??0)!==(m.chromatic??0)||
+         old.staffKind!==m.staffKind||old.staffLines!==m.staffLines))conflict();
       const original=new Map(old.events.map(n=>[n.id,n]));
       m.events=m.events.map(n=>{
         const prior=original.get(n.id);
@@ -42,7 +47,7 @@ export function applyProposal(c,proposal,target,boxes={},preserve=new Map()) {
         // Keep local anchors and decisions. A missing notation attribute in
         // the replacement XML must not resurrect a sign from an older pass.
         for(const key of ['signs','jumpMode','endingStart','endingStop','endingType','repeatStart','repeatEnd',
-          'format','staffKind','atonal','pattern','cLine','clefShift','diatonic','endDynamics','restSpan','implicit','barline','breakBefore'])
+          'format','staffKind','staffLines','tuning','atonal','pattern','cLine','clefShift','diatonic','endDynamics','restSpan','implicit','barline','breakBefore'])
           delete next[i][key];
         Object.assign(next[i],proposal.attributes[i]);
       }

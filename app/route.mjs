@@ -41,7 +41,7 @@ export function readSigns(m){
  }
  // Studio may flatten navigation into Leland/SMuFL glyphs and plain text.
  for(const node of m.querySelectorAll('direction-type > words')){
-   if(node.closest('direction')?.querySelector('other-play[type="kanade-direction"]'))continue;
+   if(node.closest('direction')?.querySelector('other-play[type="kanade-direction"],other-play[type="kanade-literal"]'))continue;
    const label=node.textContent.trim().replace(/\s+/g,' ');
    if(/^D\.[SC]\. al (Fine|Coda)$/.test(label))mode=label.endsWith('Fine')?'fine':'coda';
    if(/^D\.[SC]\. \(最後まで\)$/.test(label)){mode='plain';signs[label.startsWith('D.C.')?'dacapo':'dalsegno']??=label.startsWith('D.C.')?'yes':'1'}

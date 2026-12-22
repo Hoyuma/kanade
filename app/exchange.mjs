@@ -1,5 +1,7 @@
 import {codaChains} from './route.mjs';
 import {musicText} from './mxl.mjs';
+import {validTab} from './tab.mjs';
+import {validDrums,drumIndex,readDrum} from './drums.mjs';
 // MusicXML stays intact in the received file. This index is a transient view,
 // never a replacement for other parts, voices, lyrics, layout or unknown data.
 import {parse,name,accidental,diatonicSteps} from './score.mjs';
@@ -139,6 +141,7 @@ export function project(index,lane=[...index.lanes.keys()][0],fill=null){
  const notes=selected.filter(e=>!e.grace);
  if(notes.length+slots.size!==music.bars.flat().length)throw Error('原文の音符を一意に対応付けられません');
  const roots=music.bars.flat().filter(n=>!n.slot);
+ const drums=drumIndex(copy.querySelector('part-list > score-part'));
  let posInPart=-1;
  for(const e of events){
    if(e.lane!==lane||e.grace)continue;
@@ -150,13 +153,19 @@ export function project(index,lane=[...index.lanes.keys()][0],fill=null){
      continue;
    }
    const base=roots[posInPart],step='CDEFGAB'.indexOf(value(e.el,'pitch > step'));
-   if(!base||base.r||step<0||!eq(e.duration,notes[posInPart].duration))continue;
-   const p=7*(Number(value(e.el,'pitch > octave'))-(base.octave??0))+step;
+   const drum=readDrum(e.el,drums);
+   if(!base||base.r||step<0&&!drum||!eq(e.duration,notes[posInPart].duration))continue;
+   const p=drum?.p??(7*(Number(value(e.el,'pitch > octave'))-(base.octave??0))+step);
    if(!Number.isInteger(p)||p<7||p>56||!alterations.includes(e.alter)||base.chord?.length>=11)continue;
    const tie=hasTie(e,'start'),stop=hasTie(e,'stop');
    if(stop!==members(roots[posInPart-1]).some(t=>t.tie&&t.p===p&&t.a===e.alter))
      throw Error('和音のタイの両端を確認してください');
-   (base.chord??=[]).push({p,a:e.alter,...(tie?{tie:true}:{})});
+   const string=e.el.querySelector('technical > string'),fret=e.el.querySelector('technical > fret');
+   (base.chord??=[]).push({p,a:e.alter,...drum,...(tie?{tie:true}:{}),...(string?{string:+string.textContent}:{}),...(fret?{fret:+fret.textContent}:{})});
+ }
+ for(const [i,row] of music.bars.entries()){
+   const attrs=music.attributes[i];
+   if(!validTab(attrs,row)||!validDrums(attrs,row))throw Error('和音の弦・フレット、打楽器と音高の対応を確認してください');
  }
  spans(music.bars);
  const label='パート '+(p+1)+' ・ 五線 '+staff+' ・ 声部 '+voice;
@@ -183,7 +192,7 @@ export function projectVoices(index,lane){
          throw Error('声部の拍数・接続線を確認してください');
        return newMeasure(bar,i+1,layer.meters[i],layer.clefs[i]).events;
      });
-     if(!checkLayer(bars.map((bar,i)=>({meter:layer.meters[i],pickup:layer.attributes[i].pickup,
+     if(!checkLayer(bars.map((bar,i)=>({meter:layer.meters[i],...layer.attributes[i],
        layers:{[other.voice]:bar}})),other.voice))throw Error('声部の接続を確認してください');
      bars.forEach((bar,i)=>{if(bar)(music.attributes[i].layers??={})[other.voice]=bar});
      primary.summary+=' ・ 声部'+other.voice+'を表示';
@@ -243,12 +252,17 @@ function returnedStructure(c,p){
    }
    if(found.has('dacapo')===found.has('dalsegno')||
       found.get('segno')!==found.get('dalsegno')||found.get('coda')!==found.get('tocoda'))return;
+   // A jump activates only the markers reached on the return path. Do
+   // not infer an ending when markers compete or lie before the return.
+   const from=found.has('dacapo')?0:rows.findIndex(m=>m.signs?.segno);
+   const ambiguous=found.has('fine')&&found.has('tocoda')||
+     rows.slice(0,from).some(m=>m.signs?.fine||m.signs?.tocoda);
    return rows.map(m=>{
      const signs=m.signs&&Object.fromEntries(Object.keys(m.signs).sort().map(k=>
        [k,['segno','dalsegno','coda','tocoda'].includes(k)?'linked':m.signs[k]]));
      const jump=signs?.dacapo||signs?.dalsegno;
      const implied=found.has('fine')?'fine':found.has('tocoda')?'coda':'plain';
-     return structure({...m,signs,jumpMode:jump&&!repeated&&!m.jumpMode?implied:m.jumpMode});
+     return structure({...m,signs,jumpMode:jump&&!repeated&&!ambiguous&&!m.jumpMode?implied:m.jumpMode});
    });
  };
  const old=canonical(c.measures),next=canonical(incoming);
@@ -316,6 +330,10 @@ export async function preserve(c,file){
      if(!eq(symbols(old),symbols(n)))throw Error('音価・記号の変更は原文と別の編集用コピーで保存してください');
      if(n.r)continue;
      const changed=!samePitch(n,old);
+     if(n.drum!=null){
+       if(changed)throw Error('打楽器の表示位置を変更しました。編集譜を別に書き出してください');
+       continue;
+     }
      if(changed&&!eq(pitches(old.chord??[]),pitches(n.chord??[])))throw Error('和音の追加音を原文に安全に反映できません');
      // A tie across a barline does not set an accidental for the new bar.
      if(!j&&!changed&&!n.courtesy&&c.measures[i-1]?.events.at(-1)?.tie)continue;
@@ -399,6 +417,7 @@ export function compareReturn(c,p){
    if(!old||!printed[i].includes(p.numbers[i])||p.measureIds[i]&&p.measureIds[i]!==old.id){
      blocked.push(label+' の番号または ID が不一致です');continue;
    }
+   if(!validTab(old,bar)||!validDrums(old,bar))blocked.push(label+' の弦・フレット、打楽器と音高の対応を確認してください');
    if(old.layers&&!eq(old.layers,p.attributes?.[i]?.layers))blocked.push(label+' の他声部を確認してください');
    if(!matches(i))blocked.push(label+' の拍子・音部記号・調号・移調・反復・練習番号が異なります');
    if(!eq(bar.map(ticks),old.events.map(ticks))||bar.some((n,j)=>n.r!==old.events[j].r)){
@@ -413,6 +432,25 @@ export function compareReturn(c,p){
      const same=samePitch(prev,n);
      const chordChanged=!same&&!eq(pitches(prev.chord??[]),pitches(n.chord??[]));
      if(chordChanged)blocked.push(title+' の和音が異なります');
+     if(prev.chord&&!chordChanged){
+       // Keep local anchors. Studio may change the leading chord member.
+       // The fingering, unpitched instrument and tie all belong to a tone.
+       const original=members(n);
+       const transfer=(tone,out)=>{
+         const options=original.filter(x=>x.p===tone.p&&x.a===tone.a);
+         const match=options.length===1?options:options.filter(x=>matchesTone(x,tone));
+         if(match.length!==1){
+           blocked.push(title+' の和音の構成音を一意に対応付けられません');
+           return out;
+         }
+         for(const key of ['tie','string','fret','drum']){
+           if(match[0][key]!=null)out[key]=match[0][key];else delete out[key];
+         }
+         return out;
+       };
+       n={...n,chord:prev.chord.map(t=>transfer(t,{...t}))};
+       if(same)n=transfer(prev,{...n,p:prev.p,a:prev.a});
+     }
      const changes=[];
      if(!n.r&&!same)changes.push(chordChanged?'和音の音高変更':name(prev)+' → '+name(n));
      if(!eq(symbols(prev),symbols(n))){changes.push('記号の変更');pitchOnly=false}
@@ -421,18 +459,6 @@ export function compareReturn(c,p){
      if(prev.manual)blocked.push(title+' は手修正済みです');
      if(marks.has(prev.id))blocked.push(title+' に書き込みがあります');
      const updated={...n,id:prev.id,u:prev.u};
-     if(prev.chord&&!chordChanged){
-       // Match by pitch, even when Studio reordered the leading note.
-       const withTie=t=>{
-         const match=members(n).filter(x=>matchesTone(x,t));
-         if(match.length!==1)blocked.push(title+' のタイの音を一意に対応付けられません');
-         const copy={...t};
-         if(match[0]?.tie)copy.tie=true;else delete copy.tie;
-         return copy;
-       };
-       updated.chord=prev.chord.map(withTie);
-       if(same)Object.assign(updated,{p:prev.p,a:prev.a,tie:!!withTie(prev).tie});
-     }
      return updated;
    });
    const changed=differences.length-before;

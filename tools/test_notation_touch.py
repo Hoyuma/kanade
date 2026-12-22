@@ -21,7 +21,19 @@ window.notationFixture=()=>{
  c.measures[3].signs={segno:'A'};c.measures[6].signs={dalsegno:'A'};
  render();
 };
+// Observe the oscillator's actual frequency automation, without replacing synthesis.
+const freqs=new WeakMap(),setHz=AudioParam.prototype.setValueAtTime;
+AudioParam.prototype.setValueAtTime=function(value,when){
+ freqs.set(this,value);return setHz.call(this,value,when);
+};
+const startOsc=OscillatorNode.prototype.start;
+OscillatorNode.prototype.start=function(when){
+ const r=startOsc.call(this,when);
+ if(window.turnAudio)turnAudio.push([when,freqs.get(this.frequency)]);
+ return r;
+};
 window.turnFixture=()=>{
+ window.turnAudio=[];tick=false;
  stop();c=demo(0);items=[c];start=at=j=0;undo=[];redo=[];bpm=240;loop=false;
  Object.assign(u,{workspace:'practice',layout:'page',page:1,mode:'select',lane:1,route:false,expand:true,
      stand:false,whole:false,afterJump:false,palette:false,rehearse:null,rate:200});
@@ -44,6 +56,11 @@ window.turnFixture=()=>{
  requestAnimationFrame(track);
  window.turnDone=()=>!playing&&!!turnTrace.length;
 };
+window.printFixture=()=>{
+ u.cols=4;u.rows=4;u.openRests=true;
+ c.measures[4].breakBefore='page';
+ travel();
+};
 window.figureFixture=()=>{
  stop();c=demo(0);items=[c];start=at=j=0;undo=[];redo=[];
  Object.assign(u,{workspace:'correct',layout:'reflow',mode:'select',lane:1,rangeId:null,route:false,palette:true});
@@ -59,6 +76,12 @@ window.polyFixture=()=>{
  c.measures[1].events=[{...tone(30,8,true),id:id()}];
  goto(1,0);render();
 };
+window.voiceFigure=()=>{
+ figureFixture();
+ c.measures[0].layers={3:[tone(21,1),tone(22,1),tone(30,2,true),tone(24,4)].map(n=>({...n,id:'n-'+crypto.randomUUID()}))};
+ render();
+};
+window.voiceState=()=>[c.bars[0].length,c.measures[0].layers[3].map(n=>n.r?0:n.p),u.lane,u.laneIndex,c.measures[0].layers[3][2].motif];
 window.polyStatus=()=>[c.measures[1].pattern,c.bars[1][0].p,
  ...[2,3,4].map(v=>c.measures[1].layers?.[v]?.[0].chord[0].p)];
 window.figureStatus=()=>[c.bars[0].length,c.bars[0][3].motif,j];
@@ -128,6 +151,18 @@ def check(browser, origin, width, height):
         click('[data-do="figureRepeat"]')
         assert page.evaluate("figureStatus()") == [6, None, 3]
         assert not errors, errors
+        page.evaluate("voiceFigure()")
+        click('.voice-strip [data-do="lane:3"]')
+        click('.palette [data-do="rangeSelect"]')
+        click('.lane-notes [data-do="laneSelect:1"]')
+        click('.palette [data-do="route"]')
+        click('[data-do="figureRepeat"]')
+        expected_voice = [4,[21,22,21,22,24],3,2,2]
+        assert page.evaluate("voiceState()") == expected_voice, (page.evaluate("voiceState()"),page.inner_text("#notice"),errors)
+        click('[data-do="undo"]:visible')
+        assert page.evaluate("voiceState()") == [4,[21,22,0,24],3,1,None]
+        click('[data-do="redo"]:visible')
+        assert page.evaluate("voiceState()") == expected_voice
         page.evaluate("polyFixture()")
         click('.palette [data-do="route"]')
         click('.route-panel [data-do="pattern:1"]')
@@ -150,8 +185,35 @@ def check(browser, origin, width, height):
         assert [(i,p,h) for i,p,h,label in trace]==[
             (i,1 if m<=4 else 2,f"{m-1}-0") for i,m in enumerate(expected)], trace
         assert all(row[3].startswith(f"第{m}小節 ") for row,m in zip(trace,expected)),trace
+        audio = page.evaluate("turnAudio")
+        assert len(audio) == len(expected), audio
+        for i, ((when, freq), measure) in enumerate(zip(audio, expected)):
+            midi = [64, 65, 67, 69, 71, 72, 74, 76][measure-1]
+            assert abs(freq - 440 * 2**((midi-69)/12)) < .001, audio
+            assert abs(when - audio[0][0] - .5*i) < .001, audio
+        page.evaluate("printFixture()")
+        with page.expect_download(timeout=15000) as saved:
+            click("#printScore")
+        pdf = saved.value.path().read_bytes()
+        assert pdf.startswith(b"%PDF") and pdf.count(b"/Type /Page ") == 2, len(pdf)
+        import base64
+        coverage = page.evaluate("""async encoded=>{
+            const paper=await import('/paper.mjs');
+            const bytes=Uint8Array.from(atob(encoded),s=>s.charCodeAt(0));
+            await paper.openFile(new File([bytes],'synthetic.pdf',{type:'application/pdf'}));
+            const ink=[];
+            for(let p=1;p<=paper.pages();p++){
+              const canvas=await paper.load(p);
+              const {data}=canvas.getContext('2d').getImageData(0,canvas.height*.09,canvas.width,canvas.height*.3);
+              let dark=0;
+              for(let i=0;i<data.length;i+=4)if(data[i]<120)dark++;
+              ink.push(dark);
+            }
+            paper.drop();return ink;
+        }""",base64.b64encode(pdf).decode())
+        assert len(coverage)==2 and min(coverage)>1000,coverage
         assert not errors, errors
-        print(width, "member tie, undo/redo, seek 9999, play, stop, figure repeat, four voices and D.S. page return OK", flush=True)
+        print(width, "member tie, undo/redo, seek 9999, play, stop, figure repeat, four voices D.S. page return, real Web Audio starts and PDF render OK", flush=True)
     finally:
         ctx.close()
 

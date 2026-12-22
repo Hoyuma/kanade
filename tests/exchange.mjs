@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {study,xml,resize,matchesXml} from '../app/score.mjs';
 import {ticks,keyAlter,expandRepeats,changeMeter,metronomeStep,restFill,addTriplet} from '../app/model.mjs';
-import {createScore,record,readRecord,validate,annotation,finishEdit} from '../app/document.mjs';
+import {hydrate,createScore,record,readRecord,validate,annotation,finishEdit} from '../app/document.mjs';
 import {insertEmpty,removeMeasure,splitMeasure,joinMeasures,copyRange,pasteRange} from '../app/bar-ops.mjs';
 import {add,fraction,compareReturn,matchingLane} from '../app/exchange.mjs';
 import {muse,nativeNavigation} from '../tools/muse.mjs';
@@ -338,4 +338,66 @@ test('T07 two separate D.S. chains keep their own targets and reject crossed lin
  delete c.measures[5].endingStart;delete c.measures[5].endingStop;
  c.measures[7].signs.coda='A';
  assert.equal(nativeNavigation(src,c.measures),undefined);
+});
+
+test('T07 Fine and To Coda cannot mask a changed return condition',()=>{
+ for(const keys of [['segno','tocoda','fine','dalsegno','coda'],['fine','segno',null,'dalsegno',null]]){
+   const c=createScore({title:'T07',part:'vn',genre:'',concert:'',bars:study(false,false,5),bass:false});
+   keys.forEach((key,i)=>{if(key)c.measures[i].signs={[key]:key==='fine'?'yes':'A'}});
+   const q=strip(c);
+   q.attributes=c.measures.map(({signs})=>({signs}));
+   assert.deepEqual(compareReturn(c,q).blocked,[]);
+   q.attributes[3].jumpMode='fine';
+   assert.ok(compareReturn(c,q).blocked.length);
+ }
+});
+
+test('T13 chord member positions follow pitch across reordering, editing and deletion',()=>{
+ const c=make(),root=c.bars[0][0],id='n-'+crypto.randomUUID();
+ Object.assign(root,{p:30,a:0,string:2,fret:5,chord:[{p:32,a:0,string:1,fret:3,id}]});
+ const p=strip(c),n=p.bars[0][0];
+ Object.assign(n,{p:32,a:0,string:1,fret:3,chord:[{p:30,a:0,string:2,fret:5}]});
+ assert.deepEqual(compareReturn(c,p).differences,[]);
+ for(const position of [{string:3,fret:12},{}]){
+   delete n.string;delete n.fret;Object.assign(n,position);
+   const result=compareReturn(c,p);
+   assert.deepEqual(result.blocked,[]);assert.equal(result.differences.length,1);
+   const copy=hydrate(structuredClone(c));copy.measures=structuredClone(result.next);
+   finishEdit(copy,c);
+   const updated=readRecord(record(copy)).measures[0].events[0];
+   assert.deepEqual(updated.chord,[{p:32,a:0,id,...position}]);
+   assert.deepEqual([updated.p,updated.string,updated.fret],[30,2,5]);
+ }
+});
+
+test('T13 an inconsistent fret in an external chord must not repitch the tone on adoption',()=>{
+ const c=make(),m=c.measures[0];
+ m.tuning=[64,59,55,50,45,40];
+ m.events=m.events.slice(0,2);
+ for(const n of m.events)Object.assign(n,{p:30,d:4,a:0,string:2,fret:5});
+ m.events[0].chord=[{p:32,a:0,string:1,fret:3,id:'n-'+crypto.randomUUID()}];
+ const p=strip(c);p.attributes=[{tuning:m.tuning},{}];
+ const member=p.bars[0][0].chord[0];
+ Object.assign(member,{string:3,fret:13});
+ assert.match(compareReturn(c,p).blocked.join(),/フレット/);
+ member.fret=12;
+ const result=compareReturn(c,p);
+ assert.deepEqual(result.blocked,[]);
+ const copy=hydrate(structuredClone({...c,measures:result.next}));finishEdit(copy,c);
+ assert.deepEqual(readRecord(record(copy)).measures[0].events[0].chord,[member]);
+});
+
+import {applyProposal} from '../app/proposal.mjs';
+test('T14 proposals cannot silently change a pitch through mismatched tuning',()=>{
+ const c=make(),m=c.measures[0];
+ m.tuning=[64,59,55,50,45,40];
+ for(const n of m.events)Object.assign(n,{p:30,a:0,string:1,fret:0});
+ const p=strip(c);p.attributes=[{tuning:[62,59,55,50,45,40]},{}];
+ for(const n of p.bars[0])n.fret=2;
+ assert.throws(()=>applyProposal(c,p,0),/対応/);
+ const next=hydrate(structuredClone(c));
+ next.measures[0].events[0].fret=2;
+ assert.throws(()=>finishEdit(next,c,false));
+ assert.equal(next.bars[0][0].a,0);
+ assert.equal(c.bars[0][0].fret,0);
 });

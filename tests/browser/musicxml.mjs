@@ -23,6 +23,33 @@ const score=raw=>project(indexMusic(raw));
 const create=part=>createScore({...part.music,title:'Synthetic',genre:'Test',concert:'Test'});
 const triplet=note(12,'<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>');
 async function exercise(){
+ for(const words of ['Fine molto','D.C.','To　Coda','D.S. al Coda','𝄎 2拍反復','𝄋','Coda']){
+   const c=create(score(doc(measure(1,attrs()+note(192)))));
+   c.bars[0][0].words=words;
+   const back=create(score(xml(c)));
+   check(!back.measures[0].signs&&!back.bars[0][0].beatPattern&&back.bars[0][0].words===words,'Literal '+words);
+ }
+ for(const v of [1,2,3,4])for(const beat of [false,true]){
+   const c=createScore({title:'T08',genre:'',part:'Vn',concert:'',bass:false,bars:[[tone(31,8)]]});
+   const m=c.measures[0];
+   m.layers=Object.fromEntries([2,3,4].map(k=>[k,newMeasure([tone(31-k,8)],1,'4/4',false).events]));
+   const notes=[tone(31,2),tone(31,2,true),tone(30,4)];
+   splitGroup(notes,0,3,2);
+   const events=newMeasure(notes,1,'4/4',false).events;
+   if(v===1)m.events=events;else m.layers[v]=events;
+   if(beat)beatPattern(m,3,1,[],null,v);
+   else repeatFigure(c.measures,0,2,events.slice(0,3),undefined,v);
+   const restored=readRecord(structuredClone(record(c)));
+   const raw=xml(restored);
+   check(!raw.includes('<beat-repeat'),'voice repeat is not staff-wide');
+   const back=create(projectVoices(indexMusic(raw)));
+   for(const [k,row] of Object.entries({1:back.bars[0],...back.measures[0].layers})){
+     check(+k===v?row.length===7&&row[3][beat?'beatPattern':'motif']===(beat?1:3):
+       row.length===1&&!row[0].motif&&!row[0].beatPattern,'T08 independent voice '+k);
+   }
+   check(Object.keys(back.measures[0].layers).length===3,'T08 restored all voices');
+   check(system(back,layout(back,[0],1),0,0).includes(beat?'𝄎 1拍':'音型 3'),'T08 engraving '+v);
+ }
  const {openLibrary,io}=await import('/storage.mjs');
  const {journal}=await import('/editions.mjs');
  const db=await openLibrary(),edits=journal(()=>db,()=>{});
@@ -427,6 +454,122 @@ async function exercise(){
  let message;
  try{score(extra)}catch(e){message=e.message}
  check(message?.includes('512'),'clear measure limit');
+ {
+   const {regroup,levels,styleGroup}=await import('/rhythm.mjs');
+   const {laneAction}=await import('/voices.mjs');
+   const c=create(score(doc(measure(1,attrs()+note(192)))));
+   const bar=c.bars[0];
+   const dlg=document.createElement('dialog');
+   document.body.append(dlg);
+   const open=()=>laneAction({c,u:{lane:1},at:0,j:0,op:'rhythm',v:'',edit:fn=>fn(),
+     dialog:(_title,body)=>{dlg.innerHTML=body;dlg.showModal()},dlg});
+   for(let depth=0;depth<4;depth++){
+     open();
+     const form=dlg.querySelector('form'),fields=form.elements;
+     fields.a.value=depth?3:5;fields.b.value=depth?2:4;
+     fields.side.value=depth%2?'below':'above';
+     fields.width.value=depth+1;
+     fields.a.dispatchEvent(new Event('input',{bubbles:true}));
+     check(form.querySelector('[role=status]').textContent.includes('合計時間を維持'),'T02 dry run');
+     check(levels(bar[0]).length===depth,'T02 dry run cannot alter data');
+     form.querySelector('[value=group]').click();
+     check(!dlg.open&&levels(bar[0]).length===depth+1,'T02 apply nested division');
+   }
+   open();
+   const form=dlg.querySelector('form');
+   form.elements.depth.value='1';form.elements.depth.dispatchEvent(new Event('change'));
+   form.elements.show.value='none';form.elements.bracket.value='no';
+   form.querySelector('[value=style]').click();
+   dlg.remove();
+   regroup(bar,0,5,2);
+   styleGroup(bar,0,3,['yes','actual','below',2.5]);
+   bar[0].chord=[{p:35,a:-1,tie:true}];bar[1].chord=[{p:35,a:-1}];
+   const written=xml(c),copy=projectVoices(indexMusic(written)).music.bars[0];
+   check(copy[0].chord[0].tie&&String(total(copy))==='4,1','T02 deep chord and tie');
+   check(JSON.stringify(copy.map(levels))===JSON.stringify(bar.map(levels)),'T02 printed hierarchy');
+   check(JSON.stringify(copy[0].tupletStyles)===JSON.stringify(bar[0].tupletStyles),'T02 style roundtrip');
+   check(copy[0].tupletStyles[1][1]==='none'&&copy[0].tupletStyles[3][3]===2.5,'T02 independent formatting');
+   const corrupt=written.replace('<tuplet type="stop" number="4"/>','<tuplet type="stop" number="1"/>');
+   let rejected=false;
+   try{project(indexMusic(corrupt))}catch{rejected=true}
+   check(rejected,'T02 reject crossing tuplet numbers');
+ }
+ {
+   const {laneAction}=await import('/voices.mjs');
+   const {finishEdit}=await import('/document.mjs');
+   const {midi}=await import('/score.mjs');
+   const c=create(score(doc(measure(1,attrs()+note(192))+measure(2,note(192)))));
+   c.measures[0].events[0].chord=[{p:34,a:0,id:'upper'}];
+   const dlg=document.createElement('dialog');
+   document.body.append(dlg);
+   const open=()=>laneAction({c,u:{lane:1},at:0,j:0,op:'tuning',dlg,
+     dialog:(_title,body)=>{dlg.innerHTML=body;dlg.showModal()},
+     edit:fn=>{const before=structuredClone(c);fn();finishEdit(c,before)}});
+   open();
+   dlg.querySelector('button[value=apply]').click();
+   const n=c.bars[0][0],before=midi(n.chord[0]);
+   check(c.measures[0].tuning.join()==='64,59,55,50,45,40'&&!c.measures[1].tuning,'T12 guitar tuning for one bar');
+   open();
+   const fields=dlg.querySelector('form').elements;
+   fields.member.value='1';fields.member.dispatchEvent(new Event('change'));
+   fields.fret.stepUp();
+   dlg.querySelector('button[value=pitch]').click();
+   check(midi(n.chord[0])===before+1&&midi(n)===67,'T12 isolated member edit');
+   open();
+   dlg.querySelector('select[name=view]').value='tab';
+   dlg.querySelector('button[value=apply]').click();
+   const written=xml(c);
+   const copy=projectVoices(indexMusic(written)).music;
+   check(copy.attributes[0].tuning.join()===c.measures[0].tuning.join()&&!copy.attributes[1].tuning,'T12 staff tuning reset');
+   const other=copy.bars[0][0];
+   for(const [a,b] of [[n,other],[n.chord[0],other.chord[0]]]){
+     check(a.string===b.string&&a.fret===b.fret&&midi(a)===midi(b),'T12 consistent string, fret and pitch');
+   }
+   open();dlg.querySelector('button[value=unlink]').click();dlg.remove();
+   check(!c.measures[0].tuning&&!c.measures[0].staffKind&&!xml(c).includes('<sign>TAB'),'T12 unlink restores staff');
+ }
+ {
+   const {laneAction}=await import('/voices.mjs');
+   const {finishEdit}=await import('/document.mjs');
+   const c=create(score(doc(measure(1,attrs()+note(192))+measure(2,note(192)))));
+   c.measures[0].events[0].chord=[{p:34,a:0,id:'cymbal'}];
+   const dlg=document.createElement('dialog');
+   document.body.append(dlg);
+   const open=()=>laneAction({c,u:{lane:1},at:0,j:0,op:'drum',dlg,
+     dialog:(_title,body)=>{dlg.innerHTML=body;dlg.showModal()},
+     edit:fn=>{const before=structuredClone(c);fn();finishEdit(c,before)}});
+   open();
+   const fields=dlg.querySelector('form').elements;
+   fields.lines.value=1;fields.key0.value=38;fields.key1.value=42;
+   dlg.querySelector('button[value=drum]').click();
+   const written=xml(c),copy=projectVoices(indexMusic(written)).music;
+   const n=copy.bars[0][0],t=n.chord?.[0];
+   check(n.drum===38&&t?.drum===42&&n.p===34&&t.p===34,'T12 unpitched chord instrument mapping');
+   check(copy.attributes[0].staffLines===1&&!copy.attributes[1].staffLines&&
+     written.includes('<staff-lines>5</staff-lines>'),'T12 reset to five lines after percussion');
+   const bad=written.replace('<midi-unpitched>43</midi-unpitched>','<midi-unpitched>129</midi-unpitched>');
+   let rejected=false;
+   try{projectVoices(indexMusic(bad))}catch{rejected=true}
+   check(rejected,'T12 unresolved percussion member');
+   open();dlg.querySelector('button[value=pitched]').click();dlg.remove();
+   check(!xml(c).includes('<unpitched>'),'T12 restore pitched chord');
+ }
+ {
+   // Render through the actual Web Audio graph without touching a speaker.
+   const {scheduleNote}=await import('/performance.mjs');
+   const {sound}=await import('/orchestra.mjs');
+   const {tone}=await import('/score.mjs');
+   const rate=24000,span=rate/8,ctx=new OfflineAudioContext(1,span*47,rate),voices=new Set();
+   const play=(...args)=>sound(ctx,voices,...args);
+   const hits=Array.from({length:47},(_,i)=>({...tone(34,1),drum:i+35}));
+   hits.forEach((_,i)=>scheduleNote(play,hits,i,i/8,.08,.25,.5,null,0));
+   const data=(await ctx.startRendering()).getChannelData(0);
+   for(let i=0;i<hits.length;i++){
+     const window=data.subarray(i*span,(i+1)*span);
+     check(window.every(Number.isFinite)&&window.some(v=>Math.abs(v)>.001)&&
+       window.subarray(span-200).every(v=>v===0),'T12 rendered GM percussion '+(i+35));
+   }
+ }
 }
 try{await exercise();document.body.textContent='MusicXML OK'}
 catch(e){document.body.textContent=e.message+'\n'+e.stack}

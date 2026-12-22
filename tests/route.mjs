@@ -449,3 +449,66 @@ test('T08 refuse a new incoming tie on the first beat or a complete tuplet figur
    assert.throws(()=>finishEdit(c,before),/反復元/);
  }
 });
+
+import {playingStyles} from '../app/performance.mjs';
+import {matchesXml} from '../app/score.mjs';
+test('T06/T11 skipped endings cannot change the instrument or articulation on the next pass',()=>{
+ const bars=[{repeatStart:true},{endingStart:'1',endingStop:'1',repeatEnd:2},
+   {endingStart:'2',endingStop:'2'},{}].map((m,i)=>({...m,events:[tone(30+i,8)]}));
+ Object.assign(bars[1].events[0],{soundName:'ピアノ',words:'pizz.',art:'accent'});
+ bars[2].events[0].words='simile';
+ for(const skip of [true,false]){
+   const route=indexedRoute(bars,{skip});
+   const all=itinerary(bars,{skip}),result=playingStyles(all);
+   for(const [i,v] of all.entries()){
+     const part=playbackSlice(route,i);
+     const resumed=playingStyles(part.clock,part.start);
+     assert.deepEqual(resumed,result.slice(i));
+     if(v.index>=2){
+       assert.equal(result[i].soundName,undefined);
+       assert.equal(result[i].styles.size,0);
+     }
+   }
+ }
+ bars[0].events[0].soundName='チェロ';
+ bars[0].events[0].words='pizz.';
+ const route=indexedRoute(bars);
+ const part=playbackSlice(route,3);
+ assert.equal(playingStyles(part.clock,part.start)[0].soundName,'チェロ');
+ assert.equal(playingStyles(part.clock,part.start)[0].styles.get(bars[2].events[0]).pizz,true);
+});
+test('T05 count remains engraved without voice 1, old stored editions still validate exactly',()=>{
+ for(const layers of [{},{2:[{...tone(31,8),id:'n-'+crypto.randomUUID()}]}]){
+   const c=createScore({title:'T05',part:'vn',genre:'',concert:'',bass:false,bars:[[tone(30,8)],[tone(30,8)]]});
+   c.measures[0].repeatStart=true;
+   Object.assign(c.measures[1],{layers,repeatEnd:8});
+   c.measures[1].events[0].r=true;c.measures[1].events[0].slot=true;
+   const next=xml(c),previous=xml(c,false,false,false,false);
+   assert.equal(next.match(/<words>×8<\/words>/g)?.length,1);
+   assert.ok(matchesXml(c,previous,3));
+   assert.ok(!matchesXml(c,previous.replace('times="8"','times="7"'),3));
+ }
+});
+
+test('T08 protect edited rests in other voices, preserve old overlapping marks without creating new ones',()=>{
+ const c=createScore({title:'T08',part:'vn',genre:'',concert:'',bass:false,bars:[[tone(30,8)]]});
+ const m=c.measures[0];
+ m.layers={2:[tone(30),tone(31),tone(32,4)].map(n=>({...n,id:'n-'+crypto.randomUUID()}))};
+ const old=structuredClone(c);
+ m.layers[2][1].r=true;
+ finishEdit(c,old);
+ assert.equal(m.layers[2][1].manual,true);
+ const before=structuredClone(m);
+ assert.throws(()=>beatPattern(m,1,1,[],null,2),/未編集/);
+ assert.throws(()=>repeatFigure(c.measures,0,0,m.layers[2].slice(0,1),undefined,2),/未編集/);
+ assert.deepEqual(m,before);
+ assert.throws(()=>beatPattern(m,1,1,[],null,2,()=>false));
+ assert.deepEqual(m,before);
+ beatPattern(m,1,1,[],null,2,rests=>rests.length===1&&rests[0].manual);
+ assert.equal(m.layers[2][1].beatPattern,1);
+ const s=createScore({title:'T08',part:'vn',genre:'',concert:'',bass:false,bars:[Array.from({length:4},()=>tone(30))]});
+ beatPattern(s.measures[0],2,2);
+ assert.throws(()=>beatPattern(s.measures[0],3,1),/解除/);
+ s.bars[0][3].beatPattern=1;
+ assert.equal(readRecord(structuredClone(record(s))).bars[0][3].beatPattern,1);
+});

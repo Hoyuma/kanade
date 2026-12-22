@@ -1,7 +1,10 @@
 import {selection,applyRange} from './selection.mjs';
+import {readTuning,tuningLabel,syncFrets} from './tab.mjs';
+import {setClef} from './clefs.mjs';
+import {drumNames,drumPosition} from './drums.mjs';
 import {addTriplet,meterLength,restFill,spans,time} from './model.mjs';
 import {changeLength,tone,esc,name} from './score.mjs';
-import {kinds,collapseGroup,splitGroup,printed,dots,base} from './rhythm.mjs';
+import {kinds,collapseGroup,splitGroup,groupAt,regroup,styleGroup,defaultStyle,printed,dots,base} from './rhythm.mjs';
 
 const id=()=> 'n-'+crypto.randomUUID();
 const row=(m,v)=>v===1?m.events:m.layers?.[v]??[];
@@ -54,7 +57,24 @@ export function voicePanel(m,v,j){
   (v===1&&!empty?'':'<div class="row">'+b('laneAdd','＋ 音符')+b('laneRest','休符')+
   (empty?'':b('laneShift:-1','↓ 半音')+b('laneShift:1','↑ 半音'))+'</div>')+
   (!n?.chord?.length?'':'<div class="row"><small>タイ</small>'+[n,...n.chord].map((t,i)=>b('memberTie:'+i,esc(name(t)),!!t.tie)).join('')+'</div>')+
-  '<div class="row">'+b('rhythm','音価・連符')+b('clearLane','この声部を削除')+'</div></div>';
+  '<div class="row">'+b('rhythm','音価・連符')+b('tuning','調弦・TAB',!!m.tuning)+b('drum','打楽器',m.staffKind==='percussion')+b('clearLane','この声部を削除')+'</div></div>';
+}
+const choices=(name,label,options)=>'<label class="field">'+label+'<select name="'+name+'">'+
+ Object.entries(options).map(([value,title])=>'<option value="'+value+'">'+title+'</option>').join('')+'</select></label>';
+function groupForm(groups,range){
+ const inner=groups.at(-1),[a,b]=inner?.ratio??(range.length>1?[range.length+1,range.length]:[14,16]);
+ return '<h3>'+(range.length>1?'選択範囲の連符':inner?'連符の編集':'選択音を等分')+'</h3>'+
+  '<div class="fields"><label class="field">連符の数<input name="a" type="number" min="2" max="512" value="'+a+'" required></label>'+
+  '<label class="field">通常の数<input name="b" type="number" min="1" max="512" value="'+b+'" required></label></div>'+
+  (groups.length>1?choices('depth','表示を変える組',groups.map(({ratio},i)=>(i+1)+'段目　'+ratio.join(' : '))):'')+
+  '<div class="fields">'+choices('bracket','括弧',{auto:'自動',yes:'表示',no:'非表示'})+
+  choices('show','数字',{actual:'分割数',both:'比率',none:'なし'})+
+  choices('side','位置',{auto:'自動',above:'上',below:'下'})+
+  '<label class="field">線幅<input name="width" type="number" min="0.5" max="4" step="any" required></label></div>'+
+  '<p class="hint" role="status"></p><div class="row">'+
+  (inner?'<button value="style">表示だけ変更</button><button value="regroup">内側の組を再分割</button>':'')+
+  '<button value="group">'+(inner?'選択音をさらに分割':range.length>1?'範囲を連符にする':'連符に分割')+'</button>'+
+  (inner?'<button value="collapse">内側の連符を解除</button>':'')+'</div>';
 }
 export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose}){
  const voice=u.lane||1,m=c.measures[at],bar=row(m,voice),k=voice===1?j:Math.min(u.laneIndex||0,Math.max(0,bar.length-1));
@@ -62,7 +82,84 @@ export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose
  const commit=fn=>edit(()=>{
    fn();stamp(row(m,voice));m.voicesEdited=true;
  });
- if(op==='step'){
+ if(op==='drum'){
+   const notes=cur&&!cur.r?[cur,...cur.chord??[]]:[];
+   dialog('第'+(at+1)+'小節　打楽器','<form id="drum">'+
+     choices('lines','小節の譜表',{1:'一線',5:'五線'})+
+     '<button value="staff">譜表だけ変更</button>'+
+     (notes.length?'<h3>選択音を非音高に変更</h3><p>弦や音高から楽器は推定しません。各楽器を選ぶとこの音の音高を置き換えます。発音は合成音です。</p>'+
+       notes.map((t,i)=>choices('key'+i,(i+1)+'　'+esc(name(t)),drumNames)).join('')+
+       choices('position','符頭の位置',{auto:'楽器に合わせる',keep:'今の位置を保つ'})+
+       '<button class="prime" value="drum">選択音に適用</button>'+
+       (cur.drum!=null?'<button value="pitched">選択音を表示位置の音高に戻す</button>':''):'<p>音符を選ぶと楽器を指定できます。</p>')+
+     '</form>');
+   const form=dlg.querySelector('form'),fields=form.elements;
+   fields.lines.value=m.staffLines??5;
+   notes.forEach((t,i)=>fields['key'+i].value=t.drum??[38,42,36,49][i]??38);
+   form.onsubmit=e=>{
+     e.preventDefault();dlg.close();
+     const mode=e.submitter?.value;
+     commit(()=>{
+       if(mode==='pitched'){for(const t of notes)delete t.drum;return}
+       if(m.tuning)throw Error('調弦・TABの連動を先に解除してください');
+       setClef(m,'percussion');
+       if(+fields.lines.value===1)m.staffLines=1;else delete m.staffLines;
+       if(mode==='staff')return;
+       notes.forEach((t,i)=>{
+         t.drum=+fields['key'+i].value;t.a=0;
+         if(fields.position.value==='auto')t.p=m.staffLines===1?34:drumPosition(t.drum);
+       });
+     });
+   };
+ }else if(op==='tuning'){
+   const presets=['E4 B3 G3 D3 A2 E2','G2 D2 A1 E1','G2 D2 A1 E1 B0','E4 B3 G3 D3 A2 D2'];
+   const notes=m.tuning&&cur&&!cur.r?[cur,...cur.chord??[]]:[];
+   dialog('第'+(at+1)+'小節　調弦・TAB','<form id="tuning"><p>全声部の記譜音を保ち、開放弦の実音から運指を計算します。調弦の変更はこの小節だけに適用します。</p>'+
+     choices('preset','調弦の例',['選択してください','ギター 6弦','ベース 4弦','ベース 5弦','ドロップD'])+
+     '<label class="field">第1弦から順に（1〜12弦）<input name="strings" required value="'+esc(m.tuning?tuningLabel(m.tuning):presets[0])+'"></label>'+
+     choices('view','表示',{both:'五線とTAB',tab:'TABのみ'})+
+     '<button class="prime" value="apply">調弦を適用</button>'+
+     (m.tuning?'<button value="unlink" formnovalidate>連動を解除</button>':'')+
+     (notes.length?'<h3>弦とフレットから音を変更</h3><p>選択中の調弦で音高を変更します。調弦の変更は先に適用してください。</p>'+
+       choices('member','対象音',notes.map((t,i)=>(i+1)+'　'+esc(name(t))))+
+       '<div class="fields"><label class="field">弦<input type="number" name="string" min="1" max="'+m.tuning.length+'" required></label>'+
+       '<label class="field">フレット<input type="number" name="fret" min="0" max="36" required></label></div>'+
+       '<button value="pitch">選択音に適用</button>':'')+'</form>');
+   const form=dlg.querySelector('form'),fields=form.elements;
+   fields.view.value=m.staffKind==='TAB'?'tab':'both';
+   fields.preset.onchange=()=>{if(+fields.preset.value)fields.strings.value=presets[+fields.preset.value-1]};
+   if(notes.length){
+     fields.member.onchange=()=>{
+       const note=notes[+fields.member.value];
+       fields.string.value=note.string;fields.fret.value=note.fret;
+     };
+     fields.member.onchange();
+   }
+   form.onsubmit=e=>{
+     e.preventDefault();
+     const mode=e.submitter?.value;dlg.close();
+     edit(()=>{
+       if(mode==='unlink'){
+         delete m.tuning;
+         if(m.staffKind==='TAB')setClef(m,'G');
+         return;
+       }
+       const tuning=readTuning(fields.strings.value);
+       if(mode==='pitch'){
+         if(String(tuning)!==String(m.tuning))throw Error('調弦の変更を先に適用してください');
+         const t=notes[+fields.member.value];
+         t.string=+fields.string.value;t.fret=+fields.fret.value;
+       }else{
+         const before=structuredClone(m);
+         m.tuning=tuning;
+         if(fields.view.value==='tab')setClef(m,'TAB');
+         else if(m.staffKind==='TAB')setClef(m,'G');
+         syncFrets({measures:[m]},{measures:[before]},changes=>confirm(
+           '第'+(at+1)+'小節で手修正した運指 '+changes.length+'件が新しい調弦に合いません。記譜音を保って運指を変えますか？'));
+       }
+     });
+   };
+ }else if(op==='step'){
    u.laneIndex=Math.max(0,Math.min(bar.length-1,k+Number(v)));render();
  }else if(op==='scale'||op==='dot'){
    const d=cur?.d??u.duration??2;
@@ -70,7 +167,7 @@ export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose
    if(!kinds[value])throw Error('音価の範囲を確認してください');
    if(!cur){u.duration=value;render()}else commit(()=>changeLength(rows,at,k,value,m.meter));
  }else if(op==='triplet'){
-   commit(()=>{if(!cur||cur.ratio)throw Error('通常音符か休符を選択してください');addTriplet(bar,k)});
+   commit(()=>{if(!cur||cur.slot)throw Error('音符か休符を選択してください');addTriplet(bar,k)});
  }else if(op==='tie'||op==='memberTie'){
    commit(()=>{
      const target=op==='tie'||+v===0?cur:cur?.chord?.[+v-1];
@@ -114,7 +211,7 @@ export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose
        if(!rest&&!cur.r)throw Error('入力先の休符を選択してください');
        cur.r=op==='rest'?!cur.r:rest;
        if(cur.r){const event={...tone(cur.p,cur.d,true),id:cur.id};
-         for(const name of ['ratio','groupStart','groupStop','innerRatio','innerStart','innerStop','tri','dyn','words','tempo','metric','unit','dottedBeat'])if(cur[name]!=null)event[name]=cur[name];
+         for(const name of ['ratio','groupStart','groupStop','innerRatio','innerStart','innerStop','tupletLayers','tupletStyles','tri','dyn','words','tempo','metric','unit','dottedBeat'])if(cur[name]!=null)event[name]=cur[name];
          bar[k]=event;
        }
      }
@@ -123,27 +220,69 @@ export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose
  else if(op==='dur')commit(()=>changeLength(rows,at,k,+v,m.meter));
  else if(op==='rhythm'){
    const selected=cur&&!cur.slot?cur.d:u.duration;
+   const range=u.rangeId?selection(rows,u.rangeId,cur):[];
+   const inner=range.length>1?null:groupAt(bar,k);
+   const groups=inner?Array.from({length:inner.depth+1},(_,i)=>groupAt(bar,k,i)):[];
    const values=base.map((d,i)=>'<option value="'+d+'" '+(printed(selected)===d?'selected':'')+'>'+(['ロンガ','倍全','全音符'][i]??(8/d)+'分')+'</option>').join('');
    dialog('声部'+voice+'　'+(cur&&!cur.slot?'選択中の音':'次の音'),'<form id="rhythm"><div class="fields"><label class="field">音価<select name="d">'+values+'</select></label><label class="field">付点数<input name="dots" type="number" min="0" max="4" value="'+(dots(selected)??0)+'" required></label></div><button class="prime" value="length">音価を適用</button>'+
-    (!cur||cur.slot?'':'<h3>選択音を等分</h3><div class="fields"><label class="field">連符の数<input name="a" type="number" min="2" max="512" value="14" required></label><label class="field">通常の数<input name="b" type="number" min="1" max="512" value="16" required></label></div><button value="group">連符に分割</button>'+(cur.ratio&&!cur.pair?'<button value="collapse">連符を解除</button>':''))+'</form>');
+    (!cur||cur.slot?'':groupForm(groups,range))+'</form>');
    const form=dlg.querySelector('form');
    if(v==='dots')form.elements.dots.value='2';
    if(form.elements.a&&/^[2-9]$/.test(v)){
      form.elements.a.value=v;
      form.elements.b.value=({2:3,3:2,4:3,5:4,6:4,7:4,8:6,9:8})[v];
    }
+   const fields=form.elements;
+   const depth=()=>Number(fields.depth?.value||0);
+   const style=()=>[fields.bracket.value,fields.show.value,fields.side.value,+fields.width.value];
+   const divide=(row,mode)=>{
+     const actual=+fields.a.value,normal=+fields.b.value;
+     if(mode==='style')styleGroup(row,k,depth(),style());
+     else if(mode==='regroup'||range.length>1)regroup(row,k,actual,normal,style(),range.length>1?[bar.indexOf(range[0]),bar.indexOf(range.at(-1))]:null);
+     else splitGroup(row,k,actual,normal,style());
+   };
+   if(fields.a){
+     const refresh=()=>{
+       const [bracket,show,side,width]=groups[depth()]?.style??defaultStyle;
+       fields.bracket.value=bracket;fields.show.value=show;fields.side.value=side;fields.width.value=width;
+     };
+     const preview=()=>{
+       const messages=[];
+       for(const mode of inner?['regroup','group']:['group']){
+         const before=bar.slice(),label=mode==='regroup'?'再分割':'分割';
+         const button=form.querySelector('button[value="'+mode+'"]');
+         try{
+           divide(before,mode);
+           const extra=before.length-bar.length;
+           messages.push(label+'　'+fields.a.value+' : '+fields.b.value+'　合計時間を維持'+(extra?'（'+(range.length>1||mode==='regroup'?'休符':'音符・休符')+'を'+extra+'個追加）':''));
+           button.disabled=false;
+         }catch(error){messages.push(label+'　'+error.message);button.disabled=true}
+       }
+       form.querySelector('[role="status"]').textContent=messages.join(' ／ ');
+     };
+     if(fields.depth){fields.depth.value=inner.depth;fields.depth.onchange=()=>{refresh();preview()}}
+     refresh();preview();form.oninput=preview;
+   }
    form.onsubmit=e=>{
-     e.preventDefault();const data=new FormData(form);dlg.close();
+     e.preventDefault();const data=new FormData(form),mode=e.submitter?.value;dlg.close();
      const d=Number(data.get('d'))*(2-2**(-Number(data.get('dots'))));
-     const range=voice===1&&u.rangeId?selection(c.bars,u.rangeId,cur):[];
+     if(['group','regroup','style'].includes(mode)){
+       commit(()=>{divide(bar,mode);u.rangeId=null});return;
+     }
      if(range.length>1){
-       if(e.submitter?.value==='group'&&Number(data.get('a'))===3&&Number(data.get('b'))===2){
-         commit(()=>applyRange(c,range,'triplet'));return;
-       }
-       if(e.submitter?.value==='group'||e.submitter?.value==='collapse'){
-         alert('範囲からは同じ長さの2音を3対2に変更できます。他の比率と解除では単音を選択してください');return;
-       }
-       edit(()=>{applyRange(c,range,'dur',d);reset(at,c.bars[at].findIndex(t=>t.id===cur.id))});return;
+       edit(()=>{
+         if(voice===1){
+           applyRange(c,range,'dur',d);reset(at,c.bars[at].findIndex(t=>t.id===cur.id));
+         }else{
+           const target={meters:c.meters,bars:rows,measures:rows.map(events=>({events}))};
+           applyRange(target,range,'dur',d);
+           target.measures.forEach(({events},i)=>{
+             if(!events.length)return;
+             stamp(events);c.measures[i].layers[voice]=events;
+           });
+           u.laneIndex=row(m,voice).findIndex(t=>t.id===cur.id);
+         }
+       });return;
      }
      if(e.submitter?.value==='collapse'){
        let group;
@@ -151,9 +290,9 @@ export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose
        const {a,z,value}=group;
        if(!confirm('第'+(at+1)+'小節の'+(a+1)+'音目を残し、'+(a+2)+'〜'+(z+1)+'音目の'+(z-a)+'個を削除します。解除しますか？'))return;
        commit(()=>{bar.splice(a,z-a+1,value);if(voice===1)reset(at,a);else u.laneIndex=a});
-     }else if(e.submitter?.value==='group')commit(()=>splitGroup(bar,k,+data.get('a'),+data.get('b')));
-     else if(!cur||cur.slot){u.duration=d;render()}
-     else commit(()=>changeLength(rows,at,k,d,m.meter));
+     }else if(!cur||cur.slot){u.duration=d;render()}
+     else commit(()=>changeLength(rows,at,k,d,m.meter,removed=>
+       confirm('第'+(at+1)+'小節・声部'+voice+'の連符内で、'+(k+2)+'音目から'+removed.length+'個の音・休符と付属する記号を上書きします（手修正 '+removed.filter(n=>n.manual).length+'件）。続けますか？')));
    };
  }
 }

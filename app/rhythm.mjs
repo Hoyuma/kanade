@@ -46,37 +46,89 @@ export function duration(n,div){
  if(den!==1)throw Error('分解能が足りません');
  return value;
 }
-export function splitGroup(bar,index,actual,normal){
- const n=bar[index];
- if(![actual,normal].every(x=>Number.isInteger(x)&&x>=1&&x<=512)||actual<2||n.tri||n.innerRatio||outgoingTie(n)||n.slur||n.pair||outgoingTie(bar[index-1])||!kinds[n.d/normal])
-   throw Error('比率と分割する音価、接続線を確認してください');
- const outer=n.ratio;
- if(outer&&(!bar.slice(0,index+1).some(e=>e.groupStart)||!bar.slice(index).some(e=>e.groupStop)||
-     outer[0]*actual>4096||outer[1]*normal>4096))throw Error('外側の連符の比率を確認してください');
- const group=Array.from({length:actual},(_,i)=>{
-   const copy={...n,d:n.d/normal,ratio:outer?[actual*outer[0],normal*outer[1]]:[actual,normal]};
-   if(outer){
-     copy.innerRatio=[actual,normal];
-     if(!i)copy.innerStart=true;
-     if(i)delete copy.groupStart;
-     if(i<actual-1)delete copy.groupStop;
-     if(i===actual-1)copy.innerStop=true;
-   }else if(!i)copy.groupStart=true;
-   if(i){
-     delete copy.id;delete copy.u;delete copy.tempo;delete copy.metric;delete copy.unit;delete copy.dottedBeat;delete copy.lyric;delete copy.words;delete copy.extraDynamics;copy.dyn='';
-     if(copy.chord)copy.chord=copy.chord.map(({p,a})=>({p,a}));
-   }
-   if(!outer&&i===actual-1)copy.groupStop=true;
-   return copy;
- });
- bar.splice(index,1,...group);
-}
+// Keep the two original levels in the version-3 record. Only additional
+// levels need tupletLayers. ratio is cumulative, never applied twice.
+// Each row is [actual, normal, opens, closes]. Styles live on opening notes.
+export const maxDepth=8;
+export const defaultStyle=['yes','both','auto',1];
+const validStyle=s=>Array.isArray(s)&&s.length===4&&['auto','yes','no'].includes(s[0])&&
+ ['both','actual','none'].includes(s[1])&&['above','below','auto'].includes(s[2])&&Number.isFinite(s[3])&&s[3]>=.5&&s[3]<=4;
 export function outerRatio(n){
- return n.innerRatio?n.ratio.map((x,i)=>x/n.innerRatio[i]):n.ratio;
+ if(!n.innerRatio)return n.ratio;
+ const result=[...n.ratio];
+ for(const ratio of [n.innerRatio,...n.tupletLayers??[]])for(let i=0;i<2;i++)result[i]/=ratio[i];
+ return result;
+}
+export function levels(n){
+ if(n?.tri)return [[3,2,n.tri===1,n.tri===3]];
+ if(!n?.ratio||n.pair)return [];
+ const rows=[[...outerRatio(n),!!n.groupStart,!!n.groupStop]];
+ if(n.innerRatio)rows.push([...n.innerRatio,!!n.innerStart,!!n.innerStop],...n.tupletLayers??[]);
+ return rows;
+}
+const validPair=([a,b])=>[a,b].every(x=>Number.isInteger(x)&&x>=1&&x<=4096);
+export function withLevels(note,rows,styles=note.tupletStyles??[]){
+ const n={...note};
+ for(const key of ['ratio','tri','groupStart','groupStop','innerRatio','innerStart','innerStop','tupletLayers','tupletStyles'])delete n[key];
+ if(!rows.length)return n;
+ if(rows.length>maxDepth)throw Error('連符の入れ子は8段までです');
+ n.ratio=[1,1];
+ for(const [i,[a,b,start,stop]] of rows.entries()){
+   if(!validPair([a,b]))throw Error('連符の比率を確認してください');
+   n.ratio[0]*=a;n.ratio[1]*=b;
+   if(!validPair(n.ratio))throw Error('連符の累積比の上限は4096です');
+   if(i===1)n.innerRatio=[a,b];
+   if(i>=2)(n.tupletLayers??=[]).push([a,b,start,stop]);
+   else{
+     if(start)n[i?'innerStart':'groupStart']=true;
+     if(stop)n[i?'innerStop':'groupStop']=true;
+   }
+   const style=styles[i];
+   if(start&&style!=null){
+     if(!validStyle(style))throw Error('連符の表示設定を確認してください');
+     if(String(style)!==String(defaultStyle)){
+       const slots=n.tupletStyles??=[];
+       while(slots.length<i)slots.push(null);
+       slots.push([...style]);
+     }
+   }
+ }
+ return n;
 }
 export function nestedValid(bar){
+ const active=[];
+ for(const n of bar){
+   if(n.innerRatio!=null&&(!Array.isArray(n.innerRatio)||n.innerRatio.length!==2||!n.ratio)||
+      n.tupletLayers!=null&&(!n.innerRatio||!Array.isArray(n.tupletLayers)||!n.tupletLayers.length||n.tupletLayers.length>maxDepth-2)||
+      (n.groupStart||n.groupStop)&&(!n.ratio||n.pair)||(n.innerStart||n.innerStop)&&!n.innerRatio)return false;
+   // Old time-modification records may not have a printed group.
+   if(!active.length&&!n.groupStart&&!n.groupStop&&!n.innerRatio&&!n.tupletStyles)continue;
+   const rows=levels(n);
+   if(!rows.length||n.tri||n.tupletStyles!=null&&(!Array.isArray(n.tupletStyles)||n.tupletStyles.length>rows.length))return false;
+   let closes=rows.length;
+   for(let i=0;i<rows.length;i++){
+     const row=rows[i];
+     if(!Array.isArray(row)||row.length!==4||!validPair(row)||typeof row[2]!=='boolean'||typeof row[3]!=='boolean')return false;
+     if(row[2]){
+       if(i!==active.length)return false;
+       active.push(row);
+     }else if(!active[i]||active[i][0]!==row[0]||active[i][1]!==row[1])return false;
+     if(row[3])closes=Math.min(i,closes);
+     else if(i>=closes)return false;
+     if(n.tupletStyles?.[i]!=null&&(!row[2]||!validStyle(n.tupletStyles[i])))return false;
+   }
+   if(active.length!==rows.length)return false;
+   active.length=closes;
+ }
+ return !active.length;
+}
+// Earlier v3 files could omit an outer endpoint. Accept exactly that older
+// shape on storage read, keeping the original bytes and never inferring an
+// endpoint. A new or changed group still needs complete, nested boundaries.
+export function legacyGrouping(bar){
  let active=null,inner=null;
  for(const n of bar){
+   if(n.tupletLayers!=null||n.tupletStyles!=null)return false;
    if(n.groupStart){if(active||!n.ratio)return false;active=outerRatio(n)}
    if(n.innerStart){if(inner||!active||!n.innerRatio)return false;inner=n.innerRatio}
    if(n.innerRatio!=null){
@@ -88,30 +140,151 @@ export function nestedValid(bar){
  }
  return !inner;
 }
-export function collapseGroup(bar,index){
- const inner=!!bar[index]?.innerRatio;
- const start=inner?'innerStart':'groupStart',stop=inner?'innerStop':'groupStop';
+export function checkGroupEdits(measures,previous){
+ const old=new Map(previous.map(m=>[m.id,m]));
+ const signature=bar=>JSON.stringify(bar?.map(n=>[n.id,n.d,n.ratio,n.innerRatio,n.innerStart,n.innerStop,n.groupStart,n.groupStop]));
+ for(const m of measures)for(const [voice,row] of Object.entries({1:m.events,...m.layers})){
+   if(nestedValid(row))continue;
+   const was=old.get(m.id);
+   if(signature(row)!==signature(voice==='1'?was?.events:was?.layers?.[voice]))
+     throw Error('連符の端点と範囲を確認してください');
+ }
+}
+export function groupAt(bar,index,depth=levels(bar[index]).length-1){
+ if(depth<0)return;
  let a=index,z=index;
- while(a>0&&!bar[a][start])a--;
- while(z<bar.length-1&&!bar[z][stop])z++;
- const first=bar[a],last=bar[z],group=bar.slice(a,z+1),ratio=inner?first.innerRatio:first.ratio;
- if(!first[start]||!last[stop]||!ratio||group.length!==ratio[0]||!kinds[first.d*ratio[1]]||
-    group.some(e=>outgoingTie(e)||e.slur||e.pair||e.d!==first.d||!inner&&e.innerRatio||String(e.ratio)!==String(first.ratio))||
-    outgoingTie(bar[a-1]))throw Error('同じ音価の連符を内側から解除してください');
- const value={...first,d:first.d*ratio[1]};
- if(inner){
-   value.ratio=outerRatio(first);delete value.innerRatio;delete value.innerStart;delete value.innerStop;
-   if(last.groupStop)value.groupStop=true;
- }else{delete value.ratio;delete value.groupStart;delete value.groupStop}
+ while(a>=0&&levels(bar[a])[depth]?.[2]===false)a--;
+ while(z<bar.length&&levels(bar[z])[depth]?.[3]===false)z++;
+ const row=levels(bar[a])[depth];
+ if(!row?.[2]||!levels(bar[z])[depth]?.[3])return;
+ return {a,z,depth,ratio:row.slice(0,2),style:bar[a].tupletStyles?.[depth]??defaultStyle};
+}
+const ratioCheck=(a,b)=>{
+ if(a<2||![a,b].every(x=>Number.isInteger(x)&&x>=1&&x<=512))throw Error('連符の比率を確認してください');
+};
+function insertWithin(n,children,ratio,style){
+ const parents=levels(n);
+ return children.map((child,i)=>{
+   const first=!i,last=i===children.length-1;
+   const rows=parents.map(([a,b,start,stop])=>[a,b,first&&start,last&&stop]);
+   if(ratio)rows.push([...ratio,first,last]);
+   const styles=[...n.tupletStyles??[]];
+   if(ratio)styles[parents.length]=style;
+   return withLevels(child,rows,styles);
+ });
+}
+// A legacy triplet stores its ordinal instead of endpoints. Upgrade just the
+// edited trio on a working copy so a failed edit cannot change the record.
+function expanded(bar,index){
+ if(!bar[index].tri)return bar;
+ const start=index-bar[index].tri+1;
+ return bar.map((n,i)=>i>=start&&i<start+3?withLevels(n,levels(n)):n);
+}
+function commitGroup(bar,next){
+ if(next.length>4096||!nestedValid(next)||String(total(bar))!==String(total(next)))throw Error('連符の範囲・長さを確認してください');
+ divisions([next]);
+ bar.splice(0,bar.length,...next);
+}
+export function splitGroup(bar,index,actual,normal,style=defaultStyle){
+ ratioCheck(actual,normal);
+ const work=expanded(bar,index),n=work[index];
+ if([n.art,...n.extraArts??[]].some(mark=>['caesura','breath-mark','fermata'].includes(mark)))
+   throw Error('休止記号を解除してから分割してください');
+ if(n.curve)throw Error('速度変化の区間を保つため、先に速度変化を解除してください');
+ if(n.slot||outgoingTie(n)||n.slur||n.glide||n.pair||outgoingTie(work[index-1])||work[index-1]?.glide||!kinds[n.d/normal]||
+    n.ratio&&!groupAt(work,index))throw Error('比率と分割する音価、接続線を確認してください');
+ const children=Array.from({length:actual},(_,i)=>{
+   const copy={...n,d:n.d/normal};
+   if(i){
+     for(const key of ['id','u','tempo','metric','unit','dottedBeat','lyric','words','extraDynamics','wedge','systemText','staffLine','systemLine','harmony','figures','motif','beatPattern'])delete copy[key];
+     copy.dyn='';
+     if(copy.chord)copy.chord=copy.chord.map(({id,tie,...t})=>t);
+   }
+   if(n.beam&&n.beam!=='none'&&(i&&n.beam==='begin'||i<actual-1&&n.beam==='end'))copy.beam='continue';
+   return copy;
+ });
+ commitGroup(bar,work.toSpliced(index,1,...insertWithin(n,children,[actual,normal],style)));
+}
+const noLink=(bar,a,z)=>!outgoingTie(bar[a-1])&&!bar[a-1]?.glide&&
+ !bar.slice(a,z+1).some(n=>outgoingTie(n)||n.slur||n.glide||n.pair);
+export function collapseGroup(bar,index){
+ const group=groupAt(bar,index);
+ if(!group)throw Error('連符を選択してください');
+ const {a,z,ratio,depth}=group;
+ const events=bar.slice(a,z+1);
+ const d=events.reduce((s,n)=>s+n.d,0)*ratio[1]/ratio[0];
+ if(!kinds[d]||events.some(e=>levels(e).length!==depth+1)||!noLink(bar,a,z))
+   throw Error('接続線のない連符を内側から解除してください');
+ const last=levels(bar[z]);
+ const parents=levels(bar[a]).slice(0,depth).map(([p,q,start],i)=>[p,q,start,last[i][3]]);
+ const value=withLevels({...bar[a],d},parents);
  return {a,z,value};
 }
-export function undisplaced(bars,at,j,d,rest){
+// Wrap a range or redivide the innermost group. Keep the written duration
+// pattern and every event. Additional beats are explicit, independent rests.
+export function regroup(bar,index,actual,normal,style,range){
+ ratioCheck(actual,normal);
+ const group=range?null:groupAt(bar,index);
+ if(!range&&!group)throw Error('連符または範囲を選択してください');
+ const {a,z,depth,ratio:[from,to]}=group??{a:range[0],z:range[1],depth:0,ratio:[normal,normal]};
+ const old=bar.slice(a,z+1),parents=levels(bar[a]).slice(0,depth);
+ if(old.some(e=>e.curve))throw Error('速度変化の区間を保つため、先に速度変化を解除してください');
+ if(a<0||z>=bar.length||a>z||old.some(n=>n.slot||n.pair||levels(n).length!==(range?0:depth+1)))
+   throw Error('同じ小節の通常音または一番内側の連符を選択してください');
+ const unit=old.reduce((s,n)=>s+n.d,0)*to/(from*normal);
+ const extra=actual-from;
+ if(extra>0&&(outgoingTie(bar[z])||bar[z].glide||['begin','continue'].includes(bar[z].beam)))
+   throw Error('接続の途中に休符を追加できません');
+ const children=old.map(n=>({...n,d:n.d*to/normal}));
+ if(extra<0){
+   // An equivalent, uncancelled ratio such as 14:16 → 7:8 is still an
+   // explicit notation edit. Never delete existing attacks to fit a count.
+   for(const e of children)e.d*=actual/from;
+ }else for(let i=0;i<extra;i++)children.push({r:true,p:bar[z].p,a:0,d:unit,art:'',dyn:'',finger:''});
+ if(children.some(n=>!kinds[n.d]))throw Error('元の音を残せる比率と音価を選択してください');
+ const last=levels(bar[z]);
+ const parent=withLevels(bar[a],parents.map(([p,q,start],i)=>[p,q,start,last[i][3]]));
+ const notes=insertWithin(parent,children,[actual,normal],style??group?.style??defaultStyle);
+ commitGroup(bar,bar.toSpliced(a,old.length,...notes));
+}
+export function styleGroup(bar,index,depth,style){
+ const group=groupAt(bar,index,depth);
+ if(!group)throw Error('連符を選択してください');
+ const {a}=group,styles=[...bar[a].tupletStyles??[]];
+ styles[depth]=style;
+ const work=expanded(bar,index);
+ commitGroup(bar,work.with(a,withLevels(work[a],levels(work[a]),styles)));
+}
+export function undisplaced(bars,at,j,d,rest,allowRemoval){
  const bar=bars[at],n=bar[j];
  if(!kinds[d])throw Error('音価が不正です');
  const end=add(total(bar.slice(0,j)),length({...n,d}));
  const whole=total(bar);
  if(end[0]*whole[1]>whole[0]*end[1])throw Error('小節末を越えるため、変更できません');
- if(n.tri||n.ratio||n.pair)throw Error('連符・トレモロの組を先に解除してください');
+ if(n.tri||n.ratio||n.pair){
+   const group=groupAt(bar,j);
+   if(!group||n.pair)throw Error('連符・トレモロの組を先に解除してください');
+   const work=expanded(bar,j);
+   let diff=d-n.d,k=j+1;
+   while(diff>0&&k<=group.z){
+     if(levels(work[k]).length!==group.depth+1)throw Error('入れ子の連符を越えることはできません');
+     diff-=work[k++].d;
+   }
+   if(diff>0)throw Error('連符の終端を越えるため、変更できません');
+   if(diff===0&&k===j+1)return;
+   if(!noLink(work,j,k-1)||work.slice(j,k).some(e=>e.curve))throw Error('連符の接続線と速度変化を確認してください');
+   const last=levels(work[k-1]);
+   const value=withLevels({...work[j],d},levels(work[j]).map(([p,q,start],i)=>[p,q,start,last[i][3]]));
+   const replacement=insertWithin(value,[value,...rest(-diff,n.p,0)]);
+   const removed=bar.slice(j+1,k);
+   if(removed.some(e=>!e.r||e.manual||e.u!=null||e.art||e.dyn||e.extraDynamics?.length||e.words||e.tempo||
+      e.metric||e.pedal||e.wedge||e.beam||e.motif||e.beatPattern||e.lyric||e.systemText||e.staffLine||e.harmony||e.figures)){
+     if(!allowRemoval)throw Error('連符内の後続音を変更するには「音価・連符」で確認してください');
+     if(!allowRemoval(removed))throw Error('音価の変更を取り消しました');
+   }
+   commitGroup(bar,work.toSpliced(j,k-j,...replacement));
+   return;
+ }
  let diff=d-n.d,k=j+1;
  while(diff>0&&k<bar.length){
    if(bar[k].tri||bar[k].ratio||bar[k].pair)throw Error('連符・トレモロの途中は変更できません');

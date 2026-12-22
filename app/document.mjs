@@ -1,5 +1,6 @@
 import {checkPattern,checkPatternEdit} from './simile.mjs';
-import {divisions} from './rhythm.mjs';
+import {syncFrets} from './tab.mjs';
+import {checkGroupEdits,divisions} from './rhythm.mjs';
 import {check, valid, xml} from './score.mjs';
 import {meterLength,ticks,checkLayer} from './model.mjs';
 import {region, rowPoint, splitStroke} from './alignment.mjs';
@@ -106,7 +107,7 @@ export function validate(c) {
       requireValid(typeof m.layers==='object'&&!Array.isArray(m.layers));
       for(const [key,bar] of Object.entries(m.layers)){
         requireValid(['2','3','4'].includes(key)&&Array.isArray(bar)&&bar.length>0&&!m.restSpan);
-        for(const n of bar){unique(n.id);for(const t of n.chord??[])unique(t.id)}
+        for(const n of bar){unique(n.id);requireValid(n.manual==null||bool(n.manual));for(const t of n.chord??[])unique(t.id)}
       }
     }
     const notes=new Set();
@@ -145,8 +146,8 @@ export function validate(c) {
 export const notationVersion=3;
 import {validFormat} from './engraving.mjs';
 import {detailKeys} from './expression.mjs';
-const extendedNote=n=>n.slurNumber||detailKeys.some(k=>n[k]!=null)||n.parenthesized||n.arpeggio||!Number.isInteger(n.a)||n.chord?.some(t=>t.tie||!Number.isInteger(t.a))||n.ratio||n.motif||n.beatPattern||n.slot||n.cue||n.head||n.fret!=null||n.string||n.words!=null||n.lyric!=null||
- n.stem||n.tempo||n.metric||n.beam||n.tech||n.fermataShape||n.graceType||n.tremolo>3||
+const extendedNote=n=>n.slurNumber||detailKeys.some(k=>n[k]!=null)||n.parenthesized||n.arpeggio||!Number.isInteger(n.a)||n.chord?.some(t=>t.tie||t.string||t.fret!=null||t.drum!=null||!Number.isInteger(t.a))||n.drum!=null||n.ratio||n.motif||n.beatPattern||n.slot||n.cue||n.head||n.fret!=null||n.string||n.words!=null||n.lyric!=null||
+ n.stem||n.tempo||n.metric||n.beam||n.tech||n.fermataShape||n.pair||n.longGrace||n.graceType||n.tremolo>3||
  ![.125,.25,.5,.75,1,1.5,2,3,4,6,8].includes(n.d)||
  [n.art,...n.extraArts??[]].some(k=>!['','staccato','tenuto','accent','trill','fermata','staccatissimo','strong-accent','turn','mordent'].includes(k))||
  [n.dyn,...n.extraDynamics??[]].some(k=>!['','ppp','pp','p','mp','mf','f','ff','fff','sfz','fp'].includes(k));
@@ -159,7 +160,7 @@ function memberDestination(measures){
   return false;
 }
 export const storageVersion=c=>memberDestination(c.measures)||c.measures.some(m=>m.voicesEdited||m.routeEdited||m.layers||m.signs||m.pattern||
- m.format||m.staffKind||m.atonal||m.cLine||m.clefShift||m.breakBefore||m.barline||m.endingStart||m.endingStop||m.repeatEnd>2||
+ m.format||m.staffKind||m.staffLines||m.tuning||m.atonal||m.cLine||m.clefShift||m.breakBefore||m.barline||m.endingStart||m.endingStop||m.repeatEnd>2||
  !['2/4','3/4','4/4','5/4','6/4','3/8','4/8','5/8','6/8','7/8','9/8','12/8','2/2','3/2'].includes(m.meter)||m.events.some(extendedNote))?notationVersion:schemaVersion;
 
 export function record(c) {
@@ -202,6 +203,8 @@ export function insertMeasure(c,index,events) {
   const m=newMeasure(events.map(n=>({...n,id:uid('n')})),c.measures.length+1,prev.meter,prev.clef);
   if(prev.cLine)m.cLine=prev.cLine;
   if(prev.staffKind)m.staffKind=prev.staffKind;
+  if(prev.staffLines)m.staffLines=prev.staffLines;
+  if(prev.tuning)m.tuning=[...prev.tuning];
   if(prev.atonal)m.atonal=true;
   if(prev.clefShift)m.clefShift=prev.clefShift;
   if(prev.fifths)m.fifths=prev.fifths;
@@ -256,14 +259,21 @@ export function resolveMark(c,m) {
 
 // Run after an edit, never as an automatic repair of an untrusted backup.
 export function finishEdit(c,before,manual=true) {
+  if(manual)syncFrets(c,before);
   const oldMeasures=new Map(before.measures.map(m=>[m.id,m]));
   const previous=new Map(before.measures.flatMap(m=>m.events.map(n=>[n.id,n])));
   const targets=new Map();
   for (const m of c.measures) {
     const ids=new Set(),old=oldMeasures.get(m.id);
     if(manual&&old&&['rehearsal','fifths','clef','meter','cLine','clefShift','chromatic','diatonic','barline',
-      'staffKind','atonal','breakBefore','restSpan','repeatStart','repeatEnd','endingStart','endingStop','endingType','jumpMode','pattern']
-      .some(k=>old[k]!==m[k])||manual&&old&&JSON.stringify(old.format)!==JSON.stringify(m.format))m.routeEdited=true;
+      'staffKind','staffLines','atonal','breakBefore','restSpan','repeatStart','repeatEnd','endingStart','endingStop','endingType','jumpMode','pattern']
+      .some(k=>old[k]!==m[k])||manual&&old&&['format','tuning'].some(k=>JSON.stringify(old[k])!==JSON.stringify(m[k])))m.routeEdited=true;
+    if(manual&&old)for(const [v,events] of Object.entries(m.layers??{})){
+      const prior=new Map(old.layers?.[v]?.map(n=>[n.id,n]));
+      for(const n of events)if(JSON.stringify(prior.get(n.id))!==JSON.stringify(n)){
+        n.manual=true;m.voicesEdited=true;
+      }
+    }
     for (const n of m.events) {
       if(n.slot&&(!n.r||m.events.length>1))delete n.slot;
       if (previous.get(n.id)?.r===false && n.r) n.id=uid('n');
@@ -280,6 +290,7 @@ export function finishEdit(c,before,manual=true) {
       a.needsTarget=true;
     }
   }
+  checkGroupEdits(c.measures,before.measures);
   validate(c);
   checkPatternEdit(c.measures,before.measures);
 }

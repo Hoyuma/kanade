@@ -55,7 +55,7 @@ export function visitRow(rows,offset){
  return lo;
 }
 export function routePanel(c,u){
- return '<aside class="palette route-panel"><div class="route-heading"><div class="row between"><strong>演奏順</strong><button type="button" data-follow>追従中</button><button data-do="route">閉じる</button></div><div class="route-place"></div></div><div class="row"><button data-do="expand">'+(u.expand?'譜面通り':'反復省略')+'</button><button data-do="jumpRepeat">戻った後も反復 '+(u.afterJump?'あり':'なし')+'</button></div><div class="row">選択小節から '+[1,2,4].map(n=>'<button data-do="pattern:'+n+'">'+n+'小節反復</button>').join('')+'</div><div class="row">選択音から <button data-do="beatPattern:1">1拍反復</button><button data-do="beatPattern:2">2拍反復</button></div><div class="row"><button data-do="figureRepeat">選択音型を直後に反復</button></div><small>音型は範囲選択し、すぐ後に同じ長さの休符を用意します。反復先の先頭で再操作すると記号を外します。</small><div class="row"><button data-do="words:simile">simile（同じ奏法で）</button></div><small>音を写さず、直前のスタッカートやアクセントなどを続けます。</small><small>小節反復は空の小節に直前の音型を写します。再操作で省略を解除し、音符を残します。</small><div class="route-list"></div></aside>';
+ return '<aside class="palette route-panel"><div class="route-heading"><div class="row between"><strong>演奏順</strong><button type="button" data-follow>追従中</button><button data-do="route">閉じる</button></div><div class="route-place"></div></div><div class="row"><button data-do="expand">'+(u.expand?'譜面通り':'反復省略')+'</button><button data-do="jumpRepeat">戻った後も反復 '+(u.afterJump?'あり':'なし')+'</button></div><div class="row">選択小節から '+[1,2,4].map(n=>'<button data-do="pattern:'+n+'">'+n+'小節反復</button>').join('')+'</div><div class="row">選択音から <button data-do="beatPattern:1">1拍反復</button><button data-do="beatPattern:2">2拍反復</button></div><div class="row"><button data-do="figureRepeat">選択音型を直後に反復</button></div><small>拍・音型は選択中の声部だけに適用します。音型は範囲選択し、直後に同じ長さの休符を用意します。反復先の先頭で再操作すると記号を外します。</small><div class="row"><button data-do="words:simile">simile（同じ奏法で）</button></div><small>音を写さず、直前のスタッカートやアクセントなどを続けます。</small><small>小節反復は空の小節に直前の音型を写します。再操作で省略を解除し、音符を残します。</small><div class="route-list"></div></aside>';
 }
 export function wireRoute(page,c,u,play){
  const panel=page.querySelector('.route-panel');
@@ -72,7 +72,7 @@ export function wireRoute(page,c,u,play){
  if(pageCount>1){
    const seek=document.createElement('form');
    seek.className='route-seek';
-   seek.innerHTML='<strong>小節と通過回数で移動</strong><div class="row"><label>第 <input type="number" min="1" max="'+c.measures.length+'" required value="1" aria-label="検索小節"> 小節</label><label><input type="number" min="1" required value="1" aria-label="通過回数"> 回目</label><button>表示</button></div><small>ジャンプ後も含め、曲頭から数えます。</small><output role="status"></output>';
+   seek.innerHTML='<strong>小節と通過回数で移動</strong><div class="row"><label>第 <input type="number" min="1" max="'+c.measures.length+'" required value="1" aria-label="検索小節"> 小節</label><label><input type="number" min="1" required value="1" aria-label="通過回数"> 回目</label><button>表示</button></div><small>小節は通し番号で指定し、ジャンプ後も含めて曲頭から数えます。</small><output role="status"></output>';
    list.before(seek);
    seek.onsubmit=e=>{
      e.preventDefault();
@@ -98,11 +98,12 @@ export function wireRoute(page,c,u,play){
    const first=group*windowSize;
    const nav=pageCount>1?'<div class="row"><button data-shift="-1" '+(group?'':'disabled')+'>前へ</button>'+ (group+1)+' / '+pageCount+'<button data-shift="1" '+(group+1===pageCount?'disabled':'')+'>次へ</button></div>':'';
    list.innerHTML=nav+rows.slice(first,first+windowSize).map(r=>{
-     const range=r.index===r.end?String(r.index+1):(r.index+1)+'–'+(r.end+1);
+     const printed=i=>esc(c.measures[i].number??i+1);
+     const range=r.index===r.end?printed(r.index):printed(r.index)+'–'+printed(r.end);
      const exit=visits.at(r.offset+r.times*(r.end-r.index+1));
      return '<form class="visit" data-offset="'+r.offset+'" data-width="'+(r.end-r.index+1)+'"><strong>'+range+
        (r.times>1?'　反復 × '+r.times:r.jumped?'　ジャンプ後':r.count>1?'　'+r.pass+'回目':'')+'</strong>'+
-       '<small>'+(exit?' → 第'+(exit.index+1)+'小節':' 終止')+'</small><div class="row"><label>小節 <input aria-label="開始小節" type="number" required min="'+(r.index+1)+'" max="'+(r.end+1)+'" value="'+(r.index+1)+'"></label>'+
+       '<small>'+(exit?' → 第'+printed(exit.index)+'小節':' 終止')+'</small><div class="row"><label>通し番号 <input aria-label="開始小節" type="number" required min="'+(r.index+1)+'" max="'+(r.end+1)+'" value="'+(r.index+1)+'"></label>'+
        (r.times>1?'<label>回 <input aria-label="開始回" type="number" required value="1" min="1" max="'+r.times+'"></label>':'')+
        '<button>ここから再生</button></div></form>';
    }).join('')+nav;

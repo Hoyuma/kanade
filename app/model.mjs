@@ -1,4 +1,6 @@
 import {pressures,validExpression,barlines} from './expression.mjs';
+import {validTab} from './tab.mjs';
+import {validDrums} from './drums.mjs';
 import {itinerary,validCount,validEnding,validSigns} from './route.mjs';
 export const meters={'32/4':64,'11/8':11,'13/8':13,'3+2+3/8':8,'8/4':16,'16/4':32,'2/4':4,'3/4':6,'4/4':8,'5/4':10,'6/4':12,
  '3/8':3,'4/8':4,'5/8':5,'6/8':6,'7/8':7,'9/8':9,'12/8':12,'2/2':8,'3/2':12};
@@ -21,7 +23,7 @@ export function clickPositions(m){
 }
 export const metronomeStep=m=>['6/8','9/8','12/8'].includes(m)?1.5:4/Number(m.split('/')[1]);
 export const expandRepeats=order=>itinerary(order).map(v=>v.measure);
-import {nestedValid,kinds,dots,printed,length,total,fraction} from './rhythm.mjs';
+import {nestedValid,legacyGrouping,kinds,dots,printed,length,total,fraction,splitGroup} from './rhythm.mjs';
 export {kinds};
 export const dotted=d=>dots(d)>0;
 export const baseDuration=d=>printed(d)??d;
@@ -47,13 +49,15 @@ export function neighbor(bars,i,j,dir=1){
  return [i+dir,dir===1?0:bars[i-1].length-1];
 }
 export const members=n=>n?[n,...n.chord??[]]:[];
-export const matchesTone=(a,b)=>a.p===b.p&&a.a===b.a;
+export const matchesTone=(a,b)=>a.p===b.p&&a.a===b.a&&a.drum===b.drum;
 export function tieOK(a,b,t=a){
  return !!a&&!!b&&!a.r&&!b.r&&(a.octave??0)===(b.octave??0)&&
    [a,b].every(event=>members(event).filter(other=>matchesTone(t,other)).length===1);
 }
 export function addTriplet(b,i){
  const n=b[i];
+ if(n.curve)throw Error('速度変化の区間を保つため、先に速度変化を解除してください');
+ if(n.ratio||n.chord?.length||n.drum!=null||marksOf(n).some(t=>['caesura','breath-mark','fermata'].includes(t)))return splitGroup(b,i,3,2);
  if(n.tri||!typeOf(n.d/2)||n.tie||n.chord?.some(t=>t.tie)||n.slur==='stop')throw Error('分割できる音符か休符を選択してください');
  const part={...n,d:n.d/2};
  b.splice(i,1,{...part,tri:1},...[2,3].map(tri=>({p:n.p,a:n.a,r:n.r,art:'',finger:'',dyn:'',d:part.d,tri})));
@@ -132,7 +136,7 @@ export function checkLayer(measures,voice){
    let end=i+1;
    while(rows[end]?.length)end++;
    const run=measures.slice(i,end);
-   if(!check(rows.slice(i,end),run.map(m=>m.meter),run.map(m=>({pickup:m.pickup}))))return false;
+   if(!check(rows.slice(i,end),run.map(m=>m.meter),run.map(m=>({pickup:m.pickup,tuning:m.tuning,chromatic:m.chromatic,staffKind:m.staffKind,staffLines:m.staffLines}))))return false;
    i=end;
  }
  return true;
@@ -191,7 +195,8 @@ export function check(bars,ms=[],attributes=[]){
  if(!Array.isArray(endDynamics)||endDynamics.length>16||endDynamics.some(d=>!d||!dynamics.includes(d)))return false;
  if(diatonic!=null&&(!Number.isInteger(diatonic)||Math.abs(diatonic)>35))return false;
  if(typeof rehearsal!=='string'||rehearsal.length>80||/[\x00-\x1f]/.test(rehearsal)||typeof repeatStart!=='boolean'||repeatEnd!==0&&!validCount(repeatEnd)||!validSigns(attributes[i]?.signs))return false;
- if(!Array.isArray(b)||!b.length||b.length>4096||!meterLength(ms[i]??'4/4')||!exactBar(b,pickup??total)||!nestedValid(b))return false;
+ if(!Array.isArray(b)||!b.length||b.length>4096||!meterLength(ms[i]??'4/4')||!exactBar(b,pickup??total)||!nestedValid(b)&&!legacyGrouping(b))return false;
+ if(!validTab(attributes[i],b)||!validDrums(attributes[i],b))return false;
  for(const [k,n] of b.entries()){
  if(!Number.isInteger(n.p)||n.p<7||n.p>56||typeof n.r!=='boolean'||!alterations.includes(n.a)||typeof n.d!=='number'||(!typeOf(n.d)&&!n.slot&&!fullRest(n,b,ms[i]))||!arts.includes(n.art)||!dynamics.includes(n.dyn)||typeof n.finger!=='string'||!/^[0-7]?$/.test(n.finger))return false;
  if(n.extraArts!=null&&(!Array.isArray(n.extraArts)||n.extraArts.length>10||n.extraArts.some(mark=>!mark||!arts.includes(mark))))return false;

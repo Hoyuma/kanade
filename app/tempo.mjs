@@ -1,12 +1,41 @@
-import {time} from './model.mjs';
+import {time,marksOf} from './model.mjs';
 import {metricRatios,pressures} from './expression.mjs';
+
+// Practice defaults (quarter notes per minute). Explicit metronome
+// values take precedence. The labels remain intact in the score.
+export const tempoDefaults=Object.freeze({grave:40,largo:48,lento:52,larghetto:60,
+ adagio:68,andante:76,andantino:84,moderato:96,allegretto:112,allegro:132,
+ vivace:156,presto:184,prestissimo:208});
+const wordsTempo=words=>{
+ const key=words?.trim().toLowerCase();
+ return Object.hasOwn(tempoDefaults,key)?tempoDefaults[key]:undefined;
+};
+// Use one clock for all voices. A hold extends the preceding note, a
+// caesura inserts silence after it. Simultaneous marks are not summed.
+function pauses(m){
+ const marks=new Map();
+ for(const row of [m.events,...Object.values(m.layers??{})]){
+   let q=0;
+   for(const e of row){
+     const span=time(e)/2;q+=span;
+     const art=marksOf(e);
+     if(e.cue||!art.some(k=>k==='fermata'||k==='caesura'))continue;
+     const end=Math.round(q*1e9)/1e9;
+     const point=marks.get(end)??{hold:0,rest:0};
+     if(art.includes('fermata'))point.hold=Math.max(point.hold,span*({angled:.25,square:1}[e.fermataShape]??.5));
+     if(art.includes('caesura'))point.rest=.5;
+     marks.set(end,point);
+   }
+ }
+ return [...marks].sort(([a],[b])=>a-b);
+}
 
 // Integrate the conductor voice once. All other layers and clicks query this
 // same piecewise linear map, including notes spanning a change in speed.
 export function tempoMap(visits,first,count,bpm,percent=100){
  if(!Number.isFinite(percent)||percent<25||percent>200)throw Error('練習倍率を25〜200%にしてください');
  let speed=bpm,original,prior,previous=-1,levels=[.16];
- const dynamics=[];
+ const dynamics=[],silences=[],rests=[];
  const entries=new Map(),bars=[],lengths=[],beats=[],exits=[];
  const save=new Set();
  for(let v=0;v<first;v++)if(visits[v].restore!=null)save.add(visits[v].restore);
@@ -28,10 +57,12 @@ export function tempoMap(visits,first,count,bpm,percent=100){
      if(last)levels[voice-1]=pressures[last.dyn];
    }
    if(measure.endDynamics?.length)levels[0]=pressures[measure.endDynamics.at(-1)];
-   let start=0,t=0;const segments=[];
+   let start=0,t=0;const segments=[],firstNote=lengths.length;
    for(const e of measure.events){
+     const named=wordsTempo(e.words);
      if(e.tempo){prior=speed;speed=e.tempo}
      else if(e.metric){prior=speed;speed*=metricRatios[e.metric]}
+     else if(named){prior=speed;speed=named}
      else if(/^a tempo$/i.test(e.words))speed=prior??speed;
      else if(/^tempo (primo|I)$/i.test(e.words))speed=original??bpm;
      original??=speed;
@@ -50,11 +81,35 @@ export function tempoMap(visits,first,count,bpm,percent=100){
      t+=duration;start+=span;
    }
    if(save.has(v))exits[v]={speed,original,prior,levels};
-   if(v>=first)bars.push(q=>{
+   if(v<first)continue;
+   const base=q=>{
      let a=0,b=segments.length;
      while(b-a>1){const i=(a+b)>>1;if(segments[i].start<=q)a=i;else b=i}
      const s=segments[a];return s.t+s.elapsed(q-s.start);
-   });
+   };
+   const stops=pauses(measure);
+   if(!stops.length){bars.push(base);silences.push(()=>0);rests.push([]);continue}
+   const gaps=new Map(),offsets=[];
+   let extra=0;
+   for(const [q,{hold,rest}] of stops){
+     const step=Math.min(q,.001);
+     const beat=(base(q)-base(q-step))/step;
+     extra+=beat*(hold+rest);
+     gaps.set(q,beat*rest);
+     offsets.push([q,extra]);
+   }
+   const clock=q=>{
+     let a=0,b=offsets.length;
+     while(a<b){const i=(a+b)>>1;if(offsets[i][0]<=q+5e-10)a=i+1;else b=i}
+     return base(q)+(a?offsets[a-1][1]:0);
+   };
+   let q=0;
+   for(const [i,e] of measure.events.entries()){
+     const begin=clock(q);q+=time(e)/2;
+     lengths[firstNote+i]=clock(q)-begin;
+   }
+   rests.push([...gaps].filter(([,gap])=>gap>0).map(([q,gap])=>[clock(q)-gap,clock(q)]));
+   bars.push(clock);silences.push(q=>gaps.get(Math.round(q*1e9)/1e9)??0);
  }
- return {bars,lengths,beats,dynamics};
+ return {bars,lengths,beats,dynamics,silences,rests};
 }

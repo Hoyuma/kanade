@@ -9,6 +9,7 @@ export function writeClef(m,bass){
    (m?.clefShift?'<clef-octave-change>'+m.clefShift+'</clef-octave-change>':'')+'</clef>';
 }
 export function setClef(m,code){
+ if(code!=='percussion')delete m.staffLines;
  if(['percussion','TAB'].includes(code)){delete m.cLine;delete m.clefShift;m.clef=false;m.staffKind=code;m.routeEdited=true;return}
  if(!/^(C[34]|[FG](?:-?[12])?)$/.test(code))throw Error('音部記号を確認してください');
  delete m.staffKind;delete m.cLine;delete m.clefShift;m.clef=code[0]==='F';

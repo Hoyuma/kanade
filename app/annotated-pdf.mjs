@@ -68,3 +68,60 @@ export async function annotatedPdf(c,ui,progress){
  progress(total,total);
  return pdf.finish();
 }
+
+import {regroup} from './engraving.mjs';
+import {printedBars} from './multirest.mjs';
+import {layout,system} from './system.mjs';
+import {esc} from './score.mjs';
+
+// The source pages, ink and editor UI are deliberately absent. Keep only
+// bar indices between pages, then rasterize one sheet at a time.
+export function printPlan(c,{cols=4,rows=6,openRests=false}={}){
+ if(!Number.isInteger(cols)||cols<1||cols>16||!Number.isInteger(rows)||rows<1||rows>32)throw Error('ページの段数と小節数を確認してください');
+ const printed=printedBars(c,openRests),grid=[],pages=[];
+ const sheet={measures:c.measures,bars:c.bars,meters:c.meters,clefs:c.clefs};
+ const offsets=[0];
+ for(const b of sheet.bars)offsets.push(offsets.at(-1)+b.length);
+ for(let i=0;i<printed.ids.length;i+=cols)grid.push(printed.ids.slice(i,i+cols));
+ const geometry=ids=>layout(sheet,ids,cols,{printed,baseIndex:offsets[ids[0]]});
+ let y=0;
+ for(const ids of regroup(grid,c.measures)){
+   const g=geometry(ids),formats=ids.map(i=>sheet.measures[i].format??{});
+   const above=Math.max(...formats.map(f=>(f.above??0)+(f.vertical??0)));
+   const below=formats.find(f=>f.fixed!=null)?.fixed??Math.max(...formats.map(f=>f.below??0));
+   const scale=Math.min(900/g.w,1210/(g.h+above+below));
+   const height=(above+g.h+below)*scale;
+   if(!pages.length||pages.at(-1).length>=rows||y+height>1320||sheet.measures[ids[0]].breakBefore==='page'){
+     pages.push([]);y=110;
+   }
+   pages.at(-1).push({ids,top:y+above*scale,scale});
+   y+=height;
+ }
+ const title=esc([c.title,c.part].filter(Boolean).join('　'));
+ return {pages,svg(index){
+   const lines=pages[index].map(({ids,top,scale})=>{
+     const g=geometry(ids);
+     const svg=system(sheet,{...g,print:true},-1,-1,true);
+     return svg.replace('<svg class="system"','<svg x="45" y="'+top+'" width="'+g.w*scale+'" height="'+g.h*scale+'"');
+   });
+   return '<svg xmlns="http://www.w3.org/2000/svg" width="1980" height="2800" viewBox="0 0 990 1400" color="#171717">'+
+     '<rect width="990" height="1400" fill="white"/><text font-family="sans-serif" x="495" y="72" text-anchor="middle" font-size="25"'+
+     (title.length>32?' textLength="870" lengthAdjust="spacingAndGlyphs"':'')+'>'+title+'</text>'+
+     lines.join('')+'<text font-family="sans-serif" x="495" y="1360" text-anchor="middle" font-size="17">'+(index+1)+' / '+pages.length+'</text></svg>';
+ }};
+}
+export async function printPdf(c,options,progress){
+ const plan=printPlan(c,options),pdf=pdfDocument(),canvas=document.createElement('canvas');
+ const w=canvas.width=1980,h=canvas.height=2800,ctx=canvas.getContext('2d');
+ for(let i=0;i<plan.pages.length;i++){
+   progress(i+1,plan.pages.length);
+   const page=new Image();
+   page.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(plan.svg(i));
+   await page.decode();
+   ctx.drawImage(page,0,0,w,h);
+   pdf.page(w,h,await new Promise(ok=>canvas.toBlob(ok,'image/jpeg',.96)));
+ }
+ canvas.width=canvas.height=1;
+ progress(plan.pages.length,plan.pages.length);
+ return pdf.finish();
+}

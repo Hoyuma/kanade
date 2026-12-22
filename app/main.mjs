@@ -34,7 +34,7 @@ import {top,workspace,recent,commands,categories,shortcut,transpose,reviews,chec
 import {wire,inkGroups} from './ink.mjs';
 import {wirePage,bindPageInk} from './page-ink.mjs';
 import {navigatorDialog,jumpMatches} from './navigator.mjs';
-import {annotatedPdf} from './annotated-pdf.mjs';
+import {annotatedPdf,printPdf} from './annotated-pdf.mjs';
 import {density,detect,previewScan,bindScan,spread,standPower,zoomAnchor} from './reader.mjs';
 import {time,meterLength,keyAlter,clickPositions,expandRepeats,spans,setSlur,changeMeter,addTriplet,neighbor,stride,advance,marksOf,compound,restFill} from './model.mjs';
 import {attachSource,annotatedSvg,portable,unpack,download,local} from './transfer.mjs';
@@ -229,6 +229,7 @@ const n=()=>c.bars[at][j];
 let copied;
 const snap=()=>({...copy({bass:c.bass,measures:c.measures,notes:c.notes}),at,j,start,rangeId:u.rangeId,lane:u.lane,laneIndex:u.laneIndex});
 function restore(r){u.rangeId=r.rangeId;u.lane=r.lane??1;u.laneIndex=r.laneIndex??0;c.bass=r.bass;c.measures=r.measures;c.notes=r.notes;start=r.start;at=r.at;j=r.j;if(at<start||at>=start+count)start=at}
+const selectedVoice=()=>u.lane===1?c.bars:c.measures.map(m=>m.layers?.[u.lane]??[]);
 function edit(change,manual=true){
  stop();const before=snap();
  try{
@@ -459,8 +460,11 @@ function render(fresh=false){
  const marker=$('top').querySelector('.state');
  if(marker&&c)marker.dataset.song=c.id;
  ({desk,shelf,book,storage})[tab](fresh);
- if(tab==='desk'&&u.rangeId&&u.lane===1){
-   const selected=new Set(selection(c.bars,u.rangeId,n()));
+ if(tab==='desk'&&u.rangeId){
+   const selected=new Set(selection(selectedVoice(),u.rangeId,focusedEvent()));
+   if(u.lane>1)for(const el of page.querySelectorAll('.lane-notes [data-do^="laneSelect:"]')){
+     if(selected.has(c.measures[at].layers?.[u.lane]?.[+el.dataset.do.split(':')[1]]))el.classList.add('on');
+   }
    for(const el of page.querySelectorAll('rect.hit[data-do^="select:"]')){
      const [,a,b]=el.dataset.do.split(':');
      if(selected.has(c.bars[a]?.[b]))el.setAttribute('fill','rgba(24,135,140,.18)');
@@ -628,7 +632,7 @@ function stop(){
  playing=false;seq++;for(const o of voices)try{o.stop()}catch{}voices=new Set();
  const b=page.querySelector('.play');if(b)b.textContent='▶ 再生'
 }
-import {scheduleNote,playCost,sustainPlan,similePlan} from './performance.mjs';
+import {scheduleNote,playCost,sustainPlan,playingStyles,cutSilences} from './performance.mjs';
 async function play(preview,offset){
  if(playing){
    const m=playback?.times.findLast(t=>t.start<=ac.currentTime)?.measure;
@@ -647,16 +651,11 @@ async function play(preview,offset){
  const sound=(...args)=>sounds.push(args);
  let activeTone=u.tone;
  const range=preview||u.rehearse?.ids;
- const styles=similePlan(c.measures);
- const costs=new Map(),shown=[],barTones=new Map();
+ const costs=new Map(),shown=[];
  const cost=m=>{
    if(!costs.has(m))costs.set(m,[m.events,...Object.values(m.layers??{})].reduce((sum,b)=>sum+b.reduce((n,e)=>n+playCost(e),0),0));
    return costs.get(m);
  };
- for(const measure of c.measures){
-   barTones.set(measure,activeTone);
-   for(const n of measure.events)if(n.soundName)activeTone=instruments.find(t=>t.name===n.soundName)??u.tone;
- }
  playback=!preview&&(u.workspace==='practice'||u.rehearse?.id)?{bars:shown,times:[]}:null;
  let route,positionInRoute,end;
  function fill(){
@@ -679,13 +678,16 @@ async function play(preview,offset){
      t+=meterLength(meter)/2*beat;lead=false;
    }
    const sustain=sustainPlan(visits,timing);
+   const expression=playingStyles(slice.clock,slice.start);
    let cursor=0;
-   const levels=pressures;
+   const levels=pressures,rests=[];
    for(const [visit,measure] of order.entries()){
-     activeTone=barTones.get(measure)??u.tone;
+     const {styles,soundName}=expression[visit];
+     activeTone=soundName?instruments.find(a=>a.name===soundName)??u.tone:u.tone;
      playback?.times.push({start:t,measure});
      const {meter,events,chromatic=0,pickup,endDynamics}=measure;
      const seconds=timing.bars[visit];
+     for(const [from,to] of timing.rests[visit])rests.push([t+from,t+to]);
      const timbres=[];
      let q=0,voiceTone=activeTone;
      for(const e of events){
@@ -717,6 +719,7 @@ async function play(preview,offset){
      }
    }
    sounds.sort((a,b)=>a[0]-b[0]);
+   cutSilences(sounds,rests);
  }
  try{
    const direct=preview?playOrder(c,preview).map(measure=>({measure,index:c.measures.indexOf(measure),pass:1,count:1})):null;
@@ -748,7 +751,7 @@ async function play(preview,offset){
          followNote(cursor.i,cursor.k);previous=cursor;
          const current=route.at(cursor.offset),nextVisit=cursor.offset+1<end?route.at(cursor.offset+1):null;
          const badge=page.querySelector('.route-now');
-         const label='第'+(cursor.i+1)+'小節 '+(current.count>1?current.pass+'/'+current.count+'回 ':'')+(nextVisit?'→ '+(nextVisit.index+1):'終止');
+         const label='第'+(current.measure.number??cursor.i+1)+'小節 '+(current.count>1?current.pass+'/'+current.count+'回 ':'')+(nextVisit?'→ '+(nextVisit.measure.number??nextVisit.index+1):'終止');
          if(badge)badge.textContent=label;
          if(!preview){
            currentVisit={offset:cursor.offset,label};
@@ -811,7 +814,7 @@ async function act(key){
      return edit(()=>{const id=n().id;applyRange(c,selected,op,arg,transpose);j=c.bars[at].findIndex(t=>t.id===id)});
    }
  }
- if(c&&(u.lane>1&&['step','scale','dot','triplet','tie','slur'].includes(op)||['memberTie','lane','laneAdd','laneRest','laneShift','laneSelect','clearLane','rhythm'].includes(op)||
+ if(c&&(u.lane>1&&['step','scale','dot','triplet','tie','slur'].includes(op)||['memberTie','drum','tuning','lane','laneAdd','laneRest','laneShift','laneSelect','clearLane','rhythm'].includes(op)||
     ((u.lane>1||n()?.slot)&&['dur','rest','semi'].includes(op)))){
    return laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset:goto,render,transpose});
  }
@@ -825,16 +828,24 @@ async function act(key){
  if(!['select','slur','next','prev','view'].includes(op))u.from=null;
  switch(op){
  case 'figureRepeat':{
-   if(u.lane!==1)return notice('声部1で範囲選択してください');
    return edit(()=>{
-     const [i,k]=repeatFigure(c.measures,at,j,selection(c.bars,u.rangeId,n()),(to,rests)=>{
+     const row=selectedVoice(),current=focusedEvent();
+     const [i,k]=repeatFigure(c.measures,at,row[at].indexOf(current),selection(row,u.rangeId,current),(to,rests)=>{
        if(c.notes.some(mark=>rests.some(n=>n.id===mark.noteId)))throw Error('反復先にメモのある休符があります');
-       return !rests.some(n=>n.manual)||confirm('第'+(to+1)+'小節に手修正済みの休符があります。休符'+rests.length+'個を選択音型に置き換えますか？');
-     });
-     u.rangeId=null;u.route=false;goto(i,k);
+       return !(rests.some(n=>n.manual)||u.lane>1&&c.measures[to].voicesEdited)||
+         confirm('第'+(to+1)+'小節の声部'+u.lane+'に編集履歴があります。休符'+rests.length+'個を選択音型に置き換えますか？');
+     },u.lane);
+     u.rangeId=null;u.route=false;
+     if(u.lane===1)goto(i,k);
+     else{u.laneIndex=k;goto(i,i===at?j:0)}
    });
  }
- case 'beatPattern':if(u.lane!==1)return notice('声部1で拍を選択してください');return edit(()=>beatPattern(c.measures[at],j,+v,c.notes,c.bars[at-1]?.at(-1)));
+ case 'beatPattern':return edit(()=>{
+   const row=selectedVoice();
+   beatPattern(c.measures[at],row[at].indexOf(focusedEvent()),+v,c.notes,row[at-1]?.at(-1),u.lane,
+     rests=>confirm('第'+(at+1)+'小節の声部'+u.lane+'に編集履歴があります。休符'+rests.length+'個を直前の'+v+'拍で置き換えますか？'));
+   u.rangeId=null;
+ });
  case 'pattern':return edit(()=>{pattern(c.measures,at,+v,c.notes);j=0});
  case 'routeEdit':return editRoute({c,at,dialog,edit,dlg,preset:v,mode:i});
  case 'jumpRepeat':u.afterJump=!u.afterJump;break;
@@ -858,7 +869,7 @@ async function act(key){
    return notice('第 '+(at+1)+' 小節の弾き直しを記録しました。');
  case 'tick':tick=!tick;if(u.rehearse?.id)savePractice();break;
  case 'beam':return notice('範囲選択で2音以上を指定してください');
- case 'rangeSelect':u.mode='select';u.from=null;u.rangeId=u.rangeId?null:n().id;break;
+ case 'rangeSelect':u.mode='select';u.from=null;u.rangeId=u.rangeId?null:focusedEvent()?.id;break;
  case 'rangeMeasure':u.mode='select';u.from=null;u.rangeId=c.bars[at][0].id;j=c.bars[at].length-1;break;
  case 'select':{
  if(u.lane>1){
@@ -1358,7 +1369,7 @@ async function act(key){
  case 'redo':return swap(redo,undo);
  case 'pitch':return edit(()=>{if(!(u.lane>1))prepareRest();const note=focusedEvent();note.p=Math.max(7,fit(note.p+Number(v),56));note.r=false});
  case 'alt':return edit(()=>{if(!(u.lane>1))prepareRest();const note=focusedEvent();note.r=false;note.a=+v});
- case 'rest':return edit(()=>{prepareRest();n().r=!n().r;n().finger=n().art=n().bow='';n().grace=n().a=0;delete n().courtesy;delete n().tremolo;delete n().chord;delete n().extraArts;for(const key of [...detailKeys,'stem','tech','arpeggio','parenthesized','graceType','longGrace','fermataShape','head','string','fret','cue','beam'])delete n()[key]});
+ case 'rest':return edit(()=>{prepareRest();n().r=!n().r;n().finger=n().art=n().bow='';n().grace=n().a=0;delete n().courtesy;delete n().tremolo;delete n().chord;delete n().extraArts;for(const key of [...detailKeys,'stem','tech','arpeggio','parenthesized','graceType','longGrace','fermataShape','head','string','fret','drum','cue','beam'])delete n()[key]});
  case 'append':if(c.bars.length<512)return edit(()=>{
    reset(c.bars.length);
    const meter=c.meters.at(-1),v=meterLength(meter),p=c.clefs.at(-1)?20:32;
@@ -1418,7 +1429,7 @@ let dragAnchor;
    act(b.dataset.do).then(()=>appSettings()).catch(fail);return;
  }
  if(dlg.contains(b)&&!b.dataset.do.startsWith('size:'))dlg.close();
- if(e.shiftKey&&b.dataset.do?.startsWith('select:')&&u.lane===1&&!u.rangeId)u.rangeId=n().id;
+ if(e.shiftKey&&!u.rangeId&&(b.dataset.do?.startsWith('select:')||b.dataset.do?.startsWith('laneSelect:')))u.rangeId=focusedEvent()?.id;
  act(b.dataset.do).catch(fail);
 };
 document.onkeydown=e=>{
@@ -1431,6 +1442,10 @@ document.onkeydown=e=>{
  if(e.target.matches('rect[data-do]')&&['Enter',' '].includes(e.key)){e.preventDefault();act(e.target.dataset.do).catch(fail);return}
  if(!c||opening||tab!=='desk'||page.inert||dlg.open||e.target.closest('input,select,textarea')||e.isComposing)return;
  const key=e.key.toLowerCase(),mod=e.metaKey||e.ctrlKey;
+ if(e.shiftKey&&u.lane>1&&['ArrowRight','ArrowLeft'].includes(e.key)){
+   e.preventDefault();u.rangeId??=focusedEvent()?.id;u.mode='select';u.from=null;
+   act(e.key==='ArrowRight'?'step:1':'step:-1').catch(fail);return;
+ }
  if(e.shiftKey&&u.lane===1&&['ArrowRight','ArrowLeft'].includes(e.key)){
    e.preventDefault();u.rangeId??=n().id;u.mode='select';u.from=null;stepBy(e.key==='ArrowRight'?1:-1);render();return;
  }
@@ -1495,7 +1510,19 @@ document.addEventListener('visibilitychange',async()=>{
 init().catch(fail);
 function travel(){
  dialog('この曲を持ち出す','<h3>'+esc(c.title)+'</h3><p>編集譜・手書き・メモ・範囲を .kanade に保存します。音楽棚の「持ち出しを読込」で別の曲として開けます。原譜を含めない場合、同じ PDF・画像を選ぶと枠が戻ります。</p>'+
- (c.file?'<label><input type="checkbox" id="withFile"> 原譜も含める（'+(c.file.size/1048576).toFixed(1)+' MiB）</label>':'')+'<p class="hint">暗号化されません。貸譜や持ち出せない資料の取り扱いに注意してください。</p><button class="prime" id="take">この端末に保存</button><p>編集譜と書き込みを、奏の外で読める画像にします。原譜は含みません。</p><button id="svgExport">書き込み付き SVG</button><p role="alert" id="packmsg"></p>');
+ (c.file?'<label><input type="checkbox" id="withFile"> 原譜も含める（'+(c.file.size/1048576).toFixed(1)+' MiB）</label>':'')+'<p class="hint">暗号化されません。貸譜や持ち出せない資料の取り扱いに注意してください。</p><button class="prime" id="take">この端末に保存</button><p>編集譜と書き込みを、奏の外で読める画像にします。原譜は含みません。</p><button id="svgExport">書き込み付き SVG</button><h3>編集譜を印刷</h3><p>記譜音で A4 縦の PDF にします。原譜・書き込みは含みません。横 '+u.cols+' 小節、最大 '+u.rows+' 段。指定した改段・改ページと段の高さに合わせて分けます。</p><button id="printScore">印刷用 PDF を保存</button><p role="alert" id="packmsg"></p>');
+ $('printScore').onclick=async e=>{
+   const button=e.currentTarget,msg=$('packmsg'),score=c;
+   button.disabled=true;
+   try{
+     const file=await printPdf(score,u,(i,total)=>{
+       if(!dlg.open||!button.isConnected||score!==c)throw Error('中断しました。');
+       msg.textContent=i+' / '+total+' ページを作成中…';
+     });
+     download(file,score.title+'-編集譜.pdf');msg.textContent='印刷用 PDF を作成しました。';
+   }catch(err){msg.textContent=err.message}
+   finally{button.disabled=false}
+ };
  $('svgExport').onclick=()=>download(new Blob([annotatedSvg(c)],{type:'image/svg+xml'}),c.title+'.svg');
  if(ready){
    const msg=$('packmsg'),out=document.createElement('button');
