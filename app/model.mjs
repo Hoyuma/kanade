@@ -3,6 +3,7 @@ import {validInline} from './inline.mjs';
 import {validTechniques} from './techniques.mjs';
 import {validTab} from './tab.mjs';
 import {validDrums} from './drums.mjs';
+import {validFans} from './beaming.mjs';
 import {slurs,writeSlurs} from './connections.mjs';
 import {itinerary,validCount,validEnding,validSigns} from './route.mjs';
 export const meters={'32/4':64,'11/8':11,'13/8':13,'3+2+3/8':8,'8/4':16,'16/4':32,'2/4':4,'3/4':6,'4/4':8,'5/4':10,'6/4':12,
@@ -222,6 +223,7 @@ export function check(bars,ms=[],attributes=[]){
  if(typeof rehearsal!=='string'||rehearsal.length>80||/[\x00-\x1f]/.test(rehearsal)||typeof repeatStart!=='boolean'||repeatEnd!==0&&!validCount(repeatEnd)||!validSigns(attributes[i]?.signs))return false;
  if(!Array.isArray(b)||!b.length||b.length>4096||!meterLength(ms[i]??'4/4')||!(attributes[i]?.free!=null?unmetered(b,attributes[i]):exactBar(b,pickup??total))||!nestedValid(b)&&!legacyGrouping(b))return false;
  if(!validInline(b,attributes[i])||!validTechniques(b)||!validTab(attributes[i],b)||!validDrums(attributes[i],b))return false;
+ if(!validFans(b))return false;
  for(const [k,n] of b.entries()){
  if(!Number.isInteger(n.p)||n.p<7||n.p>56||typeof n.r!=='boolean'||!alterations.includes(n.a)||typeof n.d!=='number'||(!typeOf(n.d)&&!n.slot&&!fullRest(n,b,ms[i]))||!arts.includes(n.art)||!dynamics.includes(n.dyn)||typeof n.finger!=='string'||!/^[0-7]?$/.test(n.finger))return false;
  if(n.extraArts!=null&&(!Array.isArray(n.extraArts)||n.extraArts.length>10||n.extraArts.some(mark=>!mark||!arts.includes(mark))))return false;
@@ -231,6 +233,7 @@ export function check(bars,ms=[],attributes=[]){
  if(n.chord!=null){
    if(n.r||!Array.isArray(n.chord)||n.chord.length>11)return false;
    for(const member of n.chord){
+     if(member.fan!=null)return false;
      if(member.tie!=null&&typeof member.tie!=='boolean')return false;
      if(!Number.isInteger(member.p)||member.p<7||member.p>56||!alterations.includes(member.a))return false;
    }

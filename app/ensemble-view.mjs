@@ -42,13 +42,16 @@ export function ensembleGraphic(session,at,selected){
    topY+=g.h+3;
  }
  const left=Math.max(...rows.map(({g})=>g.bars[0].left));
+ // An end clef sits outside the attack columns. Reserve the largest
+ // trailing area on every staff to keep the right barlines aligned.
+ const right=Math.max(...rows.map(({g:{bars:[b]}})=>b.x+b.w-b.left-b.width));
  let y=5,body='',hits='',first=null;
  const xAt=r=>120+left+width*points.get(r.n);
- const w=width+left+134;
+ const w=width+left+right+134;
  for(const [i,{sheet,g}] of rows.entries()){
    const bar=g.bars[0],x0=120+left-bar.left;
    const x=n=>points.get(n)??.5;
-   bar.w+=width-bar.width;bar.width=width;bar.step=width/Math.max(1,times.size);
+   bar.w=bar.left-bar.x+width+right;bar.width=width;bar.step=width/Math.max(1,times.size);
    const drums=bar.positions?.drums??new Map();
    for(const {t,n} of bySheet.get(sheet)??[])if(drums.has(t))drums.get(t).u=x(n);
    bar.positions={count:times.size,x,drums};

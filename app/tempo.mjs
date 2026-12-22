@@ -1,6 +1,7 @@
 import {exitLevel,hairpinSteps,curveSteps} from './ramps.mjs';
 import {time,marksOf} from './model.mjs';
 import {metricRatios,pressures} from './expression.mjs';
+import {validFans} from './beaming.mjs';
 
 // Practice defaults (quarter notes per minute). Explicit metronome
 // values take precedence. The labels remain intact in the score.
@@ -31,13 +32,49 @@ function pauses(m){
  return [...marks].sort(([a],[b])=>a-b);
 }
 
+// A fan redistributes *elapsed seconds* inside a single voice only. Equal
+// units have relative weights 4/3 ... 2/3 (or reversed), summing to count.
+// Keep the two boundary instants exact, including a rest on the last beat.
+function clocksFor(clock,base,stops){
+ const cache=new WeakMap();
+ return events=>{
+   if(cache.has(events))return cache.get(events);
+   if(!events.some(e=>e.fan)){cache.set(events,clock);return clock}
+   if(!validFans(events))throw Error('加速・減速する連桁の範囲を確認してください');
+   const runs=[];
+   let q=0,cut=0;
+   for(let i=0;i<events.length;i++){
+     const first=events[i];
+     if(!first.fan){q+=time(first)/2;continue}
+     const start=q,unit=time(first)/2,head=i;
+     while(events[i].beam!=='end')i++;
+     const count=i-head+1;
+     q+=unit*count;
+     while(cut<stops.length&&stops[cut][0]<=start+1e-9)cut++;
+     if(stops[cut]?.[0]<q-1e-9)throw Error('加速・減速連桁の途中にフェルマータまたは総休止があります。各声部の位置を確認してください');
+     const begin=clock(start),step=(base(q)-base(start))/count;
+     const dir=first.fan==='accel'?1:-1;
+     runs.push({start,end:q,at:pos=>{
+       const n=(pos-start)/unit,k=Math.floor(n),a=1+dir/3,b=dir/(3*(count-1));
+       return begin+step*(k*(a-b*(k-1))+(n-k)*(a-2*b*k));
+     }});
+   }
+   const local=pos=>{
+     let a=0,b=runs.length;
+     while(a<b){const mid=(a+b)>>1;if(runs[mid].end<=pos+1e-9)a=mid+1;else b=mid}
+     return a<runs.length&&runs[a].start<pos-1e-9?runs[a].at(pos):clock(pos);
+   };
+   cache.set(events,local);
+   return local;
+ };
+}
 // Integrate the conductor voice once. All other layers and clicks query this
 // same piecewise linear map, including notes spanning a change in speed.
 export function tempoMap(visits,first,count,bpm,percent=100,ramps=hairpinSteps([...new Set(visits.map(v=>v.measure))],time),
  curves=curveSteps([...new Set(visits.map(v=>v.measure))],time)){
  if(!Number.isFinite(percent)||percent<25||percent>200)throw Error('練習倍率を25〜200%にしてください');
  let speed=bpm,original,prior,previous=-1,levels=[.16];
- const dynamics=[],silences=[],rests=[],beatAt=[];
+ const dynamics=[],silences=[],rests=[],beatAt=[],voiceClock=[];
  const entries=new Map(),bars=[],lengths=[],beats=[],exits=[];
  const save=new Set();
  for(let v=0;v<first;v++)if(visits[v].restore!=null)save.add(visits[v].restore);
@@ -98,7 +135,6 @@ export function tempoMap(visits,first,count,bpm,percent=100,ramps=hairpinSteps([
    const base=q=>{const s=segment(q);return s.t+s.elapsed(q-s.start)};
    beatAt.push(q=>{const s=segment(q+1e-10);return s.beat/(1+s.slope*(q-s.start))});
    const stops=pauses(measure);
-   if(!stops.length){bars.push(base);silences.push(()=>0);rests.push([]);continue}
    const gaps=new Map(),offsets=[];
    let extra=0;
    for(const [q,{hold,rest}] of stops){
@@ -108,18 +144,23 @@ export function tempoMap(visits,first,count,bpm,percent=100,ramps=hairpinSteps([
      gaps.set(q,beat*rest);
      offsets.push([q,extra]);
    }
-   const clock=q=>{
+   const clock=!stops.length?base:q=>{
      let a=0,b=offsets.length;
      while(a<b){const i=(a+b)>>1;if(offsets[i][0]<=q+5e-10)a=i+1;else b=i}
      return base(q)+(a?offsets[a-1][1]:0);
    };
-   let q=0;
-   for(const [i,e] of measure.events.entries()){
-     const begin=clock(q);q+=time(e)/2;
-     lengths[firstNote+i]=clock(q)-begin;
+   const local=clocksFor(clock,base,stops);
+   voiceClock.push(local);
+   const primary=local(measure.events);
+   if(stops.length||primary!==clock){
+     let q=0;
+     for(const [i,e] of measure.events.entries()){
+       const begin=primary(q);q+=time(e)/2;
+       lengths[firstNote+i]=primary(q)-begin;
+     }
    }
    rests.push([...gaps].filter(([,gap])=>gap>0).map(([q,gap])=>[clock(q)-gap,clock(q)]));
    bars.push(clock);silences.push(q=>gaps.get(Math.round(q*1e9)/1e9)??0);
  }
- return {bars,lengths,beats,beatAt,dynamics,silences,rests};
+ return {bars,lengths,beats,beatAt,dynamics,silences,rests,voiceClock};
 }

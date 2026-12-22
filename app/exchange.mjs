@@ -112,7 +112,11 @@ export function project(index,lane=[...index.lanes.keys()][0],fill=null){
    while(next&&next.tagName!=='note')next=next.nextElementSibling;
    if(next&&ownership.get(next)!==lane)item.remove();
  }
- events.forEach((e,j)=>{if(e.lane!==lane||e.chord)nodes[j].remove()});
+ events.forEach((e,j)=>{
+   if(e.lane===lane&&e.chord&&e.el.querySelector(':scope > beam[fan]:not([fan="none"])'))
+     throw Error('和音の追加音に指定された加速・減速連桁は原文で確認してください');
+   if(e.lane!==lane||e.chord)nodes[j].remove();
+ });
  copy.querySelectorAll('part').forEach((part,j)=>{if(j!==p)part.remove()});
  copy.querySelectorAll('score-part').forEach(part=>{if(part.id!==parts[p].id)part.remove()});
  copy.querySelectorAll('attributes > [number]').forEach(a=>{if(a.getAttribute('number')!==staff)a.remove()});

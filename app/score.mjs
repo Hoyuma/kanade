@@ -213,7 +213,12 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering,print
  if(n.tri)s+='<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>';
  if(n.stem)s+='<stem>'+n.stem+'</stem>';
  if(n.head||n.parenthesized)s+='<notehead'+(n.parenthesized?' parentheses="yes"':'')+'>'+(n.head==='cross'?'x':n.head||'normal')+'</notehead>';
- if(n.beam&&n.beam!=='none')for(let level=1;level<=beamLevels(n);level++)s+='<beam number="'+level+'">'+beamAt(events,position,level)+'</beam>';
+ if(n.beam&&n.beam!=='none')for(let level=1;level<=beamLevels(n);level++){
+   // Studio 4.7 reads the last beam's fan. Mark each opening beam so
+   // a secondary or tertiary beam does not cancel the shared direction.
+   const fan=n.fan?' fan="'+n.fan+'"':'';
+   s+='<beam number="'+level+'"'+fan+'>'+beamAt(events,position,level)+'</beam>';
+ }
  let marks=ties('tied')+slurXML(n);
  if(printCount===true&&n.beam==='none')marks+='<other-notation type="single" print-object="no">kanade/beam-break</other-notation>';
  if(n.ratio)marks+=tupletXML(n);
@@ -358,6 +363,7 @@ export function parse(text){
  }
  numbers.push(m.getAttribute('number')??String(numbers.length+1));measureIds.push(readId(m));
  const b=[],dynamic=[],tuplets=[];let pendingInline,later,harmony,figures,motif,beatPattern,triplet=0,words,tempo,metric,unit,dottedBeat;
+ let fanDepth=0;
  for(const x of m.children){
  if(v(x,'divisions'))div=+v(x,'divisions');
  if(b.length&&x.tagName==='attributes'&&x.querySelector('clef,key,time')){
@@ -467,6 +473,8 @@ export function parse(text){
  if(clef===undefined||(!r&&deg<0&&!drum))throw Error('音部記号・音高を確認してください');
  const p=drum?.p??(r?(clef?21:33):7*(Number(v(x,':scope > pitch > octave'))-(octave??0))+deg);
  const alter=Number(v(x,':scope > pitch > alter')||0);
+ const hasFan=x.querySelector(':scope > beam[fan]:not([fan="none"])');
+ if(hasFan&&x.querySelector('grace'))throw Error('装飾音の加速・減速連桁は原文で確認してください');
  if(x.querySelector('grace')){
    const g=x.querySelector('grace'),after=g.hasAttribute('steal-time-previous');
    if(r||drum||grace.length>=8)throw Error('装飾音の位置を確認してください');
@@ -513,6 +521,22 @@ export function parse(text){
  if(v(x,'technical > fret'))n.fret=+v(x,'technical > fret');
  const beam=v(x,'beam:not([number]),beam[number="1"]');
  if(['begin','continue','end'].includes(beam))n.beam=beam;
+ if(hasFan||fanDepth){
+   const beams=[...x.querySelectorAll(':scope > beam')];
+   const fan=hasFan?.getAttribute('fan');
+   const number=b=>b.getAttribute('number')??'1';
+   const primary=beams.find(b=>number(b)==='1');
+   if(fanDepth?(hasFan||!['continue','end'].includes(beam)||beams.length!==fanDepth):
+      (!['rit','accel'].includes(fan)||primary?.getAttribute('fan')!==fan||beam!=='begin'))
+     throw Error('連桁の加速・減速は第1連桁の先頭に指定してください');
+   if(beams.length>beamLevels(n)||
+      new Set(beams.map(number)).size!==beams.length||
+      beams.some(b=>!/^\d$/.test(number(b))||+number(b)<1||+number(b)>beams.length||
+        b.textContent.trim()!==beam||hasFan&&b.hasAttribute('fan')&&b.getAttribute('fan')!==fan))
+     throw Error('加速・減速連桁の範囲と向きを各段でそろえてください');
+   if(hasFan)n.fan=fan;
+   fanDepth=beam==='end'?0:beams.length;
+ }
  if(noteAnnotations(x).some(tag=>tag.textContent==='kanade/beam-break')){
    if(beam)throw Error('連桁の結合と分割が競合しています');
    n.beam='none';

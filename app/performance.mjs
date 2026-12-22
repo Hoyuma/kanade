@@ -12,11 +12,16 @@ export function playCost(e){
 export function sustainPlan(visits,timing){
  const active=new Map();
  return visits.map(({index,measure},visit)=>{
-   const plan={},clock=timing.bars[visit],prev=visits[visit-1];
+   const plan={},prev=visits[visit-1];
+   // A TAB string can become unavailable even though the *written*
+   // durations do not overlap, when independent fans shift the attacks.
+   const tab=measure.tuning||measure.staffKind==='TAB';
+   const strings=tab&&measure.layers&&[measure.events,...Object.values(measure.layers)].some(row=>row.some(n=>n.fan))?[]:null;
    for(const voice of [1,2,3,4]){
      const events=voice===1?measure.events:measure.layers?.[voice];
      if(!events||prev?.index+1!==index||(prev?.measure.chromatic??0)!==(measure.chromatic??0))active.delete(voice);
      if(!events)continue;
+     const clock=timing.voiceClock?.[visit](events)??timing.bars[visit];
      const rests=timing.rests?.[visit]??[];
      let q=0,cursor=0;
      plan[voice]=events.map(e=>{
@@ -28,6 +33,7 @@ export function sustainPlan(visits,timing){
        const reattack=e.tremolo||e.roll||e.effect==='tremolo'||e.ornament==='picking';
        const last=e.cue||reattack?null:active.get(voice),next=new Map(),durations=[];
        for(const [i,n] of [e,...e.chord??[]].entries()){
+         if(strings&&!e.r&&!e.cue&&n.string)strings.push([start,end-gap,n.string,voice]);
          const key=n.p+':'+n.a;
          const prior=last?.get(key);
          durations.push(prior?0:length);
@@ -37,6 +43,15 @@ export function sustainPlan(visits,timing){
        active.set(voice,next);
        return durations;
      });
+   }
+   if(strings){
+     const busy=new Map();
+     for(const [start,end,string,voice] of strings.sort((a,b)=>a[0]-b[0])){
+       const old=busy.get(string);
+       if(old&&old.voice!==voice&&old.end>start+1e-8)
+         throw Error('第'+(index+1)+'小節の加速・減速により第'+string+'弦の発音が重なります。運指を確認してください');
+       busy.set(string,{end,voice});
+     }
    }
    return plan;
  });

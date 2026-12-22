@@ -44,6 +44,41 @@ export function metricBeams(events,meter,groups=defaultGroups(meter),respectManu
  return result;
 }
 export function applyBeams(events,meter,groups){
+ if(events.some(n=>n.fan))throw Error('先に連桁の加速・減速を解除してください');
  const result=metricBeams(events,meter,groups);
  events.forEach((n,i)=>{if(result[i])n.beam=result[i];else delete n.beam});
+}
+
+// An automatic, layout-only beam has no stable endpoints to retime.
+// Require a complete primary beam with equal written and sounding units.
+function fanEnd(events,first){
+ const head=events[first];
+ if(head?.beam!=='begin')return -1;
+ const [num,den]=length(head);
+ let stem;
+ for(let i=first;i<events.length;i++){
+   const n=events[i];
+   if(!beamLevels(n)||n.pair||n.cue||n.d!==head.d||n.stem&&stem&&stem!==n.stem||
+      i>first&&(n.fan!=null||n.inline||!['continue','end'].includes(n.beam)))return -1;
+   const [a,b]=length(n);
+   if(a!==num||b!==den)return -1;
+   stem??=n.stem;
+   if(n.beam==='end')return i;
+ }
+ return -1;
+}
+export function validFans(events){
+ return events.every((n,i)=>n.fan==null||['accel','rit'].includes(n.fan)&&fanEnd(events,i)>i);
+}
+export function setFan(events,first,mode){
+ const end=fanEnd(events,first);
+ if(end<0||!['accel','rit','plain'].includes(mode))
+   throw Error('同じ音価の音符を連桁で結合し、先頭の音符を選択してください');
+ if(mode!=='plain'&&events.slice(first,end).some(n=>[n.art,...n.extraArts??[]].some(v=>v==='fermata'||v==='caesura')))
+   throw Error('加速・減速する連桁の途中にフェルマータまたは総休止があります');
+ if(mode==='plain')delete events[first].fan;
+ else events[first].fan=mode;
+ // The change protects the complete performed group, including the
+ // otherwise unmodified inner attacks, against automatic replacement.
+ for(let i=first;i<=end;i++)events[i].manual=true;
 }

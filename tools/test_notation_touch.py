@@ -32,6 +32,19 @@ OscillatorNode.prototype.start=function(when){
  if(window.turnAudio)turnAudio.push([when,freqs.get(this.frequency)]);
  return r;
 };
+window.fanFixture=()=>{
+ stop();c=demo(0);items=[c];start=at=j=0;undo=[];redo=[];bpm=120;tick=loop=false;
+ Object.assign(u,{workspace:'correct',layout:'reflow',mode:'select',lane:1,laneIndex:0,route:false,rangeId:null,palette:true,rehearse:null,rate:100});
+ const line=p=>[1,1,1,1,4].map((d,i)=>({...tone(p,d),id:'n-'+crypto.randomUUID(),beam:['begin','continue','continue','end'][i]}));
+ c.measures=c.measures.slice(0,1);c.measures[0].events=line(28);c.measures[0].layers={2:line(33)};
+ render();
+};
+window.fanStatus=async()=>{
+ const {record,readRecord}=await import('/document.mjs');
+ const {projectVoices,indexMusic}=await import('/exchange.mjs');
+ const saved=record(c),song=readRecord(saved),back=projectVoices(indexMusic(saved.musicxml)).music;
+ return [song.measures[0].events[0].fan,song.measures[0].layers[2][0].fan,back.bars[0][0].fan,back.attributes[0].layers[2][0].fan];
+};
 window.turnFixture=()=>{
  window.turnAudio=[];tick=false;
  stop();c=demo(0);items=[c];start=at=j=0;undo=[];redo=[];bpm=240;loop=false;
@@ -210,6 +223,24 @@ def check(browser, origin, width, height):
         click('.voice-strip [data-do="hearHarmony"]')
         page.wait_for_function('turnAudio.length>=8')
         assert page.evaluate("turnAudio.map(t=>Math.round(69+12*Math.log2(t[1]/440)))") == [52,60,64,67,60,69,66,64]
+        page.evaluate("fanFixture()")
+        click('.voice-strip [data-do="strokes"]')
+        click('#strokes button[value="accel"]')
+        click('.voice-strip [data-do="lane:2"]')
+        click('.voice-strip [data-do="strokes"]')
+        click('#strokes button[value="rit"]')
+        assert page.evaluate("fanStatus()") == ["accel","rit"]*2, (page.evaluate("fanStatus()"),errors)
+        click('[data-do="undo"]:visible')
+        assert page.evaluate("fanStatus()") == ["accel",None]*2
+        click('[data-do="redo"]:visible')
+        assert page.evaluate("fanStatus()") == ["accel","rit"]*2
+        page.evaluate("window.turnAudio=[]")
+        click(".play")
+        page.wait_for_function('turnAudio.length>=10')
+        fan = page.evaluate("turnAudio")
+        for freq, expected_ticks in ((261.626,[0,12,22,30,36]),(440,[0,6,14,24,36])):
+            onsets = [t for t, hz in fan if abs(hz-freq)<.01]
+            assert len(onsets)==5 and all(abs((t-fan[0][0])*36-k)<.01 for t,k in zip(onsets,expected_ticks)), fan
         page.evaluate("turnFixture()")
         click(".play")
         page.evaluate("""()=>new Promise(resolve=>{
@@ -252,7 +283,7 @@ def check(browser, origin, width, height):
         }""",base64.b64encode(pdf).decode())
         assert len(coverage)==2 and min(coverage)>1000,coverage
         assert not errors, errors
-        print(width, "member tie, undo/redo, seek 9999, play, stop, figure repeat, four voices D.S. page return, real Web Audio starts and PDF render OK", flush=True)
+        print(width, "member tie, undo/redo, seek 9999, play, stop, figure repeat, four voices D.S. page return, two voice beam timing, real Web Audio starts and PDF render OK", flush=True)
     finally:
         ctx.close()
 

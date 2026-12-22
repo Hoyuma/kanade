@@ -696,7 +696,7 @@ async function play(preview,offset){
      activeTone=soundName?instruments.find(a=>a.name===soundName)??u.tone:u.tone;
      playback?.times.push({start:t,measure});
      const {meter,events,chromatic=0,pickup,endDynamics}=measure;
-     const seconds=timing.bars[visit];
+     const seconds=timing.bars[visit],primary=timing.voiceClock[visit](events);
      for(const [from,to] of timing.rests[visit])rests.push([t+from,t+to]);
      const timbres=[];
      let q=0,voiceTone=activeTone;
@@ -707,13 +707,14 @@ async function play(preview,offset){
      const entryLevels=timing.dynamics[visit];
      let volume=entryLevels[0];
      for(const [number,lane] of Object.entries(measure.layers??{})){
+       const local=timing.voiceClock[visit](lane);
        let offset=0,level=entryLevels[number-1]??volume;
        for(let k=0;k<lane.length;k++){
          const voice=timbres.findLast(([q])=>q<=offset)?.[1]??activeTone;
-         const e=lane[k],idx=k,pos=offset,start=seconds(offset);offset+=time(e)/2;
-         const len=seconds(offset)-start-timing.silences[visit](offset);
+         const e=lane[k],idx=k,pos=offset,start=local(offset);offset+=time(e)/2;
+         const len=local(offset)-start-timing.silences[visit](offset);
          if(e.dyn)level=levels[e.dyn]??level;
-         scheduleNote(sound,lane,idx,t+start,len,timing.beatAt[visit](pos),level*.72,voice,chromatic,styles.get(e)??e,sustain[visit][number][idx],level?exitLevel(level,ramps.get(e))/level:1,seconds,pos);
+         scheduleNote(sound,lane,idx,t+start,len,timing.beatAt[visit](pos),level*.72,voice,chromatic,styles.get(e)??e,sustain[visit][number][idx],level?exitLevel(level,ramps.get(e))/level:1,local,pos);
          level=exitLevel(level,ramps.get(e));
 
        }
@@ -726,7 +727,7 @@ async function play(preview,offset){
      if(e.dyn)volume=levels[e.dyn];
      cursor++;
      const sounding=len-timing.silences[visit](timbres[index][0]+time(e)/2);
-     scheduleNote(sound,events,index,t,sounding,beat,volume,activeTone,chromatic,styles.get(e)??e,sustain[visit][1][index],volume?exitLevel(volume,ramps.get(e))/volume:1,seconds,timbres[index][0]);
+     scheduleNote(sound,events,index,t,sounding,beat,volume,activeTone,chromatic,styles.get(e)??e,sustain[visit][1][index],volume?exitLevel(volume,ramps.get(e))/volume:1,primary,timbres[index][0]);
      volume=exitLevel(volume,ramps.get(e));
      t+=len;
      }

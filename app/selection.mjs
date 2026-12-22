@@ -31,6 +31,10 @@ export function applyRange(c,chosen,op,v,transpose){
    if(v==='join'&&new Set(chosen.map(n=>n.stem).filter(Boolean)).size>1)throw Error('符幹の向きをそろえてください');
    // Reset the entire old connection, including endpoints just outside the new range.
    const a=b.indexOf(first),z=b.indexOf(last);
+   for(let i=0;i<=z;i++)if(b[i].fan){
+     let stop=i+1;while(b[stop]?.beam==='continue')stop++;
+     if(stop>=a)throw Error('先に連桁の加速・減速を解除してください');
+   }
    for(let i=0;i<b.length;i++)if(b[i].beam==='begin'){
      let stop=i+1;while(b[stop]?.beam==='continue')stop++;
      if(b[stop]?.beam==='end'&&i<=z&&stop>=a)for(let k=i;k<=stop;k++)delete b[k].beam;

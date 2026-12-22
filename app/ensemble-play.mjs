@@ -51,10 +51,11 @@ function renderWindow(run,offset){
        return {end:elapsed,tone:current};
      });
      for(const [voice,row] of Object.entries({1:m.events,...m.layers})){
+       const clock=timing.voiceClock[at](row);
        let q=0,level=entry[voice-1]??entry[0],index=0;
        for(const [j,n] of row.entries()){
          if(n.dyn)level=pressures[n.dyn]??level;
-         const clock=timing.bars[at],pos=q,offset=clock(q);
+         const pos=q,offset=clock(q);
          q+=time(n)/2;
          const span=clock(q)-offset-timing.silences[at](q);
          while(index+1<timbres.length&&timbres[index].end<=pos+1e-10)index++;

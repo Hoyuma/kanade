@@ -780,6 +780,43 @@ async function exercise(){
    check(JSON.stringify(spans(copy.bars))===JSON.stringify(spans(c.bars)),'T04 shared endpoints');
  }
  {
+   const {laneAction}=await import('/voices.mjs');
+   const {finishEdit}=await import('/document.mjs');
+   const c=create(score(doc(measure(1,attrs()+note(12).repeat(16)))));
+   const dlg=document.createElement('dialog');
+   document.body.append(dlg);
+   const press=(j,mode)=>{
+     laneAction({c,u:{lane:1},at:0,j,op:'strokes',dlg,
+       dialog:(_title,body)=>{dlg.innerHTML=body;dlg.showModal()},
+       edit:fn=>{const before=structuredClone(c);fn();finishEdit(c,before)}});
+     dlg.querySelector('button[value="'+mode+'"]').click();
+   };
+   press(0,'groups');press(0,'accel');press(4,'rit');
+   const raw=xml(c),copy=projectVoices(indexMusic(raw)).music;
+   check(copy.bars[0][0].fan==='accel'&&copy.bars[0][4].fan==='rit'&&
+     raw.match(/fan="accel"/g)?.length===2&&raw.match(/fan="rit"/g)?.length===2,'X01 fan on each beam level');
+   check(compareReturn(c,copy).differences.length===0,'X01 returned fan unchanged');
+   const single=raw.replace('number="2" fan="accel"','number="2"');
+   check(score(single).music.bars[0][0].fan==='accel','X01 accept first beam alone');
+   const lost=raw.replaceAll(' fan="accel"','');
+   const diff=compareReturn(c,score(lost).music);
+   check(diff.differences.length===1&&diff.blocked.some(s=>s.includes('手修正')),'X01 dropped fan cannot overwrite a manual edit');
+   for(const invalid of [single.replace('fan="accel"','fan="fast"'),
+     raw.replace('number="2" fan="accel"','number="2" fan="rit"'),
+     raw.replace('number="2" fan="accel"','number="1" fan="accel"'),
+     raw.replace('number="1" fan="accel"','number="1"'),
+     raw.replace('number="2">continue','number="2">end'),
+     raw.replace('number="2">end','number="2">continue'),
+     raw.replace('<beam number="2">continue</beam>',''),
+     raw.replace('number="2">continue','number="2" fan="accel">continue')]){
+     let rejected=false;
+     try{score(invalid)}catch{rejected=true}
+     check(rejected,'X01 reject a conflicting fan');
+   }
+   press(0,'plain');dlg.remove();
+   check(!c.bars[0][0].fan&&c.bars[0][0].beam==='begin'&&c.bars[0][4].fan==='rit','X01 selective removal');
+ }
+ {
    const {ensemble,ensembleXML,changePart,stepPart,draftPart,restorePart}=await import('/ensemble.mjs');
    const raw=await (async()=>{
    const {tone,xml}=await import('/score.mjs');
@@ -847,6 +884,17 @@ async function exercise(){
      .replace('</score-partwise>','<part id="P2">'+measure(1,attrs()+unrelated)+'</part></score-partwise>');
    const otherView=ensembleGraphic(ensemble(orchestra),0,1);
    check(otherView.includes(paths.natural),'T12 unrelated inline clef preserves cancellation during cross-staff beaming');
+   const end=doc(measure(1,attrs()+note(192)+'<attributes><clef><sign>F</sign><line>4</line></clef></attributes>')+measure(2,note(192)));
+   const viewport=toSvg(ensembleGraphic(ensemble(end),0,0)).documentElement;
+   const staff=viewport.querySelector('[data-end-clef="F"]')?.closest('svg');
+   check(staff&&+staff.getAttribute('x')+ +staff.getAttribute('width')<=+viewport.getAttribute('width'),
+     'T12 ensemble viewport includes the end clef and final barline');
+   const pair=end.replace('</part-list>','<score-part id="P2"><part-name>Other</part-name></score-part></part-list>')
+     .replace('</score-partwise>','<part id="P2">'+measure(1,attrs()+note(192))+measure(2,note(192))+'</part></score-partwise>');
+   const pairView=toSvg(ensembleGraphic(ensemble(pair),0,0)).documentElement;
+   const ends=[...pairView.querySelectorAll('svg')].map(staff=>+staff.getAttribute('x')+ +staff.getAttribute('width'));
+   check(ends.length===2&&ends[0]===ends[1]&&ends[0]<=+pairView.getAttribute('width'),
+     'T12 shared right barline when only the first part has an end clef');
    const second=note(192,'<voice>2</voice>');
    const sparse=ensemble(doc(measure(1,attrs()+second)+measure(2,note(192,'<voice>1</voice>')+backup+second)));
    check(sparse.sheets[0].measures[0].events[0].slot&&ensemblePlan(sparse,0,1).sounds.length===3,'T12 voice 1 enters after voice 2');

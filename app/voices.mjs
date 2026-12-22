@@ -1,6 +1,6 @@
 import {selection,applyRange} from './selection.mjs';
 import {removeSlur} from './connections.mjs';
-import {defaultGroups,applyBeams} from './beaming.mjs';
+import {defaultGroups,applyBeams,setFan} from './beaming.mjs';
 import {setPair,setStrokes} from './rhythm.mjs';
 import {readTuning,tuningLabel,syncFrets} from './tab.mjs';
 import {setClef} from './clefs.mjs';
@@ -96,7 +96,13 @@ export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose
      (cur.pair?'2音間を解除':'次の音との2音間に適用')+'</button></div>':'')+
      '<h3>連桁</h3><label class="field">拍群（'+esc(m.meter)+'）<input name="groups" value="'+defaultGroups(m.meter)+'"></label>'+
      '<div class="row"><button value="groups">小節を拍群で区切る</button><button value="reset">小節を自動に戻す</button></div>'+
-     (range.length>1?'<div class="row"><button value="join">範囲を結合</button><button value="break">範囲を分割</button></div>':'')+'</form>');
+     (range.length>1?'<div class="row"><button value="join">範囲を結合</button><button value="break">範囲を分割</button></div>':'')+
+     '<h3>連桁の加速・減速</h3>'+
+     (cur.beam==='begin'?'<p>音群の長さを保ち、音の間隔を加速は2対1、減速は1対2に徐々に変えます。</p>'+
+       '<div class="row"><button value="accel" aria-pressed="'+(cur.fan==='accel')+'">加速</button>'+
+       '<button value="rit" aria-pressed="'+(cur.fan==='rit')+'">減速</button>'+
+       (cur.fan?'<button value="plain">等間隔に戻す</button>':'')+'</div>':
+       '<p>同じ音価の音符を拍群または範囲で結合し、先頭の音符を選択します。</p>')+'</form>');
    const form=dlg.querySelector('form'),fields=form.elements;
    if(fields.marks)fields.marks.value=cur.roll?'roll':cur.tremolo??3;
    form.onsubmit=e=>{
@@ -106,7 +112,11 @@ export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose
        if(op==='marks')setStrokes(bar,k,value==='roll'?value:+value);
        else if(op==='pair')setPair(bar,k,cur.pair?3:+value);
        else if(op==='groups')applyBeams(bar,m.meter,fields.groups.value.normalize('NFKC').replaceAll(/\s/g,''));
-       else if(op==='reset')for(const n of bar)delete n.beam;
+       else if(['accel','rit','plain'].includes(op))setFan(bar,k,op);
+       else if(op==='reset'){
+         if(bar.some(n=>n.fan))throw Error('先に連桁の加速・減速を解除してください');
+         for(const n of bar)delete n.beam;
+       }
        else if(op==='join'||op==='break')applyRange({bars:rows},range,'beam',op);
      });
    };

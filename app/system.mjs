@@ -104,12 +104,23 @@ export function layout(c,ids,cols,options={}){
  }
  const pad=(options.margin??0)*10;
  const bands=tupletBands(c,ids);
- const linked=ids.map(i=>c.measures?.[i]).filter(m=>m?.tuning);
- const extraAbove=Math.max(0,...linked.map(m=>m.staffKind==='TAB'?m.tuning.length-6:0))*10;
+ const linked=ids.map(i=>c.measures?.[i]).filter(m=>m?.tuning||m?.staffKind==='TAB');
+ const extraAbove=Math.max(0,...linked.map(m=>m.staffKind==='TAB'?(m.tuning?.length??6)-6:0))*10;
  const extraBelow=Math.max(0,...linked.map(m=>m.staffKind==='TAB'?0:m.tuning.length));
  const line=99+(max-8)*5+pad+bands.above.length*20+extraAbove;
  const tabTop=line+72-min*5+pad;
- const labelTop=line+53-min*5+pad+bands.below.length*20+(extraBelow?32+extraBelow*12:0);
+ // TAB-only measures have no pitched stems. Give each affected voice
+ // its own compact rhythm staff below the fret numbers.
+ const fanRows={};
+ let rowY=line+53-min*5+pad;
+ if(linked.some(m=>m.staffKind==='TAB'))for(const voice of [1,2,3,4]){
+   let depth=0;
+   for(const m of linked)if(m.staffKind==='TAB'){
+     for(const n of (voice===1?m.events:m.layers?.[voice])??[])if(n.fan)depth=Math.max(depth,2,beamLevels(n));
+   }
+   if(depth){fanRows[voice]=rowY;rowY+=10+depth*5}
+ }
+ const labelTop=rowY+bands.below.length*20+(extraBelow?32+extraBelow*12:0);
  let h=labelTop;
  let x=3,offset=baseIndex;
  ids.forEach((i,idx)=>{
@@ -161,7 +172,7 @@ export function layout(c,ids,cols,options={}){
  });
  const rampTop=h+8;
  for(const v of [1,2,3,4])if(ids.some(i=>(v===1?c.bars[i]:c.measures?.[i]?.layers?.[v])?.some(n=>n.wedgePhase)))h+=14;
- return {rampTop,w:x+4+Math.max(0,cols-ids.length)*182,h,line,tabTop,labelTop,bands,bars,notes,end:x};
+ return {rampTop,w:x+4+Math.max(0,cols-ids.length)*182,h,line,tabTop,fanRows,labelTop,bands,bars,notes,end:x};
 }
 export function locate(g,x,y){
  const b=g.bars.find(b=>x>=b.x&&x<=b.x+b.w);
@@ -293,6 +304,30 @@ function note(pos,line,prev,active,beam,tab=0){
  }
  return s+'</g>'
 }
+function fanPaths(fan,depth,left,right,ty,sgn,tab=false){
+ let s='<g data-fan="'+fan+'"><title>'+(fan==='accel'?'加速':'減速')+'連桁</title>';
+ for(let level=0;level<depth;level++){
+   const y=ty+sgn*level*(tab?5:7);
+   s+=path('M'+left+' '+(fan==='rit'?y:ty)+'L'+right+' '+(fan==='rit'?ty:y),tab?3:4.6);
+ }
+ return s+'</g>';
+}
+function tabFans(points,ty){
+ if(ty==null)return '';
+ let s='';
+ for(let i=0;i<points.length;i++){
+   const p=points[i];
+   if(!p.n.fan)continue;
+   const depth=Math.max(2,beamLevels(p.n));
+   let end=i+1;
+   while(points[end]?.i===p.i&&points[end].n.beam==='continue')end++;
+   if(points[end]?.i!==p.i||points[end].n.beam!=='end')continue;
+   s+=fanPaths(p.n.fan,depth,p.x,points[end].x,ty,1,true);
+   for(;i<=end;i++)s+=path('M'+points[i].x+' '+ty+'v'+(5+depth*5),1.3);
+   i--;
+ }
+ return s;
+}
 function beams(notes){
  const groups=new Map();let s='';
  // Project automatic beams without changing manually edited events.
@@ -329,9 +364,15 @@ function beams(notes){
  if(stems.size>1)continue;
  const sgn=stems.size?stems.has('up')?1:-1:group.reduce((v,e)=>v+e.level,0)/group.length<4?1:-1;
  const events=group.map(p=>p.n);
- const depth=Math.max(...events.map(beamLevels));
+ const fan=t.n.fan;
+ const depth=Math.max(fan?2:1,...events.map(beamLevels));
  const ty=(sgn===1?Math.min:Math.max)(...group.map(p=>p.y))-stemHeight(2**(1-depth))*sgn;
  group.forEach(p=>groups.set(p.k,{sgn,ty}));
+ if(fan){
+   const left=t.x+sgn*5.25,right=group.at(-1).x+sgn*5.25;
+   s+=fanPaths(fan,depth,left,right,ty,sgn);
+   q+=group.length-1;continue;
+ }
  for(let level=1;level<=depth;level++){
    const y=ty+sgn*(level-1)*6;
    let from;
@@ -513,7 +554,7 @@ export function system(c,g,at,j,source=false){
        points.push({bar,n,level,x,y:line-level*5,i:bar.i,k:j,step:bar.width/events.length,whole:fullRest(n,events,m.meter)});
        offset+=time(n);
      }
-     const layerBeams=beams(points);s+=(m.staffKind==='TAB'?'':layerBeams.s)+drawTuplets(points,g,voice,layerBeams.groups);
+     const layerBeams=beams(points);s+=(m.staffKind==='TAB'?tabFans(points,g.fanRows[voice]):layerBeams.s)+drawTuplets(points,g,voice,layerBeams.groups);
      for(const p of points){
        const frets=drawFrets(p,m,g,false);
        if(g.print&&p.n.slot)continue;
@@ -540,6 +581,7 @@ export function system(c,g,at,j,source=false){
    }
  }
  const beam=beams(notes.filter(p=>c.measures?.[p.i]?.staffKind!=='TAB'));
+ if(g.fanRows?.[1]!=null)s+=tabFans(notes.filter(p=>c.measures[p.i]?.staffKind==='TAB'),g.fanRows[1]);
  s+=beam.s+drawTuplets(notes,g,1,beam.groups);let prev;
  for(const [k,p] of notes.entries()){
  if(p.n.inline&&p.change){
