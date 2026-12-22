@@ -1,5 +1,5 @@
 // Exact quarter-note time. Printed ratios deliberately do not pass through reduce().
-import {removeSlur,slurs} from './connections.mjs';
+import {removeSlur,slurPoints,hasSlur} from './connections.mjs';
 import {slides} from './slides.mjs';
 export const outgoingTie=n=>!!(n?.tie||n?.chord?.some(t=>t.tie));
 export function fraction(a,b=1){
@@ -232,7 +232,7 @@ export function splitGroup(bar,index,actual,normal,style=defaultStyle){
  if(n.inline||n.delivery||n.overtone||n.subFinger)throw Error('奏法を解除してから分割してください');
  if(n.graces||n.grace)throw Error('装飾音を解除してから分割してください');
  if(n.curve)throw Error('速度変化の区間を保つため、先に速度変化を解除してください');
- if(n.slot||outgoingTie(n)||n.slur||slides(n)||n.pair||outgoingTie(work[index-1])||slides(work[index-1])||!kinds[n.d/normal]||
+ if(n.slot||outgoingTie(n)||hasSlur(n)||slides(n)||n.pair||outgoingTie(work[index-1])||slides(work[index-1])||!kinds[n.d/normal]||
     n.ratio&&!groupAt(work,index))throw Error('比率と分割する音価、接続線を確認してください');
  const children=Array.from({length:actual},(_,i)=>{
    const copy={...n,d:n.d/normal};
@@ -256,7 +256,7 @@ export function splitGroup(bar,index,actual,normal,style=defaultStyle){
  commitGroup(bar,work.toSpliced(index,1,...insertWithin(n,children,[actual,normal],style)));
 }
 const noLink=(bar,a,z)=>!outgoingTie(bar[a-1])&&!slides(bar[a-1])&&
- !bar.slice(a,z+1).some(n=>outgoingTie(n)||n.slur||slides(n)||n.pair);
+ !bar.slice(a,z+1).some(n=>outgoingTie(n)||hasSlur(n)||slides(n)||n.pair);
 export function collapseGroup(bar,index){
  const group=groupAt(bar,index);
  if(!group)throw Error('連符を選択してください');
@@ -357,11 +357,11 @@ export function undisplaced(bars,at,j,d,rest,allowRemoval){
      delete item.tie;
      for(const tone of item.chord??[])delete tone.tie;
    }
-   for(const [type,id] of slurs(item)){
-     if(type==='start')starts.set(id,item);
+   for(const [type,id,,point] of slurPoints(item)){
+     if(type==='start')starts.set(id,{item,point});
      else{
        const start=starts.get(id);starts.delete(id);
-       if(start&&(removed.has(start)||removed.has(item)))removeSlur(start,item,id);
+       if(start&&(removed.has(start.item)||removed.has(item)))removeSlur(start.point,point,id);
      }
    }
  }

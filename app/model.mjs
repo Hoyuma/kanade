@@ -6,7 +6,7 @@ import {validOctaves} from './octaves.mjs';
 import {midi,validTab} from './tab.mjs';
 import {validDrums} from './drums.mjs';
 import {validFans} from './beaming.mjs';
-import {slurs,writeSlurs} from './connections.mjs';
+import {slurs,slurPoints,writeSlurs,hasSlur} from './connections.mjs';
 import {itinerary,validCount,validEnding,validSigns} from './route.mjs';
 export const meters={'32/4':64,'11/8':11,'13/8':13,'3+2+3/8':8,'8/4':16,'16/4':32,'2/4':4,'3/4':6,'4/4':8,'5/4':10,'6/4':12,
  '3/8':3,'4/8':4,'5/8':5,'6/8':6,'7/8':7,'9/8':9,'12/8':12,'2/2':8,'3/2':12};
@@ -159,11 +159,13 @@ export function spans(bars){
      throw Error('タイの両端に同じ高さの和音構成音が必要です');
    pairs.push([k,k+1,'tie',member]);
  }
- for(const [type,id] of slurs(n)){
-   if(type==='start'){if(open.has(id)||n.r)throw Error('同じ番号のスラーが重なっています');open.set(id,k)}
+ for(const [type,id,member] of slurPoints(n)){
+   if(type==='start'){if(open.has(id)||n.r)throw Error('同じ番号のスラーが重なっています');open.set(id,[k,member])}
    else{
      if(!open.has(id)||n.r)throw Error('スラーの端を確認してください');
-     pairs.push(id===1?[open.get(id),k,'slur']:[open.get(id),k,'slur',undefined,id]);
+     const [start,from]=open.get(id);
+     pairs.push(from||member?[start,k,'slur',from,id,member]:
+       id===1?[start,k,'slur']:[start,k,'slur',undefined,id]);
      open.delete(id);
    }
  }
@@ -171,19 +173,45 @@ export function spans(bars){
  if(open.size)throw Error('スラーの終点が必要です');
  return pairs
 }
-export function setSlur(bars,a,b){
+export function setSlur(bars,a,b,from=0,to=0,avoid=new Set()){
  const all=bars.flat(),i=all.indexOf(a),j=all.indexOf(b);
  if(i<0||j<=i||a.r||b.r)throw Error('後ろの音符を終点に選んでください');
+ if(!Number.isInteger(from)||!Number.isInteger(to)||!members(a)[from]||!members(b)[to])
+   throw Error('スラーの構成音を確認してください');
  const taken=new Set();
- for(const [left,right,kind,,id=1] of spans(bars)){
+ for(const [left,right,kind,start=0,id=1,end=0] of spans(bars)){
    if(kind!=='slur')continue;
-   if(left===i&&right===j)throw Error('同じスラーがすでにあります');
+   if(left===i&&right===j&&start===from&&end===to)throw Error('同じスラーがすでにあります');
    if(left<j&&i<right)taken.add(id);
  }
- let id=1;while(taken.has(id))id++;
+ let id=1;while(taken.has(id)||avoid.has(id))id++;
  if(id>16)throw Error('スラーの同時使用は16本までです');
+ a=members(a)[from];b=members(b)[to];
  writeSlurs(a,[...slurs(a),['start',id]]);
  writeSlurs(b,[...slurs(b),['stop',id]]);
+}
+// Removing a self-contained pair is legitimate. A paste/deletion must
+// never re-pair a surviving numbered endpoint with another member's ID.
+export function checkSlurEdits(measures,before){
+ const links=(ms,v)=>{
+   const rows=ms.map(m=>v===1?m.events:m.layers?.[v]??[]);
+   const result=new Map();
+   if(!rows.some(b=>b.some(hasSlur)))return result;
+   const all=rows.flat();
+   for(const [a,b,type,start=0,id=1,end=0] of spans(rows)){
+     if(type!=='slur')continue;
+     const x=members(all[a])[start].id,y=members(all[b])[end].id;
+     result.set('start:'+id+':'+x,y);
+     result.set('stop:'+id+':'+y,x);
+   }
+   return result;
+ };
+ for(const v of [1,2,3,4]){
+   const old=links(before,v);
+   if(!old.size)continue;
+   for(const [key,value] of links(measures,v))if(old.has(key)&&old.get(key)!==value)
+     throw Error('スラーの接続先が変わります。先に両端を解除してください');
+ }
 }
 export const alterations=[-2,-1.5,-1,-.5,0,.5,1,1.5,2];
 export const arts=['','staccato','tenuto','accent','trill','fermata','staccatissimo','strong-accent','turn','mordent','inverted-turn','inverted-mordent','breath-mark','caesura','detached-legato','stress','unstress'];
@@ -240,6 +268,7 @@ export function check(bars,ms=[],attributes=[]){
      if(slides(member)||member.octave!=null||member.octavePhase!=null||member.octaveNumber!=null||
         member.fan!=null||member.trillPhase!=null||member.trillNumber!=null||member.trillAlter!=null)return false;
      if(member.tie!=null&&typeof member.tie!=='boolean')return false;
+     if(!['','start','stop'].includes(member.slur??''))return false;
      if(!Number.isInteger(member.p)||member.p<7||member.p>56||!alterations.includes(member.a))return false;
    }
  }

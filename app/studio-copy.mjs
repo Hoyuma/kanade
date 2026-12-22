@@ -2,7 +2,7 @@ import {indexMusic} from './exchange.mjs';
 import {privateNotation,xml} from './score.mjs';
 import {indexedRoute} from './route.mjs';
 import {playingStyles,sustainPlan} from './performance.mjs';
-import {slurs} from './connections.mjs';
+import {slurPoints} from './connections.mjs';
 import {tempoMap} from './tempo.mjs';
 import {pressures} from './expression.mjs';
 import {time} from './model.mjs';
@@ -171,7 +171,7 @@ export function playbackCopy(c){
  let open=0;
  for(const [i,m] of c.measures.entries()){
    for(const row of rows(m)){
-     for(const n of row)for(const [type] of slurs(n))open+=type==='start'?1:-1;
+     for(const n of row)for(const [type] of slurPoints(n))open+=type==='start'?1:-1;
      const last=row.at(-1);
      if([last.wedgePhase,last.curvePhase,last.trillPhase,last.octavePhase].some(v=>v==='start'||v==='continue'))boundaries.add(i);
    }

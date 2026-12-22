@@ -1,4 +1,5 @@
 import {outgoingTie} from './rhythm.mjs';
+import {hasSlur} from './connections.mjs';
 import {slides} from './slides.mjs';
 import {validText} from './expression.mjs';
 import {restFill,time} from './model.mjs';
@@ -102,7 +103,7 @@ export function insertBefore(bar,index,events,meter){
 }
 export function duplicateSelection(bar,notes,meter){
  const index=bar.indexOf(notes[0]);
- if(index<0||notes.some((e,i)=>bar[i+index]!==e||outgoingTie(e)||e.slur||e.beam||slides(e)||e.motif||e.beatPattern))throw Error('同じ小節で接続線や反復記号のない範囲を選択してください');
+ if(index<0||notes.some((e,i)=>bar[i+index]!==e||outgoingTie(e)||hasSlur(e)||e.beam||slides(e)||e.motif||e.beatPattern))throw Error('同じ小節で接続線や反復記号のない範囲を選択してください');
  const copies=structuredClone(notes);
  for(const n of copies)for(const t of [n,...n.chord??[]]){
    for(const key of ['id','review','point','u','anchor','manual','origin','source'])delete t[key];

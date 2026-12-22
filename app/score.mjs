@@ -1,6 +1,6 @@
 import {kinds as types,check,members,matchesTone,checkLayer,restFill,ticks,meterLength,dotted,marksOf,keyAlter,fullRest,implicitBar} from './model.mjs';
 import {writeClef,sameClef} from './clefs.mjs';
-import {slurXML,writeSlurs} from './connections.mjs';
+import {slurXML,readSlurs,slurChannels} from './connections.mjs';
 import {beatUnits,metricRatios} from './expression.mjs';
 import {beatStyles,patternXML,readPattern} from './simile.mjs';
 import {countLabel,readRepeat,repeatLabel} from './repeat-xml.mjs';
@@ -104,7 +104,7 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering,print
  if(c.measures&&![2,3,4].every(v=>checkLayer(c.measures,v)))throw Error('声部と小節長を確認してください');
  if(!check(c.bars,c.meters,c.measures))throw Error('記譜内容を確認してください');
  const divs=divisions([...c.bars,...(c.measures??[]).flatMap(m=>Object.values(m.layers??{}))]);
- const drums=drumList(c);
+ const drums=drumList(c),channels=slurChannels(c);
  const layered=voiceWedges&&printCount===true&&c.measures?.some(m=>Object.keys(m.layers??{}).length);
  let s='<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0"><movement-title>'+esc(c.title)+'</movement-title><part-list><score-part id="P1"><part-name>'+esc(c.part)+'</part-name>'+drums.xml+'</score-part></part-list><part id="P1">',prev,clef,meter;
  c.bars.forEach((bar,i)=>{
@@ -243,7 +243,7 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering,print
    const fan=n.fan?' fan="'+n.fan+'"':'';
    s+='<beam number="'+level+'"'+fan+'>'+beamAt(events,position,level)+'</beam>';
  }
- let marks=ties('tied')+slurXML(n);
+ let marks=ties('tied')+slurXML(n,channels);
  if(printCount===true&&n.beam==='none')marks+='<other-notation type="single" print-object="no">kanade/beam-break</other-notation>';
  if(n.ratio)marks+=tupletXML(n);
  if(n.tri&&n.tri!==2)marks+='<tuplet type="'+(n.tri===1?'start':'stop')+'"/>';
@@ -277,7 +277,7 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering,print
    if(n.tri)s+='<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>';
    const fretting=fretXML(t);
    const spread=allArpeggios&&n.arpeggio?'<arpeggiate/>':'';
-   if(stop||t.tie||fretting||spread)s+='<notations>'+link('tied')+fretting+spread+'</notations>';
+   if(stop||t.tie||t.slur||fretting||spread)s+='<notations>'+link('tied')+slurXML(t,channels)+fretting+spread+'</notations>';
    s+='</note>';
  }
  if(n.curve&&(!n.curvePhase||n.curvePhase==='stop')||n.staffLine||n.systemLine||n.line)s+=dir('<bracket type="stop" line-end="'+(n.line==='arrow'?'arrow':n.line?'none':'down')+'"/>');
@@ -507,6 +507,7 @@ export function parse(text){
  const hasFan=x.querySelector(':scope > beam[fan]:not([fan="none"])');
  if(hasFan&&x.querySelector('grace'))throw Error('装飾音の加速・減速連桁は原文で確認してください');
  if(x.querySelector('grace')){
+   if(x.querySelector('slur'))throw Error('装飾音のスラーは原文で確認してください');
    if(x.querySelector('glissando,slide'))throw Error('装飾音の滑奏線は原文で確認してください');
    if(x.querySelector('wavy-line'))throw Error('装飾音上のトリル延長線を原文で確認してください');
    const g=x.querySelector('grace'),after=g.hasAttribute('steal-time-previous');
@@ -601,9 +602,7 @@ export function parse(text){
  if(marks.length)n.extraArts=marks;
  n.bow=x.querySelector('up-bow,down-bow')?.tagName||'';
  n.tie=!!x.querySelector('tie[type="start"],tied[type="start"]');
- const endpoints=[...x.querySelectorAll('slur')].filter(s=>s.getAttribute('type')!=='continue');
- if(endpoints.length)writeSlurs(n,endpoints.map(tag=>[tag.getAttribute('type'),Number(tag.getAttribute('number')??1)]));
- else n.slur='';
+ n.slur='';readSlurs(x,n);
  if(pendingInline){n.inline=pendingInline;pendingInline=undefined}
  n.finger=v(x,'fingering')||'';b.push(n);
  }

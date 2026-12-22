@@ -444,13 +444,13 @@ import {playingDialog,techniqueKeys} from './techniques.mjs';
 import {audition} from './harmony.mjs';
 import {inlineDialog,inlineClicks,freeTime,inlineFifths} from './inline.mjs';
 import {parseGraceText,graceText,putGraces} from './graces.mjs';
-import {removeSlur} from './connections.mjs';
+import {removeSlur,hasSlur} from './connections.mjs';
 function slur(){
  if(u.from){u.from=null;render();return}
  const all=c.bars.flat();
  if(n().slur){
- const pair=spans(c.bars).find(([a,b,k])=>k==='slur'&&(all[a]===n()||all[b]===n()));
- return edit(()=>removeSlur(all[pair[0]],all[pair[1]],pair[4]??1))
+ const pair=spans(c.bars).find(([a,b,k,start,,end])=>k==='slur'&&start==null&&end==null&&(all[a]===n()||all[b]===n()));
+ if(pair)return edit(()=>removeSlur(all[pair[0]],all[pair[1]],pair[4]??1))
  }
  if(n().r)throw Error('音符を選択してください');
  u.mode='select';u.from=[at,j];notice('スラーの終点を選んでください');render()
@@ -903,7 +903,7 @@ async function act(key){
      return edit(()=>{const id=n().id;applyRange(c,selected,op,arg,transpose);j=c.bars[at].findIndex(t=>t.id===id)});
    }
  }
- if(c&&(u.lane>1&&['step','scale','dot','triplet','tie','slur'].includes(op)||['pair','tremolo','strokes','memberTie','memberPitch','drum','tuning','lane','laneAdd','laneRest','laneShift','laneSelect','clearLane','rhythm'].includes(op)||
+ if(c&&(u.lane>1&&['step','scale','dot','triplet','tie','slur'].includes(op)||['pair','tremolo','strokes','memberTie','memberSlur','memberPitch','drum','tuning','lane','laneAdd','laneRest','laneShift','laneSelect','clearLane','rhythm'].includes(op)||
     ((u.lane>1||n()?.slot)&&['dur','rest','semi'].includes(op)))){
    return laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset:goto,render,transpose});
  }
@@ -1187,7 +1187,7 @@ async function act(key){
  if(!n().tri)return edit(()=>addTriplet(c.bars[at],j));
  const first=j-n().tri+1;
  if(c.bars[at].slice(first+1,first+3).some(e=>e.inline))return notice('途中の譜表変更を先に移動してください');
- if(c.bars[at].slice(first,first+3).some(e=>outgoingTie(e)||e.slur))
+ if(c.bars[at].slice(first,first+3).some(e=>outgoingTie(e)||hasSlur(e)))
    return notice('先にタイとスラーを解除してください');
  if(!confirm('3音を先頭の音または休符にまとめますか？'))return;
  return edit(()=>{j-=n().tri-1;const note={...n(),d:n().d*2};delete note.tri;delete note.tie;c.bars[at].splice(j,3,note)})
@@ -1412,11 +1412,15 @@ async function act(key){
    if(p>56||p<7||delta===0)throw Error('選択した音域を確認してください');
    if(!root.chord)root.chord=[];
    const index=root.chord.findIndex(t=>t.p===p);
+   if(root.chord[index]?.slur)throw Error('先に構成音のスラーを解除してください');
    if(index>=0)root.chord.splice(index,1);
    else root.chord.push({p,a:keyAlter(activeFifths(),p)});
    if(!root.chord.length)delete root.chord;
  });
- case 'clearChord':return edit(()=>{delete focusedEvent().chord});
+ case 'clearChord':return edit(()=>{
+   if(focusedEvent().chord?.some(t=>t.slur))throw Error('先に構成音のスラーを解除してください');
+   delete focusedEvent().chord;
+ });
  case 'bars':return dialog('第 '+(at+1)+' 小節','<p>表示順の番号を使います。印刷番号と既存の小節 ID は保持します。</p><div class="row">'+btn('insert','前に挿入')+btn('removeBar','小節を削除')+btn('split','選択音の手前で分割')+btn('join','次の小節と結合')+'</div><h3>同じ曲の中で音符・休符をコピー</h3><div class="row">'+btn('copy','この小節')+btn('copyRange','ここから範囲を指定')+btn('paste','ここに貼り付け')+'</div>');
  case 'fold':u.openRests=!u.openRests;break;
  case 'restGroup':{

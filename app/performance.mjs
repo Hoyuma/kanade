@@ -4,7 +4,9 @@ import {drumSound} from './drums.mjs';
 import {midi} from './score.mjs';
 import {staffTimes} from './inline.mjs';
 import {slides} from './slides.mjs';
+import {hasSlur,slurPoints} from './connections.mjs';
 const arrival=Symbol('next physical note');
+const joined=Symbol('legato members');
 const hz=p=>440*2**((p-69)/12);
 export function playCost(e){
  const strikes=e.roll||e.tremolo||e.effect==='tremolo'||e.ornament||marksOf(e).some(m=>['turn','inverted-turn','mordent','inverted-mordent','trill'].includes(m))?64:1;
@@ -102,8 +104,18 @@ export function playingStyles(visits,first=0,score,continuation){
        if(!events?.length||events[0].slot)continue;
        const prior=score?score[index-1]:written.get(index-1);
        const steps=styles&&trillSteps(measure,events,(voice===1?prior?.events:prior?.layers?.[voice])?.at(-1));
-       let {previous,carry,pizz=false,mute,contact}=state.voices[voice]??{};
-       for(const e of events){
+       let {previous,carry,pizz=false,mute,contact,open=0}=state.voices[voice]??{};
+       if(last+1!==index)open=0;
+       for(const [position,e] of events.entries()){
+         // A slur closes the normal articulation gap; unlike a tie it
+         // never suppresses the next attack. At an ambiguous intervening
+         // chord only explicitly marked tones receive the change.
+         let mask=0;
+         if(hasSlur(e))for(const [type,id,member] of slurPoints(e)){
+           if(type==='stop')open&=~(1<<id);
+           else{open|=1<<id;mask|=1<<member}
+         }
+         if(open&&!e.chord?.length)mask=1;
          const word=e.words?.trim().toLowerCase();
          if(e.soundName||word==='arco'||word==='ord.'||word==='ordinario'){pizz=false;previous=carry=null}
          if(e.soundName){mute=contact=undefined}
@@ -124,6 +136,14 @@ export function playingStyles(visits,first=0,score,continuation){
          }else previous=carry;
          if(styles&&(carry||pizz||mute||contact||e.trillPhase))styles.set(e,{...e,...carry,pizz,mute,contact,
            ...(e.trillPhase?{trillStep:steps.get(e)}:{})});
+         if(styles&&mask){
+           let target=events[position+1];
+           if(!target&&(visits[i+1]?.index??continuation)===index+1){
+             const next=visits[i+1]?.measure??score?.[index+1];
+             target=(voice===1?next?.events:next?.layers?.[voice])?.[0];
+           }
+           if(target&&!target.r&&!target.cue)styles.set(e,{...styles.get(e)??e,[joined]:mask});
+         }
        }
        // A refill may fall exactly on the barline. Look up only the next
        // physical arrival, never a skipped ending or the start of a loop.
@@ -134,7 +154,7 @@ export function playingStyles(visits,first=0,score,continuation){
          if(target&&!target.r&&!target.cue)styles.set(from,{...styles.get(from)??from,
            [arrival]:hz(midi(target)+(next.chromatic??0)+12*(target.octave??0))});
        }
-       voices[voice]={previous,carry,pizz,mute,contact};
+       voices[voice]={previous,carry,pizz,mute,contact,open};
      }
      state={voices,soundName:measure.events.findLast(e=>e.soundName)?.soundName??state.soundName};
    }
@@ -186,7 +206,8 @@ export function scheduleNote(sound,events,index,t,total,beat,volume,instrument,c
      const glideTo=target?hz(midi(target)+chromatic+12*(target.octave??0)):e[arrival];
      const length=['slap','pop','ghost'].includes(e.delivery)?.42:e.pizz||['snap-pizzicato','left-pizzicato'].includes(e.tech)?.28:
        e.short||marks.includes('staccatissimo')?.22:marks.includes('staccato')?.4:
-       marks.includes('detached-legato')?.72:marks.includes('breath-mark')?.78:e.pedal?1.35:marks.includes('tenuto')?1:.98;
+       marks.includes('detached-legato')?.72:marks.includes('breath-mark')?.78:e.pedal?1.35:
+       marks.includes('tenuto')||strikes===1&&!tone.tie&&(e[joined]&(1<<member))?1:.98;
      const soft=['hammer','pull'].includes(events[index-1]?.delivery);
      const touch=e.delivery==='ghost'?.23:e.delivery==='slap'?1.35:e.delivery==='pop'?1.22:soft?.7:1;
      sound(t+lead+(exact?point(r):r*span)+lag,hz(pitch)*(e.partial??1),(span-lag)*length,

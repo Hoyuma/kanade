@@ -1,4 +1,5 @@
 import {outgoingTie,add,length,total,nestedValid} from './rhythm.mjs';
+import {hasSlur} from './connections.mjs';
 import {slides} from './slides.mjs';
 // The sounding events always exist. The repeat is an optional engraving layer.
 const content=m=>JSON.stringify(m.events.map(n=>n.r?{...n,p:0,a:0}:n),(k,v)=>['id','manual','u','beatPattern','motif'].includes(k)?undefined:v);
@@ -26,7 +27,7 @@ const plainRest=n=>n.r&&Object.entries(n).every(([k,v])=>
  ['p','a','r','d','id'].includes(k)||v==null||v===''||v===false);
 function connected(bars,i){
  const previous=bars[i-1];
- return Object.values(rows(bars[i])).some(row=>row.some(n=>outgoingTie(n)||n.slur||n.slot||slides(n)))||
+ return Object.values(rows(bars[i])).some(row=>row.some(n=>outgoingTie(n)||hasSlur(n)||n.slot||slides(n)))||
    previous&&Object.values(rows(previous)).some(row=>outgoingTie(row.at(-1))||slides(row.at(-1)));
 }
 // A figure refers to the adjacent physical events in just one voice.
@@ -227,7 +228,7 @@ function beatRange(m,j,count,events=m.events){
  const [num,den]=total(events.slice(0,a)),notes=events.slice(a,b);
  if(2*left[0]!==span*left[1]||2*right[0]!==span*right[1]||(2*num)%(unit*den))
    throw Error('反復元と反復先を拍の境界に揃えてください');
- if(outgoingTie(events[a-1])||notes.some(n=>n.slot||n.slur||outgoingTie(n)||n.pair)||
+ if(outgoingTie(events[a-1])||notes.some(n=>n.slot||hasSlur(n)||outgoingTie(n)||n.pair)||
     !wholeGroups(events.slice(a,j))||!wholeGroups(events.slice(j,b)))
    throw Error('連符の途中や接続線を含まない音型を選択してください');
  return {a,b};
@@ -284,7 +285,7 @@ function wholeGroups(notes){
  return !active&&!tri&&nestedValid(notes);
 }
 const plainFigure=notes=>notes.some(n=>!n.r)&&wholeGroups(notes)&&notes.every(n=>!n.inline&&!n.slot&&!n.pair&&
- !outgoingTie(n)&&!n.slur&&!n.glide&&!n.beam&&!n.cue&&!n.lyric&&!n.tempo&&!n.metric&&!n.soundName&&
+ !outgoingTie(n)&&!hasSlur(n)&&!n.glide&&!n.beam&&!n.cue&&!n.lyric&&!n.tempo&&!n.metric&&!n.soundName&&
  !n.systemText&&!n.systemLine&&!n.staffLine&&!n.words&&!n.wedge&&!n.curve&&!n.pedal);
 
 function compareLength([a,b],[c,d]){

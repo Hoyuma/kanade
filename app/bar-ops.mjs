@@ -3,7 +3,7 @@ import {slides} from './slides.mjs';
 import {lineIn,lineOut} from './octaves.mjs';
 import {sameClef} from './clefs.mjs';
 import {insertMeasure,newMeasure} from './document.mjs';
-import {meterLength,ticks,restFill} from './model.mjs';
+import {meterLength,ticks,restFill,spans} from './model.mjs';
 
 // Operations are called inside the same transaction as ordinary note edits.
 // Never guess new coordinates for annotations when a measured area is split.
@@ -67,6 +67,12 @@ export function joinMeasures(c,i){
  c.measures.splice(i+1,1);
 }
 
+function wholeSlurs(c,first,end){
+ const bars=c.bars,selected=new Set(bars.slice(first,end).flat()),all=bars.flat();
+ for(const [left,right,kind] of spans(bars))
+   if(kind==='slur'&&selected.has(all[left])!==selected.has(all[right]))
+     throw Error('スラーの両端を含む小節を指定してください');
+}
 export function copyRange(c,first,end){
  if(!Number.isInteger(first)||!Number.isInteger(end)||first<0||end<=first||end>c.measures.length)
    throw Error('小節の範囲を確認してください');
@@ -74,6 +80,7 @@ export function copyRange(c,first,end){
    throw Error('オクターブ線の始点と終点を含めてコピーしてください');
  if(slides(c.measures[first-1]?.events.at(-1))||slides(c.measures[end-1].events.at(-1)))
    throw Error('滑奏線の始点と終点を含めてコピーしてください');
+ wholeSlurs(c,first,end);
  for(let i=first;i<end;i++)for(const [j,n] of c.measures[i].events.entries())if(n.motif){
    const span=figureWindow(c.measures,i,j,1,n.motif);
    if(span.start<first||span.end>=end)throw Error('反復元と反復先を含めてコピーしてください');
@@ -86,6 +93,7 @@ export function copyRange(c,first,end){
 export function pasteRange(c,i,clip){
  if(!clip||clip.song!==c.id)throw Error('同じ楽譜の小節をコピーしてください');
  if(i+clip.events.length>c.measures.length)throw Error('残りの小節が足りません');
+ wholeSlurs(c,i,i+clip.events.length);
  if(lineIn(clip.events[0]?.[0])||lineOut(clip.events.at(-1)?.at(-1))||
     c.measures.slice(i,i+clip.events.length).some(m=>m.events.some(n=>n.octavePhase)))
    throw Error('オクターブ線を解除してから貼り付けてください');

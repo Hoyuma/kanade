@@ -206,6 +206,7 @@ export {note as ensembleNote};
 function note(pos,line,prev,active,beam,tab=0){
  prev=pos.accidentals??prev;
  const {n,x,y,level:l,step}=pos,sgn=beam?.sgn??(n.stem?n.stem==='up'?1:-1:l<4?1:-1),tx=x+5.25*sgn,ty=beam?.ty??y-stemHeight(baseDuration(n.d))*sgn;
+ pos.stemDirection=sgn;
  let s=active?'<rect x="'+(x-step*.46)+'" y="'+(line-54)+'" width="'+step*.92+'" height="68" rx="4" fill="#4a3cc01a"/>':'';
  s+='<g class="'+(tab?'tab-expression':'event')+'"'+(active?' color="#4a3cc0"':'')+'>';
  if(n.slot)return s+text(x,line-17,13,'未入力','text-anchor="middle"')+'</g>';
@@ -478,6 +479,38 @@ function drawTuplets(points,g,voice,beams){
  }
  return out;
 }
+// Anchor the two ends separately. Opposite ends can be different
+// chord members; a wrap may leave either or both outside this system.
+function memberSlur(c,g,voice,color,all,link,points){
+ const [a,b,,from,id,to]=link;
+ const member=(n,k)=>k?n.chord[k-1]:n;
+ const above=(n,k)=>member(n,k).p-n.p;
+ const side=above(all[a],from)+above(all[b],to)>0?-1:1;
+ const coord=(p,k)=>{
+   const {n,x,y,level,bar,stemDirection:dir=1}=p,t=member(n,k),m=c.measures?.[p.i];
+   if(m?.staffKind==='TAB'&&t.string){
+     const count=m.tuning?.length??6;
+     return [x,g.line-(count===1?20:10*(count-t.string))];
+   }
+   const drums=bar.positions?.drums;
+   if(!k)return [x+(n.mirror?dir*10.5:0),y];
+   const dx=drums?.has(t)?drums.get(t).offset-drums.get(n).offset:Math.abs(n.p-t.p)<=1?dir*10:0;
+   return [x+dx,g.line-5*(level+t.p-n.p)];
+ };
+ const p=points[0],q=points.at(-1),start=p.n===all[a],end=q.n===all[b];
+ let edge=side*g.line+(side===1?7:47);
+ for(const point of points)for(let k=0;k<=(point.n.chord?.length??0);k++)
+   edge=Math.max(edge,side*coord(point,k)[1]);
+ const ridge=side*(edge+10+1.75*id);
+ const [x,y]=start?coord(p,from):[g.bars[0].left-5,ridge];
+ const [z,w]=end?coord(q,to):[g.end-1,ridge];
+ const gap=Math.min(7,Math.max(0,(z-x)/4)),left=start?x+gap:x,right=end?z-gap:z;
+ const height=ridge+side*6;
+ const curve='M'+left+' '+(y+(start?side*3:0))+'C'+(left+(right-left)*.22)+' '+height+' '+
+   (right-(right-left)*.22)+' '+height+' '+right+' '+(w+(end?side*3:0));
+ return '<g color="'+color+'" data-link="'+voice+'-slur" data-members="'+from+'-'+to+'" data-slur="'+id+
+   '" data-open="'+start+'" data-close="'+end+'">'+path(curve,1.7)+'</g>';
+}
 function drawFrets(point,m,g,active){
  const {n,x}=point;
  if(n.r||(!m?.tuning&&m?.staffKind!=='TAB'))return '';
@@ -674,10 +707,12 @@ export function system(c,g,at,j,source=false){
  if(includeLayers&&layerPoints.size)for(const voice of [2,3,4]){
    const lanes=c.measures.map(m=>m.layers?.[voice]??[]),all=lanes.flat();
    const color=['','','#007d70','#bd5a22','#8353aa'][voice];
-   for(const [from,to,kind,member,number=1] of spans(lanes)){
+   for(const link of spans(lanes)){
+     const [from,to,kind,member,number=1]=link;
      const a=layerPoints.get(all[from]),b=layerPoints.get(all[to]);
      const between=kind==='slur'?all.slice(from,to+1).map(e=>layerPoints.get(e)).filter(Boolean):[];
      if(!a&&!b&&!between.length)continue;
+     if(kind==='slur'&&member!=null){s+=memberSlur(c,g,voice,color,all,link,between);continue}
      const x=a?a.x+4:bars[0].left-4,z=b?b.x-4:end-1;
      const pitch=member==null?all[from].p:all[from].chord[member].p;
      const anchor=t=>!t?0:t.y-(kind==='tie'?(pitch-t.n.p)*5:0);
@@ -763,8 +798,14 @@ export function system(c,g,at,j,source=false){
      (stop?path('M'+z+' '+y+'v6',1.1):'')+'</g>';
  }
  const eventList=c.bars.flat();
- for(const [a,b,type,member,number=1] of spans(c.bars)){
+ for(const link of spans(c.bars)){
+ const [a,b,type,member,number=1]=link;
  if(b<notes[0].k||a>notes.at(-1).k)continue;
+ if(type==='slur'&&member!=null){
+   const points=notes.filter(n=>n.k>=a&&n.k<=b);
+   if(points.length)s+=memberSlur(c,g,1,'currentColor',eventList,link,points);
+   continue;
+ }
  const p=notes.find(n=>n.k===a),q=notes.find(n=>n.k===b),x=p?p.x+4:bars[0].left-5,z=q?q.x-4:end-1;
  const pitch=member==null?(type==='tie'?eventList[a].p:null):eventList[a].chord[member].p;
  const anchor=t=>!t?0:t.y-(pitch==null?0:(pitch-t.n.p)*5);

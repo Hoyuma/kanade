@@ -3,6 +3,7 @@ import {musicText} from './mxl.mjs';
 import {roleChanges,orderedLanes} from './staff-roles.mjs';
 import {validTab,midi} from './tab.mjs';
 import {validSlides} from './slides.mjs';
+import {readSlurs} from './connections.mjs';
 import {projectOctaves} from './octaves.mjs';
 import {validTechniques} from './techniques.mjs';
 import {validDrums,drumIndex,readDrum} from './drums.mjs';
@@ -174,10 +175,10 @@ export function project(index,lane=orderedLanes(index)[0]?.lane,fill=null,shared
    m.insertBefore(n,tails?.get(i)??null);slots.add(i);
  }
  copy.querySelectorAll('backup,forward').forEach(e=>e.remove());
- // Validate ties only after restoring every chord member. The target
+ // Validate ties and slurs only after restoring every chord member. The target
  // of a leading note can be a secondary note of the following chord.
  const hasTie=(e,type)=>e.ties.includes(type)||!!e.el.querySelector('tied[type="'+type+'"]');
- copy.querySelectorAll('tie,tied').forEach(node=>node.remove());
+ copy.querySelectorAll('tie,tied,slur').forEach(node=>node.remove());
  const music=parse(new XMLSerializer().serializeToString(copy));
  for(const [i,signs] of navigation.entries())Object.assign(music.attributes[i],signs);
  if(index.roles?.length)music.staffRoles=index.roles;
@@ -188,12 +189,26 @@ export function project(index,lane=orderedLanes(index)[0]?.lane,fill=null,shared
  const notes=selected.filter(e=>!e.grace);
  if(notes.length+slots.size!==music.bars.flat().length)throw Error('原文の音符を一意に対応付けられません');
  const roots=music.bars.flat().filter(n=>!n.slot);
+ // Only reuse a truly unique XML ID. In particular never borrow the
+ // identity of a different chord member or a projected-out voice.
+ const occurrences=new Map();
+ if(events.some(e=>e.lane===lane&&e.chord&&e.el.hasAttribute('id'))){
+   for(const el of doc.querySelectorAll('[id]')){
+     const id=el.getAttribute('id');
+     occurrences.set(id,(occurrences.get(id)??0)+1);
+   }
+ }
  const drums=drumIndex(copy.querySelector('part-list > score-part'));
  let posInPart=-1;
  for(const e of events){
-   if(e.lane!==lane||e.grace)continue;
+   if(e.lane!==lane)continue;
+   if(e.grace){
+     if(e.el.querySelector('slur'))throw Error('装飾音のスラーは原文で確認してください');
+     continue;
+   }
    if(!e.chord){
      const n=roots[++posInPart];
+     readSlurs(e.el,n);
      n.tie=hasTie(e,'start');
      if(hasTie(e,'stop')!==members(roots[posInPart-1]).some(p=>p.tie&&matchesTone(n,p)))
        throw Error('タイの両端を確認してください');
@@ -201,14 +216,19 @@ export function project(index,lane=orderedLanes(index)[0]?.lane,fill=null,shared
    }
    const base=roots[posInPart],step='CDEFGAB'.indexOf(value(e.el,'pitch > step'));
    const drum=readDrum(e.el,drums);
-   if(!base||base.r||step<0&&!drum||!eq(e.duration,notes[posInPart].duration))continue;
+   const omit=()=>{if(e.el.querySelector('slur'))throw Error('スラーの構成音を原文で確認してください')};
+   if(!base||base.r||step<0&&!drum||!eq(e.duration,notes[posInPart].duration)){omit();continue}
    const p=drum?.p??(7*(Number(value(e.el,'pitch > octave'))-(base.octave??0))+step);
-   if(!Number.isInteger(p)||p<7||p>56||!alterations.includes(e.alter)||base.chord?.length>=11)continue;
+   if(!Number.isInteger(p)||p<7||p>56||!alterations.includes(e.alter)||base.chord?.length>=11){omit();continue}
    const tie=hasTie(e,'start'),stop=hasTie(e,'stop');
    if(stop!==members(roots[posInPart-1]).some(t=>t.tie&&t.p===p&&t.a===e.alter))
      throw Error('和音のタイの両端を確認してください');
    const string=e.el.querySelector('technical > string'),fret=e.el.querySelector('technical > fret');
-   (base.chord??=[]).push({p,a:e.alter,...drum,...(tie?{tie:true}:{}),...(string?{string:+string.textContent}:{}),...(fret?{fret:+fret.textContent}:{})});
+   const tone={p,a:e.alter,...drum,...(tie?{tie:true}:{}),...(string?{string:+string.textContent}:{}),...(fret?{fret:+fret.textContent}:{})};
+   const id=e.el.getAttribute('id');
+   if(id&&id!=='P1'&&/^[a-zA-Z_][a-zA-Z0-9_-]{0,127}$/.test(id)&&occurrences.get(id)===1)tone.id=id;
+   readSlurs(e.el,tone);
+   (base.chord??=[]).push(tone);
  }
  for(const [i,row] of music.bars.entries()){
    const attrs=music.attributes[i];
@@ -558,7 +578,7 @@ export function compareReturn(c,p,sourceIndex){
            blocked.push(title+' の和音の構成音を一意に対応付けられません');
            return out;
          }
-         for(const key of ['tie','string','fret','drum']){
+         for(const key of ['tie','string','fret','drum','slur','slurNumber','moreSlurs']){
            if(match[0][key]!=null)out[key]=match[0][key];else delete out[key];
          }
          return out;

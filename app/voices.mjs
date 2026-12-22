@@ -1,18 +1,32 @@
 import {memberChain,changeMember} from './member-pitch.mjs';
 import {selection,applyRange} from './selection.mjs';
-import {removeSlur} from './connections.mjs';
+import {removeSlur,hasSlur} from './connections.mjs';
 import {defaultGroups,applyBeams,setFan} from './beaming.mjs';
 import {setPair,setStrokes} from './rhythm.mjs';
 import {readTuning,tuningLabel,syncFrets} from './tab.mjs';
 import {setClef} from './clefs.mjs';
 import {inlineTarget,staffTimes} from './inline.mjs';
 import {drumNames,drumPosition} from './drums.mjs';
-import {alterations,members,addTriplet,meterLength,restFill,spans,time} from './model.mjs';
+import {alterations,members,addTriplet,meterLength,restFill,setSlur,spans,time} from './model.mjs';
 import {changeLength,tone,esc,name} from './score.mjs';
 import {kinds,collapseGroup,splitGroup,groupAt,regroup,styleGroup,defaultStyle,printed,dots,base} from './rhythm.mjs';
 
 const id=()=> 'n-'+crypto.randomUUID();
 const row=(m,v)=>v===1?m.events:m.layers?.[v]??[];
+// Studio pairs numbered slurs in part order, including notes after
+// <backup>. Avoid reusing a number until both voices leave these bars.
+function otherSlurs(measures,voice,left,right){
+ const numbers=new Set();
+ for(const v of [1,2,3,4]){
+   if(v===voice)continue;
+   const bars=measures.map(m=>row(m,v));
+   if(!bars.some(b=>b.some(hasSlur)))continue;
+   const map=bars.flatMap((b,i)=>b.map(()=>i));
+   for(const [a,b,type,,id=1] of spans(bars))
+     if(type==='slur'&&map[a]<=right&&map[b]>=left)numbers.add(id);
+ }
+ return numbers;
+}
 const size=m=>m.pickup?m.pickup/6:meterLength(m.meter);
 const stamp=b=>b.forEach(n=>{n.id??=id();for(const t of n.chord??[])t.id??=id()});
 export function wholeRest(c,i,v,k){
@@ -28,8 +42,8 @@ export function wholeRest(c,i,v,k){
    if(n.trillPhase||n.fan)throw Error('トリル延長線・加減速連桁を先に解除してください');
    changeLength(bars,i,k,8,m.meter);
    const all=bars.flat();
-   for(const [a,b,type,,number] of spans(bars))if(type==='slur'&&(all[a]===n||all[b]===n)){
-     removeSlur(all[a],all[b],number);
+   for(const [a,b,type,start=0,number,end=0] of spans(bars))if(type==='slur'&&(all[a]===n||all[b]===n)){
+     removeSlur(members(all[a])[start],members(all[b])[end],number);
    }
    const previous=all[all.indexOf(n)-1];
    if(previous?.tie)delete previous.tie;
@@ -47,9 +61,9 @@ export function clearVoice(c,i,v){
    throw Error('全声部にかかる途中の譜表変更を先に解除してください');
  const rows=c.measures.map(m=>row(m,v)),all=rows.flat();
  const start=all.indexOf(bar[0]);
- for(const [a,b,type,member,number] of spans(rows))if(bar.includes(all[a])||bar.includes(all[b])||
+ for(const [a,b,type,member,number,end=0] of spans(rows))if(bar.includes(all[a])||bar.includes(all[b])||
    v>1&&type==='slur'&&a<start&&b>=start+bar.length){
-   if(type==='slur')removeSlur(all[a],all[b],number);
+   if(type==='slur')removeSlur(members(all[a])[member??0],members(all[b])[end],number);
    else if(member!=null)delete all[a].chord[member].tie;
    else delete all[a][type];
  }
@@ -65,6 +79,7 @@ export function voicePanel(m,v,j){
   (v===1&&!empty?'':'<div class="row">'+b('laneAdd','＋ 音符')+b('laneRest','休符')+
   (empty?'':b('laneShift:-1','↓ 半音')+b('laneShift:1','↑ 半音'))+'</div>')+
   (!n?.chord?.length?'':'<div class="row">'+(m.staffKind==='percussion'?'':b('memberPitch','構成音の音高'))+'<small>タイ</small>'+[n,...n.chord].map((t,i)=>b('memberTie:'+i,esc(name(t)),!!t.tie)).join('')+'</div>')+
+  (n&&!n.r?'<div class="row">'+b('memberSlur','構成音のスラー',hasSlur(n))+'</div>':'')+
   (['start','single'].includes(n?.trillPhase)?'<div class="row">'+b('trillPitch','トリルの補助音',n.trillAlter!=null)+'</div>':'')+
   '<div class="row">'+b('rhythm','音価・連符')+(n?.harmony||n?.figures?b('hearHarmony','和声を試聴'):'')+b('freeTime','無拍子',!!m.free)+b('inline','途中の音部・調・拍子',!!inlineTarget(m,v,j)?.inline)+b('playingTech','奏法・倍音',!!(n?.partial||n?.delivery||n?.mute||n?.subFinger||n?.slidePosition))+b('graceRun','前打音・後打音',!!(n?.grace||n?.graces))+b('strokes','トレモロ・連桁',!!(n?.roll||n?.tremolo||n?.beam))+b('tuning','調弦・TAB',!!m.tuning)+b('drum','打楽器',m.staffKind==='percussion')+b('clearLane','この声部を削除')+'</div></div>';
 }
@@ -93,6 +108,38 @@ export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose
  });
  if(op==='pair')commit(()=>{if(!cur)throw Error('音符を選択してください');setPair(bar,k)});
  else if(op==='tremolo')commit(()=>setStrokes(bar,k,+v));
+ else if(op==='memberSlur'){
+   const selected=cur&&u.rangeId?selection(rows,u.rangeId,cur):[];
+   if(selected.length<2)throw Error('同じ声部で、スラーの始点と終点を範囲選択してください');
+   const a=selected[0],b=selected.at(-1);
+   if(a.r||b.r)throw Error('スラーの端には音符を選択してください');
+   const left=rows.findIndex(r=>r.includes(a)),right=rows.findIndex(r=>r.includes(b));
+   if(rows.slice(left,right+1).some(r=>!r.length||r[0].slot))
+     throw Error('声部の空白をまたぐスラーは入力できません');
+   const options=n=>members(n).map((t,i)=>(i+1)+'　'+esc(t.drum?drumNames[t.drum]:name(t))+(t.string?'　第'+t.string+'弦':''));
+   const pairs=spans(rows).filter(([i,j,type])=>type==='slur'&&all[i]===a&&all[j]===b);
+   dialog('声部'+voice+'　構成音のスラー','<form id="memberSlur">'+
+     choices('from','始点　第'+(left+1)+'小節',options(a))+
+     choices('to','終点　第'+(right+1)+'小節',options(b))+
+     '<p role="status"></p><button class="prime" type="submit"></button></form>');
+   const form=dlg.querySelector('#memberSlur'),f=form.elements;
+   const link=()=>pairs.find(([,,,start=0,,end=0])=>start===+f.from.value&&end===+f.to.value);
+   form.onchange=()=>{
+     const pair=link();
+     form.querySelector('button').textContent=pair?'このスラーを解除':'この2音をスラーで結ぶ';
+     form.querySelector('p').textContent=pairs.length?'この範囲の接続　'+pairs.map(([,,,s=0,,t=0])=>(s+1)+' → '+(t+1)).join('、'):'';
+   };
+   form.onchange();
+   form.onsubmit=e=>{
+     e.preventDefault();
+     const start=+f.from.value,end=+f.to.value,pair=link();dlg.close();
+     edit(()=>{
+       if(pair)removeSlur(members(a)[start],members(b)[end],pair[4]);
+       else setSlur(rows,a,b,start,end,otherSlurs(c.measures,voice,left,right));
+       u.laneSlur=u.from=null;
+     });
+   };
+ }
  else if(op==='memberPitch'){
    if(!cur?.chord?.length||m.staffKind==='percussion')throw Error('和音を選択してください');
    const tones=members(cur);
@@ -253,10 +300,11 @@ export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose
  }else if(op==='slur'){
    if(!cur||cur.r)throw Error('声部内の音符を選択してください');
    const selected=u.rangeId?selection(rows,u.rangeId,cur):[];
+   const pair=cur.slur&&!u.laneSlur&&spans(rows).find(([a,b,type,start,,end])=>
+     type==='slur'&&start==null&&end==null&&(all[a]===cur||all[b]===cur));
    if(selected.length>1){
      commit(()=>{applyRange({bars:rows},selected,'slur');u.laneSlur=null});
-   }else if(cur.slur&&!u.laneSlur){
-     const pair=spans(rows).find(([a,b,type])=>type==='slur'&&(all[a]===cur||all[b]===cur));
+   }else if(pair){
      commit(()=>removeSlur(all[pair[0]],all[pair[1]],pair[4]));
    }else if(u.laneSlur&&u.laneSlur.voice===voice){
      const a=all.findIndex(e=>e.id===u.laneSlur.id),z=all.indexOf(cur);

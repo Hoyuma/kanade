@@ -131,9 +131,21 @@ document.getElementById('run').onclick=()=>{
 <h3>オクターブ線</h3>
 <label>第2声部のド〜ミ <select id="octDemo"><option>8va</option><option>8vb</option><option>15ma</option><option>15mb</option></select></label>
 <p>記譜位置 C4〜E4　実音 <output id="octPreview"></output></p></article>
+<article><h2>第1声部　構成音のスラー</h2>
+<label>始点　第1小節 <select id="fromMember"><option>1　ド</option><option>2　ミ</option><option>3　ソ</option></select></label>
+<label>終点　第3小節 <select id="toMember"><option>1　ミ</option><option>2　ソ</option><option>3　シ</option></select></label>
+<p><output id="memberPreview" aria-live="polite"></output></p><button type="button" id="linkMember"></button></article>
 <a href="UX08.html">承認済みの画面案08に戻る</a></main>
 <script>
 const el=id=>document.getElementById(id);
+const connected=new Set(),pair=()=>el('fromMember').value+' → '+el('toMember').value;
+function memberPreview(){
+ el('memberPreview').textContent=[...connected].join('、')||'接続なし';
+ el('linkMember').textContent=connected.has(pair())?'このスラーを解除':'この2音をスラーで結ぶ';
+}
+el('fromMember').onchange=el('toMember').onchange=memberPreview;
+el('linkMember').onclick=()=>{if(!connected.delete(pair()))connected.add(pair());memberPreview()};
+memberPreview();
 el('playCopy').onclick=()=>el('playStatus').textContent='見本　8小節 → 17小節　演奏専用。元の8小節とその反復は変わりません。';
 for(const button of document.querySelectorAll('[data-example]'))button.onclick=()=>{
  const printing=button.closest('article').contains(el('printPreview'));

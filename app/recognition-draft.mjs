@@ -235,7 +235,7 @@ export function adjust(draft,i,j,op,value){
  // reject an edit elsewhere in it. Validate the actual neighbours.
  const {score}=inspect(draft);
  if(linked?!check(score.bars.with(i,bar),score.meters,score.attributes):
-    !check([bar.map(({slurNumber,moreSlurs,wedgePhase,curvePhase,trillPhase,trillAlter,trillNumber,...n})=>({...n,tie:false,slur:'',chord:n.chord?.map(t=>({...t,tie:false}))}))],[meter],[score.attributes[i]]))
+    !check([bar.map(({slurNumber,moreSlurs,wedgePhase,curvePhase,trillPhase,trillAlter,trillNumber,...n})=>({...n,tie:false,slur:'',chord:n.chord?.map(({slur,slurNumber,moreSlurs,...t})=>({...t,tie:false}))}))],[meter],[score.attributes[i]]))
    throw Error('拍数・音域を確認してください。全休符は先に音価を短くできます。');
  if(state.confirmed)delete state.confirmed[i];
  n.manual=true;

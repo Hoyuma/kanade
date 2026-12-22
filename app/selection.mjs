@@ -64,7 +64,7 @@ export function applyRange(c,chosen,op,v,transpose){
    const on=!links.every(t=>t.tie);for(const t of links)t.tie=on;
  }else if(op==='slur'){
    const all=bars.flat();
-   const link=spans(bars).find(([a,b,k])=>k==='slur'&&first===all[a]&&last===all[b]);
+   const link=spans(bars).find(([a,b,k,start,,end])=>k==='slur'&&start==null&&end==null&&first===all[a]&&last===all[b]);
    if(link)removeSlur(first,last,link[4]);
    else setSlur(bars,first,last);
  }else if(op==='words'||op==='dyn'){
