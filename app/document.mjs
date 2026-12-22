@@ -1,6 +1,7 @@
 import {checkPattern,checkPatternEdit} from './simile.mjs';
 import {syncFrets} from './tab.mjs';
 import {checkSlideEdits} from './slides.mjs';
+import {checkOctaveEdits} from './octaves.mjs';
 import {checkGroupEdits,divisions} from './rhythm.mjs';
 import {check, valid, xml} from './score.mjs';
 import {meterLength,ticks,checkLayer,alterations} from './model.mjs';
@@ -320,6 +321,7 @@ export function finishEdit(c,before,manual=true) {
   }
   checkGroupEdits(c.measures,before.measures);
   checkSlideEdits(c.measures,before.measures);
+  checkOctaveEdits(c.measures,before.measures);
   validate(c);
   checkPatternEdit(c.measures,before.measures);
 }

@@ -34,7 +34,7 @@ export async function listPractice(root,song){
  for(const key of keys){
    if(!/^[a-f0-9]{64}$/.test(key))continue;
    const dir=join(path,key),e=await readEntry(dir,song,key);
-   if(await readFile(join(dir,'practice.csv'),'utf8')!==journalCsv([e])||
+   if(await readFile(join(dir,'practice.csv'),'utf8')!==journalCsv([e],false)||
       e.audio&&hash(await readFile(join(dir,e.id+'.wav')))!==e.audio.hash)throw Error();
    rows.push(e);
  }
@@ -48,7 +48,7 @@ export async function savePracticeEntry(root,e,bytes){
      bytes.readUInt32LE(40)!==bytes.length-44)throw Error();
  }else if(bytes.length)throw Error();
  const path=folder(root,e.song),key=checked(e.id),dest=join(path,key);
- const json=JSON.stringify(e),csv=journalCsv([e]);
+ const json=JSON.stringify(e),csv=journalCsv([e],false);
  await mkdir(path,{recursive:true,mode:0o700});
  const verify=async dir=>{
    if(JSON.stringify(await readEntry(dir,e.song,key))!==json||

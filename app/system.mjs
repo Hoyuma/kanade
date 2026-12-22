@@ -1,5 +1,6 @@
 import {techniqueLabel} from './techniques.mjs';
 import {slides} from './slides.mjs';
+import {lineIn,lineOut} from './octaves.mjs';
 import {changedStaff,staffTimes} from './inline.mjs';
 import {baseLine,sameClef} from './clefs.mjs';
 import {pitchSign} from './score.mjs';
@@ -98,7 +99,7 @@ export function layout(c,ids,cols,options={}){
    const degree=l+t.p-n.p;
    max=Math.max(max,degree);min=Math.min(min,degree);
  }
- const additions=[techniqueLabel(n),n.systemLine,n.staffLine,n.line,n.curve,n.harmony,n.motif,n.beatPattern,n.systemText,n.soundName,n.effect,n.octave,n.vibrato||n.ornament,n.short,
+ const additions=[techniqueLabel(n),n.systemLine,n.staffLine,n.line,n.curve,n.harmony,n.motif,n.beatPattern,n.systemText,n.soundName,n.effect,n.vibrato||n.ornament,n.short,
    c.measures?.[i]?.staffKind==='TAB'&&(n.tempo||n.metric||n.words||n.cue)].filter(Boolean).length;
  if(additions)max=Math.max(max,Math.max(8,l)+additions*4);
  if(n.figures)min=Math.min(min,-4);
@@ -110,10 +111,14 @@ export function layout(c,ids,cols,options={}){
  const bands=tupletBands(c,ids);
  bands.trills=[1,2,3,4].filter(voice=>ids.some(i=>
    (voice===1?c.bars[i]:c.measures?.[i]?.layers?.[voice])?.some(n=>n.trillPhase)));
+ const octaveRows=sign=>[1,2,3,4].filter(voice=>ids.some(i=>
+   (voice===1?c.bars[i]:c.measures?.[i]?.layers?.[voice])?.some(n=>sign*n.octave>0)));
+ bands.upperOctaves=octaveRows(1);
+ bands.lowerOctaves=octaveRows(-1);
  const linked=ids.map(i=>c.measures?.[i]).filter(m=>m?.tuning||m?.staffKind==='TAB');
  const extraAbove=Math.max(0,...linked.map(m=>m.staffKind==='TAB'?(m.tuning?.length??6)-6:0))*10;
  const extraBelow=Math.max(0,...linked.map(m=>m.staffKind==='TAB'?0:m.tuning.length));
- const line=99+(max-8)*5+pad+(bands.above.length+bands.trills.length)*20+extraAbove;
+ const line=99+(max-8)*5+pad+(bands.above.length+bands.trills.length+bands.upperOctaves.length)*20+extraAbove;
  const tabTop=line+72-min*5+pad;
  // TAB-only measures have no pitched stems. Give each affected voice
  // its own compact rhythm staff below the fret numbers.
@@ -184,9 +189,11 @@ export function layout(c,ids,cols,options={}){
  for(let m=i;m<next;m++)offset+=c.measures?.[m]?.events?.length??c.bars[m].length;
  x+=bar.w;
  });
+ const octaveTop=h+10;
+ h+=bands.lowerOctaves.length*20;
  const rampTop=h+8;
  for(const v of [1,2,3,4])if(ids.some(i=>(v===1?c.bars[i]:c.measures?.[i]?.layers?.[v])?.some(n=>n.wedgePhase)))h+=14;
- return {rampTop,w:x+4+Math.max(0,cols-ids.length)*182,h,line,tabTop,fanRows,labelTop,bands,bars,notes,end:x};
+ return {rampTop,octaveTop,w:x+4+Math.max(0,cols-ids.length)*182,h,line,tabTop,fanRows,labelTop,bands,bars,notes,end:x};
 }
 export function locate(g,x,y){
  const b=g.bars.find(b=>x>=b.x&&x<=b.x+b.w);
@@ -280,10 +287,9 @@ function note(pos,line,prev,active,beam,tab=0){
    s+=n.pedal==='line'?path('M'+(x-7)+' '+py+'v6h'+(step*.8)+'v-6',1.5):text(x-3,py,13,'Ped.')+text(x+step*.55,py,14,'✳');
  }
  if(n.figures)n.figures.split(' ').forEach((v,i)=>s+=text(x,line+19+i*12,12,v));
- for(const label of [n.harmony,n.systemText,n.soundName,n.effect,n.octave&&({'-2':'15mb','-1':'8vb',1:'8va',2:'15ma'})[n.octave]]){
+ for(const label of [n.harmony,n.systemText,n.soundName,n.effect]){
    if(!label)continue;
    s+=text(x,t,13,label,label===n.systemText||label===n.harmony?'font-weight="bold"':'');
-   if(n.octave&&String(label).match(/^(8v|15m)/))s+=path('M'+(x+14)+' '+(t-5)+'h'+Math.max(5,step*.5-14)+'v6');
    t-=15;
  }
  for(const label of [n.curve&&!n.curvePhase&&n.curve+'.',n.staffLine,n.systemLine,n.line&&' ']){
@@ -459,7 +465,7 @@ function drawTuplets(points,g,voice,beams){
      const [bracket,show,side,width]=first.n.tupletStyles?.[depth]??(first.n.tri?['yes','actual','auto',1]:defaultStyle);
      const label=show==='both'?a+':'+b:show==='actual'?String(a):'';
      const slot=voice+'-'+depth,below=side==='below';
-     const y=below?g.h-12-20*g.bands.below.indexOf(slot):48+20*g.bands.above.indexOf(slot);
+     const y=below?g.octaveTop-22-20*g.bands.below.indexOf(slot):48+20*g.bands.above.indexOf(slot);
      const x=first.x-6,z=p.x+6,mid=(x+z)/2,gap=label?Math.min(label.length*3.5+3,(z-x)/2):0;
      const hook=below?-5:5;
      out+='<g data-tuplet="'+slot+'">';
@@ -543,6 +549,29 @@ function drawSlideLines(c,g,voice,points){
    if(to)segment(prior.n,to,prior,null);
  }
  return out;
+}
+function drawOctaves(g,voice,points){
+ const {bands}=g;
+ let s='';
+ for(let i=0;i<points.length;i++){
+   const a=points[i],shift=a.n.octave;
+   if(!shift)continue;
+   const above=shift>0,opening=!lineIn(a.n);
+   while(i+1<points.length&&lineOut(points[i].n))i++;
+   const b=points[i],closed=!lineOut(b.n);
+   const y=above?46+20*(bands.above.length+bands.trills.length+bands.upperOctaves.indexOf(voice)):
+     g.octaveTop+20*bands.lowerOctaves.indexOf(voice);
+   const x=opening?Math.max(a.bar.left,a.x-10):a.bar.left;
+   const z=closed?Math.min(b.bar.left+b.bar.width-1,b.x+b.step*.6,points[i+1]?points[i+1].x-12:Infinity):g.end-2;
+   const label=({'-2':'15mb','-1':'8vb',1:'8va',2:'15ma'})[shift];
+   const width=Math.max(0,Math.min(z-x-6,label.length*8));
+   const start=x+width+2;
+   s+='<g data-octave="'+voice+'" data-shift="'+shift+'" data-opening="'+opening+'" data-closed="'+closed+'">'+
+     text(x+width/2,y+4,13,label,'font-weight="bold" font-style="italic" textLength="'+width+'" lengthAdjust="spacingAndGlyphs"')+
+     '<path d="M'+start+' '+y+'H'+Math.max(start,z)+'" stroke="currentColor" stroke-dasharray="5 3"/>'+
+     (closed?path('M'+z+' '+y+'v'+(above?6:-6),1.25):'')+'</g>';
+ }
+ return s;
 }
 export function system(c,g,at,j,source=false){
  const {w,h,bars,notes,line,end}=g,top=line-40;
@@ -687,6 +716,7 @@ export function system(c,g,at,j,source=false){
    if(voice!==1&&!layerPoints.size)continue;
    const points=voice===1?notes:bars.flatMap(({i})=>(c.measures[i].layers?.[voice]??[]).map(n=>layerPoints.get(n)).filter(Boolean));
    s+=drawSlideLines(c,g,voice,points);
+   s+=drawOctaves(g,voice,points);
    const trillRow=g.bands.trills.indexOf(voice);
    if(trillRow>=0){
      const y=46+(g.bands.above.length+trillRow)*20;

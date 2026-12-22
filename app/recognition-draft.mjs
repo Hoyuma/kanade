@@ -183,7 +183,10 @@ export function adjust(draft,i,j,op,value){
  const n=bar[j],meter=music.meters[i];
  if(!n)throw Error('選択中の音を確認してください。');
  const entering=slides((state.changes[i-1]??music.bars[i-1])?.at(-1));
- const linked=entering||slides(bar.at(-1));
+ const octave=bar.some(n=>n.octavePhase);
+ const linked=entering||slides(bar.at(-1))||octave;
+ if(op==='silence'&&octave||op==='rest'&&n.octavePhase)
+   throw Error('オクターブ線を維持するため採用後に校訂してください。');
  if(op==='silence'&&(entering||bar.some(slides))||
     (op==='rest'||op==='stack')&&(slides(n)||(j?slides(bar[j-1]):entering)))
    throw Error('滑奏線の両端を残すため採用後に校訂してください。');

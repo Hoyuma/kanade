@@ -69,7 +69,7 @@ export function recordTake(row,bars,save,turn){
    const blob=wav(samples,rate);
    try{
      const attacks=analyze(samples,rate);
-     row.audio={hash:await digest(blob),duration:Math.round(1000*used/rate),attacks,...timeline(bars,row.bpm,attacks)};
+     row.audio={hash:await digest(blob),duration:Math.round(1000*used/rate),attacks,...timeline(bars,row.bpm,attacks,row.playback?.rate)};
      await save(row,blob);
      discard();
    }catch{

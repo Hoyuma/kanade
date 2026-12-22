@@ -1,5 +1,6 @@
 import {setHairpin,hairpinSteps,exitLevel,setCurve,curveSteps} from './ramps.mjs';
 import {setTrill,setTrillAlter} from './trills.mjs';
+import {setOctave} from './octaves.mjs';
 import {pressures} from './expression.mjs';
 import {baseLine,setClef} from './clefs.mjs';
 import {dots,printed,outgoingTie} from './rhythm.mjs';
@@ -15,7 +16,8 @@ import {updateControls} from './updates.mjs';
 import {jobDialog,jobLabel,refreshJobLabels} from './job-ui.mjs';
 import {tabs as draftTabs,bindDrafts} from './job-drafts.mjs';
 import {openReview,decide,outstanding,reviewAudit,summary as reviewSummary} from './rehearsal.mjs';
-import {plans,position,practiceDialog,practicePanel,selectPlan} from './practice.mjs';
+import {settingsForHistory,replaySettings} from './journal.mjs';
+import {historyRange,visitPass,plans,position,practiceDialog,practicePanel,selectPlan,practiceStart,practiceRates,validateStart,savedRange} from './practice.mjs';
 import {pcPanel,startPC} from './pc.mjs';
 import {post,desktop,onLogin,mobileProfile,signedIn} from './sync.mjs';
 import {shelfTools} from './shelf.mjs';
@@ -107,17 +109,21 @@ function openStudy(tab,filter=false){
    if(e){
      // Recall a temporary range without overwriting the saved plan.
      const intact=position(c,e);
-     u.rehearse={ids:intact?e.ids:[c.measures[i].id],target:e.target};
-     bpm=e.bpm;
+     const settings=replaySettings(e,!!intact);
+     u.rehearse={ids:intact?e.ids:[c.measures[i].id],target:e.target,pass:settings.pass,lead:settings.lead,startId:intact?settings.startId:undefined};
+     bpm=e.bpm;loop=settings.loop;tick=settings.tick;
+     Object.assign(u,{rate:settings.rate,expand:settings.expand,afterJump:settings.afterJump});
      if(!intact)notice('範囲が変わったため、対象の小節だけを開きました。');
    }else if(!u.rehearse?.ids.includes(c.measures[i].id))u.rehearse=null;
    start=i;goto(i,k);render(true);
  }
  studyDialog({c,db,at,j,bpm,bars,rows:logs,dialog,jump,tab,filter,refresh:refreshJournal,
-   log:(kind,i,k)=>logPractice(entry(c,kind,[c.measures[i]],bpm,target,c.measures[i],c.measures[i].events[k])),
+   log:(kind,i,k)=>logPractice({...entry(c,kind,[c.measures[i]],bpm,target,c.measures[i],c.measures[i].events[k]),playback:settingsForHistory(u,loop,tick)}),
    start:range=>{
      const row=entry(c,'take',range,bpm,target);
      const first=c.measures.indexOf(range[0]);
+     const matches=pos&&range.length===bars.length&&first===pos.first-1;
+     row.playback=settingsForHistory(u,loop,tick,matches?u.rehearse.pass??1:1,matches&&!!u.rehearse.lead||false);
      if(!position(c,row))return notice('範囲が変わりました。選び直してください。');
      if(!pos||range.length!==bars.length||first!==pos.first-1)u.rehearse={ids:row.ids,target:row.target};
      jump(first,0);
@@ -143,9 +149,21 @@ function pin(p){
  u.rehearse=p;
  practice.active=p?.id||null;
  bpm=p?.bpm??76;tick=p?.tick??false;loop=p?.loop??false;
+ u.rate=p?.rate??100;u.expand=p?.expand??true;u.afterJump=p?.afterJump??false;
+}
+function toggleRepeatOption(name){
+ const next={rate:u.rate,expand:u.expand,afterJump:!!u.afterJump,[name]:!u[name]};
+ const plan=u.rehearse,pos=position(c,plan);
+ if(plan?.id&&pos){
+   try{validateStart(c,pos.first,pos.last,{...next,pass:plan.pass})}
+   catch(e){notice(e.message+' 練習範囲の開始回を変更してください。');return false}
+ }
+ u[name]=next[name];
+ if(plan?.id)savePractice();
+ return true;
 }
 function savePractice(){
- if(u.rehearse?.id)Object.assign(u.rehearse,{bpm,tick,loop});
+ if(u.rehearse?.id)Object.assign(u.rehearse,{bpm,tick,loop,rate:u.rate,expand:u.expand,afterJump:!!u.afterJump});
  io((s,f,state)=>state.put(practice,['practice',c.id])).catch(()=>notice('練習範囲を保存できません。CSV を書き出してください。'));
 }
 function save(x=c){originals.write(x).catch(e=>{notice(e.message);render()})}
@@ -617,19 +635,32 @@ function followNote(i,k){
 function playbackOptions(){
  const pos=position(c,u.rehearse);
  dialog('音源と再生範囲','<form id="playOptions"><label class="field">楽器（合成音）<select id="voice">'+toneOptions(u.tone)+'</select></label>'+
-   '<label class="field">練習倍率（楽譜の速度指定にも適用）<select id="practiceRate">'+[25,50,60,70,75,80,90,100,110,125,150,175,200].map(p=>'<option value="'+p+'"'+(p===(u.rate??100)?' selected':'')+'>'+p+'%</option>').join('')+'</select></label>'+
+   '<label class="field">練習倍率（楽譜の速度指定にも適用）<select id="practiceRate">'+practiceRates.map(p=>'<option value="'+p+'"'+(p===(u.rate??100)?' selected':'')+'>'+p+'%</option>').join('')+'</select></label>'+
    '<div class="fields">'+['開始小節','終了小節'].map((s,i)=>'<label class="field">'+s+'<input id="bound'+i+'" type="number" required min="1" max="'+c.bars.length+'" value="'+(i?pos?.last??c.bars.length:pos?.first??at+1)+'"></label>').join('')+
    '</div><p>ページをまたいで指定できます。反復をオンにすると停止まで繰り返します。</p><div class="row"><button type="button" id="entire">全曲</button><button type="button" id="free">選択小節から曲末まで</button><button class="prime">範囲を固定</button></div></form>');
+ let rateChanged=false;
+ $('practiceRate').onchange=()=>{rateChanged=true};
+ const showRate=()=>{
+   if(rateChanged)return;
+   const saved=savedRange(c,practice,+$('bound0').value,+$('bound1').value);
+   $('practiceRate').value=String(saved?.rate??u.rate);
+ };
+ $('bound0').oninput=$('bound1').oninput=showRate;
  const chooseTone=()=>{u.rate=Number($('practiceRate').value);localStorage.setItem('kanade-tone:'+c.id,$('voice').value);u.tone=instrument(c)};
- $('entire').onclick=()=>{$('bound0').value=1;$('bound1').value=c.bars.length};
+ $('entire').onclick=()=>{$('bound0').value=1;$('bound1').value=c.bars.length;showRate()};
  $('free').onclick=()=>{chooseTone();dlg.close();act('unpin').catch(fail)};
  $('playOptions').onsubmit=e=>{
    e.preventDefault();
    const first=+$('bound0').value,last=+$('bound1').value;
    if(first>last)return notice('開始と終了の小節を確認してください。');
    chooseTone();dlg.close();
-   if(pos?.first===first&&pos.last===last)return render();
-   usePlan(selectPlan(c,practice,first,last,{bpm,loop,tick,target:Math.max(bpm,100),step:4,lead:false}));
+   if(pos?.first===first&&pos.last===last){if(u.rehearse?.id)savePractice();return render()}
+   const saved=savedRange(c,practice,first,last);
+   if(saved){
+     if(rateChanged)saved.rate=u.rate;
+     return usePlan(saved);
+   }
+   usePlan(selectPlan(c,practice,first,last,{bpm,loop,tick,pass:1,rate:u.rate,expand:u.expand,afterJump:!!u.afterJump,target:Math.max(bpm,100),step:4,lead:false}));
  };
 }
 function stop(){
@@ -644,7 +675,7 @@ import {scheduleNote,playCost,sustainPlan,playingStyles,cutSilences,releaseTails
 async function play(preview,offset){
  if(playing){
    const m=playback?.times.findLast(t=>t.start<=ac.currentTime)?.measure;
-   if(m)logPractice(entry(c,'stop',playback.bars,bpm,u.rehearse?.target,m)).catch(e=>notice(e.message));
+   if(m)logPractice({...entry(c,'stop',playback.bars,bpm,u.rehearse?.target,m),playback:playback.settings}).catch(e=>notice(e.message));
    stop();return
  }
  if(!preview&&u.rehearse&&!position(c,u.rehearse))return notice('小節構成が変わりました。練習範囲を選び直してください。');
@@ -676,10 +707,11 @@ async function play(preview,offset){
    beat=timing.beats[0];
    if(playback&&!shown.length){
      // Record the practice range, independently of the audio buffer.
-     const chosen=range&&new Set(range);
-     for(const m of c.measures){
-       if(chosen?chosen.has(m.id):route.next(bar=>bar===m,originOffset)>=0)shown.push(m);
-     }
+     shown.push(...historyRange(c.measures,route,originOffset,end,range));
+   }
+   if(playback&&!playback.settings){
+     const pass=offset==null?u.rehearse?.pass??1:visitPass(route,originOffset);
+     playback.settings={...settingsForHistory(u,loop,tick,pass,offset==null&&!!u.rehearse?.lead),startId:order[0].id};
    }
    if(lead&&order[0].free)lead=false;
    if(lead){
@@ -740,7 +772,10 @@ async function play(preview,offset){
  try{
    const direct=preview?playOrder(c,preview).map(measure=>({measure,index:c.measures.indexOf(measure),pass:1,count:1})):null;
    route=indexedRoute(c.measures,{skip:!u.expand,afterJump:u.afterJump},direct);
-   positionInRoute=offset??route.first(range?range[0]:c.measures[origin].id);
+   const selected=!preview&&u.rehearse;
+   positionInRoute=offset??(selected&&(selected.pass>1||selected.startId)?
+     practiceStart(route,c.measures.findIndex(m=>m.id===(selected.startId??range[0])),selected.pass):
+     route.first(range?range[0]:c.measures[origin].id));
    fill();
    await new Promise((resolve,reject)=>{
    let timer,next=0,mark=0,previous;
@@ -782,7 +817,7 @@ async function play(preview,offset){
    });
  }catch(error){if(seq===id){stop();notice(error.message)}return}
  if(seq!==id)return;
- if(playback)logPractice(entry(c,'complete',shown,bpm,u.rehearse?.target)).catch(e=>notice(e.message));
+ if(playback)logPractice({...entry(c,'complete',shown,bpm,u.rehearse?.target),playback:playback.settings}).catch(e=>notice(e.message));
  if(offset==null&&!preview&&u.rehearse?.id){
    u.rehearse.completed++;savePractice();
    const button=page.querySelector('.transport [data-do="practicePlan"]');
@@ -828,6 +863,14 @@ async function act(key){
    return edit(()=>setCurve(range.length?range:[n()],i));
  }
  if(c&&['grace','appoggiatura','afterGrace'].includes(op)&&focusedEvent()?.graces)return act('graceRun');
+ if(c&&op==='detail'&&v==='octave'){
+   const current=focusedEvent();
+   if(!current||current.r)return notice('始点か終点の音符を選択してください');
+   const range=selection(selectedVoice(),u.rangeId,current);
+   if(u.rangeId&&!range.length)return notice('同じ声部の範囲を選択してください');
+   if(view==='source')view='both';
+   return edit(()=>setOctave(range.length?range:[current],Number(i),u.lane));
+ }
  if(c&&op==='detail'&&v==='ornament'&&i==='trill'){
    const current=focusedEvent();
    if(!current||current.r)return notice('音符を選択してください');
@@ -893,7 +936,7 @@ async function act(key){
  });
  case 'pattern':return edit(()=>{pattern(c.measures,at,+v,c.notes);j=0});
  case 'routeEdit':return editRoute({c,at,dialog,edit,dlg,preset:v,mode:i});
- case 'jumpRepeat':u.afterJump=!u.afterJump;break;
+ case 'jumpRepeat':toggleRepeatOption('afterJump');break;
  case 'playSettings':return playbackOptions();
  case 'fit':u.fit=!u.fit;if(!u.fit)u.whole=false;u.zoom=1;return render(true);
  case 'pagination':{
@@ -910,7 +953,7 @@ async function act(key){
  case 'study':return openStudy(+v||0);
  case 'hot':await act('jumpTo:'+v);return openStudy(1,true);
  case 'retryBar':
-   await logPractice(entry(c,'retry',[c.measures[at]],bpm,u.rehearse?.target,c.measures[at],n()));
+   await logPractice({...entry(c,'retry',[c.measures[at]],bpm,u.rehearse?.target,c.measures[at],n()),playback:settingsForHistory(u,loop,tick)});
    return notice('第 '+(at+1)+' 小節の弾き直しを記録しました。');
  case 'tick':tick=!tick;if(u.rehearse?.id)savePractice();break;
  case 'beam':return notice('範囲選択で2音以上を指定してください');
@@ -1061,12 +1104,12 @@ async function act(key){
    if(u.pick==null)return;
    if(u.pick<0){u.pick=+v;notice('終点の小節を押してください。');break}
    const first=Math.min(u.pick,+v)+1,last=Math.max(u.pick,+v)+1;
-   const prior=practice.plans.find(p=>{const r=position(c,p);return r?.first===first&&r.last===last});
-   return usePlan(prior||selectPlan(c,practice,first,last,{bpm,loop,tick,
+   const prior=savedRange(c,practice,first,last);
+   return usePlan(prior||selectPlan(c,practice,first,last,{bpm,loop,tick,rate:u.rate,expand:u.expand,afterJump:!!u.afterJump,
      target:u.rehearse?.target??Math.max(100,bpm),step:u.rehearse?.step??4,lead:!!u.rehearse?.lead}));
  }
  case 'usePlan':return usePlan(practice.plans[+v]);
- case 'practicePlan':return practiceDialog({c,prefs:practice,pinned:u.rehearse,start,count,bpm,loop,tick,dialog,choose:p=>{
+ case 'practicePlan':return practiceDialog({c,prefs:practice,pinned:u.rehearse,start,count,bpm,loop,tick,rate:u.rate,expand:u.expand,afterJump:!!u.afterJump,dialog,choose:p=>{
    dlg.close();
    if(p)return usePlan(p);
    u.pick=null;u.rehearse=null;practice.active=null;
@@ -1161,7 +1204,7 @@ async function act(key){
    if(symbol)m.timeSymbol=v;else delete m.timeSymbol;
    j=Math.min(j,c.bars[at].length-1)
  });
- case 'expand':u.expand=!u.expand;notice(u.expand?'楽譜の反復を展開します。':'反復展開を解除しました');break;
+ case 'expand':if(toggleRepeatOption('expand'))notice(u.expand?'楽譜の反復を展開します。':'反復展開を解除しました');break;
  case 'repeat':return edit(()=>{const m=c.measures[at];m.routeEdited=true;if(v==='start')m.repeatStart=!m.repeatStart;else{m.repeatEnd=m.repeatEnd?0:2;if(!m.repeatEnd)delete m.repeatAfterJump}});
  case 'rehearsal':{
    const label=prompt('練習番号（80文字以内）',c.measures[at].rehearsal||'');
@@ -1272,21 +1315,19 @@ async function act(key){
    const key=op==='effect'?'effect':op==='afterGrace'?'afterGrace':v;
    if(!detailKeys.includes(key))return;
    const label={harmony:'コード（例 C/E、F#m7、Bbmaj7、Dm7b5）',figures:'低音上の音程（例 6 4、#6 n4）',staffLine:'譜表の指示',systemLine:'段の指示',systemText:'段テキスト'}[key];
-   const value=op==='annotation'?prompt(label+'（空欄で解除）',t[key]??''):op==='effect'?v:key==='octave'?Number(i):i??true;
+   const value=op==='annotation'?prompt(label+'（空欄で解除）',t[key]??''):op==='effect'?v:i??true;
    if(value===null)return;
-   const range=key==='octave'&&u.lane===1?selection(c.bars,u.rangeId,n()).filter(e=>!e.r):[];
    if(view==='source')view='both';
    return edit(()=>{
      const clear=op==='annotation'?!value.trim():t[key]===value;
-     for(const note of range.length?range:[t]){
-       if(clear)delete note[key];else note[key]=op==='annotation'?value.trim():value;
-       if(key==='afterGrace'){
-         if(clear){delete note.grace;delete note.graceType;delete note.longGrace}
-         else{note.grace=note.p===7?1:-1;note.graceType='eighth';note.longGrace=false}
-       }
-       if(note.short&&[note.art,...note.extraArts??[]].includes('staccatissimo')||note.ornament==='trill'&&[note.art,...note.extraArts??[]].includes('trill')||note.ornament==='picking'&&note.tremolo)throw Error('同じ記号がすでにあります');
-       if(!validDetails(note))throw Error(label??'記号の指定を確認してください');
+     const note=t;
+     if(clear)delete note[key];else note[key]=op==='annotation'?value.trim():value;
+     if(key==='afterGrace'){
+       if(clear){delete note.grace;delete note.graceType;delete note.longGrace}
+       else{note.grace=note.p===7?1:-1;note.graceType='eighth';note.longGrace=false}
      }
+     if(note.short&&[note.art,...note.extraArts??[]].includes('staccatissimo')||note.ornament==='trill'&&[note.art,...note.extraArts??[]].includes('trill')||note.ornament==='picking'&&note.tremolo)throw Error('同じ記号がすでにあります');
+     if(!validDetails(note))throw Error(label??'記号の指定を確認してください');
    });
  }
  case 'flipStem':return edit(()=>{

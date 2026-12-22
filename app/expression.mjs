@@ -22,7 +22,7 @@ export function validDetails(n){
  return Object.entries(choices).every(([k,list])=>n[k]==null||list.includes(n[k]))&&
  flags.every(k=>n[k]==null||n[k]===true)&&(!n.afterGrace||!!n.grace)&&
  labels.every(k=>n[k]==null||validText(n[k])&&n[k].length>0&&n[k].length<=48)&&
- (!n.r||!detailKeys.some(k=>k!=='curve'&&k!=='curvePhase'&&n[k]!=null))&&
+ (!n.r||!detailKeys.some(k=>k!=='curve'&&k!=='curvePhase'&&!(k==='octave'&&n.octavePhase==='continue')&&n[k]!=null))&&
  (!n.harmony||!!chord(n.harmony))&&(!n.figures||validBass(n.figures));
 }
 import {validGraces} from './graces.mjs';

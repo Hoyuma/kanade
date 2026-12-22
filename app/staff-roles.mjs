@@ -77,7 +77,7 @@ function connected(m,next){
    const e=next?row[0]:row.at(-1);
    if(!e)return false;
    return !next&&(e.tie||e.glide||e.delivery==='slide'||e.chord?.some(t=>t.tie))||
-     [e.wedgePhase,e.curvePhase,e.trillPhase].some(k=>k==='continue'||k===(next?'stop':'start'));
+     [e.wedgePhase,e.curvePhase,e.trillPhase,e.octavePhase].some(k=>k==='continue'||k===(next?'stop':'start'));
  });
 }
 const muted=m=>({events:m.events.map(({d,tri,ratio})=>({d,tri,ratio,r:true}))});

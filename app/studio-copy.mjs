@@ -173,7 +173,7 @@ export function playbackCopy(c){
    for(const row of rows(m)){
      for(const n of row)for(const [type] of slurs(n))open+=type==='start'?1:-1;
      const last=row.at(-1);
-     if([last.wedgePhase,last.curvePhase,last.trillPhase].some(v=>v==='start'||v==='continue'))boundaries.add(i);
+     if([last.wedgePhase,last.curvePhase,last.trillPhase,last.octavePhase].some(v=>v==='start'||v==='continue'))boundaries.add(i);
    }
    if(open)boundaries.add(i);
  }

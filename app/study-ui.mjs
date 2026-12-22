@@ -125,7 +125,7 @@ export function studyDialog({c,db,at,j,bpm,bars,rows,dialog,jump,stamp,log,start
        '<div class="row between"><h3>練習履歴　'+list.length+' 件</h3>'+toggle+'</div>'+
        '<div class="study-history">'+(list.slice(0,shown).map((e,k)=>{
          const pos=locateEntry(c,e);
-         return '<div><span><small>'+when(e)+'　♩ '+e.bpm+' / '+e.target+'</small><br>'+labels[e.kind]+'　'+esc(label(c,e))+' 小節'+
+         return '<div><span><small>'+when(e)+'　♩ '+e.bpm+' / '+e.target+rateLabel(e)+'</small><br>'+labels[e.kind]+'　'+esc(label(c,e))+' 小節'+
            (pos?.j<0?' ・ 音の変更あり':'')+'</span><button data-log="'+k+'" '+(pos?'':'disabled')+'>'+(pos?'第 '+(pos.i+1)+' 小節へ':'小節なし')+'</button></div>';
        }).join('')||'<p>この範囲の記録はまだありません。</p>')+'</div>'+
        (list.length>shown?'<button id="moreLogs">さらに表示</button>':'')+
@@ -157,7 +157,7 @@ export function studyDialog({c,db,at,j,bpm,bars,rows,dialog,jump,stamp,log,start
      for(let k=0;k<Math.min(2,takes.length);k++){
        const pick=choices[k]??k,e=takes[pick],slot=document.createElement('article');
        slot.innerHTML='<label>テイク '+(k?'B':'A')+'<select aria-label="テイク '+(k?'B':'A')+'">'+takes.map((t,l)=>'<option value="'+l+'" '+(pick===l?'selected':'')+'>'+when(t)+' ・ '+esc(label(c,t))+'</option>').join('')+'</select></label>'+
-         '<p>♩ '+e.bpm+' / '+e.target+'　'+(e.audio.duration/1000).toFixed(1)+' 秒</p><div class="listen">読込中…</div>'+report(e.audio);
+         '<p>♩ '+e.bpm+' / '+e.target+rateLabel(e)+'　'+(e.audio.duration/1000).toFixed(1)+' 秒</p><div class="listen">読込中…</div>'+report(e.audio);
        slot.querySelector('select').onchange=ev=>{
          const next=+ev.target.value,other=1-k;
          if((choices[other]??other)===next)choices[other]=pick;
@@ -190,4 +190,8 @@ export function studyDialog({c,db,at,j,bpm,bars,rows,dialog,jump,stamp,log,start
    }catch(e){slot.textContent=e.message}
  }
  draw();
+}
+
+function rateLabel(e){
+ return e.playback?' ・ 倍率 '+e.playback.rate+'%'+(e.playback.pass>1?' ・ '+e.playback.pass+'回目から':''):'';
 }

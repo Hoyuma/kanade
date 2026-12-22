@@ -1,5 +1,6 @@
 import {figureWindow} from './simile.mjs';
 import {slides} from './slides.mjs';
+import {lineIn,lineOut} from './octaves.mjs';
 import {sameClef} from './clefs.mjs';
 import {insertMeasure,newMeasure} from './document.mjs';
 import {meterLength,ticks,restFill} from './model.mjs';
@@ -69,6 +70,8 @@ export function joinMeasures(c,i){
 export function copyRange(c,first,end){
  if(!Number.isInteger(first)||!Number.isInteger(end)||first<0||end<=first||end>c.measures.length)
    throw Error('小節の範囲を確認してください');
+ if(lineIn(c.measures[first].events[0])||lineOut(c.measures[end-1].events.at(-1)))
+   throw Error('オクターブ線の始点と終点を含めてコピーしてください');
  if(slides(c.measures[first-1]?.events.at(-1))||slides(c.measures[end-1].events.at(-1)))
    throw Error('滑奏線の始点と終点を含めてコピーしてください');
  for(let i=first;i<end;i++)for(const [j,n] of c.measures[i].events.entries())if(n.motif){
@@ -83,6 +86,9 @@ export function copyRange(c,first,end){
 export function pasteRange(c,i,clip){
  if(!clip||clip.song!==c.id)throw Error('同じ楽譜の小節をコピーしてください');
  if(i+clip.events.length>c.measures.length)throw Error('残りの小節が足りません');
+ if(lineIn(clip.events[0]?.[0])||lineOut(clip.events.at(-1)?.at(-1))||
+    c.measures.slice(i,i+clip.events.length).some(m=>m.events.some(n=>n.octavePhase)))
+   throw Error('オクターブ線を解除してから貼り付けてください');
  if(slides(clip.events.at(-1)?.at(-1))||slides(c.measures[i-1]?.events.at(-1))||
     c.measures.slice(i,i+clip.events.length).some(m=>slides(m.events.at(-1))))
    throw Error('小節をまたぐ滑奏線を解除してから貼り付けてください');

@@ -42,6 +42,7 @@ export const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').rep
 const pitch=(p,a=0)=>'<pitch><step>'+'CDEFGAB'[p%7]+'</step><alter>'+a+'</alter><octave>'+Math.floor(p/7)+'</octave></pitch>';
 import {techniqueXML,readTechniques} from './techniques.mjs';
 import {readSlideEnds} from './slides.mjs';
+import {octaveXML,readOctaves} from './octaves.mjs';
 import {putGraces,graceNotes} from './graces.mjs';
 import {readTrills,trillXML} from './trills.mjs';
 import {validDetails} from './expression.mjs';
@@ -213,8 +214,15 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering,print
  if(n.tempo)s+='<direction><direction-type><metronome><beat-unit>'+(n.unit??'quarter')+'</beat-unit>'+(n.dottedBeat?'<beat-unit-dot/>':'')+'<per-minute>'+n.tempo/(beatUnits[n.unit??'quarter']*(n.dottedBeat?1.5:1))+'</per-minute></metronome></direction-type>'+part+'<sound tempo="'+n.tempo+'"/></direction>';
  for(const dynamic of [...(n.extraDynamics??[]),n.dyn])if(dynamic)s+=dir('<dynamics><'+dynamic+'/></dynamics>');
  if(n.wedge&&(!n.wedgePhase||n.wedgePhase==='start'))s+=dir('<wedge type="'+n.wedge+'"/>');
- const shift=7*(n.octave??0),size=Math.abs(shift)===14?15:8;
- if(n.octave)s+=dir('<octave-shift type="'+(shift>0?'down':'up')+'" size="'+size+'"/>');
+ const shift=7*(n.octave??0);
+ const octaveDirection=stop=>{
+   const tag=octaveXML(n,stop);
+   if(!tag)return '';
+   // The other voice may enter half way through the span.
+   return n.octavePhase&&layered&&!part?
+     '<direction><direction-type>'+tag+'</direction-type><voice>1</voice></direction>':dir(tag);
+ };
+ if(n.octave)s+=octaveDirection(false);
  if(n.pedal)s+=dir('<pedal type="start" line="'+(n.pedal==='line'?'yes':'no')+'"/>');
  const graceNote=after=>graceNotes(n).filter(g=>g.after===after).map(g=>
    '<note><grace '+(after?'steal-time-previous="18" ':'')+'slash="'+(g.long?'no':'yes')+'"/>'+pitch(g.p+shift,g.a)+part+'<type>'+g.type+'</type></note>').join('');
@@ -275,7 +283,7 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering,print
  if(n.curve&&(!n.curvePhase||n.curvePhase==='stop')||n.staffLine||n.systemLine||n.line)s+=dir('<bracket type="stop" line-end="'+(n.line==='arrow'?'arrow':n.line?'none':'down')+'"/>');
  if(n.afterGrace||n.graces)s+=graceNote(true);
  if(n.pedal)s+=dir('<pedal type="stop" line="'+(n.pedal==='line'?'yes':'no')+'"/>');
- if(n.octave)s+=dir('<octave-shift type="stop" size="'+size+'"/>');
+ if(n.octave)s+=octaveDirection(true);
  if(n.wedge&&(!n.wedgePhase||n.wedgePhase==='stop'))s+=dir('<wedge type="stop"/>');
  }
  s+=styles.get(events.length)??'';
@@ -355,8 +363,8 @@ export function parse(text){
  const doc=new DOMParser().parseFromString(text,'application/xml');
  const v=(e,k)=>e.querySelector(k)?.textContent.trim(),bad=doc.querySelector('parsererror,chord,backup,forward');
  if(bad||doc.documentElement.tagName!=='score-partwise'||doc.querySelectorAll('part').length!==1)throw Error('未対応の記号または形式です '+(bad?.tagName||''));
- const hairpins=readHairpins(),trills=readTrills();
- let div=0,meter='',timeSymbol,free=false,grace=[],clef,cLine,clefShift,staffKind,atonal,octave,pedal;
+ const hairpins=readHairpins(),trills=readTrills(),octaves=readOctaves();
+ let div=0,meter='',timeSymbol,free=false,grace=[],clef,cLine,clefShift,staffKind,atonal,pedal;
  const drums=drumIndex(doc.querySelector('part-list > score-part'));
  let fifths=0,chromatic=0,diatonic,tuning,staffLines;
  const attributes=[];
@@ -438,16 +446,18 @@ export function parse(text){
    figures=readBass(x);
  }
  if(x.tagName==='direction'){
-   if(x.querySelector('other-play[type="kanade-direction"]'))continue;
+   if(x.querySelector('other-play[type="kanade-direction"]')){
+     if(x.querySelector('octave-shift'))throw Error('オクターブ線と他の指示が重複しています');
+     continue;
+   }
    for(const line of x.querySelectorAll('octave-shift,pedal')){
      const type=line.getAttribute('type'),stop=type==='stop';
      if(line.tagName==='pedal'){
        if(!['start','stop','change','continue'].includes(type))throw Error('ペダルの種類を確認してください');
        pedal=stop?null:line.getAttribute('line')==='yes'?'line':'sign';
      }else{
-       const size=Number(line.getAttribute('size')??8);
-       if(![8,15].includes(size)||!['up','down','stop','continue'].includes(type))throw Error('オクターブ線を確認してください');
-       if(type!=='continue')octave=stop?0:(type==='down'?1:-1)*(size===15?2:1);
+       if(grace.length)throw Error('前打音と主音の間のオクターブ移動を確認してください');
+       octaves.mark(line,x);
      }
    }
    const text=v(x,'direction-type > words');
@@ -492,7 +502,7 @@ export function parse(text){
  const deg=step?.length===1?'CDEFGAB'.indexOf(step):-1;
  const drum=readDrum(x,drums);
  if(clef===undefined||(!r&&deg<0&&!drum))throw Error('音部記号・音高を確認してください');
- const p=drum?.p??(r?(clef?21:33):7*(Number(v(x,':scope > pitch > octave'))-(octave??0))+deg);
+ const p=drum?.p??(r?(clef?21:33):7*(Number(v(x,':scope > pitch > octave'))-octaves.shift)+deg);
  const alter=Number(v(x,':scope > pitch > alter')||0);
  const hasFan=x.querySelector(':scope > beam[fan]:not([fan="none"])');
  if(hasFan&&x.querySelector('grace'))throw Error('装飾音の加速・減速連桁は原文で確認してください');
@@ -504,7 +514,7 @@ export function parse(text){
    const item={p,a:alter,type:v(x,'type')||'eighth',long:g.getAttribute('slash')!=='yes',after};
    if(after){
      const n=b.at(-1);
-     if(!n||n.r||grace.length)throw Error('後打音の対応を確認してください');
+     if(!n||n.r||grace.length||(n.octave??0)!==octaves.shift)throw Error('後打音の対応を確認してください');
      putGraces(n,[...graceNotes(n),item]);
    }else grace.push(item);
    continue;
@@ -525,7 +535,7 @@ export function parse(text){
  if(figures){n.figures=figures;figures=null}
  readAnnotations(x,n);
  trills.append(x,n);
- if(!r&&octave)n.octave=octave;
+ octaves.append(n);
  if(!r&&pedal)n.pedal=pedal;
  pendingSlide=readSlideEnds(x,pendingSlide);
  if(x.querySelector('glissando[type="start"]'))n.glide=true;
@@ -638,6 +648,7 @@ export function parse(text){
  });
  hairpins.finish();
  trills.finish();
+ octaves.finish();
  if(seen!==groups.length)throw Error('長休符の位置を確認してください。');
  if(pendingSlide)throw Error('グリッサンド・スライドの終点を確認してください');
  if(grace.length||!check(bars,meters,attributes))throw Error('未対応の音価・記号または小節長です');

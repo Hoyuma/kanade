@@ -4,6 +4,7 @@ import {indexedRoute} from './route.mjs';
 import {figureWindow} from './simile.mjs';
 import {spans} from './model.mjs';
 import {slides} from './slides.mjs';
+import {lineOut} from './octaves.mjs';
 
 // Only combine stable one-to-one measures. Never infer a correspondence from
 // a repeated printed label, nor move a handwritten anchor to another event.
@@ -60,7 +61,7 @@ export function confirmedOnly(before,candidate,coverage,selection=null,pending=n
      if(i&&[m.events,...Object.values(m.layers??{})].some(row=>row[0]?.motif||['continue','stop'].includes(row[0]?.wedgePhase)||['continue','stop'].includes(row[0]?.curvePhase)))links.push([i-1,i]);
      for(const v of [1,2,3,4]){
        const events=v===1?m.events:m.layers?.[v]??[];
-       if(slides(events.at(-1)))links.push([i,i+1]);
+       if(slides(events.at(-1))||lineOut(events.at(-1)))links.push([i,i+1]);
        if(i&&['continue','stop'].includes(events[0]?.trillPhase))links.push([i-1,i]);
        for(const [j,n] of events.entries())if(n.motif){
          const {start,end}=figureWindow(measures,i,j,v,n.motif);

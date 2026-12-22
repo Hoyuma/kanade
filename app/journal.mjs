@@ -5,7 +5,21 @@ const id=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{1,128}$/.test(x);
 const short=x=>typeof x==='string'&&x.length<=1024;
 const bpm=x=>Number.isInteger(x)&&x>=36&&x<=192;
 const int=Number.isSafeInteger;
+export const practiceRates=[25,50,60,70,75,80,90,100,110,125,150,175,200];
+export function settingsForHistory(u,loop,tick,pass=1,lead=false){
+ return {pass,lead,loop,tick,rate:u.rate??100,expand:!!u.expand,afterJump:!!u.afterJump};
+}
+export function replaySettings(e,intact=true){
+ const opts=e.playback??{rate:100,expand:true,afterJump:false,pass:1,loop:false,tick:false,lead:false};
+ return {...opts,pass:intact?opts.pass:1,loop:intact&&opts.loop,lead:intact&&opts.lead};
+}
 export function validEntry(e){
+ if(e?.playback!==undefined){
+   const p=e.playback;
+   if(!p||p.startId!==undefined&&(!id(p.startId)||!Array.isArray(e.ids)||!e.ids.includes(p.startId))||
+      !practiceRates.includes(p.rate)||!int(p.pass)||p.pass<1||
+      !['loop','tick','expand','afterJump','lead'].every(k=>typeof p[k]==='boolean'))return false;
+ }
  if(e?.schema!==1||!id(e.song)||!id(e.id)||!e.id.startsWith('event-')||typeof e.kind!=='string'||!Object.hasOwn(labels,e.kind)||
    !int(e.date)||e.date<0||e.date>8640000000000000||!bpm(e.bpm)||!bpm(e.target)||
    ![e.title,e.part,e.number,e.last,e.rehearsal].every(short)||
@@ -48,11 +62,14 @@ const cell=v=>{
  const s=String(v);
  return '"'+(/^\s*[=+@-]/.test(s)?"'":'')+s.replaceAll('"','""')+'"';
 };
-export function journalCsv(rows){
+// PC archives use the original 16-column contract for both old and new
+// records. Additional settings are covered by the existing JSON digest.
+export function journalCsv(rows,extended=rows.some(e=>e.playback)){
  const data=rows.map(e=>[new Date(e.date).toISOString(),e.title,e.part,e.number,e.last,e.rehearsal,labels[e.kind],
    e.bpm,e.target,e.audio?e.id+'.wav':'',e.audio?.duration??'',e.focus,e.note,e.ids.join(' '),
-   e.audio?.points.map(p=>p.ms).join(' ')??'',e.audio?.attacks.map(p=>p.ms).join(' ')??'']);
+   e.audio?.points.map(p=>p.ms).join(' ')??'',e.audio?.attacks.map(p=>p.ms).join(' ')??'',e.playback?.pass??'',e.playback?.rate??'',
+   e.playback?(e.playback.expand?'展開':'省略'):'',e.playback?(e.playback.afterJump?'あり':'なし'):'',e.playback?.startId??'']);
  return '\uFEFF'+[['日時 UTC','曲名','パート','開始印刷番号','終了印刷番号','練習記号','記録','テンポ','目標',
-   '録音','長さ ms','対象小節 ID','音 ID','範囲 ID','小節開始推定 ms','発音推定 ms'],...data]
-   .map(r=>r.map(cell).join(',')).join('\r\n')+'\r\n';
+   '録音','長さ ms','対象小節 ID','音 ID','範囲 ID','小節開始推定 ms','発音推定 ms','開始通過回','練習倍率 (%)','反復','指定のない再反復','再生開始小節 ID'],...data]
+   .map(r=>(extended?r:r.slice(0,16)).map(cell).join(',')).join('\r\n')+'\r\n';
 }

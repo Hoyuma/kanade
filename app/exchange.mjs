@@ -3,6 +3,7 @@ import {musicText} from './mxl.mjs';
 import {roleChanges,orderedLanes} from './staff-roles.mjs';
 import {validTab,midi} from './tab.mjs';
 import {validSlides} from './slides.mjs';
+import {projectOctaves} from './octaves.mjs';
 import {validTechniques} from './techniques.mjs';
 import {validDrums,drumIndex,readDrum} from './drums.mjs';
 // MusicXML stays intact in the received file. This index is a transient view,
@@ -28,7 +29,7 @@ export function indexMusic(text){
  const parts=[...doc.documentElement.children].filter(e=>e.tagName==='part');
  if(!parts.length||doc.querySelectorAll('part > measure').length>12000)throw Error('1〜12,000 小節の原文索引に対応しています');
  normalizeStaffNumbers(doc);
- const events=[],lanes=new Map(),staffChanges=[];
+ const events=[],lanes=new Map(),staffChanges=[],octaves=[];
  let attrIndex=0;
  for(const [p,part] of parts.entries()){
    let div=0;
@@ -38,6 +39,8 @@ export function indexMusic(text){
      let pos=[0,1],last=null,end=[0,1];
      const start=events.length,marks=[];
      for(const el of m.children){
+       if(el.tagName==='direction'&&el.querySelector('octave-shift'))octaves.push({p,i,at:pos,next:events.length,
+         graceLane:last?.grace&&!last.el.querySelector('grace[steal-time-previous]')?last.lane:null});
        if(el.tagName==='attributes'){
          marks.push({p,i,at:pos,index:attrIndex,el,next:events.length});
          attrIndex++;
@@ -81,9 +84,9 @@ export function indexMusic(text){
  if(parts.length===1&&doc.querySelector('forward > voice')&&(!lanes.has('[0,"1","1"]')||
    leading?.tagName==='forward'&&value(leading,'voice')==='1'&&(value(leading,'staff')??'1')==='1')){
    const first='[0,"1","1"]';
-   return {doc,parts,events,roles,staffChanges,lanes:new Map([[first,{p:0,staff:'1',voice:'1'}],...lanes])};
+   return {doc,parts,events,roles,staffChanges,octaves,lanes:new Map([[first,{p:0,staff:'1',voice:'1'}],...lanes])};
  }
- return {doc,parts,events,roles,lanes,staffChanges};
+ return {doc,parts,events,roles,lanes,staffChanges,octaves};
 }
 
 // A part copy is taken from the source tree, never reconstructed from a
@@ -127,6 +130,7 @@ export function project(index,lane=orderedLanes(index)[0]?.lane,fill=null,shared
  const copy=doc.cloneNode(true);
  const nodes=copy.querySelectorAll('part > measure > note');
  const tails=projectStaff(index,copy,nodes,p,staff,lane,shared);
+ projectOctaves(index,copy,nodes,lane);
  // A harmony or bass figure is attached to the upcoming voice's event.
  const ownership=new Map(Array.from(nodes,(node,j)=>[node,events[j].lane]));
  for(const item of copy.querySelectorAll('measure > harmony,measure > figured-bass')){
@@ -177,7 +181,10 @@ export function project(index,lane=orderedLanes(index)[0]?.lane,fill=null,shared
  const music=parse(new XMLSerializer().serializeToString(copy));
  for(const [i,signs] of navigation.entries())Object.assign(music.attributes[i],signs);
  if(index.roles?.length)music.staffRoles=index.roles;
- for(const i of slots)music.bars[i][0].slot=true;
+ for(const i of slots){
+   if(music.bars[i][0].octave)throw Error('オクターブ線が声部の空白をまたいでいます。原文を確認してください');
+   music.bars[i][0].slot=true;
+ }
  const notes=selected.filter(e=>!e.grace);
  if(notes.length+slots.size!==music.bars.flat().length)throw Error('原文の音符を一意に対応付けられません');
  const roots=music.bars.flat().filter(n=>!n.slot);

@@ -75,13 +75,13 @@ export function analyze(pcm,rate){
 
 // Align the first detected attack to the first written attack. No tracking,
 // repeats or automatic scoring. Retain the original timing after later edits.
-export function timeline(bars,bpm,attacks){
- const unit=30000/bpm,points=[];
+export function timeline(bars,bpm,attacks,rate=100){
+ const unit=30000/bpm*100/rate,points=[];
  let t=0,first;
  for(const m of bars){
    points.push({id:m.id,ms:Math.round(t)});
    const index=m.events.findIndex(n=>!n.r);
-   if(!first&&index>=0)first={ms:Math.round(t+sum(m.events.slice(0,index))*unit),pitch:midi(m.events[index])+(m.chromatic??0)};
+   if(!first&&index>=0)first={ms:Math.round(t+sum(m.events.slice(0,index))*unit),pitch:midi(m.events[index])+(m.chromatic??0)+12*(m.events[index].octave??0)};
    t+=sum(m.events)*unit;
  }
  const offset=first&&attacks.length?attacks[0].ms-first.ms:0;

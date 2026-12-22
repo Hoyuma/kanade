@@ -2,6 +2,7 @@ import {pressures,validExpression,barlines} from './expression.mjs';
 import {validInline} from './inline.mjs';
 import {validTechniques} from './techniques.mjs';
 import {validSlides,slides} from './slides.mjs';
+import {validOctaves} from './octaves.mjs';
 import {midi,validTab} from './tab.mjs';
 import {validDrums} from './drums.mjs';
 import {validFans} from './beaming.mjs';
@@ -236,14 +237,14 @@ export function check(bars,ms=[],attributes=[]){
  if(n.chord!=null){
    if(n.r||!Array.isArray(n.chord)||n.chord.length>11)return false;
    for(const member of n.chord){
-     if(slides(member)||member.fan!=null||member.trillPhase!=null||member.trillNumber!=null||member.trillAlter!=null)return false;
+     if(slides(member)||member.octave!=null||member.octavePhase!=null||member.octaveNumber!=null||
+        member.fan!=null||member.trillPhase!=null||member.trillNumber!=null||member.trillAlter!=null)return false;
      if(member.tie!=null&&typeof member.tie!=='boolean')return false;
      if(!Number.isInteger(member.p)||member.p<7||member.p>56||!alterations.includes(member.a))return false;
    }
  }
  if(!['','up-bow','down-bow'].includes(n.bow??'')||!['','start','stop'].includes(n.slur??'')||!['','crescendo','diminuendo'].includes(n.wedge??'')||![-1,0,1].includes(n.grace??0)||n.p+(n.grace||0)<7||n.p+(n.grace||0)>56)return false;
  if(!validExpression(n))return false;
- if(n.octave&&[n.p,n.p+(n.grace||0),...(n.chord??[]).map(t=>t.p)].some(p=>p+n.octave*7<0||p+n.octave*7>69))return false;
  if(n.slot!=null&&(n.slot!==true||!n.r||b.length!==1))return false;
  if(n.ratio!=null&&(!Array.isArray(n.ratio)||n.ratio.length!==2||n.tri))return false;
  if(n.pair!=null){
@@ -253,6 +254,6 @@ export function check(bars,ms=[],attributes=[]){
  }
  if(n.tri&&(![1,2,3].includes(n.tri)||!typeOf(n.d*2)||![1,2,3].every(t=>b[k-n.tri+t]?.tri===t&&b[k-n.tri+t]?.d===n.d)))return false;
  }}
- spans(bars);return validHairpins(bars)&&validCurves(bars)&&validTrills(bars)
+ spans(bars);return validHairpins(bars)&&validCurves(bars)&&validTrills(bars)&&validOctaves(bars)
  }catch{return false}
 }

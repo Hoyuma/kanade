@@ -278,7 +278,7 @@ export function playbackEnd(route,first,range){
  if(end<0)return route.length;
  // A later selected bar must not silently disappear at a jump. Earlier
  // passes and omitted endings are not part of this request.
- for(const id of selected)if(route.first(id)>=end)
+ for(const id of selected)if(route.next(m=>m.id===id,first)>=end)
    throw Error('指定範囲外への移動があります。演奏順を確認してください');
  return end;
 }

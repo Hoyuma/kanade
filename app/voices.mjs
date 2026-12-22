@@ -227,7 +227,15 @@ export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose
      });
    };
  }else if(op==='step'){
-   u.laneIndex=Math.max(0,Math.min(bar.length-1,k+Number(v)));render();
+   const step=Number(v),next=rows[at+step];
+   if(u.rangeId&&cur&&Math.abs(step)===1&&!bar[k+step]&&next?.length&&!next[0].slot){
+     u.laneIndex=step>0?0:next.length-1;
+     const onset=next.slice(0,u.laneIndex).reduce((s,n)=>s+time(n),0);
+     let end=0;
+     const target=c.bars[at+step].findIndex(n=>(end+=time(n))>onset+1e-9);
+     reset(at+step,Math.max(0,target));
+   }else u.laneIndex=Math.max(0,Math.min(bar.length-1,k+step));
+   render();
  }else if(op==='scale'||op==='dot'){
    const d=cur?.d??u.duration??2;
    const value=op==='scale'?d*Number(v):printed(d)*(dots(d)?1:1.5);
