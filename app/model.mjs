@@ -1,7 +1,8 @@
 import {pressures,validExpression,barlines} from './expression.mjs';
 import {validInline} from './inline.mjs';
 import {validTechniques} from './techniques.mjs';
-import {validTab} from './tab.mjs';
+import {validSlides,slides} from './slides.mjs';
+import {midi,validTab} from './tab.mjs';
 import {validDrums} from './drums.mjs';
 import {validFans} from './beaming.mjs';
 import {slurs,writeSlurs} from './connections.mjs';
@@ -60,6 +61,7 @@ export function tieOK(a,b,t=a){
 }
 export function addTriplet(b,i){
  const n=b[i];
+ if(slides(n))throw Error('先にグリッサンド・スライドを解除してください');
  if(n.curve)throw Error('速度変化の区間を保つため、先に速度変化を解除してください');
  if(n.ratio||n.chord?.length||n.drum!=null||n.moreSlurs||n.wedge||n.trillPhase||marksOf(n).some(t=>['caesura','breath-mark','fermata'].includes(t)))return splitGroup(b,i,3,2);
  if(n.tri||!typeOf(n.d/2)||n.tie||n.chord?.some(t=>t.tie)||n.slur==='stop')throw Error('分割できる音符か休符を選択してください');
@@ -211,7 +213,7 @@ export function check(bars,ms=[],attributes=[]){
  const {rehearsal='',repeatStart=false,repeatEnd=0}=attributes[i]??{};
  const {endingStart,endingStop,endingType,implicit,endDynamics=[],diatonic}=attributes[i]??{};
  if(attributes[i]?.cLine!=null&&(![3,4].includes(attributes[i].cLine)||attributes[i].clef))return false;
- if(bars[i].some((n,j)=>n.glide&&(!bars[i][j+1]||bars[i][j+1].r||n.tie||n.chord?.length||bars[i][j+1].chord?.length)))return false;
+ if(!validSlides(bars,i,attributes,midi))return false;
  if(attributes[i]?.clefShift!=null&&![-2,-1,0,1,2].includes(attributes[i].clefShift))return false;
  if(attributes[i]?.repeatAfterJump!=null&&(!repeatEnd||typeof attributes[i].repeatAfterJump!=='boolean'||endingStart!=null||endingStop!=null))return false;
  if(attributes[i]?.jumpMode!=null&&(!['plain','fine','coda'].includes(attributes[i].jumpMode)||!(attributes[i].signs?.dacapo||attributes[i].signs?.dalsegno)))return false;
@@ -223,7 +225,7 @@ export function check(bars,ms=[],attributes=[]){
  if(diatonic!=null&&(!Number.isInteger(diatonic)||Math.abs(diatonic)>35))return false;
  if(typeof rehearsal!=='string'||rehearsal.length>80||/[\x00-\x1f]/.test(rehearsal)||typeof repeatStart!=='boolean'||repeatEnd!==0&&!validCount(repeatEnd)||!validSigns(attributes[i]?.signs))return false;
  if(!Array.isArray(b)||!b.length||b.length>4096||!meterLength(ms[i]??'4/4')||!(attributes[i]?.free!=null?unmetered(b,attributes[i]):exactBar(b,pickup??total))||!nestedValid(b)&&!legacyGrouping(b))return false;
- if(!validInline(b,attributes[i])||!validTechniques(b)||!validTab(attributes[i],b)||!validDrums(attributes[i],b))return false;
+ if(!validInline(b,attributes[i])||!validTechniques(b,bars[i+1]?.[0])||!validTab(attributes[i],b)||!validDrums(attributes[i],b))return false;
  if(!validFans(b))return false;
  for(const [k,n] of b.entries()){
  if(!Number.isInteger(n.p)||n.p<7||n.p>56||typeof n.r!=='boolean'||!alterations.includes(n.a)||typeof n.d!=='number'||(!typeOf(n.d)&&!n.slot&&!fullRest(n,b,ms[i]))||!arts.includes(n.art)||!dynamics.includes(n.dyn)||typeof n.finger!=='string'||!/^[0-7]?$/.test(n.finger))return false;
@@ -234,7 +236,7 @@ export function check(bars,ms=[],attributes=[]){
  if(n.chord!=null){
    if(n.r||!Array.isArray(n.chord)||n.chord.length>11)return false;
    for(const member of n.chord){
-     if(member.fan!=null||member.trillPhase!=null||member.trillNumber!=null||member.trillAlter!=null)return false;
+     if(slides(member)||member.fan!=null||member.trillPhase!=null||member.trillNumber!=null||member.trillAlter!=null)return false;
      if(member.tie!=null&&typeof member.tie!=='boolean')return false;
      if(!Number.isInteger(member.p)||member.p<7||member.p>56||!alterations.includes(member.a))return false;
    }

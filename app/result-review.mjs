@@ -86,7 +86,7 @@ function notes(panel,row){
 export function recognitionCoverage(result,rows){
  const coverage=reviewCoverage(result,rows.length);
  for(const [i,{m}] of rows.entries()){
-   const marks=[...new Set([...m.querySelectorAll('harmonic,glissando,lyric,pedal,octave-shift,measure-repeat,unpitched,cue,technical > *:not(up-bow,down-bow,fingering)')].map(e=>e.tagName))];
+   const marks=[...new Set([...m.querySelectorAll('harmonic,glissando,slide,lyric,pedal,octave-shift,measure-repeat,unpitched,cue,technical > *:not(up-bow,down-bow,fingering)')].map(e=>e.tagName))];
    if(m.querySelector('backup,forward,chord'))marks.push('声部・和音');
    if(marks.length){
      if(!coverage.local.has(i))coverage.local.set(i,new Set());

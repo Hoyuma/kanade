@@ -1,7 +1,9 @@
 import {codaChains} from './route.mjs';
 import {musicText} from './mxl.mjs';
 import {roleChanges,orderedLanes} from './staff-roles.mjs';
-import {validTab} from './tab.mjs';
+import {validTab,midi} from './tab.mjs';
+import {validSlides} from './slides.mjs';
+import {validTechniques} from './techniques.mjs';
 import {validDrums,drumIndex,readDrum} from './drums.mjs';
 // MusicXML stays intact in the received file. This index is a transient view,
 // never a replacement for other parts, voices, lyrics, layout or unknown data.
@@ -133,6 +135,8 @@ export function project(index,lane=orderedLanes(index)[0]?.lane,fill=null,shared
    if(next&&ownership.get(next)!==lane)item.remove();
  }
  events.forEach((e,j)=>{
+   if(e.lane===lane&&e.chord&&e.el.querySelector('glissando,slide'))
+     throw Error('和音構成音の滑奏線は原文で確認してください');
    if(e.lane===lane&&e.chord&&e.el.querySelector('wavy-line'))
      throw Error('和音の追加音に指定されたトリル延長線は原文で確認してください');
    if(e.lane===lane&&e.chord&&e.el.querySelector(':scope > beam[fan]:not([fan="none"])'))
@@ -201,6 +205,8 @@ export function project(index,lane=orderedLanes(index)[0]?.lane,fill=null,shared
  }
  for(const [i,row] of music.bars.entries()){
    const attrs=music.attributes[i];
+   if(!validSlides(music.bars,i,music.attributes,midi)||!validTechniques(row,music.bars[i+1]?.[0]))
+     throw Error('和音の構成音と奏法・滑奏線の関係を確認してください');
    if(!validTab(attrs,row)||!validDrums(attrs,row))throw Error('和音の弦・フレット、打楽器と音高の対応を確認してください');
  }
  spans(music.bars);

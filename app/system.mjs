@@ -1,4 +1,5 @@
 import {techniqueLabel} from './techniques.mjs';
+import {slides} from './slides.mjs';
 import {changedStaff,staffTimes} from './inline.mjs';
 import {baseLine,sameClef} from './clefs.mjs';
 import {pitchSign} from './score.mjs';
@@ -493,6 +494,56 @@ function writtenChange(p,line){
  return '<g data-inline="'+p.j+'">'+prefixGlyphs({measures:[staff],meters:[staff.meter]},
    {i:0,x:p.x-space-13,clef:!!a.clef,f:staff.clef,meter:!!a.meter,signature:a.fifths??0,cancel},line)+'</g>';
 }
+// Split a line around a staff prefix, an end clef or a system/page break.
+// Render both edges independently, including for a one-bar ensemble view.
+function drawSlideLines(c,g,voice,points){
+ if(!points.length)return '';
+ const lane=i=>voice===1?c.bars[i]:c.measures?.[i]?.layers?.[voice];
+ const color=['','currentColor','#007d70','#bd5a22','#8353aa'][voice];
+ const fret=p=>{
+   const m=c.measures?.[p.i],count=m?.tuning?.length??6;
+   if(p.n.string&&p.n.fret!=null){
+     if(m?.staffKind==='TAB')return g.line-(count===1?20:(count-p.n.string)*10);
+     if(m?.tuning)return g.tabTop+(p.n.string-1)*12;
+   }
+ };
+ let out='';
+ function segment(from,to,a,b){
+   const direction=Math.sign((to.p-from.p)*3+to.a-from.a)||1;
+   const x=a?a.x+7:Math.max(b.bar.left,b.x-32),z=b?b.x-7:Math.min(a.bar.left+a.bar.width-1,a.x+32);
+   const edge=a&&b?'both':a?'start':'stop';
+   function stroke(y,t){
+     if(y==null&&t==null)return;
+     if(y==null)y=t+direction*7;
+     else if(t==null)t=y-direction*7;
+     else if(y===t){y+=direction*3;t-=direction*3}
+     const mid=(z+x)/2,span=Math.max(2,(z-x)/2);
+     out+='<g data-slide="'+voice+'" data-kind="'+(from.glide?'glissando':'slide')+'" data-edge="'+edge+'" color="'+color+'">'+
+       path('M'+(mid-span)+' '+y+'L'+(mid+span)+' '+t,1.5)+'</g>';
+   }
+   const fa=a&&fret(a),fb=b&&fret(b);
+   const y=(p,f)=>p&&(f==null||c.measures?.[p.i]?.staffKind!=='TAB')?p.y:undefined;
+   stroke(y(a,fa),y(b,fb));stroke(fa,fb);
+ }
+ let prior;
+ for(const point of points){
+   if(point.j===0&&point.i>0&&prior?.i!==point.i-1){
+     const from=lane(point.i-1)?.at(-1);
+     if(slides(from))segment(from,point.n,null,point);
+   }
+   if(slides(prior?.n)&&(prior.i===point.i||prior.i+1===point.i)){
+     if(prior.i!==point.i&&(point.bar.left>point.bar.x||c.measures?.[prior.i]?.endClef||c.measures?.[prior.i]?.repeatEnd)){
+       segment(prior.n,point.n,prior,null);segment(prior.n,point.n,null,point);
+     }else segment(prior.n,point.n,prior,point);
+   }
+   prior=point;
+ }
+ if(slides(prior?.n)){
+   const to=lane(prior.i+1)?.[0];
+   if(to)segment(prior.n,to,prior,null);
+ }
+ return out;
+}
 export function system(c,g,at,j,source=false){
  const {w,h,bars,notes,line,end}=g,top=line-40;
  let ending;
@@ -574,7 +625,6 @@ export function system(c,g,at,j,source=false){
      for(const [j,n] of events.entries()){
        const change=bar.changes?.get(n),level=n.r?4:n.p-(change?baseLine(change.staff):bar.base);
        const x=bar.left+bar.width*(bar.positions?.x(n)??(.08+.84*offset/sum(events)))+(bar.positions?.drums.get(n)?.offset??0);
-       if(events[j-1]?.glide||events[j-1]?.delivery==='slide')s+=path('M'+(points.at(-1).x+8)+' '+points.at(-1).y+'L'+(x-8)+' '+(line-level*5),1.5);
        points.push({bar,n,level,x,y:line-level*5,i:bar.i,k:j,j,change,step:bar.width/events.length,whole:fullRest(n,events,m.meter)});
        offset+=time(n);
      }
@@ -624,7 +674,6 @@ export function system(c,g,at,j,source=false){
    }
    continue;
  }
- if((p.n.glide||p.n.delivery==='slide')&&notes[k+1]?.i===p.i)s+=path('M'+(p.x+8)+' '+p.y+'L'+(notes[k+1].x-8)+' '+notes[k+1].y,1.5);
  const m=c.measures?.[p.i],active=!source&&at===p.i&&j===p.j;
  const frets=drawFrets(p,m,g,active),tab=frets&&m.staffKind==='TAB';
  if(g.print&&p.n.slot)continue;
@@ -637,6 +686,7 @@ export function system(c,g,at,j,source=false){
  for(const voice of [1,2,3,4]){
    if(voice!==1&&!layerPoints.size)continue;
    const points=voice===1?notes:bars.flatMap(({i})=>(c.measures[i].layers?.[voice]??[]).map(n=>layerPoints.get(n)).filter(Boolean));
+   s+=drawSlideLines(c,g,voice,points);
    const trillRow=g.bands.trills.indexOf(voice);
    if(trillRow>=0){
      const y=46+(g.bands.above.length+trillRow)*20;

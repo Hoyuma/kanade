@@ -3,6 +3,8 @@ import {graceTiming} from './graces.mjs';
 import {drumSound} from './drums.mjs';
 import {midi} from './score.mjs';
 import {staffTimes} from './inline.mjs';
+import {slides} from './slides.mjs';
+const arrival=Symbol('next physical note');
 const hz=p=>440*2**((p-69)/12);
 export function playCost(e){
  const strikes=e.roll||e.tremolo||e.effect==='tremolo'||e.ornament||marksOf(e).some(m=>['turn','inverted-turn','mordent','inverted-mordent','trill'].includes(m))?64:1;
@@ -82,7 +84,7 @@ function trillSteps(measure,events,prior){
 }
 // Replay only the compressed prefix and the current audio buffer. Every
 // backwards edge restores the first entrance, as it does for tempoMap.
-export function playingStyles(visits,first=0,score){
+export function playingStyles(visits,first=0,score,continuation){
  const entries=new Map(),saved=new Map(),needed=new Set(),result=[];
  const written=score?null:new Map(visits.map(({index,measure})=>[index,measure]));
  for(let i=0;i<first;i++)if(visits[i].restore!=null)needed.add(visits[i].restore);
@@ -122,6 +124,15 @@ export function playingStyles(visits,first=0,score){
          }else previous=carry;
          if(styles&&(carry||pizz||mute||contact||e.trillPhase))styles.set(e,{...e,...carry,pizz,mute,contact,
            ...(e.trillPhase?{trillStep:steps.get(e)}:{})});
+       }
+       // A refill may fall exactly on the barline. Look up only the next
+       // physical arrival, never a skipped ending or the start of a loop.
+       const from=events.at(-1);
+       if(styles&&slides(from)&&(visits[i+1]?.index??continuation)===index+1){
+         const next=visits[i+1]?.measure??score?.[index+1];
+         const target=(voice===1?next?.events:next?.layers?.[voice])?.[0];
+         if(target&&!target.r&&!target.cue)styles.set(from,{...styles.get(from)??from,
+           [arrival]:hz(midi(target)+(next.chromatic??0)+12*(target.octave??0))});
        }
        voices[voice]={previous,carry,pizz,mute,contact};
      }
@@ -171,8 +182,8 @@ export function scheduleNote(sound,events,index,t,total,beat,volume,instrument,c
      const span=exact?point(r+1)-point(r):sustain?.[member]==null?duration:(sustain[member]-delay)/strikes;
      const lag=e.arpeggio?member*Math.min(.045,span*.5/group.length):0;
      const pitch=midi(tone)+shift+(pattern?.[r]??(trill&&r%2?trillStep:0));
-     const target=(e.glide||e.delivery==='slide')&&events[index+1];
-     const glideTo=target?hz(midi(target)+chromatic+12*(target.octave??0)):undefined;
+     const target=slides(e)&&events[index+1];
+     const glideTo=target?hz(midi(target)+chromatic+12*(target.octave??0)):e[arrival];
      const length=['slap','pop','ghost'].includes(e.delivery)?.42:e.pizz||['snap-pizzicato','left-pizzicato'].includes(e.tech)?.28:
        e.short||marks.includes('staccatissimo')?.22:marks.includes('staccato')?.4:
        marks.includes('detached-legato')?.72:marks.includes('breath-mark')?.78:e.pedal?1.35:marks.includes('tenuto')?1:.98;

@@ -81,7 +81,12 @@ def transcribe(service, work, raw, pages, progress=None, cancelled=None):
                  best=None,initial=None,opened=None,elapsed=0,notes_audited=False)
     folder = work / "1"
     folder.mkdir()
-    (folder / "input").write_bytes(original)
+    # The local harness validates the independent received copy as well
+    # as the job input before offering a recovery. Both stay in this job's
+    # private temporary directory, including when the source is an image.
+    for path in (work / "original", folder / "input"):
+        with path.open("xb") as saved:
+            saved.write(original)
     def update(**patch):
         state.update(patch)
         if progress:

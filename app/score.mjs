@@ -41,6 +41,7 @@ export const valid=b=>b&&[b.x,b.y,b.w,b.h].every(Number.isFinite)&&b.x>=0&&b.y>=
 export const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const pitch=(p,a=0)=>'<pitch><step>'+'CDEFGAB'[p%7]+'</step><alter>'+a+'</alter><octave>'+Math.floor(p/7)+'</octave></pitch>';
 import {techniqueXML,readTechniques} from './techniques.mjs';
+import {readSlideEnds} from './slides.mjs';
 import {putGraces,graceNotes} from './graces.mjs';
 import {readTrills,trillXML} from './trills.mjs';
 import {validDetails} from './expression.mjs';
@@ -245,8 +246,10 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering,print
  }
  if(n.tremolo&&!n.r)marks+='<ornaments><tremolo type="'+(n.pair||'single')+'">'+n.tremolo+'</tremolo></ornaments>';
  if(n.roll)marks+='<ornaments><tremolo type="unmeasured">0</tremolo></ornaments>';
- if(events[position-1]?.glide)marks+='<glissando type="stop" number="1"/>';
- if(n.glide)marks+='<glissando type="start" number="1" line-type="solid"/>';
+ const startNumber=position===events.length-1?4+Number(voice):undefined;
+ const stopNumber=position===0?4+Number(voice):undefined;
+ if(prev?.glide)marks+='<glissando type="stop" number="'+(stopNumber??1)+'"/>';
+ if(n.glide)marks+='<glissando type="start" number="'+(startNumber??1)+'" line-type="solid"/>';
  if(n.arpeggio)marks+='<arpeggiate/>';
  if(n.tech&&!n.overtone)marks+='<technical>'+(n.tech==='left-pizzicato'?'<other-technical>left-pizzicato</other-technical>':'<'+n.tech+'/>')+'</technical>';
  marks+=fretXML(n);
@@ -256,7 +259,7 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering,print
  else if(n.ornament==='trill'&&!marksOf(n).includes('trill'))marks+='<ornaments><trill-mark/></ornaments>';
  if(n.ornament==='picking'&&!n.tremolo)marks+='<ornaments><tremolo type="single">3</tremolo></ornaments>';
  marks+=annotations(n);
- marks+=techniqueXML(n,events[position-1]);
+ marks+=techniqueXML(n,prev,startNumber,stopNumber);
  s+=(marks?'<notations>'+marks+'</notations>':'')+(n.lyric?'<lyric><text>'+esc(n.lyric)+'</text></lyric>':'')+'</note>';prev=n;
  for(const t of n.chord??[]){
    const stop=previousChord.some(p=>p.tie&&matchesTone(p,t));
@@ -370,6 +373,7 @@ export function parse(text){
  let remaining=0;
  const groups=doc.querySelectorAll('multiple-rest');
  let seen=0;
+ let pendingSlide,preceding;
  const bars=Array.from(measures,(m,i)=>{
  const repeat=readRepeat(m);
  const marks=m.querySelectorAll(':scope > attributes > measure-style > multiple-rest');
@@ -493,6 +497,7 @@ export function parse(text){
  const hasFan=x.querySelector(':scope > beam[fan]:not([fan="none"])');
  if(hasFan&&x.querySelector('grace'))throw Error('装飾音の加速・減速連桁は原文で確認してください');
  if(x.querySelector('grace')){
+   if(x.querySelector('glissando,slide'))throw Error('装飾音の滑奏線は原文で確認してください');
    if(x.querySelector('wavy-line'))throw Error('装飾音上のトリル延長線を原文で確認してください');
    const g=x.querySelector('grace'),after=g.hasAttribute('steal-time-previous');
    if(r||drum||grace.length>=8)throw Error('装飾音の位置を確認してください');
@@ -522,8 +527,8 @@ export function parse(text){
  trills.append(x,n);
  if(!r&&octave)n.octave=octave;
  if(!r&&pedal)n.pedal=pedal;
+ pendingSlide=readSlideEnds(x,pendingSlide);
  if(x.querySelector('glissando[type="start"]'))n.glide=true;
- if(!!b.at(-1)?.glide!==!!x.querySelector('glissando[type="stop"]'))throw Error('グリッサンドの終点を確認してください');
  if(motif){n.motif=motif;motif=null}
  if(beatPattern){n.beatPattern=beatPattern;beatPattern=null}
  if(words){n.words=words;words=null}
@@ -532,7 +537,7 @@ export function parse(text){
  const shape=v(x,'fermata');if(['angled','square'].includes(shape))n.fermataShape=shape;
  const tech=x.querySelector('technical > :is(open-string,stopped,harmonic,snap-pizzicato)');
  if(tech)n.tech=tech.tagName;
- readTechniques(x,n,b.at(-1));
+ readTechniques(x,n,b.at(-1)??(preceding?.delivery==='slide'?preceding:undefined));
  if(v(x,'technical > other-technical')==='left-pizzicato')n.tech='left-pizzicato';
  if(x.querySelector('cue'))n.cue=true;
  if(v(x,'lyric > text'))n.lyric=v(x,'lyric > text');
@@ -628,11 +633,13 @@ export function parse(text){
  }
  meters.push(meter);clefs.push(clef);
  if(later)({clef,cLine,clefShift,fifths,meter,timeSymbol,atonal}=later);
+ preceding=b.at(-1);
  return b;
  });
  hairpins.finish();
  trills.finish();
  if(seen!==groups.length)throw Error('長休符の位置を確認してください。');
+ if(pendingSlide)throw Error('グリッサンド・スライドの終点を確認してください');
  if(grace.length||!check(bars,meters,attributes))throw Error('未対応の音価・記号または小節長です');
  return {bars,bass:clefs[0],clefs,meters,numbers,measureIds,attributes,title:v(doc,'movement-title'),part:v(doc,'part-name')};
 }

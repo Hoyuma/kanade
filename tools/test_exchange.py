@@ -67,7 +67,10 @@ def studio_route(p, double=False):
     tap(p,"more")
     tap(p,"muse")
     p.locator("#xmlActions").get_by_text(".mscz を生成").click()
-    p.locator("#editions").filter(has_text=f"演奏順を照合済み（{12 if double else 10}小節分）").wait_for(timeout=60000)
+    visits = 12 if double else 10
+    checked = p.locator("#editions section").filter(has_text=f"生成時の小節位置を照合済み（{visits}小節分・発音未照合）")
+    checked.wait_for(timeout=60000)
+    assert "生成元が一致" in checked.inner_text()
     p.locator("#editions").get_by_text("保存済み .mscz から戻す").click()
     p.locator("#returnInfo p").wait_for(timeout=25000)
     info=p.inner_text("#returnInfo")

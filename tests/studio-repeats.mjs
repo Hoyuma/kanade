@@ -108,3 +108,25 @@ test('T07 deny a normal Studio edition only on a non-adjacent arrival at an inco
  const fromSource=studioNavigation(sample().measures,{events:[{onset:[0,1],ties:['stop'],i:1}]});
  assert.equal(fromSource[1].tieArrival,true);
 });
+
+test('T07 guard skipped glissandi including other voices, original staves and a final Fine',async t=>{
+ const c=sample(),dir=await scratch(t);
+ c.measures[1].events[0].glide=true;
+ assert.ok(studioNavigation(c.measures).every(b=>!b.slideDeparture));
+ c.measures[2].layers={2:[{...tone(21,8),delivery:'slide'}]};
+ const navigation=studioNavigation(c.measures);
+ assert.deepEqual(navigation.map(m=>!!m.slideDeparture),[false,false,true,false]);
+ await assert.rejects(muse(dir,{song:'test',mode:'make',xml:'<score-partwise></score-partwise>',navigation}),/第3小節.*滑奏/);
+ const source={events:[{onset:[0,1],ties:[],el:{querySelector:s=>s.includes('slide')},i:3}]};
+ assert.equal(studioNavigation(sample().measures,source)[2].slideDeparture,true);
+ const outside=(i,t,start)=>({p:2,staff:'2',voice:'4',onset:[t,1],i,ties:[],
+   el:{querySelector:s=>s.includes('slide')&&s.includes(start?'start':'stop')}});
+ const events=[outside(2,3,true),outside(2,3,false),outside(3,1,false)];
+ assert.equal(studioNavigation(sample().measures,{events})[2].slideDeparture,true);
+ events.splice(1,1,outside(2,4,false));
+ assert.ok(!studioNavigation(sample().measures,{events})[2].slideDeparture);
+ const f=sample().measures;
+ f[1].signs={fine:'yes'};f[1].events[0].glide=true;
+ f[3].signs={dacapo:'yes'};f[3].jumpMode='fine';
+ assert.equal(studioNavigation(f)[1].slideDeparture,true);
+});

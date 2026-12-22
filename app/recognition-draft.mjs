@@ -3,6 +3,7 @@ import {reviewRows} from './result-review.mjs';
 import {parse,tone,resize,check} from './score.mjs';
 import {meterLength,ticks,restFill,keyAlter} from './model.mjs';
 import {firstReadable,indexMusic} from './exchange.mjs';
+import {slides} from './slides.mjs';
 
 const serialize=node=>new XMLSerializer().serializeToString(node);
 const silent=(bar,meter)=>bar.length>0&&bar.every(n=>n.r&&n.grace==null)&&
@@ -181,6 +182,11 @@ export function adjust(draft,i,j,op,value){
  const bar=structuredClone(state.changes[i]??music.bars[i]);
  const n=bar[j],meter=music.meters[i];
  if(!n)throw Error('選択中の音を確認してください。');
+ const entering=slides((state.changes[i-1]??music.bars[i-1])?.at(-1));
+ const linked=entering||slides(bar.at(-1));
+ if(op==='silence'&&(entering||bar.some(slides))||
+    (op==='rest'||op==='stack')&&(slides(n)||(j?slides(bar[j-1]):entering)))
+   throw Error('滑奏線の両端を残すため採用後に校訂してください。');
  if(op==='silence'){
    if(state.placed)delete state.placed[i];
    (state.confirmed??={})[i]=true;
@@ -222,7 +228,11 @@ export function adjust(draft,i,j,op,value){
  else if(op==='alter'){n.a=value;n.r=false}
  else throw Error('下書きの操作を確認してください。');
  if(n.chord?.some(t=>t.p===n.p&&t.a===n.a))throw Error('和音の構成音と重なります。');
- if(!check([bar.map(({slurNumber,moreSlurs,wedgePhase,curvePhase,trillPhase,trillAlter,trillNumber,...n})=>({...n,tie:false,slur:'',chord:n.chord?.map(t=>({...t,tie:false}))}))],[meter],[inspect(draft).score.attributes[i]]))
+ // Isolating a measure would either drop a linked attack or falsely
+ // reject an edit elsewhere in it. Validate the actual neighbours.
+ const {score}=inspect(draft);
+ if(linked?!check(score.bars.with(i,bar),score.meters,score.attributes):
+    !check([bar.map(({slurNumber,moreSlurs,wedgePhase,curvePhase,trillPhase,trillAlter,trillNumber,...n})=>({...n,tie:false,slur:'',chord:n.chord?.map(t=>({...t,tie:false}))}))],[meter],[score.attributes[i]]))
    throw Error('拍数・音域を確認してください。全休符は先に音価を短くできます。');
  if(state.confirmed)delete state.confirmed[i];
  n.manual=true;

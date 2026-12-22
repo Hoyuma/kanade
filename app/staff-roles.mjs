@@ -76,7 +76,7 @@ function connected(m,next){
  return rows(m).some(row=>{
    const e=next?row[0]:row.at(-1);
    if(!e)return false;
-   return !next&&(e.tie||e.chord?.some(t=>t.tie))||
+   return !next&&(e.tie||e.glide||e.delivery==='slide'||e.chord?.some(t=>t.tie))||
      [e.wedgePhase,e.curvePhase,e.trillPhase].some(k=>k==='continue'||k===(next?'stop':'start'));
  });
 }

@@ -331,6 +331,8 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
  let navigation,hold;
  const warn=text=>{notice.hidden=false;notice.textContent+=' '+text};
  const tieMessage=bars=>{
+   const slide=bars?.findIndex(b=>b.slideDeparture)??-1;
+   if(slide>=0)return '第'+(slide+1)+'小節から直後へ進まない回にもStudioが滑奏の途中音を鳴らすため、編集用 .mscz を保留します。演奏専用版では実際に進む回だけ滑奏します。Studioでは半音刻みの発音になることがあります。';
    const at=bars?.findIndex(b=>b.tieArrival)??-1;
    if(at>=0)return '第'+(at+1)+'小節に戻ると、Studio 4.7.8でタイの終点が再発音されないため編集用 .mscz の生成を保留します。MusicXMLまたは演奏専用版を選んでください。';
  };

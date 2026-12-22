@@ -1,4 +1,5 @@
 import {outgoingTie,add,length,total,nestedValid} from './rhythm.mjs';
+import {slides} from './slides.mjs';
 // The sounding events always exist. The repeat is an optional engraving layer.
 const content=m=>JSON.stringify(m.events.map(n=>n.r?{...n,p:0,a:0}:n),(k,v)=>['id','manual','u','beatPattern','motif'].includes(k)?undefined:v);
 const rows=m=>({1:m.events,...m.layers});
@@ -25,8 +26,8 @@ const plainRest=n=>n.r&&Object.entries(n).every(([k,v])=>
  ['p','a','r','d','id'].includes(k)||v==null||v===''||v===false);
 function connected(bars,i){
  const previous=bars[i-1];
- return Object.values(rows(bars[i])).some(row=>row.some(n=>outgoingTie(n)||n.slur||n.slot||n.glide))||
-   previous&&Object.values(rows(previous)).some(row=>outgoingTie(row.at(-1))||row.at(-1)?.glide);
+ return Object.values(rows(bars[i])).some(row=>row.some(n=>outgoingTie(n)||n.slur||n.slot||slides(n)))||
+   previous&&Object.values(rows(previous)).some(row=>outgoingTie(row.at(-1))||slides(row.at(-1)));
 }
 // A figure refers to the adjacent physical events in just one voice.
 export function figureWindow(bars,i,j,v,count){
@@ -56,7 +57,7 @@ function fragment(bars,v,i,j,end,stop){
 // Old drafts may have been saved after connecting a repeat to its
 // neighbour. Leave those readable and reject changes to such connections
 // until the user has removed the repeat or disconnected the notes.
-const linked=n=>outgoingTie(n)||!!n?.glide;
+const linked=n=>outgoingTie(n)||slides(n);
 function crossingNotes(bars){
  const edges=new Set();
  function inspect(i,id,voice){
@@ -66,7 +67,7 @@ function crossingNotes(bars){
      if(voice&&v!==voice)continue;
      const n=row.at(-1);
      if(!linked(n))continue;
-     if(n.tie||n.glide)edges.add(JSON.stringify([id,v,n.id,!!n.tie,!!n.glide]));
+     if(n.tie||slides(n))edges.add(JSON.stringify([id,v,n.id,!!n.tie,!!n.glide,n.delivery==='slide']));
      for(const t of n.chord??[])if(t.tie)edges.add(JSON.stringify([id,v,t.id]));
    }
  }
@@ -82,12 +83,12 @@ function crossingNotes(bars){
          const {start:src,offset:start}=figureWindow(bars,i,j,+voice,n.motif);
          const row=rows(bars[src])[voice];
          if(!start)inspect(src,n.id,voice);
-         else if(row[start-1]?.glide)edges.add(JSON.stringify([n.id,'glide',row[start-1].id]));
+         else if(slides(row[start-1]))edges.add(JSON.stringify([n.id,'glide',row[start-1].id]));
        }
        if(n.beatPattern){
          const {a,b}=beatRange(m,j,n.beatPattern,events);
          if(!a)inspect(i,n.id,voice);
-         for(const t of events.slice(Math.max(0,a-1),b))if(t.glide)
+         for(const t of events.slice(Math.max(0,a-1),b))if(slides(t))
            edges.add(JSON.stringify([n.id,'glide',t.id]));
        }
      }
@@ -236,7 +237,7 @@ export function beatPattern(m,j,count,marks=[],previous,voice=1,allowEdited){
  if(events?.[j]?.beatPattern){delete events[j].beatPattern;m.routeEdited=true;return}
  if(!events)throw Error('声部に音符を入力してください');
  const {a,b}=beatRange(m,j,count,events),source=events.slice(a,j),dest=events.slice(j,b);
- if(linked(a?events[a-1]:previous)||source.some(n=>n.glide)||dest.some(n=>n.glide))throw Error('前後と接続しない音型を選択してください');
+ if(linked(a?events[a-1]:previous)||source.some(slides)||dest.some(slides))throw Error('前後と接続しない音型を選択してください');
  // Older scores can contain overlapping but identical figures. Allow
  // reopening/removal, but do not create a second mark inside one.
  if(m.pattern||events.some(t=>t.motif)||dest.some(t=>t.beatPattern)||
@@ -300,6 +301,7 @@ export function repeatFigure(bars,at,j,selected,allowRests,voice=1){
    return [at,j];
  }
  if(!selected?.length)throw Error('範囲選択で反復元の音型を選んでください');
+ if(selected.some(slides))throw Error('滑奏線を含まない音型を選択してください');
  const first=row.indexOf(selected[0]),stop=first+selected.length;
  if(first<0||stop>row.length||stop<row.length&&compareLength(total(selected),total(row.slice(stop)))>0)
    return spanningFigure(bars,selected,current,voice,allowRests);

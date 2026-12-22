@@ -63,6 +63,19 @@ class BoundaryTests(unittest.TestCase):
         with self.assertRaises(music.Problem):
             inspect_score(None,dict(data,at=0),"correct")
 
+    def test_recognition_does_not_overwrite_an_existing_original(self):
+        try:
+            import qwen_local_harness.scores
+        except ImportError:
+            self.skipTest("Yui is not installed")
+        import yui
+        with TemporaryDirectory() as tmp:
+            original = Path(tmp)/"original"
+            original.write_bytes(b"prior")
+            with self.assertRaises(FileExistsError):
+                yui.transcribe(None, Path(tmp), b"%PDF-test", "")
+            self.assertEqual(original.read_bytes(), b"prior")
+
     def test_final_positions_and_all_reasons_survive_missing_geometry(self):
         from unittest.mock import patch
         import yui
@@ -72,6 +85,10 @@ class BoundaryTests(unittest.TestCase):
             self.skipTest("Yui is not installed")
         from xml.etree import ElementTree as ET
         def prepare(p):
+            original = p.folder.parent / "original"
+            self.assertEqual(original.read_bytes(), b"%PDF-test")
+            self.assertEqual((p.folder/"input").read_bytes(), original.read_bytes())
+            self.assertFalse(original.samefile(p.folder/"input"))
             root=ET.fromstring("""<score-partwise><part id="P"><measure number="1">
               <attributes><measure-style><multiple-rest>2</multiple-rest></measure-style></attributes>
               <note><rest measure="yes"/><duration>4</duration></note></measure>

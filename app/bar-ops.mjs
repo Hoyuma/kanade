@@ -1,4 +1,5 @@
 import {figureWindow} from './simile.mjs';
+import {slides} from './slides.mjs';
 import {sameClef} from './clefs.mjs';
 import {insertMeasure,newMeasure} from './document.mjs';
 import {meterLength,ticks,restFill} from './model.mjs';
@@ -68,6 +69,8 @@ export function joinMeasures(c,i){
 export function copyRange(c,first,end){
  if(!Number.isInteger(first)||!Number.isInteger(end)||first<0||end<=first||end>c.measures.length)
    throw Error('小節の範囲を確認してください');
+ if(slides(c.measures[first-1]?.events.at(-1))||slides(c.measures[end-1].events.at(-1)))
+   throw Error('滑奏線の始点と終点を含めてコピーしてください');
  for(let i=first;i<end;i++)for(const [j,n] of c.measures[i].events.entries())if(n.motif){
    const span=figureWindow(c.measures,i,j,1,n.motif);
    if(span.start<first||span.end>=end)throw Error('反復元と反復先を含めてコピーしてください');
@@ -80,6 +83,9 @@ export function copyRange(c,first,end){
 export function pasteRange(c,i,clip){
  if(!clip||clip.song!==c.id)throw Error('同じ楽譜の小節をコピーしてください');
  if(i+clip.events.length>c.measures.length)throw Error('残りの小節が足りません');
+ if(slides(clip.events.at(-1)?.at(-1))||slides(c.measures[i-1]?.events.at(-1))||
+    c.measures.slice(i,i+clip.events.length).some(m=>slides(m.events.at(-1))))
+   throw Error('小節をまたぐ滑奏線を解除してから貼り付けてください');
  for(const [k,events] of clip.events.entries()){
    const m=c.measures[i+k];
    if(m.layers&&(events.some(n=>n.inline)||m.events.some(n=>n.inline)))

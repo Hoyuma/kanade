@@ -49,7 +49,7 @@ function renderWindow(run,offset){
    function context(source){
      if(!contexts.has(source)){
        const staff=clock.map(({index,restore})=>({index,restore,measure:source.measures[index]}));
-       const styles=playingStyles(staff,start,source.measures);
+       const styles=playingStyles(staff,start,source.measures,next<run.end?run.route.at(next).index:undefined);
        const levels=tempoMap(staff,start,visits.length,bpm,rate,ramps,curves).dynamics;
        contexts.set(source,{styles,levels});
      }

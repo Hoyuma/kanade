@@ -152,6 +152,9 @@ export async function muse(home,{song,mode,xml,edition,navigation,playback}){
    valid(xml);
    if(mode==='make'&&nestedXML(xml))throw Error('入れ子連符を含む編集用 .mscz の自動生成は保留します');
    if(mode==='make'&&Array.isArray(navigation)){
+     const s=navigation.findIndex(m=>m?.slideDeparture);
+     if(s>=0)throw Object.assign(Error('第'+(s+1)+'小節から移動する回にも滑奏が鳴ります。演奏専用版で確認してください'),
+       {museStatus:422,routeMismatch:true});
      const i=navigation.findIndex(m=>m?.tieArrival);
      if(i>=0)throw Object.assign(Error('第'+(i+1)+'小節へ戻った時にタイの終点が再発音されません。演奏専用版で確認してください'),
        {museStatus:422,routeMismatch:true});

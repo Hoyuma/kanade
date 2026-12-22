@@ -5,6 +5,24 @@ import verify_notation_matrix as matrix
 
 
 class MatrixTests(unittest.TestCase):
+    def test_same_input_and_both_workers_must_succeed(self):
+        import tempfile
+        from pathlib import Path
+        from verify_notation_vision import verify_pair
+        with tempfile.TemporaryDirectory() as tmp:
+            arms = [Path(tmp)/s for s in ('offline', 'live')]
+            for root in arms:
+                d = root/'scan'
+                d.mkdir(parents=True)
+                (d/'scan.pdf').write_bytes(b'synthetic')
+                (d/'omr.json').write_text('{"result":{"xml":"test"}}')
+            check = lambda: verify_pair(*arms, 'scan', 2)
+            self.assertFalse(check())
+            (arms[0]/'scan'/'omr.json').write_text('{"error":"unavailable"}')
+            (arms[1]/'scan'/'failure.txt').write_text('failed')
+            (arms[1]/'scan'/'scan.pdf').write_bytes(b'changed')
+            self.assertEqual(len(check()), 3)
+
     @staticmethod
     def cases():
         bars = [matrix.attr()+matrix.line('G4 A4 F4 D4'), matrix.line('D4 B4 D4 G4')]

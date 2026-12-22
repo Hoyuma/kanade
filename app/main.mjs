@@ -688,7 +688,7 @@ async function play(preview,offset){
      t+=meterLength(meter)/2*beat;lead=false;
    }
    const sustain=sustainPlan(visits,timing);
-   const expression=playingStyles(slice.clock,slice.start,c.measures);
+   const expression=playingStyles(slice.clock,slice.start,c.measures,slice.next<slice.end?route.at(slice.next).index:undefined);
    let cursor=0;
    const levels=pressures,rests=[],edges=[];
    for(const [visit,measure] of order.entries()){
@@ -1311,7 +1311,7 @@ async function act(key){
  case 'freeTime':return edit(()=>freeTime(c.measures[at]));
  case 'inline':
    return inlineDialog({m:c.measures[at],v:u.lane||1,j:u.lane>1?u.laneIndex||0:j,dlg,dialog,edit});
- case 'playingTech':return playingDialog({e:focusedEvent(),events:selectedVoice()[at],dlg,dialog,edit});
+ case 'playingTech':return playingDialog({e:focusedEvent(),events:selectedVoice()[at],following:selectedVoice()[at+1]?.[0],dlg,dialog,edit});
  case 'graceRun':{
    const e=focusedEvent();
    if(!e||e.r||e.drum!=null||e.pair)return notice('装飾する主音を選択してください');

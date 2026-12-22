@@ -6,7 +6,7 @@ export const techniqueKeys=['delivery','mute','overtone','partial','subFinger','
 export const linkedAttack=n=>['hammer','pull','slide'].includes(n?.delivery);
 const known=(options,value)=>typeof value==='string'&&Object.hasOwn(options,value);
 const number=(x,max)=>Number.isInteger(x)&&x>=1&&x<=max;
-export function validTechniques(events){
+export function validTechniques(events,following){
  return events.every((n,i)=>{
    if(!techniqueKeys.some(k=>n[k]!=null))return true;
    if(n.r||n.drum!=null||n.cue||n.slot)return false;
@@ -19,7 +19,7 @@ export function validTechniques(events){
         n.overtone==='artificial'&&n.fret===0)return false;
    }
    if(linkedAttack(n)){
-     const next=events[i+1];
+     const next=events[i+1]??(n.delivery==='slide'?following:null);
      if(!next||next.r||next.cue||n.tie||n.glide||[n,next].some(e=>e.chord?.length||e.drum!=null||e.pair||e.overtone||e.tremolo||e.roll)||
         (n.string||next.string)&&n.string!==next.string)return false;
      const delta=midi(next)-midi(n)+12*((next.octave??0)-(n.octave??0));
@@ -32,11 +32,14 @@ export function techniqueLabel(n){
  return [attacks[n.delivery],mutes[n.mute],n.overtone&&harmonics[n.overtone]+' '+n.partial+'倍音',
    n.subFinger&&n.finger+'→'+n.subFinger,n.slidePosition&&'Pos. '+n.slidePosition].filter(Boolean).join(' ');
 }
-export function techniqueXML(n,prev){
+export function techniqueXML(n,prev,startNumber,stopNumber){
  const tags={hammer:'hammer-on',pull:'pull-off'};
  let inner='',line='';
  for(const [e,edge] of [[prev,'stop'],[n,'start']])if(linkedAttack(e)){
-   if(e.delivery==='slide')line+='<slide type="'+edge+'" line-type="solid"/>';
+   if(e.delivery==='slide'){
+     const number=edge==='start'?startNumber:stopNumber;
+     line+='<slide type="'+edge+'"'+(number?' number="'+number+'"':'')+' line-type="solid"/>';
+   }
    else inner+='<'+tags[e.delivery]+' type="'+edge+'">'+(edge==='start'?(e.delivery==='hammer'?'H':'P'):'')+'</'+tags[e.delivery]+'>';
  }
  if(n.overtone)inner+='<harmonic><'+n.overtone+'/><base-pitch/></harmonic><other-technical>partial '+n.partial+'</other-technical>';
@@ -54,7 +57,10 @@ export function readTechniques(el,n,prev){
  }
  for(const item of el.querySelectorAll('technical > other-technical')){
    const text=item.textContent.trim();
-   if(/^(slap|pop|ghost|flutter)$/.test(text))n.delivery=text;
+   if(/^(slap|pop|ghost|flutter)$/.test(text)){
+     if(n.delivery)throw Error('弦の奏法が重複しています');
+     n.delivery=text;
+   }
    if(/^mute [a-z]+$/.test(text))n.mute=text.slice(5);
    if(/^Pos\. [1-7]$/.test(text))n.slidePosition=+text.slice(5);
    if(/^partial [2-6]$/.test(text)){
@@ -69,7 +75,7 @@ export function readTechniques(el,n,prev){
 }
 const options=(choices,value)=>'<option value="">指定なし</option>'+Object.entries(choices).map(([k,label])=>
  '<option value="'+k+'"'+(String(value)===k?' selected':'')+'>'+label+'</option>').join('');
-export function playingDialog({e,events,dlg,dialog,edit}){
+export function playingDialog({e,events,following,dlg,dialog,edit}){
  if(!e||e.r||e.slot||e.cue||e.drum!=null)throw Error('音高のある主音を選択してください');
  const fields=[['delivery','奏法',attacks],['mute','弱音器（解除するまで継続）',mutes],['overtone','基音の種類',harmonics],
   ['partial','倍音と触点',Object.fromEntries([2,3,4,5,6].map(k=>[k,k+'倍音 ・ 弦長の1/'+k+'に触れる']))],
@@ -77,7 +83,9 @@ export function playingDialog({e,events,dlg,dialog,edit}){
   ['subFinger','指替え（先に運指を入力）',Object.fromEntries(Array.from({length:7},(_,i)=>[i+1,i+1]))]];
  dialog('楽器の奏法','<form id="playingTech"><div class="fields">'+fields.map(([k,label,choices])=>
    '<label class="field">'+label+'<select name="'+k+'">'+options(choices,e[k])+'</select></label>').join('')+
-   '</div><p>自然倍音は開放弦、人工倍音は押さえた音を基音として入力します。触点は発音する弦の端からの距離です。弱音器と奏法音は近似再生です。</p>'+
+   '</div><label><input type="checkbox" name="glide"'+(e.glide?' checked':'')+'>グリッサンド</label>'+
+   '<p>グリッサンドとスライドは同じ声部の次の音へつなぎます。小節をまたぐ場合は直後の小節へ進む回だけ滑奏します。スライドで弦を指定する場合は同じ弦に揃えます。</p>'+
+   '<p>自然倍音は開放弦、人工倍音は押さえた音を基音として入力します。触点は発音する弦の端からの距離です。弱音器と奏法音は近似再生です。</p>'+
    '<p>ハンマリングは次の高い音、プリングは次の低い音へつなぎます。同じ小節・弦で指定してください。</p><p role="alert"></p><button class="prime">適用</button></form>');
  const form=dlg.querySelector('#playingTech');
  form.onsubmit=event=>{
@@ -90,11 +98,15 @@ export function playingDialog({e,events,dlg,dialog,edit}){
    }
    if(candidate.overtone)candidate.tech='harmonic';
    else if(e.overtone)delete candidate.tech;
-   if(!validTechniques(events.map(n=>n===e?candidate:n))){
+   if(form.elements.glide.checked)candidate.glide=true;
+   else delete candidate.glide;
+   const target=events[events.indexOf(e)+1]??following;
+   if(!validTechniques(events.map(n=>n===e?candidate:n),following)||
+      candidate.glide&&(!target||target.r||target.chord?.length||candidate.chord?.length||candidate.tie)){
      form.querySelector('[role=alert]').textContent='基音と倍音、運指、次の音との位置関係を確認してください。';
      return;
    }
    dlg.close();
-   edit(()=>{for(const k of [...techniqueKeys,'tech'])delete e[k];Object.assign(e,candidate)});
+   edit(()=>{for(const k of [...techniqueKeys,'tech','glide'])delete e[k];Object.assign(e,candidate)});
  };
 }

@@ -21,22 +21,42 @@ export function studioNavigation(measures,index){
  // Studio suppresses an incoming tied note even when the actual
  // predecessor is a jump. Check all voices, including original parts
  // outside the selected projection, without expanding a long route.
- const incoming=new Set();
+ const incoming=new Set(),departures=new Set();
+ // Studio plays the full chromatic approach even on a pass that skips
+ // its target. A stop on the first attack belongs to the prior measure.
+ for(const [i,m] of measures.entries())if(m.events&&rows(m).some(row=>
+   row.at(-1)?.glide||row.at(-1)?.delivery==='slide'))departures.add(i);
+ // An unselected lane can end with a chord and have a forward gap
+ // before the next bar's stop. Check its last attack as a group.
+ const tails=new Map();
+ for(const e of index?.events??[]){
+   const key=JSON.stringify([e.i,e.p,e.staff,e.voice]);
+   const prior=tails.get(key),[a,b]=e.onset;
+   const delta=prior?a*prior.b-prior.a*b:1;
+   if(delta<0)continue;
+   const line=!!e.el?.querySelector('notations > :is(slide,glissando)[type="start"]');
+   tails.set(key,{i:e.i,a,b,line:line||delta===0&&prior.line});
+ }
+ for(const tail of tails.values())if(tail.line)departures.add(tail.i);
+ for(const e of index?.events??[])if(e.onset[0]===0&&e.i&&
+   e.el?.querySelector('notations > :is(slide,glissando)[type="stop"]'))departures.add(e.i-1);
  for(const [i,m] of measures.entries())if(m.events&&rows(m).some(row=>{
    const last=row.at(-1);
    return last.tie||last.chord?.some(n=>n.tie);
  }))incoming.add(i+1);
  for(const e of index?.events??[])if(e.onset[0]===0&&(e.ties.includes('stop')||
    e.el.querySelector('notations > tied[type="stop"]')))incoming.add(e.i);
- if(incoming.size){
+ if(incoming.size||departures.size){
    const route=indexedRoute(bars);
    if(route.length>32768)throw Error('演奏順がStudioの照合上限を超えます。MusicXMLを保存してください');
    let prior=-1;
    for(let k=0;k<route.length;k++){
      const {index:i}=route.at(k);
      if(i!==prior+1&&incoming.has(i))bars[i].tieArrival=true;
+     if(i!==prior+1&&departures.has(prior))bars[prior].slideDeparture=true;
      prior=i;
    }
+   if(departures.has(prior))bars[prior].slideDeparture=true;
  }
  return bars;
 }
@@ -174,6 +194,10 @@ export function playbackCopy(c){
        if(jump&&j===row.length-1)delete member.tie;
      }
      delete e.beatPattern;delete e.motif;
+     if(jump&&j===row.length-1){
+       delete e.glide;
+       if(e.delivery==='slide')delete e.delivery;
+     }
      if(/^sim(ile|\.)$/i.test(n.words?.trim()))delete e.words;
      const style=styles[k].styles.get(n);
      if(style)for(const key of ['art','extraArts','short','vibrato'])e[key]=style[key];

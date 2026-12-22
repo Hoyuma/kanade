@@ -1,5 +1,6 @@
 // Exact quarter-note time. Printed ratios deliberately do not pass through reduce().
 import {removeSlur,slurs} from './connections.mjs';
+import {slides} from './slides.mjs';
 export const outgoingTie=n=>!!(n?.tie||n?.chord?.some(t=>t.tie));
 export function fraction(a,b=1){
  if(!Number.isSafeInteger(a)||!Number.isSafeInteger(b)||b<=0)throw Error('音価の精度を確認してください');
@@ -194,8 +195,8 @@ export function setPair(bar,index,marks=3){
  const work=expanded(bar,start),a=work[start],b=work[start+1];
  if(!Number.isInteger(marks)||marks<1||marks>4||!a||!b)throw Error('2音間のトレモロは隣接する2音を選択してください');
  const clear=a.pair==='start'&&b.pair==='stop';
- if(!clear&&(a.d!==b.d||!kinds[a.d*2]||outgoingTie(work[start-1])||work[start-1]?.glide||
-    [a,b].some(n=>n.r||n.pair||n.grace||n.graces||n.glide||n.cue||n.drum!=null||n.roll||n.ornament||n.tremolo||
+ if(!clear&&(a.d!==b.d||!kinds[a.d*2]||outgoingTie(work[start-1])||slides(work[start-1])||
+    [a,b].some(n=>n.r||n.pair||n.grace||n.graces||slides(n)||n.cue||n.drum!=null||n.roll||n.ornament||n.tremolo||
       n.beam&&n.beam!=='none'||outgoingTie(n)||n.ratio&&!groupAt(work,work.indexOf(n)))||
     levels(a).some(r=>r[3])||levels(b).some(r=>r[2])||String(a.ratio)!==String(b.ratio)))
    throw Error('同じ組の同じ音価で、タイ・連桁・トレモロのない2音を選択してください');
@@ -231,7 +232,7 @@ export function splitGroup(bar,index,actual,normal,style=defaultStyle){
  if(n.inline||n.delivery||n.overtone||n.subFinger)throw Error('奏法を解除してから分割してください');
  if(n.graces||n.grace)throw Error('装飾音を解除してから分割してください');
  if(n.curve)throw Error('速度変化の区間を保つため、先に速度変化を解除してください');
- if(n.slot||outgoingTie(n)||n.slur||n.glide||n.pair||outgoingTie(work[index-1])||work[index-1]?.glide||!kinds[n.d/normal]||
+ if(n.slot||outgoingTie(n)||n.slur||slides(n)||n.pair||outgoingTie(work[index-1])||slides(work[index-1])||!kinds[n.d/normal]||
     n.ratio&&!groupAt(work,index))throw Error('比率と分割する音価、接続線を確認してください');
  const children=Array.from({length:actual},(_,i)=>{
    const copy={...n,d:n.d/normal};
@@ -254,8 +255,8 @@ export function splitGroup(bar,index,actual,normal,style=defaultStyle){
  });
  commitGroup(bar,work.toSpliced(index,1,...insertWithin(n,children,[actual,normal],style)));
 }
-const noLink=(bar,a,z)=>!outgoingTie(bar[a-1])&&!bar[a-1]?.glide&&
- !bar.slice(a,z+1).some(n=>outgoingTie(n)||n.slur||n.glide||n.pair);
+const noLink=(bar,a,z)=>!outgoingTie(bar[a-1])&&!slides(bar[a-1])&&
+ !bar.slice(a,z+1).some(n=>outgoingTie(n)||n.slur||slides(n)||n.pair);
 export function collapseGroup(bar,index){
  const group=groupAt(bar,index);
  if(!group)throw Error('連符を選択してください');
@@ -284,7 +285,7 @@ export function regroup(bar,index,actual,normal,style,range){
    throw Error('同じ小節の通常音または一番内側の連符を選択してください');
  const unit=old.reduce((s,n)=>s+n.d,0)*to/(from*normal);
  const extra=actual-from;
- if(extra>0&&(outgoingTie(bar[z])||bar[z].glide||['begin','continue'].includes(bar[z].beam)))
+ if(extra>0&&(outgoingTie(bar[z])||slides(bar[z])||['begin','continue'].includes(bar[z].beam)))
    throw Error('接続の途中に休符を追加できません');
  const children=old.map(n=>({...n,d:n.d*to/normal}));
  if(extra<0){
@@ -345,6 +346,8 @@ export function undisplaced(bars,at,j,d,rest,allowRemoval){
  }
  const extra=rest(-diff,n.p,2*end[0]/end[1]);
  const removed=new Set(bar.slice(j+1,k)),all=bars.flat();
+ if([...removed].some(slides)||slides(n)&&(removed.size||extra.length))
+   throw Error('先にグリッサンド・スライドを解除してください');
  if([...removed].some(e=>e.trillPhase||e.fan))throw Error('後続のトリル延長線・加減速連桁を先に解除してください');
  if([...removed].some(e=>e.inline||e.curve||e.wedge||e.metric||e.tempo||e.words||e.pedal||e.graces||e.delivery||e.mute||e.partial||e.subFinger||e.slidePosition))
    throw Error('後続の演奏指示を保つため、先に指示の位置を調整してください');
@@ -354,7 +357,6 @@ export function undisplaced(bars,at,j,d,rest,allowRemoval){
      delete item.tie;
      for(const tone of item.chord??[])delete tone.tie;
    }
-   if(item.glide&&(removed.has(all[i+1])||item===n&&extra.length))delete item.glide;
    for(const [type,id] of slurs(item)){
      if(type==='start')starts.set(id,item);
      else{

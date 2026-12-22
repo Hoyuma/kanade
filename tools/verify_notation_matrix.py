@@ -500,7 +500,8 @@ CHECK = """async payload=>{
  const {createScore,digest,uid,readRecord,record}=await import('/document.mjs');
  const {parse,xml,study}=await import('/score.mjs');
  const {prepareReview,recordReview,reviewAudit}=await import('/rehearsal.mjs');
- const {jobBase,reviewCoverage,resultData}=await import('/jobs.mjs');
+ const {jobBase,resultData}=await import('/jobs.mjs');
+ const {recognitionCoverage,reviewRows}=await import('/result-review.mjs');
  const {withoutReceipt}=await import('/partial-review.mjs');
  const {studioCopy}=await import('/studio-copy.mjs');
  const {nestedXML}=await import('/tuplet-studio.mjs');
@@ -536,7 +537,9 @@ CHECK = """async payload=>{
      const spec={version:c.sourceId,hash:c.sourceHash,revision:uid('e'),id:uid('job'),song:c.id,
        targets:[],base:await jobBase(c),op:'transcribe'};
      const next=await prepareReview(c,{spec,state:'done'},music,data);
-     const coverage=reviewCoverage(data,next.measures.length);
+     const rows=reviewRows(data.xml);
+     if(rows.length!==next.measures.length)throw Error('recognition projection size');
+     const coverage=recognitionCoverage(data,rows);
      const hash=await digest(new Blob([data.xml])),resultHash=await digest(new Blob([JSON.stringify(data)]));
      const receipt={id:spec.id,attempt:1,remote:false,hash,resultHash,editionHash:await withoutReceipt(next)};
      info.held=[...coverage.local.keys()].map(i=>i+1);
@@ -601,6 +604,14 @@ def review_controls(page):
         assert result['bars']['different'] == ([3] if name == 'unflagged-error' else [])
         assert [r[1] for r in unflagged(candidate, rows)] == result['bars']['different']
         controls[name] = result
+        if name == 'normal':
+            # The worker checked all bars. The UI still protects lyrics
+            # which may not survive projection into the editable score.
+            raw = packet['xml'].replace('</note>', '<lyric><text>la</text></lyric></note>', 1)
+            protected = checked(page, dict(packet, xml=raw), b'synthetic-lyric')
+            kept = confirmation(protected, compare(truth, observations(protected['xml'])), 3)
+            assert kept['evaluated'] == 2 and kept['bars']['local_hold'] == [1]
+            controls['ui-hold'] = kept
     return controls
 
 
