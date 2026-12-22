@@ -3,10 +3,11 @@ import {writeClef,sameClef} from './clefs.mjs';
 import {slurXML,writeSlurs} from './connections.mjs';
 import {beatUnits,metricRatios} from './expression.mjs';
 import {beatStyles,patternXML,readPattern} from './simile.mjs';
+import {countLabel,readRepeat,repeatLabel} from './repeat-xml.mjs';
 import {readSigns,signXML} from './route.mjs';
 import {beamAt,beamLevels,printed,levels,withLevels,maxDepth,defaultStyle,dots,divisions,duration,total,undisplaced,units,base} from './rhythm.mjs';
 export {types,check};
-import {inlineXML,readInline,changedStaff} from './inline.mjs';
+import {inlineXML,readInline,changedStaff,hasInline,staffTimes} from './inline.mjs';
 export const changeLength=(bars,at,j,d,meter,allowRemoval)=>undisplaced(bars,at,j,d,(len,p,offset)=>restFill(len,p,meter,offset),allowRemoval);
 export const tone=(p,d=2,r=false)=>({p,d,r,a:0,art:'',dyn:'',finger:''});
 export function study(bass=false,blank=false,size=8){
@@ -82,11 +83,14 @@ const dir=s=>'<direction><direction-type>'+s+'</direction-type></direction>';
 // Earlier generations did not emit accidentals or diatonic transposition.
 // Reproduce those exact bytes only when verifying an old immutable edition.
 export function matchesXml(c,text,version){
- const match=(printCount,allArpeggios=true)=>xml(c,false,false,false,printCount,true,allArpeggios)===text||
-   (printCount===true&&text.includes('<wedge ')&&xml(c,false,false,false,true,false,allArpeggios)===text)||
-   (text.includes('<tie type="stop"')&&xml(c,false,false,true,printCount,true,allArpeggios)===text)||
-   xml(c,false,true,true,printCount,true,allArpeggios)===text||xml(c,true,true,true,printCount,true,allArpeggios)===text;
+ const match=(printCount,allArpeggios=true,oldCounts=false)=>{
+   const exact=(legacy,oldNumbering,oldTies,wedge=true)=>xml(c,legacy,oldNumbering,oldTies,printCount,wedge,allArpeggios,oldCounts)===text;
+   return exact(false,false,false)||printCount===true&&text.includes('<wedge ')&&exact(false,false,false,false)||
+     text.includes('<tie type="stop"')&&exact(false,false,true)||exact(false,true,true)||exact(true,true,true);
+ };
+ const printedWords=()=>c.measures.some(m=>[m.events,...Object.values(m.layers??{})].some(b=>b.some(n=>n.words&&countLabel(n.words))));
  return match(true)||(version===3||version===2)&&(match('before-slot-count')||
+   printedWords()&&(match(true,true,true)||text.includes('<arpeggiate/>')&&match(true,false,true))||
    text.includes('<arpeggiate/>')&&c.measures.some(m=>[m.events,...Object.values(m.layers??{})].some(b=>b.some(n=>n.arpeggio&&n.chord?.length)))&&
      (match(true,false)||match('before-slot-count',false)))||
    version===2&&c.measures.some(m=>m.repeatEnd>2)&&
@@ -94,7 +98,7 @@ export function matchesXml(c,text,version){
 }
 export const diatonicSteps=chromatic=>Math.sign(chromatic)*Math.round(Math.abs(chromatic)*7/12);
 import {readHairpins} from './ramps.mjs';
-export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering,printCount=true,voiceWedges=true,allArpeggios=true){
+export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering,printCount=true,voiceWedges=true,allArpeggios=true,oldCounts=false){
  if(c.measures&&![2,3,4].every(v=>checkLayer(c.measures,v)))throw Error('声部と小節長を確認してください');
  if(!check(c.bars,c.meters,c.measures))throw Error('記譜内容を確認してください');
  const divs=divisions([...c.bars,...(c.measures??[]).flatMap(m=>Object.values(m.layers??{}))]);
@@ -108,10 +112,10 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering,print
  const steps=measure?.diatonic??diatonicSteps(trans);
  // Keep the exact generation-3 XML for inline-only editions. The stored
  // digest binds the original key/time/clef restatement to this score.
- const restore=last?.events?.some(n=>n.inline)&&!last?.endClef;
+ const restore=hasInline(last)&&!last?.endClef;
  if(restore){meter=clef=undefined}
  let priorStaff=last;
- if(last?.endClef)for(const e of last.events)if(e.inline)priorStaff=changedStaff(priorStaff,e.inline);
+ if(last?.endClef)priorStaff=staffTimes(last)?.final??priorStaff;
  if(last?.endClef)priorStaff=changedStaff(priorStaff,{clef:last.endClef});
  if(priorStaff&&priorStaff!==last){meter=priorStaff.meter;clef=priorStaff.clef}
  if(measure?.timeSymbol!==priorStaff?.timeSymbol||measure?.free||last?.free)meter=undefined;
@@ -148,10 +152,11 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering,print
  s+=signXML(measure?.signs,measure?.jumpMode);
  if(measure?.rehearsal)s+=dir('<rehearsal>'+esc(measure.rehearsal)+'</rehearsal>');
  const layers=Object.entries(measure?.layers??{});
+ const timeline=layers.length?staffTimes(measure,bar):undefined;
  if(bar[0].slot){
    const d=duration(bar[0],divs);
-   if(printCount===true&&measure?.repeatEnd>2&&!layers.length)
-     s+='<direction placement="above"><direction-type><words>×'+measure.repeatEnd+'</words></direction-type></direction>';
+   if(printCount===true&&(measure?.repeatEnd>2||measure?.repeatAfterJump!=null)&&!layers.length)
+     s+='<direction placement="above"><direction-type><words>'+repeatLabel(measure)+'</words></direction-type></direction>';
    s+='<forward><duration>'+d+'</duration><voice>1</voice></forward>';
    if(layers.length)s+='<backup><duration>'+d+'</duration></backup>';
  }
@@ -166,15 +171,22 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering,print
  const dir=s=>'<direction><direction-type>'+s+'</direction-type>'+(layered&&!part&&s.startsWith('<wedge ')?'<voice>1</voice>':part)+'</direction>';
  const single=!layers.length;
  const styles=single&&measure?beatStyles(measure):new Map();
+ let keyOwner;
+ if(timeline){activeKey=key;alterations.clear()}
  for(const [position,n] of events.entries()){
- if(n.inline){
-   s+=inlineXML(n.inline);
-   if(n.inline.fifths!=null){activeKey=n.inline.fifths;alterations.clear()}
+ if(n.inline)s+=inlineXML(n.inline);
+ if(timeline){
+   const current=timeline.notes.get(n).key;
+   if(current!==keyOwner){
+     keyOwner=current;activeKey=current.inline.fifths;alterations.clear();
+   }
+ }else if(n.inline?.fifths!=null){
+   activeKey=n.inline.fifths;alterations.clear();
  }
  s+=styles.get(position)??'';
  // A playback attribute alone does not engrave a repeat count in Studio.
- if(printCount&&(voice==='1'||printCount===true&&laneIndex===0)&&measure?.repeatEnd>2&&position===events.length-1)
-   s+='<direction placement="above"><direction-type><words>×'+measure.repeatEnd+'</words></direction-type>'+part+'</direction>';
+ if(printCount&&(voice==='1'||printCount===true&&laneIndex===0)&&(measure?.repeatEnd>2||measure?.repeatAfterJump!=null)&&position===events.length-1)
+   s+='<direction placement="above"><direction-type><words>'+repeatLabel(measure)+'</words></direction-type>'+part+'</direction>';
  if(n.motif)s+='<direction><direction-type><words>𝄎 音型反復 '+n.motif+'</words></direction-type>'+part+
    '<sound><play><other-play type="kanade-figure">'+n.motif+'</other-play></play></sound></direction>';
  // A MusicXML beat-repeat applies to a staff. Do not repeat the other
@@ -188,7 +200,7 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering,print
  }
  if(n.curve&&(!n.curvePhase||n.curvePhase==='start')||n.staffLine||n.systemLine||n.line)s+=dir('<bracket type="start" line-end="none" line-type="'+(n.curve?'dashed':'solid')+'"/>');
  if(n.words){
-   const literal=/^(?:D\.[CS]\.|Fine|To Coda|Coda|Segno|[𝄋𝄌\uE047\uE048]|𝄎 [12]拍反復)/u.test(n.words.trim().replace(/\s+/g,' '));
+   const literal=(!oldCounts&&printCount===true&&countLabel(n.words))||/^(?:D\.[CS]\.|Fine|To Coda|Coda|Segno|[𝄋𝄌\uE047\uE048]|𝄎 [12]拍反復)/u.test(n.words.trim().replace(/\s+/g,' '));
    const words='<words>'+esc(n.words)+'</words>';
    s+=literal&&printCount!==false&&printCount!=='before-slot-count'?
      '<direction><direction-type>'+words+'</direction-type>'+part+'<sound><play><other-play type="kanade-literal">words</other-play></play></sound></direction>':dir(words);
@@ -270,7 +282,7 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering,print
  for(const dynamic of measure?.endDynamics??[])s+=dir('<dynamics><'+dynamic+'/></dynamics>');
  if(measure?.repeatEnd||measure?.endingStop!=null||measure?.barline){
    const endType=measure.endingType??(measure.repeatEnd?'stop':'discontinue');
-   s+='<barline location="right">'+(measure.barline?'<bar-style>'+measure.barline+'</bar-style>':'')+(measure.endingStop!=null?'<ending number="'+measure.endingStop+'" type="'+endType+'"/>':'')+(measure.repeatEnd?'<repeat direction="backward" times="'+measure.repeatEnd+'"/>':'')+'</barline>';
+   s+='<barline location="right">'+(measure.barline?'<bar-style>'+measure.barline+'</bar-style>':'')+(measure.endingStop!=null?'<ending number="'+measure.endingStop+'" type="'+endType+'"/>':'')+(measure.repeatEnd?'<repeat direction="backward" times="'+measure.repeatEnd+'"'+(measure.repeatAfterJump==null?'':' after-jump="'+(measure.repeatAfterJump?'yes':'no')+'"')+'/>':'')+'</barline>';
  }
  s+='</measure>';
  });
@@ -359,6 +371,7 @@ export function parse(text){
  const groups=doc.querySelectorAll('multiple-rest');
  let seen=0;
  const bars=Array.from(measures,(m,i)=>{
+ const repeat=readRepeat(m);
  const marks=m.querySelectorAll(':scope > attributes > measure-style > multiple-rest');
  if(marks.length){
    const count=marks[0].textContent.trim();
@@ -434,14 +447,13 @@ export function parse(text){
      }
    }
    const text=v(x,'direction-type > words');
-   const endCount=m.querySelector('barline repeat[direction="backward"]')?.getAttribute('times');
    if(x.querySelector('other-play[type="kanade-literal"]'))words=text;
    else if(x.querySelector('other-play[type="kanade-beat"]')){
      const count=v(x,'other-play[type="kanade-beat"]');
      if(!/^[12]$/.test(count)||text!=='𝄎 '+count+'拍反復'||beatPattern)throw Error('拍反復の表記を確認してください');
      beatPattern=Number(count);
    }
-   else if(x.getAttribute('placement')==='above'&&endCount&&text==='×'+endCount&&+endCount>2){/* printed counterpart of the repeat */}
+   else if(repeat.printed.has(x)){/* printed counterpart of the repeat */}
    else if(x.querySelector('other-play[type="kanade-figure"]')){
      const count=v(x,'other-play[type="kanade-figure"]');
      if(!/^[1-9][0-9]{0,2}$/.test(count)||text!=='𝄎 音型反復 '+count)throw Error('音型反復の音数を確認してください');
@@ -589,7 +601,6 @@ export function parse(text){
    remaining--;
  }
  const partial=!free&&(!i||i===measures.length-1||m.getAttribute('implicit')==='yes')&&size<meterLength(meter)*6;
- const start=!!m.querySelector('barline repeat[direction="forward"]'),end=m.querySelector('barline repeat[direction="backward"]');
  const endings={};
  for(const ending of m.querySelectorAll('barline > ending')){
    const key=ending.getAttribute('type')==='start'?'endingStart':'endingStop';
@@ -606,8 +617,8 @@ export function parse(text){
    ...(tuning?{tuning:[...tuning]}:{}),fifths,chromatic,pickup:partial?size:null,rehearsal:v(m,'rehearsal')||'',
    ...(partial?{implicit:m.getAttribute('implicit')==='yes'}:{}),
    ...(m.querySelector('barline[location="right"] > bar-style')?{barline:v(m,'barline[location="right"] > bar-style')}:{}),
-   ...readSigns(m),...endings,...(diatonic==null?{}:{diatonic}),...(dynamic.length?{endDynamics:dynamic}:{}),
-   repeatStart:start,repeatEnd:end?Number(end.getAttribute('times')||2):0});
+   ...readSigns(m,repeat.printed),...endings,...(diatonic==null?{}:{diatonic}),...(dynamic.length?{endDynamics:dynamic}:{}),
+   ...repeat.attrs});
  if(grace.length)throw Error('小節末の装飾音に主音がありません');
  if(harmony||figures)throw Error('和声記号の対象音がありません');
  if(pendingInline){

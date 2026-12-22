@@ -112,6 +112,12 @@ document.getElementById('run').onclick=()=>{
 <article><h2>小節をまたぐ音型反復</h2><p>声部3で第1小節の後半から第2小節の前半まで選択中</p>
 <button id="crossBar">音型反復</button><p id="crossInfo" aria-live="polite">休符は第2小節後半と第3小節前半です。</p></article>
 <article><h2>入れ子連符をStudioへ</h2><p>通常版は拍数が変わる場合があるため保留しました。演奏専用版では5連符内の3連符を15対8に換算します。元の括弧は編集譜に残ります。</p></article>
+<article id="returnRepeat"><h2>D.C. 後の反復</h2>
+<p>1〜2小節を3回。3小節目に Fine、4小節目に D.C. al Fine。</p>
+<label>第2小節の反復終了　戻った後は <select id="replayChoice"><option value="no">反復を省略する</option><option value="yes">反復する</option></select></label>
+<p>演奏順　<output id="replayOrder" aria-live="polite"></output></p>
+<h3>同じ五線での途中変更</h3><label>第2声部から拍子を変更 <select id="voiceMeter"><option>3/8</option><option>2/4</option></select></label>
+<p>第1声部の持続音と第2声部に共通の拍子　<output id="sharedMeter"></output></p></article>
 <a href="UX08.html">承認済みの画面案08に戻る</a></main>
 <script>
 const el=id=>document.getElementById(id);
@@ -125,6 +131,12 @@ el('draftSend').onclick=()=>{shared=true;el('draftStatus').textContent='見本�
 el('draftFetch').onclick=()=>el('draftStatus').textContent=shared?'見本　スマホの版とPCの版を選べます。':'見本　PCで修正した第4小節から再開できます。';
 el('draftLocal').onclick=()=>el('draftStatus').textContent='見本　共有版の読込み前に退避した第3小節の修正を確認できます。';
 el('crossBar').onclick=()=>el('crossInfo').textContent='見本　声部3　ド レ ｜ ミ ソ ド レ ｜ ミ ソ。他の声部はそのままです。';
+function showShared(){
+ el('replayOrder').textContent='1 2 1 2 1 2 3 4 → '+(el('replayChoice').value==='yes'?'1 2 1 2 1 2':'1 2')+' 3';
+ el('sharedMeter').textContent=el('voiceMeter').value;
+}
+el('replayChoice').onchange=el('voiceMeter').onchange=showShared;
+showShared();
 let copied=false;
 function demoFigure(){
  const on=id=>el(id).getAttribute('aria-pressed')==='true';

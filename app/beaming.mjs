@@ -10,7 +10,7 @@ export function defaultGroups(meter){
  if(+bottom>=8&&n>=4)return [...Array((n-(n%2?3:0))/2).fill(2),...(n%2?[3]:[])].join('+');
  return Array(n).fill(1).join('+');
 }
-export function metricBeams(events,meter,groups=defaultGroups(meter),respectManual=false){
+export function metricBeams(events,meter,groups=defaultGroups(meter),respectManual=false,timeline){
  let [top,unit]=meter.split('/');
  const count=s=>s.split('+').reduce((a,v)=>a+Number(v),0);
  if(!/^[1-9]\d?(?:\+[1-9]\d?){0,98}$/.test(groups)||count(groups)!==count(top))
@@ -23,13 +23,17 @@ export function metricBeams(events,meter,groups=defaultGroups(meter),respectManu
    else if(run.length)result[run[0]]='none';
    run=[];direction=null;
  };
+ let previous;
  for(const [i,n] of events.entries()){
-   if(n.inline?.meter){
+   const cell=timeline?.notes.get(n);
+   if(cell?cell.meter!==previous?.meter:n.inline?.meter){
      flush();
-     unit=n.inline.meter.split('/')[1];
-     boundaries=defaultGroups(n.inline.meter).split('+').map(Number);
-     at=[0,1];limit=beat=0;
-   }else if(n.inline)flush();
+     const signature=cell?.meter?.owner.inline.meter??n.inline.meter;
+     unit=signature.split('/')[1];
+     boundaries=defaultGroups(signature).split('+').map(Number);
+     at=cell?add(cell.at,[-cell.meter.at[0],cell.meter.at[1]]):[0,1];limit=beat=0;
+   }else if(cell?cell.change!==previous?.change:n.inline)flush();
+   previous=cell;
    if(at[0]*unit>=limit*4*at[1]){
      flush();
      while(at[0]*unit>=limit*4*at[1])limit+=boundaries[beat++%boundaries.length];
@@ -43,9 +47,9 @@ export function metricBeams(events,meter,groups=defaultGroups(meter),respectManu
  flush();
  return result;
 }
-export function applyBeams(events,meter,groups){
+export function applyBeams(events,meter,groups,timeline){
  if(events.some(n=>n.fan))throw Error('先に連桁の加速・減速を解除してください');
- const result=metricBeams(events,meter,groups);
+ const result=metricBeams(events,meter,groups,false,timeline);
  events.forEach((n,i)=>{if(result[i])n.beam=result[i];else delete n.beam});
 }
 

@@ -16,8 +16,8 @@ export const isPlayback=index=>index.doc.querySelector('score-partwise > movemen
 export function studioNavigation(measures,index){
  if(!measures.some(m=>m.repeatStart||m.repeatEnd||m.endingStart!=null||m.endingStop!=null||
       m.signs?.dacapo||m.signs?.dalsegno))return;
- const bars=measures.map(({signs,jumpMode,repeatStart,repeatEnd,endingStart,endingStop})=>
-   ({signs,jumpMode,repeatStart,repeatEnd,endingStart,endingStop}));
+ const bars=measures.map(({signs,jumpMode,repeatStart,repeatEnd,repeatAfterJump,endingStart,endingStop})=>
+   ({signs,jumpMode,repeatStart,repeatEnd,repeatAfterJump,endingStart,endingStop}));
  // Studio suppresses an incoming tied note even when the actual
  // predecessor is a jump. Check all voices, including original parts
  // outside the selected projection, without expanding a long route.
@@ -164,7 +164,7 @@ export function playbackCopy(c){
    if(jump&&(boundaries.has(index)||boundaries.has(next-1)))
      throw Error('第'+(index+1)+'小節の移動で接続線が切れます。奏で確認してください');
    const copy={...m,id:'kanade-playback-'+(k+1),number:String(k+1)};
-   for(const key of ['signs','jumpMode','repeatStart','repeatEnd','endingStart','endingStop','endingType',
+   for(const key of ['signs','jumpMode','repeatStart','repeatEnd','repeatAfterJump','endingStart','endingStop','endingType',
                      'restSpan','pattern','breakBefore','format'])delete copy[key];
    const duplicate=row=>row.map((n,j)=>{
      const e={...n};

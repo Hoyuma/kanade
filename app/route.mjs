@@ -31,26 +31,38 @@ export function codaChains(bars){
  }
  if(n>=8&&n%4===0)return ids;
 }
-export function readSigns(m){
- const signs={};let mode;
+export function readSigns(m,printed){
+ const signs={};let mode,noDC=false;
+ function select(next){
+   if(mode&&mode!==next)throw Error('同じ小節のジャンプ指示が競合しています');
+   mode=next;
+ }
  for(const el of m.querySelectorAll('sound'))for(const k of Object.keys(labels)){
    if(!el.hasAttribute(k))continue;
    const v=el.getAttribute(k);
+   if(k==='dacapo'){
+     if(v==='no'){noDC=true;continue}
+     if(v!=='yes')throw Error('D.C.の指定を確認してください');
+   }
    if(signs[k]&&signs[k]!==v)throw Error('同じ小節の標識が重複しています');
    signs[k]=v;
  }
  // Studio may flatten navigation into Leland/SMuFL glyphs and plain text.
  for(const node of m.querySelectorAll('direction-type > words')){
+   // A font run inside a count label can contain just "D.C.".
+   // Keep independent sound attributes above, but not these text fragments.
+   if(printed?.has(node.closest('direction')))continue;
    if(node.closest('direction')?.querySelector('other-play[type="kanade-direction"],other-play[type="kanade-literal"]'))continue;
    const label=node.textContent.trim().replace(/\s+/g,' ');
-   if(/^D\.[SC]\. al (Fine|Coda)$/.test(label))mode=label.endsWith('Fine')?'fine':'coda';
-   if(/^D\.[SC]\. \(最後まで\)$/.test(label)){mode='plain';signs[label.startsWith('D.C.')?'dacapo':'dalsegno']??=label.startsWith('D.C.')?'yes':'1'}
+   if(/^D\.[SC]\. al (Fine|Coda)$/.test(label))select(label.endsWith('Fine')?'fine':'coda');
+   if(/^D\.[SC]\. \(最後まで\)$/.test(label)){select('plain');signs[label.startsWith('D.C.')?'dacapo':'dalsegno']??=label.startsWith('D.C.')?'yes':'1'}
    const kind=({'\uE047':'segno','\uE048':'coda','𝄋':'segno','𝄌':'coda','Segno':'segno','Coda':'coda',
      'Fine':'fine','To Coda':'tocoda','D.S.':'dalsegno','D.C.':'dacapo',
      'D.S. al Coda':'dalsegno','D.S. al Fine':'dalsegno','D.C. al Fine':'dacapo','D.C. al Coda':'dacapo'})[label];
    if(typeof kind==='string'&&!signs[kind])signs[kind]=['fine','dacapo'].includes(kind)?'yes':'1';
  }
  for(const k of ['segno','coda'])if(!signs[k]&&m.querySelector('direction-type > '+k))signs[k]='1';
+ if(signs.dacapo&&(noDC||signs.dalsegno))throw Error('同じ小節のジャンプ指示が競合しています');
  if(!validSigns(signs))throw Error('ジャンプ先の識別子を確認してください');
  return Object.keys(signs).length?{signs,...(mode?{jumpMode:mode}:{})}:{};
 }
@@ -70,6 +82,7 @@ export function itinerary(bars,{skip=false,afterJump=false,limit=32768,compact=f
    for(const k of ['segno','coda'])if(m.signs?.[k]){
      const key=k+m.signs[k];if(targets.has(key))fail(i,'標識が重複しています');targets.set(key,i);
    }
+   if(m.repeatAfterJump!=null&&(!m.repeatEnd||typeof m.repeatAfterJump!=='boolean'||m.endingStart!=null||m.endingStop!=null))fail(i,'戻った後の反復指定を確認してください');
    if(m.repeatStart)stack.push(i);
    if(stack.length>16)fail(i,'反復の入れ子が深すぎます');
    if(m.endingStart!=null){
@@ -84,7 +97,7 @@ export function itinerary(bars,{skip=false,afterJump=false,limit=32768,compact=f
      if(!validCount(m.repeatEnd))fail(i,'反復回数を確認してください');
      const from=stack.pop()??implicit;
      if(blocks.has(from)||from>i)fail(i,'反復範囲が交差しています');
-     blocks.set(from,{from,to:i,count:m.repeatEnd});
+     blocks.set(from,{from,to:i,count:m.repeatEnd,replay:m.repeatAfterJump??afterJump});
      if(!stack.length)implicit=i+1;
    }
  }
@@ -121,7 +134,7 @@ export function itinerary(bars,{skip=false,afterJump=false,limit=32768,compact=f
    if(parts.every((b,i)=>!i||parts[i-1].to<b.from))return simpleIndex(bars,parts);
  }
  if(compact&&!skip){
-   const route=compoundIndex(bars,blocks,targets,afterJump,fail);
+   const route=compoundIndex(bars,blocks,targets,fail);
    // Coalesce straight runs including passed To Coda signs. For very
    // long routes retain the virtual list rather than scanning all visits.
    if(route.rows.length<=2048){
@@ -144,7 +157,7 @@ export function itinerary(bars,{skip=false,afterJump=false,limit=32768,compact=f
    return route;
  }
  let budget=limit*3;
- function sequence(once){
+ function sequence(once,jumped=false){
    const list=[];
    function run(a,b,owner=null,pass=1,outerFinal=true){
      for(let i=a;i<=b;i++){
@@ -152,13 +165,14 @@ export function itinerary(bars,{skip=false,afterJump=false,limit=32768,compact=f
        const block=blocks.get(i);
        if(block&&block!==owner){
          if((block.last??block.to)>b)fail(i,'反復範囲が交差しています');
-         for(let n=once?block.count:1;n<=block.count;n++){
+         const single=once||jumped&&!block.replay;
+         for(let n=single?block.count:1;n<=block.count;n++){
            const final=outerFinal&&n===block.count;
            run(i,(block.split??(block.to+1))-1,block,n,final);
            const e=block.choices?.get(n);if(e)run(e.from,e.to,block,n,final);
          }
          i=block.last??block.to;
-       }else list.push({index:i,outerFinal,pass:once?1:pass,count:once?1:owner?.count??1,measure:bars[i]});
+       }else list.push({index:i,outerFinal,pass:once||jumped&&!owner?.replay?1:pass,count:once||jumped&&!owner?.replay?1:owner?.count??1,measure:bars[i]});
        if(list.length>limit)fail(i,'演奏順の展開上限です');
      }
    }
@@ -182,7 +196,7 @@ export function itinerary(bars,{skip=false,afterJump=false,limit=32768,compact=f
      used.add(i);jumped=true;mode=v.measure.jumpMode;
      const to=s.dalsegno?dest(i,'segno',s.dalsegno):0;
      if(to>=i)fail(i,'ジャンプが循環します');
-     if(!afterJump)list=onceList??=sequence(true);
+     list=onceList??=sequence(false,true);
      j=list.findIndex(x=>x.index===to)-1;
      if(j< -1)fail(i,'戻り先が演奏範囲外です');
    }

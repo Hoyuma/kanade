@@ -223,7 +223,7 @@ async function activate(x){
  }
 }
 const n=()=>c.bars[at][j];
-const activeFifths=()=>c.bars[at].slice(0,j+1).findLast(e=>e.inline?.fifths!=null)?.inline.fifths??c.measures[at].fifths??0;
+const activeFifths=()=>inlineFifths(c.measures[at],u.lane||1,u.lane>1?u.laneIndex||0:j);
  const focusedEvent=()=>{
    if(!(u.lane>1))return n();
    const events=c.measures[at].layers?.[u.lane]??[];
@@ -422,7 +422,7 @@ function enterPitch(p,forward){
 }
 import {playingDialog,techniqueKeys} from './techniques.mjs';
 import {audition} from './harmony.mjs';
-import {inlineDialog,inlineClicks,freeTime} from './inline.mjs';
+import {inlineDialog,inlineClicks,freeTime,inlineFifths} from './inline.mjs';
 import {parseGraceText,graceText,putGraces} from './graces.mjs';
 import {removeSlur} from './connections.mjs';
 function slur(){
@@ -1162,7 +1162,7 @@ async function act(key){
    j=Math.min(j,c.bars[at].length-1)
  });
  case 'expand':u.expand=!u.expand;notice(u.expand?'楽譜の反復を展開します。':'反復展開を解除しました');break;
- case 'repeat':return edit(()=>{const m=c.measures[at];m.routeEdited=true;if(v==='start')m.repeatStart=!m.repeatStart;else m.repeatEnd=m.repeatEnd?0:2});
+ case 'repeat':return edit(()=>{const m=c.measures[at];m.routeEdited=true;if(v==='start')m.repeatStart=!m.repeatStart;else{m.repeatEnd=m.repeatEnd?0:2;if(!m.repeatEnd)delete m.repeatAfterJump}});
  case 'rehearsal':{
    const label=prompt('練習番号（80文字以内）',c.measures[at].rehearsal||'');
    if(label===null)return;
@@ -1310,8 +1310,7 @@ async function act(key){
  });
  case 'freeTime':return edit(()=>freeTime(c.measures[at]));
  case 'inline':
-   if(u.lane>1)return notice('第1声部の音を選択してください');
-   return inlineDialog({m:c.measures[at],j,dlg,dialog,edit});
+   return inlineDialog({m:c.measures[at],v:u.lane||1,j:u.lane>1?u.laneIndex||0:j,dlg,dialog,edit});
  case 'playingTech':return playingDialog({e:focusedEvent(),events:selectedVoice()[at],dlg,dialog,edit});
  case 'graceRun':{
    const e=focusedEvent();

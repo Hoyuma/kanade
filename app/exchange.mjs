@@ -10,9 +10,13 @@ import {members,matchesTone,checkLayer,spans,alterations,meterLength,ticks,keyAl
 import {newMeasure,digest} from './document.mjs';
 
 import {fraction,add} from './rhythm.mjs';
+import {staffAttributes,projectStaff,selectedStaff,normalizeStaffNumbers} from './inline-projection.mjs';
+import {staffTimes,validInline} from './inline.mjs';
 export {fraction,add};
 const value=(e,k)=>e.querySelector(':scope > '+k)?.textContent.trim();
 const eq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+import {readRepeat} from './repeat-xml.mjs';
+import {readSigns} from './route.mjs';
 const sourceFile=raw=>new Blob([raw],{type:'application/vnd.recordare.musicxml+xml'});
 
 export function indexMusic(text){
@@ -21,18 +25,21 @@ export function indexMusic(text){
  if(doc.querySelector('parsererror')||doc.documentElement.tagName!=='score-partwise')throw Error('非圧縮の score-partwise を選んでください');
  const parts=[...doc.documentElement.children].filter(e=>e.tagName==='part');
  if(!parts.length||doc.querySelectorAll('part > measure').length>12000)throw Error('1〜12,000 小節の原文索引に対応しています');
- const events=[],lanes=new Map();
+ normalizeStaffNumbers(doc);
+ const events=[],lanes=new Map(),staffChanges=[];
+ let attrIndex=0;
  for(const [p,part] of parts.entries()){
-   let div=0,transpose=0,fifths=0,meter='';
+   let div=0;
+   const state={key:new Map(),time:new Map(),transpose:new Map()};
    const measures=[...part.children].filter(m=>m.tagName==='measure');
    for(const [i,m] of measures.entries()){
-     let pos=[0,1],last=null;
+     let pos=[0,1],last=null,end=[0,1];
+     const start=events.length,marks=[];
      for(const el of m.children){
        if(el.tagName==='attributes'){
+         marks.push({p,i,at:pos,index:attrIndex,el,next:events.length});
+         attrIndex++;
          if(value(el,'divisions')!=null)div=Number(value(el,'divisions'));
-         if(el.querySelector('transpose'))transpose=Number(value(el,'transpose > chromatic'))+12*Number(value(el,'transpose > octave-change')||0);
-         if(el.querySelector('key'))fifths=Number(value(el,'key > fifths'));
-         if(el.querySelector('time'))meter=value(el,'time > beats')+'/'+value(el,'time > beat-type');
        }
        if(!['note','forward','backup'].includes(el.tagName))continue;
        const grace=!!el.querySelector(':scope > grace'),chord=!!el.querySelector(':scope > chord');
@@ -40,6 +47,7 @@ export function indexMusic(text){
        if(!grace&&duration[0]<=0)throw Error('音価は正の値が必要です');
        if(el.tagName!=='note'){
          pos=add(pos,[duration[0]*(el.tagName==='backup'?-1:1),duration[1]]);
+         if(pos[0]*end[1]>end[0]*pos[1])end=pos;
          if(pos[0]<0)throw Error('小節の開始を越えた声部です');
          last=null;continue;
        }
@@ -48,23 +56,32 @@ export function indexMusic(text){
        if(chord&&last?.lane!==lane)throw Error('和音の先頭が不明です');
        if(!lanes.has(lane))lanes.set(lane,{p,staff,voice});
        const onset=chord?last.onset:pos;
-       const event={p,i,staff,voice,lane,el,chord,grace,onset,duration,transpose,fifths,meter,
+       const event={p,i,staff,voice,lane,el,chord,grace,onset,duration,
          pitch:value(el,'pitch > step')?value(el,'pitch > step')+value(el,'pitch > octave'):
            el.querySelector(':scope > unpitched')?'打楽器 '+(value(el,'unpitched > display-step')??'')+(value(el,'unpitched > display-octave')??''):'休符',
          alter:Number(value(el,'pitch > alter')||0),beams:[...el.querySelectorAll('beam')].map(n=>n.textContent),
          tuplet:value(el,'time-modification > actual-notes'),ties:[...el.querySelectorAll('tie')].map(n=>n.getAttribute('type'))};
        events.push(event);
        if(!chord){last=event;pos=add(pos,duration)}
+       if(pos[0]*end[1]>end[0]*pos[1])end=pos;
+     }
+     staffAttributes(state,marks,events.slice(start));
+     for(const mark of marks)if((mark.at[0]||mark.next>start)&&mark.el.querySelector('clef,key,time')){
+       mark.owner=events[mark.next]?.lane;
+       mark.end=eq(mark.at,end);
+       staffChanges.push(mark);
      }
    }
  }
  if(!events.length&&!doc.querySelector('forward > voice'))throw Error('音符または休符を確認できません');
  const roles=doc.querySelector('staff-type')?roleChanges(parts):[];
- if(parts.length===1&&doc.querySelector('forward > voice')&&!lanes.has('[0,"1","1"]')){
+ const leading=parts[0].querySelector('measure > forward,measure > note');
+ if(parts.length===1&&doc.querySelector('forward > voice')&&(!lanes.has('[0,"1","1"]')||
+   leading?.tagName==='forward'&&value(leading,'voice')==='1'&&(value(leading,'staff')??'1')==='1')){
    const first='[0,"1","1"]';
-   return {doc,parts,events,roles,lanes:new Map([[first,{p:0,staff:'1',voice:'1'}],...lanes])};
+   return {doc,parts,events,roles,staffChanges,lanes:new Map([[first,{p:0,staff:'1',voice:'1'}],...lanes])};
  }
- return {doc,parts,events,roles,lanes};
+ return {doc,parts,events,roles,lanes,staffChanges};
 }
 
 // A part copy is taken from the source tree, never reconstructed from a
@@ -94,7 +111,7 @@ export function extractPart(index,p){
 }
 
 // Select a continuous staff and voice. Reject gaps instead of moving notes in time.
-export function project(index,lane=orderedLanes(index)[0]?.lane,fill=null){
+export function project(index,lane=orderedLanes(index)[0]?.lane,fill=null,shared=false){
  const {doc,parts,events,lanes}=index;
  if(!lanes.has(lane))throw Error('選択した声部が見つかりません');
  const {p,staff,voice}=lanes.get(lane);
@@ -107,6 +124,7 @@ export function project(index,lane=orderedLanes(index)[0]?.lane,fill=null){
  }
  const copy=doc.cloneNode(true);
  const nodes=copy.querySelectorAll('part > measure > note');
+ const tails=projectStaff(index,copy,nodes,p,staff,lane,shared);
  // A harmony or bass figure is attached to the upcoming voice's event.
  const ownership=new Map(Array.from(nodes,(node,j)=>[node,events[j].lane]));
  for(const item of copy.querySelectorAll('measure > harmony,measure > figured-bass')){
@@ -123,7 +141,14 @@ export function project(index,lane=orderedLanes(index)[0]?.lane,fill=null){
  });
  copy.querySelectorAll('part').forEach((part,j)=>{if(j!==p)part.remove()});
  copy.querySelectorAll('score-part').forEach(part=>{if(part.id!==parts[p].id)part.remove()});
- copy.querySelectorAll('attributes > [number]').forEach(a=>{if(a.getAttribute('number')!==staff)a.remove()});
+ copy.querySelectorAll('attributes > [number],attributes > clef').forEach(a=>{if(!selectedStaff(a,staff))a.remove()});
+ const navigation=[];
+ for(const m of copy.querySelectorAll('part > measure')){
+   const {end,attrs,printed}=readRepeat(m);
+   navigation.push(readSigns(m,printed));
+   if(attrs.repeatAfterJump!=null)end.setAttribute('after-jump',attrs.repeatAfterJump?'yes':'no');
+   if(printed.size&&!end.hasAttribute('times'))end.setAttribute('times',attrs.repeatEnd);
+ }
  copy.querySelectorAll('direction').forEach(d=>{
    if((value(d,'voice')||voice)!==voice||(value(d,'staff')||staff)!==staff)d.remove();
  });
@@ -137,7 +162,8 @@ export function project(index,lane=orderedLanes(index)[0]?.lane,fill=null){
    const d=beats!=null?beats*div/2:step?Number(step.textContent):0;
    if(!Number.isSafeInteger(d)||d<=0)throw Error('声部の未入力区間を原文で確認してください');
    const n=copy.createElement('note'),duration=copy.createElement('duration');
-   duration.textContent=String(d);n.append(copy.createElement('rest'),duration);m.append(n);slots.add(i);
+   duration.textContent=String(d);n.append(copy.createElement('rest'),duration);
+   m.insertBefore(n,tails?.get(i)??null);slots.add(i);
  }
  copy.querySelectorAll('backup,forward').forEach(e=>e.remove());
  // Validate ties only after restoring every chord member. The target
@@ -145,6 +171,7 @@ export function project(index,lane=orderedLanes(index)[0]?.lane,fill=null){
  const hasTie=(e,type)=>e.ties.includes(type)||!!e.el.querySelector('tied[type="'+type+'"]');
  copy.querySelectorAll('tie,tied').forEach(node=>node.remove());
  const music=parse(new XMLSerializer().serializeToString(copy));
+ for(const [i,signs] of navigation.entries())Object.assign(music.attributes[i],signs);
  if(index.roles?.length)music.staffRoles=index.roles;
  for(const i of slots)music.bars[i][0].slot=true;
  const notes=selected.filter(e=>!e.grace);
@@ -186,15 +213,20 @@ export function project(index,lane=orderedLanes(index)[0]?.lane,fill=null){
 
 // A synced original need not begin with the edited part. The synchronized
 // edition (if any) subsequently restores the exact selected lane.
-export function projectVoices(index,lane){
- const primary=project(index,lane),{p,staff,voice}=index.lanes.get(primary.lane);
+export function projectVoices(index,lane=orderedLanes(index)[0]?.lane){
+ const primary=project(index,lane,null,index.lanes.get(lane)?.voice==='1'),{p,staff,voice}=index.lanes.get(primary.lane);
  if(voice!=='1')return primary;
  const music=primary.music;
  const sizes=music.meters.map((meter,i)=>music.attributes[i].pickup?music.attributes[i].pickup/6:meterLength(meter));
  for(const [key,other] of index.lanes){
-   if(other.p!==p||other.staff!==staff||!['2','3','4'].includes(other.voice))continue;
+   if(other.p!==p||other.staff!==staff||other.voice==='1')continue;
+   if(!['2','3','4'].includes(other.voice)){
+     if(index.staffChanges?.some(mark=>mark.owner===key&&!mark.end))
+       throw Error('投影外の声部に小節途中の譜表変更があります。合奏譜で確認してください');
+     continue;
+   }
    try{
-     const layer=project(index,key,sizes).music;
+     const layer=project(index,key,sizes,true).music;
      const bars=layer.bars.map((bar,i)=>{
        if(bar[0].slot)return null;
        if((layer.attributes[i].pickup??null)!==(music.attributes[i].pickup??null))
@@ -205,8 +237,13 @@ export function projectVoices(index,lane){
        layers:{[other.voice]:bar}})),other.voice))throw Error('声部の接続を確認してください');
      bars.forEach((bar,i)=>{if(bar)(music.attributes[i].layers??={})[other.voice]=bar});
      primary.summary+=' ・ 声部'+other.voice+'を表示';
-   }catch{primary.summary+=' ・ 声部'+other.voice+'は原文で確認'}
+   }catch(error){
+     if(index.staffChanges?.some(mark=>mark.owner===key&&!mark.end))throw error;
+     primary.summary+=' ・ 声部'+other.voice+'は原文で確認';
+   }
  }
+ if(!music.bars.every((b,i)=>validInline(b,music.attributes[i])))
+   throw Error('声部間の途中変更を確認してください');
  return primary;
 }
 export function firstReadable(index){
@@ -335,7 +372,7 @@ async function patchMembers(c,source,raw,edition){
      throw Error('和音の構成音を原文に安全に反映できません');
    changePart(session,serial,t.p,t.a);
  }
- return project(indexMusic(ensembleXML(session)),source.lane);
+ return project(indexMusic(ensembleXML(session)),source.lane,null,c.measures.some(m=>Object.keys(m.layers??{}).length));
 }
 
 export async function preserve(c,file){
@@ -343,7 +380,8 @@ export async function preserve(c,file){
  if(!file||!source||await digest(file)!==source.hash)throw Error('対応する XML 原文をこの端末で取得してください');
  if(c.measures.some(m=>m.voicesEdited||m.events.some(n=>n.slot)))throw Error('声部の変更を原文に反映できません。編集譜を別に書き出してください');
  const raw=await musicText(file);
- const edition=await patchMembers(c,source,raw,project(indexMusic(raw),source.lane));
+ const shared=c.measures.some(m=>Object.keys(m.layers??{}).length);
+ const edition=await patchMembers(c,source,raw,project(indexMusic(raw),source.lane,null,shared));
  if(link!==c.measures[0].xmlLink||!eq(link,source))throw Error('原文との対応が変更されました');
  const {music,doc,notes}=edition;
  const {p,staff}=edition.lanes.get(source.lane);
@@ -382,11 +420,13 @@ export async function preserve(c,file){
        parent.insertBefore(direction,next);
      }
    }
-   let activeKey=m.fifths??0;
+   let activeKey=m.fifths??0,key;
+   const timeline=staffTimes(m);
    const signs=new Map(),originalSigns=new Map();
    for(const [j,n] of m.events.entries()){
      const incoming=music.bars[i][j],old=source.returned?returnedEvent(n,incoming):incoming,el=notes[index++].el;
-     if(n.inline?.fifths!=null){activeKey=n.inline.fifths;signs.clear();originalSigns.clear()}
+     const owner=timeline?.notes.get(n)?.key;
+     if(owner!==key){key=owner;activeKey=key.inline.fifths;signs.clear();originalSigns.clear()}
      if(!eq(symbols(old),symbols(n)))throw Error('音価・記号の変更は原文と別の編集用コピーで保存してください');
      if(n.r)continue;
      const changed=!samePitch(n,old);
@@ -429,7 +469,7 @@ export async function preserve(c,file){
  }
  const result=new XMLSerializer().serializeToString(doc).replace(/^<\?xml\s+[^?]*\?>/i,
    declaration=>declaration.replace(/\bencoding\s*=\s*(['"])utf-16(?:le|be)?\1/i,'encoding="UTF-8"'));
- const reread=project(indexMusic(result),source.lane).music;
+ const reread=project(indexMusic(result),source.lane,null,shared).music;
  for(const [i,m] of c.measures.entries()){
    if(!eq(m.endDynamics??[],reread.attributes[i].endDynamics??[]))throw Error('書き出した小節末の強弱が一致しません');
    for(const [j,n] of m.events.entries()){

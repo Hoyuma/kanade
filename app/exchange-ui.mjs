@@ -420,7 +420,7 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
  if(navigation||tuplets){
    notice.hidden=false;
    if(tuplets)warn('演奏専用版は入れ子を同じ実長の単層の音符やタイに置き換えます。括弧や比率は変わります。');
-   notice.textContent+=' 演奏専用コピーは選択した五線の声部だけを演奏順に展開します。原文の他パートや組版は含みません。編集譜には戻せません。展開後512小節・8,192音までです。';
+   notice.textContent+=' 演奏専用コピーは選択した五線の声部だけを演奏順に展開します。戻った後は譜面に指定された箇所のみ反復します。原文の他パートや組版は含みません。編集譜には戻せません。展開後512小節・8,192音までです。';
    action(actions,tuplets?'連符を換算した演奏専用 .mscz を別に作成':'反復を展開した演奏専用 .mscz を別に作成',async()=>{
      if(!stillCurrent())throw Error('編集譜が変わりました。開き直してください');
      await api('make',playbackCopy(c));await list();

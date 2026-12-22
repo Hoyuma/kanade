@@ -1,7 +1,7 @@
 // Called only behind the loopback origin / X-Kanade checks in vault.mjs.
 // The browser never supplies a file path, command line or executable.
 import {createHash} from 'node:crypto';
-import {mkdir,mkdtemp,readFile,writeFile,readdir,stat,rm} from 'node:fs/promises';
+import {copyFile,mkdir,mkdtemp,readFile,writeFile,readdir,stat,rm} from 'node:fs/promises';
 import {join,isAbsolute} from 'node:path';
 import {spawn} from 'node:child_process';
 import {itinerary,validSigns,labels,codaChains} from '../app/route.mjs';
@@ -67,6 +67,7 @@ export function nativeNavigation(text,bars){
  if(seen.has('dacapo')===seen.has('dalsegno')||seen.has('segno')!==seen.has('dalsegno')||
     seen.has('fine')!==(mode==='fine')||seen.has('tocoda')!==(mode==='coda')||
     seen.has('coda')!==(mode==='coda')||!['coda','fine','plain',undefined].includes(mode))return;
+ const replay=bars.some(b=>b.repeatAfterJump===true)&&bars.every(b=>!b.repeatEnd||b.repeatAfterJump===true);
  const measures=text.split(/(?=<Measure(?:\s|>))/);
  if(measures.length!==bars.length+1)return;
  for(const [i,k] of plan.entries()){
@@ -85,7 +86,7 @@ export function nativeNavigation(text,bars){
       hits[0].split(title).length!==2||hits[0].split(title)[1].trim())return;
    const native=isJump?'<Jump>'+title+'<jumpTo>'+(k==='dacapo'?'start':'segno'+suffix)+'</jumpTo><playUntil>'+
      (mode==='coda'?'tocoda'+suffix:mode==='fine'?'fine':'end')+'</playUntil><continueAt>'+
-     (mode==='coda'?'codab'+suffix:'')+'</continueAt></Jump>':
+     (mode==='coda'?'codab'+suffix:'')+'</continueAt>'+(replay?'<playRepeats>1</playRepeats>':'')+'</Jump>':
      '<Marker><markerType>'+id+'</markerType>'+title+'<label>'+id+suffix+'</label></Marker>';
    // After the last voice Studio associates a marker with the wrong
    // track on polyphonic staves and silently ignores it on playback.
@@ -93,6 +94,19 @@ export function nativeNavigation(text,bars){
    measures[i+1]=block.replace('<StaffText>'+hits[0]+'</StaffText>','').replace(anchor,native+anchor);
  }
  return measures.join('');
+}
+export function positionOrder(text){
+ const events=[...text.matchAll(/<event elid="(\d+)" position="(\d+)">/g)];
+ if(!events.length||events.length>32768||events.length!==(text.match(/<event\b/g)??[]).length||
+    events.some((e,i)=>!Number.isSafeInteger(+e[1])||!Number.isSafeInteger(+e[2])||i&&+e[2]<=+events[i-1][2]))
+   throw Object.assign(Error('MuseScore の演奏位置を確認できません'),{routeMismatch:true});
+ return events.map(e=>+e[1]);
+}
+async function positions(file,work){
+ const pos=join(work,'positions.mpos');
+ await convert(file,pos);
+ if((await stat(pos)).size>16*1024**2)throw Error('演奏順の検証用ファイルが大きすぎます');
+ return positionOrder(await readFile(pos,'utf8'));
 }
 async function studioScore(path,out,dir,bars){
  if(!bars){await convert(path,out);return}
@@ -112,12 +126,10 @@ async function studioScore(path,out,dir,bars){
    }
    if(native)await writeFile(edited,native,{flag:'wx',mode:0o600});
    await convert(native?edited:path,out);
-   const pos=join(work,'positions.mpos');
-   await convert(out,pos);
-   const events=[...(await read(pos)).matchAll(/<event elid="(\d+)" position="(\d+)">/g)];
-   if(events.length!==expected.length||events.some((event,i)=>+event[1]!==expected[i]||i&&+event[2]<=+events[i-1][2]))
+   const events=await positions(out,work);
+   if(events.length!==expected.length||events.some((id,i)=>id!==expected[i]))
      throw Object.assign(Error('MuseScore の演奏位置と譜面の順序が一致しません。反復・標識・長休符を確認してください'),{routeMismatch:true});
-   return expected.length;
+   return {visits:expected.length,orderHash:hash(JSON.stringify(events))};
  }finally{await rm(work,{recursive:true,force:true,maxRetries:3})}
 }
 export async function muse(home,{song,mode,xml,edition,navigation,playback}){
@@ -158,11 +170,11 @@ export async function muse(home,{song,mode,xml,edition,navigation,playback}){
    await writeFile(path,xml,{flag:'wx',mode:0o600});
    const digest=hash(xml);
    if(hash(await readFile(path))!==digest)throw Error('書き込みを確認できません');
-   let baseline,visits;
+   let baseline,route;
    if(mode==='make'){
      const out=join(dir,'score.mscz');
      try{
-       visits=await studioScore(path,out,dir,navigation);
+       route=await studioScore(path,out,dir,navigation);
      }catch(error){
        // This folder was allocated above for this attempt. It has no
        // version record and has never been available in the edition list.
@@ -173,7 +185,7 @@ export async function muse(home,{song,mode,xml,edition,navigation,playback}){
      if(!(await stat(out)).size)throw Error('変換失敗');
      baseline=hash(await fromStudio(out,join(dir,'baseline.musicxml')));
    }
-   const item={song,hash:digest,edition:dir.slice(folder.length+1),mscz:mode==='make',baseline,...(visits?{visits}:{}),
+   const item={song,hash:digest,edition:dir.slice(folder.length+1),mscz:mode==='make',baseline,...route,
      ...(playback?{playback}:{})};
    await writeFile(join(dir,'version.json'),JSON.stringify(item,null,2),{flag:'wx',mode:0o600});
    return item;
@@ -197,7 +209,13 @@ export async function muse(home,{song,mode,xml,edition,navigation,playback}){
    if(item.baseline&&hash(baseline)!==item.baseline)throw Error('生成時の XML と一致しません');
    const temp=await mkdtemp(join(dir,'return-'));
    try{
-     const xml=await fromStudio(file,join(temp,'score.musicxml'));
+     // XML alone can omit the native Jump.playRepeats switch. Check the
+     // actual visit order from the same snapshot used for XML export.
+     const snapshot=join(temp,'return.mscz');
+     await copyFile(file,snapshot);
+     if(item.orderHash!=null&&hash(JSON.stringify(await positions(snapshot,temp)))!==item.orderHash)
+       throw Error('MuseScore の演奏順が生成時から変わりました。反復とジャンプを確認してください');
+     const xml=await fromStudio(snapshot,join(temp,'score.musicxml'));
      return {hash:item.hash,xml,baseline};
    }finally{await rm(temp,{recursive:true,force:true,maxRetries:3})}
  }

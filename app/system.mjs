@@ -1,5 +1,5 @@
 import {techniqueLabel} from './techniques.mjs';
-import {changedStaff} from './inline.mjs';
+import {changedStaff,staffTimes} from './inline.mjs';
 import {baseLine,sameClef} from './clefs.mjs';
 import {pitchSign} from './score.mjs';
 import {crossHead,drumNames} from './drums.mjs';
@@ -40,9 +40,9 @@ function tupletBands(c,ids){
 }
 // Simultaneous starts share one column. Deep tuplets must not divide the
 // width of a single printed note into hundreds of subpixel positions.
-function columns(rows){
+function columns(rows,force){
  const percussion=rows.some(row=>row.some(n=>n.drum!=null));
- if(!percussion&&!rows.some(row=>row.some(n=>n.graces))&&(!rows.some(row=>row.some(n=>n.ratio))||rows.some(row=>row.some(n=>n.u!=null))))return;
+ if(!force&&!percussion&&!rows.some(row=>row.some(n=>n.graces))&&(!rows.some(row=>row.some(n=>n.ratio))||rows.some(row=>row.some(n=>n.u!=null))))return;
  const times=new Map(),notes=new Map(),hits=new Map();
  for(const [voice,row] of rows.entries()){
    let pos=[0,1];
@@ -67,18 +67,21 @@ function columns(rows){
 }
 export function layout(c,ids,cols,options={}){
  const bars=[],notes=[],baseIndex=options.baseIndex??c.bars.slice(0,ids[0]).reduce((s,b)=>s+b.length,0);
- const changes=new Map(),ends=new Map();
+ const changes=new Map(),ends=new Map(),timelines=new Map();
  for(const i of new Set(ids.flatMap(i=>i?[i-1,i]:[i]))){
    let staff=c.measures?.[i],width=0;
-   for(const n of c.bars[i]){
+   const timeline=staffTimes(staff,c.bars[i]);
+   if(!timeline)continue;
+   timelines.set(i,timeline);
+   for(const {owner,notes} of timeline.cells){
      let space=0,cancel=0;
-     if(n.inline){
-       const {clef,fifths,meter}=n.inline;
+     if(owner){
+       const {clef,fifths,meter}=owner.inline;
        cancel=fifths===0?staff?.fifths??0:0;
        space=(clef?36:0)+(meter?meterSize(meter):0)+13*Math.abs(fifths||cancel)+12;
-       staff=changedStaff(staff,n.inline);width+=space;
+       staff=changedStaff(staff,owner.inline);width+=space;
      }
-     if(width)changes.set(n,{staff,width,space,cancel});
+     if(width)for(const n of notes)changes.set(n,{staff,width,space:n===owner?space:0,cancel});
    }
    if(width)ends.set(i,{staff,width});
  }
@@ -137,7 +140,8 @@ export function layout(c,ids,cols,options={}){
  const prefix=(clef?36:0)+(c.measures?.[i]?.free?76:meter?meterSize(c.meters[i]):0)+(signature||cancel?Math.abs(signature||cancel)*13+5:0)+(c.measures?.[i]?.repeatStart?15:0),b=c.bars[i],base=baseLine(c.measures?.[i],f);
  const rows=[b,...[2,3,4].map(k=>c.measures?.[i]?.layers?.[k]??[])];
  const anchored=b.some(n=>n.u!=null);
- const positions=options.sourceWidths?.has(i)||anchored&&ends.has(i)?null:columns(rows);
+ const timeline=timelines.get(i),multiple=timeline&&rows.slice(1).some(row=>row.length);
+ const positions=options.sourceWidths?.has(i)||anchored&&ends.has(i)&&!multiple?null:columns(rows,multiple);
  const events=positions?rows.flat():b;
  const drumWidth=positions?.depth?Math.max(88,positions.depth*16+10):0;
  if(drumWidth)h=Math.max(h,labelTop+positions.depth*14+3);
@@ -153,13 +157,20 @@ export function layout(c,ids,cols,options={}){
  const width=sourceWidth??extra+Math.max(100,(measured?Math.max(natural,Math.min(460,measured)):natural)*(format?.scale??100)/100);
  const left=x+prefix,step=width/(positions?.count??b.length);
  const bar={positions,free:c.measures?.[i]?.free,signatureMeter:c.meters[i],restSpan:options.printed?.folds.get(i),x,left,i,id:c.measures?.[i].id,w:width+prefix+(c.measures?.[i]?.endClef?42:0),width,clef,f,meter,step,base,signature,cancel,natural};
+ if(timeline){
+   bar.timeline=timeline;bar.changes=changes;
+   if(positions&&multiple){
+     const u=positions.x;
+     positions.x=n=>((width-extra)*u(n)+(changes.get(n)?.width??0))/width;
+   }
+ }
  if(options.sourceParts?.has(i))bar.parts=options.sourceParts.get(i);
  bars.push(bar);
  b.forEach((n,j)=>{
  const change=changes.get(n),noteBase=change?baseLine(change.staff):base;
  const point=positions?{u:positions.x(n),v:n.r?2:4-(n.p-noteBase)/2,estimated:true}:notePoint(b,j,f,noteBase),level=8-2*point.v;
  if(!positions&&Object.keys(c.measures?.[i]?.layers??{}).length&&point.estimated)point.u=.08+.84*sum(b.slice(0,j))/sum(b);
- if(extra&&!anchored)point.u=((width-extra)*(j+.5)/b.length+(change?.width??0))/width;
+ if(extra&&!anchored&&!multiple)point.u=((width-extra)*(j+.5)/b.length+(change?.width??0))/width;
  const [nx,ny]=inRow(bar,line,point);
  notes.push({change,noteBase,x:nx+(positions?.drums.get(n)?.offset??0),y:ny,level,n,i,j,step,k:offset+j,bar,whole:fullRest(n,b,c.meters[i]),estimated:point.estimated});
  });
@@ -338,7 +349,7 @@ function beams(notes){
    let end=i+1;
    while(end<notes.length&&notes[end].i===notes[i].i)end++;
    const points=notes.slice(i,end);
-   const plan=points[0].bar.free?[]:metricBeams(points.map(p=>p.n),notes[i].bar.signatureMeter??'4/4',undefined,true);
+   const plan=points[0].bar.free?[]:metricBeams(points.map(p=>p.n),notes[i].bar.signatureMeter??'4/4',undefined,true,points[0].bar.timeline);
    points.forEach((p,j)=>projected.push(plan[j]&&!p.n.beam?{...p,n:{...p.n,beam:plan[j]}}:p));
    i=end;
  }
@@ -471,6 +482,17 @@ function drawFrets(point,m,g,active){
      (active?' fill="#4a3cc0" font-weight="bold"':''));
  }).join('');
 }
+const keySigns=fifths=>{
+ const result=new Map();
+ if(fifths)for(let p=7;p<=56;p++)result.set(p,keyAlter(fifths,p));
+ return result;
+};
+function writtenChange(p,line){
+ if(!p.n.inline||!p.change)return '';
+ const {staff,space,cancel}=p.change,a=p.n.inline;
+ return '<g data-inline="'+p.j+'">'+prefixGlyphs({measures:[staff],meters:[staff.meter]},
+   {i:0,x:p.x-space-13,clef:!!a.clef,f:staff.clef,meter:!!a.meter,signature:a.fifths??0,cancel},line)+'</g>';
+}
 export function system(c,g,at,j,source=false){
  const {w,h,bars,notes,line,end}=g,top=line-40;
  let ending;
@@ -547,17 +569,20 @@ export function system(c,g,at,j,source=false){
    for(const [voice,events] of Object.entries(m?.layers??{})){
      const color=['','','#007d70','#bd5a22','#8353aa'][voice];
      s+='<g color="'+color+'" data-voice="'+voice+'">';
-     const prev=new Map();
+     let prev=keySigns(m.fifths),key;
      let offset=0;const points=[];
      for(const [j,n] of events.entries()){
-       const level=n.r?4:n.p-bar.base;
+       const change=bar.changes?.get(n),level=n.r?4:n.p-(change?baseLine(change.staff):bar.base);
        const x=bar.left+bar.width*(bar.positions?.x(n)??(.08+.84*offset/sum(events)))+(bar.positions?.drums.get(n)?.offset??0);
        if(events[j-1]?.glide||events[j-1]?.delivery==='slide')s+=path('M'+(points.at(-1).x+8)+' '+points.at(-1).y+'L'+(x-8)+' '+(line-level*5),1.5);
-       points.push({bar,n,level,x,y:line-level*5,i:bar.i,k:j,step:bar.width/events.length,whole:fullRest(n,events,m.meter)});
+       points.push({bar,n,level,x,y:line-level*5,i:bar.i,k:j,j,change,step:bar.width/events.length,whole:fullRest(n,events,m.meter)});
        offset+=time(n);
      }
      const layerBeams=beams(points);s+=(m.staffKind==='TAB'?tabFans(points,g.fanRows[voice]):layerBeams.s)+drawTuplets(points,g,voice,layerBeams.groups);
      for(const p of points){
+       const current=bar.timeline?.notes.get(p.n)?.key;
+       if(current!==key){key=current;prev=keySigns(key.inline.fifths)}
+       s+=writtenChange(p,line);
        const frets=drawFrets(p,m,g,false);
        if(g.print&&p.n.slot)continue;
        s+=note(p,line,prev,false,layerBeams.groups.get(p.k),frets&&m.staffKind==='TAB'?m.tuning?.length??6:0);
@@ -584,17 +609,12 @@ export function system(c,g,at,j,source=false){
  }
  const beam=beams(notes.filter(p=>c.measures?.[p.i]?.staffKind!=='TAB'));
  if(g.fanRows?.[1]!=null)s+=tabFans(notes.filter(p=>c.measures[p.i]?.staffKind==='TAB'),g.fanRows[1]);
- s+=beam.s+drawTuplets(notes,g,1,beam.groups);let prev;
+ s+=beam.s+drawTuplets(notes,g,1,beam.groups);let prev,key;
  for(const [k,p] of notes.entries()){
- if(p.n.inline&&p.change){
-   const {staff,space,cancel}=p.change,a=p.n.inline;
-   s+='<g data-inline="'+p.j+'">'+prefixGlyphs({measures:[staff],meters:[staff.meter]},
-     {i:0,x:p.x-space-13,clef:!!a.clef,f:staff.clef,meter:!!a.meter,signature:a.fifths??0,cancel},line)+'</g>';
- }
- if(!p.j||p.n.inline?.fifths!=null){
-   const fifths=p.n.inline?.fifths??c.measures?.[p.i]?.fifths??0;
-   prev=new Map();
-   if(fifths)for(const n of c.bars[p.i])for(const t of [n,...n.chord??[]])prev.set(t.p,keyAlter(fifths,t.p));
+ s+=writtenChange(p,line);
+ const current=p.bar.timeline?.notes.get(p.n)?.key;
+ if(!p.j||current!==key){
+   key=current;prev=keySigns(key?.inline.fifths??c.measures?.[p.i]?.fifths??0);
  }
  if(p.bar.restSpan){
    if(!p.j){

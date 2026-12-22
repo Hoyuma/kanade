@@ -24,6 +24,43 @@ const create=part=>createScore({...part.music,title:'Synthetic',genre:'Test',con
 const triplet=note(12,'<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>');
 async function exercise(){
  {
+   const printed=s=>'<direction><direction-type><words>'+s+'</words></direction-type></direction>';
+   const end=(times='',after='')=>'<barline location="right"><repeat direction="backward"'+times+after+'/></barline>';
+   const sample=(label,ending)=>doc(measure(1,attrs()+note(192))+measure(2,label+note(192)+ending));
+   for(const [words,n] of [['×8',8],['８ times',8],['4 volte',4],['合計 8 回',8],['2回',2]]){
+     const x=create(score(sample(printed(words),end('',' after-jump="yes"'))));
+     check(x.measures[1].repeatEnd===n&&x.measures[1].repeatAfterJump&&!x.bars[1][0].words,'T07 printed repeat '+words);
+     const back=create(score(record(x).musicxml));
+     check(back.measures[1].repeatAfterJump&&back.measures[1].repeatEnd===n,'T07 replay XML');
+   }
+   const runs=printed('×2 (</words><words>D.C.</words><words>/</words><words>D.S.</words><words>後は反復)');
+   const split=create(score(sample(runs,end()))).measures[1];
+   check(split.repeatAfterJump&&!split.signs,'T07 split repeat text is not a jump');
+   const explicit=create(score(sample(runs.replace('</direction>','<sound dacapo="yes"/></direction>'),end()))).measures[1];
+   check(explicit.repeatAfterJump&&explicit.signs.dacapo==='yes','T07 explicit sound is retained');
+   for(const [text,value] of [['反復',true],['省略',false]]){
+     const marked=sample(printed('×2 (D.C./D.S.後は'+text+')'),end());
+     check(create(score(marked)).measures[1].repeatAfterJump===value,'T07 printed jump after Studio');
+   }
+   for(const raw of [sample(printed('×2 (D.C./D.S.後は反復)'),end('',' after-jump="no"')),sample(printed('×8'),end(' times="2"')),sample(printed('追加3回'),end()),...['8 more times','8 additional times','8 extra times'].map(s=>sample(printed(s),end())),sample(printed('×8')+printed('4 volte'),end()),
+     sample('',end()+end()),sample('',end(' times=""')),sample('',end().replace('right','middle')),
+     sample('',end().replace('right','left')),sample('',end().replace('backward','forward')),sample('',end(' times="0"')),sample('',end(' times="2.5"')),
+     sample('',end('',' after-jump="maybe"')),sample(printed('D.C. al Fine')+printed('D.C. al Coda'),''),
+     sample(printed('D.C.'),'<sound dacapo="no"/>')]){
+     let fail=false;try{score(raw)}catch{fail=true}
+     check(fail,'T07 contradictory or unsafe printed repeat');
+   }
+   const secondary=create(score(sample(printed('8 times').replace('</direction>','<voice>2</voice></direction>')+
+     printed('D.C. (最後まで)').replace('</direction>','<voice>2</voice></direction>'),end())));
+   check(secondary.measures[1].repeatEnd===8&&secondary.measures[1].signs?.dacapo==='yes'&&
+      secondary.measures[1].jumpMode==='plain','T07 a direction for another voice still governs the part');
+   const c=create(score(sample('','<sound dacapo="no"/>')));
+   check(!c.measures[1].signs,'T07 negative da capo does not jump');
+   c.bars[1][0].words='×8';c.measures[1].repeatEnd=2;c.measures[1].repeatAfterJump=false;
+   const back=create(score(record(c).musicxml));
+   check(back.bars[1][0].words==='×8'&&back.measures[1].repeatEnd===2&&back.measures[1].repeatAfterJump===false,'T07 literal words are not commands');
+ }
+ {
    const {copyRange,pasteRange,splitMeasure,joinMeasures}=await import('/bar-ops.mjs');
    const {finishEdit,insertMeasure}=await import('/document.mjs');
    const c=create(score(doc(measure(1,attrs().replace('<time>','<time symbol="common">')+note(48).repeat(4))+measure(2,note(48).repeat(4)))));

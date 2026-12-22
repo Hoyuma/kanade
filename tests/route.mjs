@@ -589,3 +589,32 @@ test('T08 pasted marks cannot borrow unrelated neighbouring measures',async()=>{
  finishEdit(c,before);
  assert.equal(readRecord(record(c)).bars[11][0].motif,3);
 });
+
+test('T07 repeat-specific replay after D.C. takes precedence over practice defaults',()=>{
+ for(const afterJump of [false,true]){
+   const chain=[{repeatStart:true},{repeatEnd:2,repeatAfterJump:true},{repeatStart:true},{repeatEnd:3,repeatAfterJump:false},
+     {repeatStart:true},{repeatEnd:2},{signs:{dacapo:'yes'},jumpMode:'plain'}].map((m,i)=>({...m,id:'m'+i}));
+   compareIndex(chain,{afterJump});
+   assert.deepEqual(itinerary(chain,{afterJump}).map(v=>v.index+1),
+     [1,2,1,2,3,4,3,4,3,4,5,6,5,6,7,1,2,1,2,3,4,5,6,...afterJump?[5,6]:[],7]);
+   assert.equal(itinerary(chain,{afterJump,skip:true}).length,7);
+   for(const a of [true,false])for(const b of [true,false]){
+     const nested=[{repeatStart:true},{repeatStart:true},{repeatEnd:3,repeatAfterJump:b},{repeatEnd:2,repeatAfterJump:a},
+       {signs:{dacapo:'yes'},jumpMode:'plain'}].map((m,i)=>({...m,id:'k'+i}));
+     compareIndex(nested,{afterJump});
+     assert.equal(indexedRoute(nested,{afterJump}).length,17+(a?2:1)*(2+2*(b?3:1))+1);
+   }
+ }
+});
+
+test('R01 editions with both literal navigation and legacy plain counts remain verifiable byte for byte',()=>{
+ const c=createScore({title:'R01',genre:'',part:'vn',concert:'',bass:false,bars:[[tone(32,4),tone(33,4)]]});
+ c.bars[0][0].words='Fine';c.bars[0][1].words='8 times';
+ const legacy=xml(c,false,false,false,true,true,true,true);
+ assert.equal(legacy.match(/kanade-literal/g).length,1);
+ assert.equal(xml(c).match(/kanade-literal/g).length,2);
+ for(const v of [2,3]){
+   assert.ok(matchesXml(c,legacy,v));
+   assert.ok(!matchesXml(c,legacy.replace('8 times','3 times'),v));
+ }
+});

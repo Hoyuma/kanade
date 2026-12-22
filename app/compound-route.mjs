@@ -1,6 +1,6 @@
 // Physical ranges are leaves. Repeated subtrees share one copy of their
 // children. Both the list and the player address the same visit offsets.
-export function compoundIndex(bars,blocks,targets,afterJump,fail){
+export function compoundIndex(bars,blocks,targets,fail){
  const checked=n=>{
    if(!Number.isSafeInteger(n))throw Error('演奏順の小節数が安全に扱える上限を超えます');
    return n;
@@ -22,13 +22,14 @@ export function compoundIndex(bars,blocks,targets,afterJump,fail){
      if(block&&block!==owner){
        if((block.last??block.to)>end)fail(i,'反復範囲が交差しています');
        const main=build(i,(block.split??block.to+1)-1,once,block);
-       if(!block.choices)nodes.push(concat(main,once?1:block.count));
+       const single=once&&!block.replay;
+       if(!block.choices)nodes.push(single?concat(main,1,1,1):concat(main,block.count));
        else{
          const branches=new Map(),common=concat(main);
-         for(let n=once?block.count:1;n<=block.count;n++){
+         for(let n=single?block.count:1;n<=block.count;n++){
            const branch=block.choices.get(n);
            if(!branches.has(branch))branches.set(branch,concat(build(branch.from,branch.to,once,block)));
-           nodes.push(concat([common,branches.get(branch)].filter(node=>node.length),1,once?1:n,once?1:block.count));
+           nodes.push(concat([common,branches.get(branch)].filter(node=>node.length),1,single?1:n,single?1:block.count));
          }
        }
        i=(block.last??block.to)+1;
@@ -119,7 +120,7 @@ export function compoundIndex(bars,blocks,targets,afterJump,fail){
      used.add(action);jumped=true;mode=bars[action].jumpMode;
      const dest=s.dalsegno?targets.get('segno'+s.dalsegno):0;
      if(dest>=action)fail(action,'ジャンプが循環します');
-     if(!afterJump)root=once??=tree(true);
+     root=once??=tree(true);
      from=find(root,dest);
      if(from<0)fail(action,'戻り先が演奏範囲外です');
    }

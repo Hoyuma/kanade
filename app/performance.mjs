@@ -2,6 +2,7 @@ import {marksOf,time,keyAlter,matchesTone,members} from './model.mjs';
 import {graceTiming} from './graces.mjs';
 import {drumSound} from './drums.mjs';
 import {midi} from './score.mjs';
+import {staffTimes} from './inline.mjs';
 const hz=p=>440*2**((p-69)/12);
 export function playCost(e){
  const strikes=e.roll||e.tremolo||e.effect==='tremolo'||e.ornament||marksOf(e).some(m=>['turn','inverted-turn','mordent','inverted-mordent','trill'].includes(m))?64:1;
@@ -60,16 +61,12 @@ export function sustainPlan(visits,timing){
 // subsequent notes in that measure. Inline keys apply to all voices.
 function trillSteps(measure,events,prior){
  if(!events.some(n=>n.trillPhase))return;
- const changes=[],previous=new Map(),steps=new Map();
- let q=0,fifths=measure.fifths??0;
- for(const n of measure.events){
-   if(n.inline?.fifths!=null)changes.push([q,n.inline.fifths]);
-   q+=time(n);
- }
- let index=0;q=0;
+ const timeline=staffTimes(measure),previous=new Map(),steps=new Map();
+ let key,fifths=measure.fifths??0;
  for(const n of events){
-   while(index<changes.length&&changes[index][0]<=q+1e-9){
-     fifths=changes[index++][1];previous.clear();
+   const current=timeline?.notes.get(n)?.key;
+   if(current!==key){
+     key=current;fifths=key.inline.fifths;previous.clear();
    }
    if(n.trillPhase){
      const p=n.p+1,a=n.trillAlter??previous.get(p)??keyAlter(fifths,p);
@@ -80,7 +77,6 @@ function trillSteps(measure,events,prior){
      previous.set(t.p,t.a);
    }
    prior=n;
-   q+=time(n);
  }
  return steps;
 }

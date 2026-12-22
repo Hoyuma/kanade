@@ -136,7 +136,6 @@ export function layerBars(measures,voice){
 }
 export function checkLayer(measures,voice){
  const rows=layerBars(measures,voice);
- if(rows.some(row=>row.some(e=>e.inline)))return false;
  for(let i=0;i<rows.length;){
    if(!rows[i].length){i++;continue}
    let end=i+1;
@@ -214,6 +213,7 @@ export function check(bars,ms=[],attributes=[]){
  if(attributes[i]?.cLine!=null&&(![3,4].includes(attributes[i].cLine)||attributes[i].clef))return false;
  if(bars[i].some((n,j)=>n.glide&&(!bars[i][j+1]||bars[i][j+1].r||n.tie||n.chord?.length||bars[i][j+1].chord?.length)))return false;
  if(attributes[i]?.clefShift!=null&&![-2,-1,0,1,2].includes(attributes[i].clefShift))return false;
+ if(attributes[i]?.repeatAfterJump!=null&&(!repeatEnd||typeof attributes[i].repeatAfterJump!=='boolean'||endingStart!=null||endingStop!=null))return false;
  if(attributes[i]?.jumpMode!=null&&(!['plain','fine','coda'].includes(attributes[i].jumpMode)||!(attributes[i].signs?.dacapo||attributes[i].signs?.dalsegno)))return false;
  if(attributes[i]?.barline!=null&&!barlines.includes(attributes[i].barline))return false;
  if(implicit!=null&&typeof implicit!=='boolean')return false;

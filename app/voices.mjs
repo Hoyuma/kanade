@@ -5,6 +5,7 @@ import {defaultGroups,applyBeams,setFan} from './beaming.mjs';
 import {setPair,setStrokes} from './rhythm.mjs';
 import {readTuning,tuningLabel,syncFrets} from './tab.mjs';
 import {setClef} from './clefs.mjs';
+import {inlineTarget,staffTimes} from './inline.mjs';
 import {drumNames,drumPosition} from './drums.mjs';
 import {alterations,members,addTriplet,meterLength,restFill,spans,time} from './model.mjs';
 import {changeLength,tone,esc,name} from './score.mjs';
@@ -42,6 +43,8 @@ export function wholeRest(c,i,v,k){
 export function clearVoice(c,i,v){
  const m=c.measures[i],bar=row(m,v);
  if(!bar.length||bar[0].slot)throw Error('未入力の声部です');
+ if(bar.some(n=>n.inline)&&Object.keys(m.layers??{}).length)
+   throw Error('全声部にかかる途中の譜表変更を先に解除してください');
  const rows=c.measures.map(m=>row(m,v)),all=rows.flat();
  const start=all.indexOf(bar[0]);
  for(const [a,b,type,member,number] of spans(rows))if(bar.includes(all[a])||bar.includes(all[b])||
@@ -63,7 +66,7 @@ export function voicePanel(m,v,j){
   (empty?'':b('laneShift:-1','↓ 半音')+b('laneShift:1','↑ 半音'))+'</div>')+
   (!n?.chord?.length?'':'<div class="row">'+(m.staffKind==='percussion'?'':b('memberPitch','構成音の音高'))+'<small>タイ</small>'+[n,...n.chord].map((t,i)=>b('memberTie:'+i,esc(name(t)),!!t.tie)).join('')+'</div>')+
   (['start','single'].includes(n?.trillPhase)?'<div class="row">'+b('trillPitch','トリルの補助音',n.trillAlter!=null)+'</div>':'')+
-  '<div class="row">'+b('rhythm','音価・連符')+(n?.harmony||n?.figures?b('hearHarmony','和声を試聴'):'')+b('freeTime','無拍子',!!m.free)+b('inline','途中の音部・調・拍子',!!n?.inline)+b('playingTech','奏法・倍音',!!(n?.partial||n?.delivery||n?.mute||n?.subFinger||n?.slidePosition))+b('graceRun','前打音・後打音',!!(n?.grace||n?.graces))+b('strokes','トレモロ・連桁',!!(n?.roll||n?.tremolo||n?.beam))+b('tuning','調弦・TAB',!!m.tuning)+b('drum','打楽器',m.staffKind==='percussion')+b('clearLane','この声部を削除')+'</div></div>';
+  '<div class="row">'+b('rhythm','音価・連符')+(n?.harmony||n?.figures?b('hearHarmony','和声を試聴'):'')+b('freeTime','無拍子',!!m.free)+b('inline','途中の音部・調・拍子',!!inlineTarget(m,v,j)?.inline)+b('playingTech','奏法・倍音',!!(n?.partial||n?.delivery||n?.mute||n?.subFinger||n?.slidePosition))+b('graceRun','前打音・後打音',!!(n?.grace||n?.graces))+b('strokes','トレモロ・連桁',!!(n?.roll||n?.tremolo||n?.beam))+b('tuning','調弦・TAB',!!m.tuning)+b('drum','打楽器',m.staffKind==='percussion')+b('clearLane','この声部を削除')+'</div></div>';
 }
 const choices=(name,label,options)=>'<label class="field">'+label+'<select name="'+name+'">'+
  Object.entries(options).map(([value,title])=>'<option value="'+value+'">'+title+'</option>').join('')+'</select></label>';
@@ -137,7 +140,7 @@ export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose
      commit(()=>{
        if(op==='marks')setStrokes(bar,k,value==='roll'?value:+value);
        else if(op==='pair')setPair(bar,k,cur.pair?3:+value);
-       else if(op==='groups')applyBeams(bar,m.meter,fields.groups.value.normalize('NFKC').replaceAll(/\s/g,''));
+       else if(op==='groups')applyBeams(bar,m.meter,fields.groups.value.normalize('NFKC').replaceAll(/\s/g,''),staffTimes(m));
        else if(['accel','rit','plain'].includes(op))setFan(bar,k,op);
        else if(op==='reset'){
          if(bar.some(n=>n.fan))throw Error('先に連桁の加速・減速を解除してください');
@@ -279,7 +282,7 @@ export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose
        if(cur.trillPhase||cur.fan)throw Error('トリル延長線・加減速連桁を先に解除してください');
        cur.r=op==='rest'?!cur.r:rest;
        if(cur.r){const event={...tone(cur.p,cur.d,true),id:cur.id};
-         for(const name of ['ratio','groupStart','groupStop','innerRatio','innerStart','innerStop','tupletLayers','tupletStyles','tri','dyn','extraDynamics','words','tempo','metric','unit','dottedBeat','curve','curvePhase','wedge','wedgePhase'])if(cur[name]!=null)event[name]=cur[name];
+         for(const name of ['inline','ratio','groupStart','groupStop','innerRatio','innerStart','innerStop','tupletLayers','tupletStyles','tri','dyn','extraDynamics','words','tempo','metric','unit','dottedBeat','curve','curvePhase','wedge','wedgePhase'])if(cur[name]!=null)event[name]=cur[name];
          bar[k]=event;
        }
      }

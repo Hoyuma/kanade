@@ -6,6 +6,7 @@ import {validTab} from './tab.mjs';
 import {validFormat} from './engraving.mjs';
 import {beamOwners,crossed,validCrossing,staffChoices} from './ensemble-beams.mjs';
 import {staffRoles,regular} from './staff-roles.mjs';
+import {staffTimes,validInline} from './inline.mjs';
 
 const ensure=(condition,message='合奏譜と対象の音が一致しません')=>{if(!condition)throw Error(message)};
 const same=(a,b)=>a[0]===b[0]&&a[1]===b[1];
@@ -32,14 +33,14 @@ function buildStaff(index,part,staff,lanes,sizes,spans,refs,records){
  ensure(lanes.length<=4,'1五線に5声部以上あります');
  const coverage=lane=>new Set(refs.get(lane)?.map(r=>r.i)).size;
  const complete=!sizes.length&&coverage(lanes[0])<part.count&&lanes.find(lane=>coverage(lane)===part.count);
- const reference=complete&&project(index,complete).music;
+ const reference=complete&&project(index,complete,null,true).music;
  if(reference)for(const [i,bar] of reference.bars.entries()){
    const [a,d]=total(bar);
    sizes[i]=2*a/d;
  }
  for(const [slot,lane] of lanes.entries()){
    const {voice}=index.lanes.get(lane);
-   const music=lane===complete?reference:project(index,lane,sizes.length?sizes:null).music;
+   const music=lane===complete?reference:project(index,lane,sizes.length?sizes:null,true).music;
    ensure(music.bars.length===part.count,'パート間の小節数が一致しません');
    const source=refs.get(lane)??[];
    let cursor=0;
@@ -56,8 +57,7 @@ function buildStaff(index,part,staff,lanes,sizes,spans,refs,records){
      else{
        const m=sheet.measures[i];
        ensure(m.meter===meter&&m.clef===music.clefs[i]&&m.chromatic===meta.chromatic);
-       ensure(!(meta.free||m.free||m.events.some(n=>n.inline)||bar.some(n=>n.inline)),
-         '第'+(i+1)+'小節の複声部と無拍子・途中変更は原文で確認してください');
+       ensure(!(meta.free||m.free),'第'+(i+1)+'小節の複声部と無拍子は原文で確認してください');
        if(!bar[0].slot)(m.layers??={})[slot+1]=bar;
      }
      for(const [j,n] of bar.entries()){
@@ -72,7 +72,10 @@ function buildStaff(index,part,staff,lanes,sizes,spans,refs,records){
    ensure(cursor===source.length,'投影できない音があります');
    sheet.voices.push(voice);
  }
- for(const m of sheet.measures)ensure(validTab(m,m.events),'声部間に弦の重複があります');
+ for(const m of sheet.measures){
+   ensure(validTab(m,m.events),'声部間に弦の重複があります');
+   ensure(validInline(m.events,m),'同一五線の途中変更を原文で確認してください');
+ }
  sheet.bars=sheet.measures.map(m=>m.events);
  sheet.clefs=sheet.measures.map(m=>m.clef);
  sheet.meters=sheet.measures.map(m=>m.meter);
@@ -213,11 +216,15 @@ function setSign(note,value){
 function followingSigns(session,notes,bar){
  const rows=session.byBar[bar].slice().sort((a,b)=>a.onset[0]/a.onset[1]-b.onset[0]/b.onset[1]);
  const states=new Map();
+ const timing=new Map(session.sheets.map(s=>[s,staffTimes(s.measures[bar])]));
  function needed(r,staff,side,skip,p,a){
    const id=JSON.stringify([r.sheet.p,staff,side]);
    if(!states.has(id))states.set(id,{fifths:r.sheet.measures[bar].fifths??0,active:new Map()});
    const state=states.get(id);
-   if(!r.member&&r.n.inline?.fifths!=null){state.fifths=r.n.inline.fifths;state.active.clear()}
+   const key=timing.get(r.sheet)?.notes.get(r.n)?.key;
+   if(key!==state.key){
+     state.key=key;state.fifths=key.inline.fifths;state.active.clear();
+   }
    if(skip)return false;
    const prior=state.active.get(p)??keyAlter(state.fifths,p);
    state.active.set(p,a);

@@ -32,6 +32,25 @@ OscillatorNode.prototype.start=function(when){
  if(window.turnAudio)turnAudio.push([when,freqs.get(this.frequency)]);
  return r;
 };
+window.replayFixture=()=>{
+ stop();c=demo(0);items=[c];start=at=j=0;undo=[];redo=[];bpm=240;tick=loop=false;
+ Object.assign(u,{workspace:'correct',layout:'reflow',mode:'select',lane:1,laneIndex:0,route:false,expand:true,rangeId:null,palette:true,rehearse:null,rate:200,afterJump:false});
+ c.measures=c.measures.slice(0,4);
+ for(const [i,m] of c.measures.entries())m.events=[{...tone(28+i,8),id:'n-'+crypto.randomUUID()}];
+ c.measures[0].repeatStart=true;
+ c.measures[1].repeatEnd=2;
+ c.measures[2].signs={fine:'yes'};
+ c.measures[3].signs={dacapo:'yes'};c.measures[3].jumpMode='fine';
+ goto(1,0);render();
+};
+window.replayState=async()=>{
+ const {record,readRecord}=await import('/document.mjs'),{parse}=await import('/score.mjs');
+ const {indexedRoute}=await import('/route.mjs');
+ const r=record(c),bars=readRecord(r).measures,back=parse(r.musicxml);
+ const route=indexedRoute(bars);
+ return [bars[1].repeatAfterJump,back.attributes[1].repeatAfterJump,
+       Array.from({length:route.length},(_,i)=>route.at(i).index+1)];
+};
 window.memberState=async()=>{
  const {record,readRecord}=await import('/document.mjs'),{indexMusic,projectVoices}=await import('/exchange.mjs');
  const saved=record(c),actual=readRecord(saved).measures,returned=projectVoices(indexMusic(saved.musicxml)).music.attributes;
@@ -198,6 +217,16 @@ def check(browser, origin, width, height):
             commands('音型反復','繰り返しとジャンプ').includes('data-do="figureRepeat"') &&
             !commands('simile','音高').includes('data-do="words:simile"');
         }""")
+        page.evaluate("replayFixture()")
+        click('[data-do="routeEdit"]:visible')
+        page.select_option('#editRoute [name=replay]','yes')
+        click('#editRoute .prime')
+        replay = [True, True, [1,2,1,2,3,4,1,2,1,2,3]]
+        assert page.evaluate("replayState()")==replay, (errors,page.inner_text('#notice'))
+        click('[data-do="undo"]:visible')
+        assert page.evaluate("replayState()")==[None,None,[1,2,1,2,3,4,1,2,3]]
+        click('[data-do="redo"]:visible')
+        assert page.evaluate("replayState()")==replay
         page.evaluate("figureFixture()")
         click('.palette [data-do="rangeSelect"]')
         click('[data-do="select:0:2"]')

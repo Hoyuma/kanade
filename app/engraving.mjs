@@ -75,7 +75,8 @@ export function concertSheet(c){
    }
    const transposeKey=f=>((f+7*m.chromatic+6)%12+12)%12-6;
    if(!m.atonal)copy.fifths=transposeKey(m.fifths??0);
-   for(const e of copy.events)if(e.inline?.fifths!=null)e.inline.fifths=transposeKey(e.inline.fifths);
+   for(const events of [copy.events,...Object.values(copy.layers??{})])
+     for(const e of events)if(e.inline?.fifths!=null)e.inline.fifths=transposeKey(e.inline.fifths);
    return copy;
  });
  return {measures,bars:measures.map(m=>m.events),clefs:c.clefs,meters:c.meters};

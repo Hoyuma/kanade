@@ -17,11 +17,14 @@ export function ensembleGraphic(session,at,selected){
  }
  const rows=session.sheets.map(sheet=>({sheet,g:layout(sheet,[at],1,{prefix:true})}));
  const keys=new Map(records.map(r=>[r.n,String(r.onset)])),space=new Map(),bases=new Map();
- for(const {g} of rows)for(const p of g.notes){
-   bases.set(p.n,p.noteBase);
-   if(p.change?.space){
-     const key=keys.get(p.n);
-     space.set(key,Math.max(space.get(key)??0,p.change.space));
+ for(const {g} of rows){
+   const bar=g.bars[0];
+   for(const [n,change] of bar.changes??[]){
+     bases.set(n,baseLine(change.staff));
+     if(change.space){
+       const key=keys.get(n);
+       space.set(key,Math.max(space.get(key)??0,change.space));
+     }
    }
  }
  const reserve=[...space.values()].reduce((a,b)=>a+b,0);

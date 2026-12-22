@@ -8,7 +8,7 @@ import {ticks,keyAlter,expandRepeats,changeMeter,metronomeStep,restFill,addTripl
 import {hydrate,createScore,record,readRecord,validate,annotation,finishEdit} from '../app/document.mjs';
 import {insertEmpty,removeMeasure,splitMeasure,joinMeasures,copyRange,pasteRange} from '../app/bar-ops.mjs';
 import {add,fraction,compareReturn,matchingLane} from '../app/exchange.mjs';
-import {muse,nativeNavigation} from '../tools/muse.mjs';
+import {muse,nativeNavigation,positionOrder} from '../tools/muse.mjs';
 
 const make=()=>createScore({title:'Synthetic',concert:'A',part:'Violin',genre:'sample',bars:study(false,false,2),bass:false});
 const strip=c=>({bars:structuredClone(c.bars).map(bar=>bar.map(({id,...n})=>n)),numbers:c.measures.map(m=>m.number),meters:c.meters,clefs:c.clefs,measureIds:[]});
@@ -400,4 +400,12 @@ test('T14 proposals cannot silently change a pitch through mismatched tuning',()
  assert.throws(()=>finishEdit(next,c,false));
  assert.equal(next.bars[0][0].a,0);
  assert.equal(c.bars[0][0].fret,0);
+});
+
+test('T07 Studio verification includes revisits and refuses missing or ambiguous events',()=>{
+ const e=(id,t)=>'<event elid="'+id+'" position="'+t+'"></event>';
+ const valid=e(0,0)+e(1,2000)+e(0,4000);
+ assert.deepEqual(positionOrder(valid),[0,1,0]);
+ for(const raw of ['',valid+e(3,3999),valid+e(1,4000),valid+e('x',5000),e(0,'9007199254740992'),valid+'<event/>'])
+   assert.throws(()=>positionOrder(raw),/演奏位置/);
 });

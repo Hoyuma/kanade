@@ -14,6 +14,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 import threading
+import zipfile
+import shutil
 from xml.etree import ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -49,6 +51,13 @@ def fixtures():
     yield "capo", 8, {1: start, 2: dict(repeatEnd=2), 4: dict(signs={"fine": "yes"}),
                        7: dict(signs={"dacapo": "yes"}, jumpMode="fine")}, \
         [1, 2, 1, 2, 3, 4, 5, 6, 7, 1, 2, 3, 4], {}
+    yield "replay", 8, {1: start, 2: dict(repeatEnd=3, repeatAfterJump=True),
+                         4: dict(signs={"fine": "yes"}), 7: dict(signs={"dacapo": "yes"}, jumpMode="fine")}, \
+        [1, 2]*3+[3, 4, 5, 6, 7]+[1, 2]*3+[3, 4], {}
+    yield "replaymix", 8, {1: start, 2: dict(repeatEnd=3, repeatAfterJump=True),
+                            3: start, 4: dict(repeatEnd=2, repeatAfterJump=False),
+                            5: dict(signs={"fine": "yes"}), 7: dict(signs={"dacapo": "yes"}, jumpMode="fine")}, \
+        [1, 2]*3+[3, 4]*2+[5, 6, 7]+[1, 2]*3+[3, 4, 5], {}
     yield "patterns", 18, {1: start, 17: dict(repeatEnd=3)}, list(range(1, 18))*3+[18], \
         dict(patterns=[[2, 1], [3, 1], [6, 2], [12, 4]], figures=16)
     # Both directions over an actual repeat boundary, including a tie into
@@ -277,7 +286,7 @@ def trial(page, folder, sample, local_only):
     written = page.evaluate(READ, {"text": edition["xml"], "ppq": PPQ, "written": True})
     assert written["order"] == list(range(1, size+1))
     assert sorted(map(tuple, written["attacks"])) == attacks(spec["rows"], written["order"])
-    seek = {"count": (2, 6), "compound": (7, 6), "patterns": (1, 2), "ties": (2, 3)}.get(kind)
+    seek = {"count": (2, 6), "replay": (1, 5), "replaymix": (1, 6), "compound": (7, 6), "patterns": (1, 2), "ties": (2, 3)}.get(kind)
     if seek:
         first, occurrence = seek
         at = [j for j, bar in enumerate(expected) if bar == first][occurrence-1]
@@ -300,6 +309,39 @@ def matches(r):
         not r[stage]["missed"] and not r[stage]["extra"] for stage in ("midi", "restored"))
 
 
+def changed_jump(mscz, d):
+    """Change only native playback in a private duplicate. Keep printed text unchanged."""
+    script = """import {muse} from './tools/muse.mjs';
+const [dir,edition,changed]=process.argv.slice(1);
+try{
+ const result=await muse(dir,{song:'synthetic',mode:'read',edition});
+ if(changed==='yes'||!result.xml||!result.baseline)throw Error('unverified read');
+}catch(e){
+ if(changed!=='yes'||!e.message.includes('演奏順が生成時から変わりました'))throw e;
+}"""
+    def verify(home, mode):
+        subprocess.run(["node", "--input-type=module", "-e", script, home, mscz.parent.name, mode],
+                       cwd=ROOT, check=True, timeout=160)
+    verify(d, "no")
+    home = d/"external-edit"
+    dest = home/mscz.relative_to(d)
+    dest.parent.mkdir(parents=True)
+    for name in ("baseline.musicxml", "score.musicxml", "version.json"):
+        shutil.copyfile(mscz.with_name(name), dest.with_name(name))
+    switch = b"<playRepeats>1</playRepeats>"
+    count = 0
+    with zipfile.ZipFile(mscz) as source, zipfile.ZipFile(dest, "x") as target:
+        for info in source.infolist():
+            raw = source.read(info)
+            if info.filename.endswith(".mscx"):
+                count += raw.count(switch)
+                raw = raw.replace(switch, b"<playRepeats>0</playRepeats>")
+            target.writestr(info, raw)
+    assert count == 1
+    verify(home, "yes")
+    print("Native jump edit rejected after verified read", flush=True)
+
+
 def render(page, d, edition, planned, expected):
     summary = dict(route=expected)
     d.mkdir()
@@ -313,6 +355,9 @@ def render(page, d, edition, planned, expected):
         return summary
     summary["checked"] = json.loads(cmd.stdout).get("visits")
     mscz, = d.glob("MuseScore/*/*/score.mscz")
+    if d.name == "replay":
+        changed_jump(mscz, d)
+        summary["changedJumpBlocked"] = True
     for kind_ext in ("mpos", "mid"):
         subprocess.run([STUDIO, "-o", d/("played."+kind_ext), mscz], cwd=d, check=True, timeout=60,
                        capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

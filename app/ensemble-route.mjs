@@ -9,7 +9,7 @@ const fail=(i,reason)=>{throw Error('第'+(i+1)+'小節　'+reason+'。各パー
 function navigation(sheets,bars){
  // Directions often occur only on the top staff. Absent copies are OK;
  // competing repeat endpoints or contradicting destinations are not.
- for(const field of ['repeatStart','repeatEnd','endingStart','endingStop','jumpMode']){
+ for(const field of ['repeatStart','repeatEnd','repeatAfterJump','endingStart','endingStop','jumpMode']){
    let prior;
    for(const {measures} of sheets){
      const has=m=>field==='repeatStart'?!!m[field]:m[field]!=null&&(field!=='repeatEnd'||m[field]!==0);
@@ -89,8 +89,8 @@ export function rehearsal(session,first,last,requested,bpm,{written=false,afterJ
    // repeat or an alternative jump that would also affect other parts.
    for(const s of substitutions)for(const i of s.replaced.keys()){
      const m=s.measures[i],master=bars[i];
-     if(['repeatStart','repeatEnd','endingStart','endingStop','jumpMode'].some(k=>
-       (k.startsWith('repeat')?!!m[k]:m[k]!=null)&&m[k]!==master[k])||
+     if(['repeatStart','repeatEnd','repeatAfterJump','endingStart','endingStop','jumpMode'].some(k=>
+       (k==='repeatStart'||k==='repeatEnd'?!!m[k]:m[k]!=null)&&m[k]!==master[k])||
        Object.entries(m.signs??{}).some(([k,v])=>v!==master.signs?.[k]))
        fail(i,'代替譜の反復またはジャンプが通常譜と異なります');
    }

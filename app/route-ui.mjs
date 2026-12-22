@@ -5,6 +5,7 @@ export function editRoute({c,at,dialog,edit,dlg,preset,mode}){
  const m=c.measures[at],field=(key,label,value,attrs='')=>'<label class="field">'+label+'<input name="'+key+'" '+attrs+' value="'+esc(value??'')+'"></label>';
  dialog('第'+(at+1)+'小節　反復・ジャンプ','<form id="editRoute"><label><input type="checkbox" name="begin" '+(m.repeatStart?'checked':'')+'> 反復開始</label>'+
  field('times','反復終了　初回を含む合計回数（空欄で解除）',m.repeatEnd||'','type="number" min="2" max="10000"')+
+ '<label class="field">D.C.・D.S. で戻った後の反復<select name="replay"><option value="">演奏順の設定に従う</option><option value="yes">反復する</option><option value="no">反復しない</option></select></label>'+
  '<div class="fields">'+field('endingStart','番括弧の始点',m.endingStart)+field('endingStop','終点',m.endingStop)+'</div><p>共通の番括弧は 1,3 のように両端に入力します。</p>'+
  '<label><input type="checkbox" name="open" '+(m.endingType==='discontinue'?'checked':'')+'> 終端を開く</label>'+
  '<h3>標識と移動先</h3><p>D.S. と Segno、To Coda と Coda に対応する同じ番号を入力します。D.C. と Fine は yes を入力します。</p><div class="fields">'+
@@ -12,6 +13,7 @@ export function editRoute({c,at,dialog,edit,dlg,preset,mode}){
  '</div><label class="field">戻った後の移動<select name="mode"><option value="">標識に従う</option><option value="plain">最後まで</option><option value="fine">Fine で終止</option><option value="coda">To Coda から飛ぶ</option></select></label><label><input type="checkbox" name="next"> 次の小節から新しい反復を開始</label><p role="alert"></p><button class="prime">適用</button></form>');
  const form=dlg.querySelector('form');
  const inputs=form.elements;
+ inputs.replay.value=m.repeatAfterJump==null?'':m.repeatAfterJump?'yes':'no';
  inputs.mode.value=mode&&['dacapo','dalsegno'].includes(preset)?mode:m.jumpMode??'';
  if(Object.hasOwn(labels,preset)){
    inputs[preset].value||=['fine','dacapo'].includes(preset)?'yes':'1';
@@ -32,10 +34,13 @@ export function editRoute({c,at,dialog,edit,dlg,preset,mode}){
    if(!validSigns(signs)||ending.some(s=>s&&!validEnding(s)))return form.querySelector('p[role]').textContent='番括弧の番号と標識の英数字を確認してください';
    const jumpMode=data.get('mode');
    const warn=msg=>form.querySelector('p[role]').textContent=msg;
+   if(data.get('replay')&&(!Number(data.get('times'))||ending.some(Boolean)))return warn('戻った後の反復は番括弧のない反復終了に指定してください');
+   if(signs.dacapo&&signs.dacapo!=='yes')return warn('D.C. には yes と入力してください');
    if(data.has('next')&&!c.measures[at+1])return warn('次の小節がありません');
    if(signs.dacapo&&signs.dalsegno||jumpMode&&!signs.dacapo&&!signs.dalsegno)return warn('D.C. または D.S. を一つ指定してください');
    dlg.close();edit(()=>{
      if(data.has('next'))Object.assign(c.measures[at+1],{repeatStart:true,routeEdited:true});
+     if(data.get('replay'))m.repeatAfterJump=data.get('replay')==='yes';else delete m.repeatAfterJump;
      if(jumpMode)m.jumpMode=jumpMode;else delete m.jumpMode;
      m.routeEdited=true;m.repeatStart=data.has('begin');m.repeatEnd=Number(data.get('times'));
      for(const k of ['signs','endingStart','endingStop','endingType'])delete m[k];
@@ -55,7 +60,7 @@ export function visitRow(rows,offset){
  return lo;
 }
 export function routePanel(c,u){
- return '<aside class="palette route-panel"><div class="route-heading"><div class="row between"><strong>演奏順</strong><button type="button" data-follow>追従中</button><button data-do="route">閉じる</button></div><div class="route-place"></div></div><div class="row"><button data-do="expand">'+(u.expand?'譜面通り':'反復省略')+'</button><button data-do="jumpRepeat">戻った後も反復 '+(u.afterJump?'あり':'なし')+'</button></div><div class="row">選択小節から '+[1,2,4].map(n=>'<button data-do="pattern:'+n+'">'+n+'小節反復</button>').join('')+'</div><div class="row">選択音から <button data-do="beatPattern:1">1拍反復</button><button data-do="beatPattern:2">2拍反復</button></div><div class="row"><button data-do="figureRepeat">選択音型を直後に反復</button></div><small>拍・音型は選択中の声部だけに適用します。音型は範囲選択し、直後に同じ長さの休符を用意します。反復先の先頭で再操作すると記号を外します。</small><div class="row"><button data-do="words:simile">simile（同じ奏法で）</button></div><small>音を写さず、直前のスタッカートやアクセントなどを続けます。</small><small>小節反復は空の小節に直前の音型を写します。再操作で省略を解除し、音符を残します。</small><div class="route-list"></div></aside>';
+ return '<aside class="palette route-panel"><div class="route-heading"><div class="row between"><strong>演奏順</strong><button type="button" data-follow>追従中</button><button data-do="route">閉じる</button></div><div class="route-place"></div></div><div class="row"><button data-do="expand">'+(u.expand?'譜面通り':'反復省略')+'</button><button data-do="jumpRepeat">戻った後も反復（未指定の箇所） '+(u.afterJump?'あり':'なし')+'</button></div><div class="row">選択小節から '+[1,2,4].map(n=>'<button data-do="pattern:'+n+'">'+n+'小節反復</button>').join('')+'</div><div class="row">選択音から <button data-do="beatPattern:1">1拍反復</button><button data-do="beatPattern:2">2拍反復</button></div><div class="row"><button data-do="figureRepeat">選択音型を直後に反復</button></div><small>拍・音型は選択中の声部だけに適用します。音型は範囲選択し、直後に同じ長さの休符を用意します。反復先の先頭で再操作すると記号を外します。</small><div class="row"><button data-do="words:simile">simile（同じ奏法で）</button></div><small>音を写さず、直前のスタッカートやアクセントなどを続けます。</small><small>小節反復は空の小節に直前の音型を写します。再操作で省略を解除し、音符を残します。</small><div class="route-list"></div></aside>';
 }
 export function wireRoute(page,c,u,play){
  const panel=page.querySelector('.route-panel');

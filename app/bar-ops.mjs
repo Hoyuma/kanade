@@ -40,7 +40,7 @@ export function splitMeasure(c,i,j){
  if(j<=0||!m.events[j]||m.events[j].tri>1||c.measures.length>=512)throw Error('2 音目以降、連符の途中以外を選んでください（上限 512 小節）');
  const tail=newMeasure(m.events.splice(j),label(c),m.meter,m.clef);
  for(const k of ['timeSymbol','staffKind','staffLines','tuning','atonal','fifths','chromatic','diatonic','cLine','clefShift','routeEdited'])if(m[k]!=null)tail[k]=m[k];
- for(const k of ['repeatEnd','endingStop','endingType','endDynamics','barline'])if(m[k]!=null){tail[k]=m[k];delete m[k]}
+ for(const k of ['repeatEnd','repeatAfterJump','endingStop','endingType','endDynamics','barline'])if(m[k]!=null){tail[k]=m[k];delete m[k]}
  for(const part of [m,tail]){
    part.pickup=part.events.reduce((v,n)=>v+ticks(n),0);
    part.implicit=true;
@@ -61,7 +61,7 @@ export function joinMeasures(c,i){
  for(const n of a.events)delete n.u;
  a.pickup=total<meterLength(a.meter)*6?total:null;
  if(!a.pickup)delete a.implicit;
- for(const k of ['repeatEnd','endingStop','endingType','endDynamics','barline'])if(b[k]!=null)a[k]=b[k];
+ for(const k of ['repeatEnd','repeatAfterJump','endingStop','endingType','endDynamics','barline'])if(b[k]!=null)a[k]=b[k];
  c.measures.splice(i+1,1);
 }
 
@@ -82,6 +82,8 @@ export function pasteRange(c,i,clip){
  if(i+clip.events.length>c.measures.length)throw Error('残りの小節が足りません');
  for(const [k,events] of clip.events.entries()){
    const m=c.measures[i+k];
+   if(m.layers&&(events.some(n=>n.inline)||m.events.some(n=>n.inline)))
+     throw Error('他の声部に影響する途中の音部・調・拍子変更を確認してください');
    if(m.review||c.notes.some(a=>a.measureId===m.id&&a.noteId))throw Error('音に付いたメモ・校正履歴がある小節は貼り付け先にできません');
    if(m.events.reduce((v,n)=>v+ticks(n),0)!==events.reduce((v,n)=>v+ticks(n),0))throw Error('貼り付け先と小節長が違います');
  }

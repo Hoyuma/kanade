@@ -10,8 +10,12 @@ bar-end vs next-bar starts, etc.) need visual interpretation. Do not use
 these structural counts as a rate of visible glyph recognition.
 Each details.json preserves the ordinal reference and candidate values.
 Comparison status and Yui holds are independent of exact XML agreement.
+confirmation.json gives the denominator of actual, unheld edition bars.
+The separate positive and negative controls never contribute to it.
+An empty denominator or an unflagged difference fails the verification.
 """
 from collections import Counter, defaultdict
+from contextlib import contextmanager
 from fractions import Fraction
 import argparse
 import functools
@@ -378,6 +382,79 @@ def unflagged(candidate, rows):
     return [r for r in rows if r[-1]!='correct' and r[1] not in held]
 
 
+def confirmation(candidate, rows, n):
+    """Classify every reference bar. Keep unflagged differences outside
+    the source span too; an invented extra bar is still an error.
+    """
+    grouped = defaultdict(list)
+    for row in rows:
+        grouped[row[1]].append(row)
+    buckets = {k: [] for k in ('rejected', 'preview', 'global_hold', 'local_hold',
+                                'unavailable', 'matching', 'different')}
+    for bar in range(1, n+1):
+        items = grouped[bar]
+        if candidate.get('mode') == 'ensemble-preview':
+            status = 'preview'
+        elif candidate.get('mode') != 'edition':
+            status = 'rejected'
+        elif candidate.get('global'):
+            status = 'global_hold'
+        elif bar in candidate['held']:
+            status = 'local_hold'
+        elif (not any(r[6] == 'measure-duration' and r[7] is not None for r in items) or
+              any(r[-1] not in ('correct', 'wrong', 'missing', 'extra') for r in items)):
+            status = 'unavailable'
+        else:
+            status = 'different' if any(r[-1] != 'correct' for r in items) else 'matching'
+        buckets[status].append(bar)
+    denominator = len(buckets['matching']) + len(buckets['different'])
+    differences = unflagged(candidate, rows)
+    return dict(reference=n, evaluated=denominator, bars=buckets,
+                unflagged_rows=len(differences),
+                unexpected_bars=sorted({r[1] for r in differences if not 1 <= r[1] <= n}))
+
+
+def confirmation_report(cases):
+    counts = Counter()
+    for case in cases.values():
+        counts.update({k: len(bars) for k, bars in case['bars'].items()})
+    reference = sum(c['reference'] for c in cases.values())
+    evaluated = sum(c['evaluated'] for c in cases.values())
+    differences = sum(c['unflagged_rows'] for c in cases.values())
+    assert counts.total() == reference and counts['matching']+counts['different'] == evaluated
+    verdict = ('differences' if differences else 'unavailable' if counts['unavailable'] else
+               'no-evaluable-bars' if not evaluated else 'compared')
+    return dict(reference=reference, evaluated=evaluated, totals=counts,
+                unflagged_rows=differences, verdict=verdict, cases=cases)
+
+
+def archived_confirmation(directory):
+    """Read saved measurements only. Never execute Yui or launch Studio."""
+    summary = json.loads((directory/'summary.json').read_bytes())
+    cases = {}
+    for name, truth, _ in fixtures():
+        item = summary[name]
+        if (directory/name/'truth.musicxml').read_text(encoding='utf8') != truth:
+            raise ValueError('Reference changed: '+name)
+        detail = json.loads((directory/name/'details.json').read_bytes())
+        rows = detail['rows']['kanade']
+        for kind in ('events', 'marks'):
+            if summarize([r for r in rows if (r[6]=='event') == (kind=='events')]) != item['counts']['kanade'][kind]:
+                raise ValueError('Summary and details disagree: '+name)
+        n = max(k[1] for k in observations(truth))
+        if n != item['bars']:
+            raise ValueError('Reference bar count changed: '+name)
+        cases[name] = confirmation(item['stages'].get('kanade', {}), rows, n)
+    return confirmation_report(cases)
+
+
+def verify_confirmation(report):
+    if report['verdict'] == 'differences':
+        raise RuntimeError('Unexpected semantic difference without a pending review')
+    if report['verdict'] != 'compared':
+        raise RuntimeError('No complete comparison of unheld edition bars: '+report['verdict'])
+
+
 def selfcheck():
     """Do not silently drop duplicates, rests, changed values or a missing staff."""
     a = observations(score('Study',[attr()+line('D4 G4 E4')+note('')]))
@@ -426,6 +503,7 @@ CHECK = """async payload=>{
  const {jobBase,reviewCoverage,resultData}=await import('/jobs.mjs');
  const {withoutReceipt}=await import('/partial-review.mjs');
  const {studioCopy}=await import('/studio-copy.mjs');
+ const {nestedXML}=await import('/tuplet-studio.mjs');
  const {ensemble,ensembleXML}=await import('/ensemble.mjs');
  const {ensembleGraphic}=await import('/ensemble-view.mjs');
  const {ensemblePlan}=await import('/ensemble-play.mjs');
@@ -486,13 +564,44 @@ CHECK = """async payload=>{
    info.xml=xml(score);
  }
  const prepared=studioCopy(info.xml);
- if(!prepared.unknown)info.studio=prepared.text;
+ if(prepared.unknown)info.withheld='unknown notation';
+ else if(nestedXML(info.xml)||nestedXML(prepared.text))info.withheld='nested tuplet';
+ else info.studio=prepared.text;
  return info;
 }"""
 
 
 def checked(page, data, raw):
     return page.evaluate(CHECK, {"data":data, "hash":hashlib.sha256(raw).hexdigest(), "size":len(raw)})
+
+
+def review_controls(page):
+    """Synthetic test doubles for the review boundary, NOT recognition.
+    Exercise the real receipt, comparison, save and restore in the DOM.
+    """
+    bars = [attr()+line('C4 D4 E4 F4'), line('G4 F4 D4 C4'), line('B4 A4 G4 D4')]
+    truth = observations(score('Control', bars))
+    controls = {}
+    for name, changed, held in [('normal', (), []), ('local-hold', (1,), [1]),
+                                ('unflagged-error', (1, 2), [1])]:
+        values = bars.copy()
+        for i in changed:
+            values[i] = values[i].replace('<octave>4', '<octave>5', 1)
+        packet = dict(xml=score('Control', values), holds=held,
+                      boxes={str(i): dict(page=1, x=.1+i*.25, y=.1, w=.24, h=.1) for i in range(3)},
+                      assessment=dict(version=2, revision='control', mapped=True, uncertainFrom=None,
+                                      intervals=[[i, 1, 'checked'] for i in range(3)],
+                                      reasons=['control'] if held else [], findings=[[i, 0] for i in held]))
+        candidate = checked(page, packet, b'synthetic-control')
+        rows = compare(truth, observations(candidate['xml']))
+        result = confirmation(candidate, rows, 3)
+        assert result['evaluated'] == 3-len(held)
+        assert result['bars']['local_hold'] == [i+1 for i in held]
+        assert [r[1] for r in rows if r[-1]!='correct'] == [i+1 for i in changed]
+        assert result['bars']['different'] == ([3] if name == 'unflagged-error' else [])
+        assert [r[1] for r in unflagged(candidate, rows)] == result['bars']['different']
+        controls[name] = result
+    return controls
 
 
 def analyze(page, python, directory, truth, scale):
@@ -515,7 +624,7 @@ def analyze(page, python, directory, truth, scale):
             meta['kanade'] = answer
             step = 'studio'
             if not prepared:
-                raise ValueError('Unknown notation, withheld')
+                raise ValueError(answer.get('withheld','unverified notation'))
             (directory/'edition.musicxml').write_text(prepared, encoding='utf8')
             worker(python,directory,'round')
             stages['studio'] = (directory/'studio.musicxml').read_text(encoding='utf8')
@@ -525,8 +634,11 @@ def analyze(page, python, directory, truth, scale):
             restored.pop('studio',None)
             meta['returned'] = restored
         except Exception as error:
-            errors[step] = (str(error).splitlines()[0][:180] if step in ('kanade','returned')
-                            and str(error) else type(error).__name__)
+            errors[step] = type(error).__name__
+            if step == 'studio' and answer.get('withheld'):
+                errors[step] = answer['withheld']
+            elif step in ('kanade','returned') and str(error):
+                errors[step] = str(error).splitlines()[0][:180]
             print(directory.name, step, errors[step], flush=True)
     else:
         errors['omr'] = packet.get('error','no recognition result')
@@ -561,6 +673,7 @@ def analyze(page, python, directory, truth, scale):
     candidate = meta.get('kanade',{})
     unexpected = unflagged(candidate, details['kanade'])
     report = dict(scale=scale, bars=n, source=audit, stages=meta, counts=counts,
+                  confirmation=confirmation(candidate, details['kanade'], n),
                   source_by_kind=by_kind, errors=errors, unflagged_differences=unexpected)
     (directory/'details.json').write_text(json.dumps(dict(
         fields=['part','bar','staff','voice','onset','group','kind','truth','observed','status'],
@@ -573,10 +686,9 @@ class Static(http.server.SimpleHTTPRequestHandler):
         pass
 
 
-def evaluate(python, out):
+@contextmanager
+def review_page():
     from playwright.sync_api import sync_playwright
-    selfcheck()
-    summary = {}
     serve = functools.partial(Static,directory=str(ROOT/'app'))
     with http.server.ThreadingHTTPServer(('127.0.0.1',0),serve) as server:
         threading.Thread(target=server.serve_forever,daemon=True).start()
@@ -587,19 +699,34 @@ def evaluate(python, out):
                 origin = f'http://127.0.0.1:{server.server_port}'
                 page.route('**/*',lambda r:r.continue_() if r.request.url.startswith(origin+'/') else r.abort())
                 page.goto(origin+'/score.mjs')
-                for case,truth,scale in fixtures():
-                    d = out/case
-                    assert (d/'truth.musicxml').read_text(encoding='utf8') == truth
-                    summary[case] = result = analyze(page,python,d,truth,scale)
-                    (out/'summary.json').write_text(json.dumps(summary,ensure_ascii=False,indent=1),encoding='utf8')
-                    print(case,result['counts']['omr']['events'],result['counts']['omr']['marks'],
-                          result['errors'],flush=True)
-                browser.close()
+                try:
+                    yield page
+                finally:
+                    browser.close()
         finally:
             server.shutdown()
+
+
+def evaluate(python, out):
+    selfcheck()
+    summary = {}
+    with review_page() as page:
+        controls = review_controls(page)
+        (out/'review-controls.json').write_text(json.dumps(controls, indent=1), encoding='utf8')
+        for case,truth,scale in fixtures():
+            d = out/case
+            assert (d/'truth.musicxml').read_text(encoding='utf8') == truth
+            summary[case] = result = analyze(page,python,d,truth,scale)
+            (out/'summary.json').write_text(json.dumps(summary,ensure_ascii=False,indent=1),encoding='utf8')
+            print(case,result['counts']['omr']['events'],result['counts']['omr']['marks'],
+                  'unheld bars compared', result['confirmation']['evaluated'], '/', result['bars'],
+                  result['errors'],flush=True)
     print('T14 local results',out)
-    if any(item['unflagged_differences'] for item in summary.values()):
-        raise RuntimeError('Unexpected semantic difference without a pending review')
+    report = confirmation_report({name: item['confirmation'] for name, item in summary.items()})
+    (out/'confirmation.json').write_text(json.dumps(report, indent=1), encoding='utf8')
+    print('Unheld edition bars compared',report['evaluated'],'/',report['reference'],
+          dict(report['totals']),report['verdict'],flush=True)
+    verify_confirmation(report)
     return summary
 
 
@@ -608,6 +735,8 @@ def main():
     parser.add_argument('python',type=Path)
     parser.add_argument('scratch',type=Path)
     args = parser.parse_args()
+    if not __debug__:
+        parser.error('Verification requires Python assertions')
     scratch = args.scratch.resolve(strict=True)
     python = args.python.resolve(strict=True)
     if any((parent/'.git').exists() for parent in [scratch,*scratch.parents]):
