@@ -19,6 +19,8 @@ function closed(copies,first){
  const open=new Map();
  for(const [k,nodes] of copies.entries())for(const node of nodes){
    const items=node.localName==='note'?[...node.querySelectorAll(spanning)]:[...node.querySelectorAll('wedge')];
+   // A note may close one line and open the next in either printed order.
+   items.sort((a,b)=>(b.getAttribute('type')==='stop')-(a.getAttribute('type')==='stop'));
    for(const el of items){
      const type=el.getAttribute('type');
      if(!['start','stop','crescendo','diminuendo'].includes(type))continue;
@@ -26,12 +28,18 @@ function closed(copies,first){
      const pitch=el.localName==='tied'?node.querySelector(':scope > pitch')?.textContent.replace(/\s/g,''):'';
      const id=[el.localName,voice,pitch,el.getAttribute('number')??'1'].join('|');
      const count=(open.get(id)??0)+(type==='stop'?-1:1);
+     if(count<0&&node.localName==='note')fail(first,'範囲の前から続く線・タイ・連符があります（'+el.localName+'）');
      open.set(id,count);
    }
  }
  for(const [id,count] of open.entries())if(count)
    fail(first,'範囲の外へ続く線・タイ・連符があります（'+id.split('|')[0]+'）');
 }
+// Tempo and navigation belong to the whole score. Other markings without a
+// staff number belong to the only staff and must not spread to the new one.
+const shared=d=>!!d.querySelector('metronome,segno,coda')||
+ [...d.querySelectorAll('sound')].some(s=>[...s.attributes].some(a=>a.localName!=='dynamics'))||!!d.querySelector('sound > *');
+const scoped=['key','time','transpose'];
 function renumber(el,i){
  const number=Number(el.getAttribute('number')??1)+8;
  if(!Number.isInteger(number)||number>16)fail(i,'同時に重なる線が多すぎます');
@@ -59,6 +67,7 @@ export function addOssia(raw,p,staff,first,last){
  const voices=new Set([...part.querySelectorAll('note > voice')].map(el=>Number(el.textContent)));
  const base=Math.max(0,...[...voices].filter(Number.isInteger));
  const mine=n=>(text(n,'staff')??'1')===String(staff);
+ const own=[...new Set([...part.querySelectorAll(':scope > measure > note')].filter(mine).map(n=>Number(text(n,'voice')??1)))].sort((a,b)=>a-b);
 
  // Decide everything before touching the document.
  const copies=inner.map((nodes,k)=>{
@@ -76,7 +85,7 @@ export function addOssia(raw,p,staff,first,last){
      }else if(node.localName==='backup'||node.localName==='forward'){
        const gap=create(node.localName);
        gap.append(create('duration',text(node,'duration')));out.push(gap);
-     }else if(node.localName==='direction'&&mine(node)&&
+     }else if(node.localName==='direction'&&mine(node)&&(count===1||text(node,'staff'))&&
        [...node.querySelectorAll('direction-type > *')].every(e=>kept.includes(e.localName))&&!node.querySelector('sound'))
        out.push(node.cloneNode(true));
    }
@@ -88,7 +97,9 @@ export function addOssia(raw,p,staff,first,last){
  // The first attributes establish the additional staff once.
  const before=(tags,node)=>after(attributes,tags,node);
  if(count===1){
-   before(['part-symbol','instruments','clef','staff-details','transpose','directive','measure-style'],create('staves','2'));
+   const known=attributes.querySelector(':scope > staves');
+   if(known)known.textContent=target;
+   else before(['part-symbol','instruments','clef','staff-details','transpose','directive','measure-style'],create('staves',target));
    for(const el of attributes.querySelectorAll(':scope > clef,:scope > staff-details'))if(!el.hasAttribute('number'))el.setAttribute('number','1');
  }else attributes.querySelector(':scope > staves').textContent=target;
  let clef;
@@ -103,12 +114,20 @@ export function addOssia(raw,p,staff,first,last){
  details.append(create('staff-type','ossia'));
  before(['transpose','directive','measure-style'],details);
 
+ // Numbered keys, meters and transpositions reach only their own staff.
+ for(const el of part.querySelectorAll(':scope > measure > attributes > *'))
+   if(scoped.includes(el.localName)&&el.getAttribute('number')===String(staff)){
+     const next=el.cloneNode(true);next.setAttribute('number',target);el.after(next);
+   }
+
  for(const [i,bar] of bars.entries()){
    let cursor=0,end=0;
    for(const node of bar.children){
      if(node.localName==='attributes'&&i&&count===1)
        for(const el of node.querySelectorAll(':scope > clef,:scope > staff-details'))if(!el.hasAttribute('number'))el.setAttribute('number','1');
      if(node.localName==='attributes'&&end&&node.querySelector(':scope > divisions'))fail(i,'小節の途中で音価の単位が変わります');
+     if(node.localName==='direction'&&count===1&&!node.querySelector(':scope > staff')&&!shared(node))
+       after(node,['sound','listening'],create('staff','1'));
      const length=Number(text(node,'duration')??0);
      if(node.localName==='note'){
        if(count===1&&!node.querySelector(':scope > staff'))after(node,afterStaff,create('staff','1'));
@@ -134,7 +153,7 @@ export function addOssia(raw,p,staff,first,last){
      for(const el of [node,...node.querySelectorAll('[id]')])el.removeAttribute('id');
      if(node.localName==='note'){
        for(const el of node.querySelectorAll('tied,slur,glissando,slide,wavy-line'))renumber(el,i);
-       const voice=base+Number(text(node,'voice')??1);
+       const voice=base+1+own.indexOf(Number(text(node,'voice')??1));
        node.querySelector(':scope > voice')?.remove();
        after(node,afterVoice,create('voice',voice));
        node.querySelector(':scope > staff')?.remove();
@@ -158,7 +177,7 @@ export function addOssia(raw,p,staff,first,last){
 // staff equals the chosen bars; the ensemble player accepts the whole file.
 function verify(before,raw,result,p,staff,target,first,last){
  const again=indexMusic(result);
- const key=(e,own)=>[e.p,e.i,own?'':e.staff,e.pitch,e.alter,e.onset.join('/'),e.duration.join('/'),!!e.chord,!!e.grace].join('|');
+ const key=(e,own)=>[e.p,e.i,own?'':e.staff,e.pitch,e.alter,e.onset.join('/'),e.duration.join('/'),!!e.chord,!!e.grace,e.fifths,e.meter,e.transpose].join('|');
  const old=again.events.filter(e=>e.p!==p||e.staff!==String(target)).map(e=>key(e)).join('\n');
  if(old!==before.events.map(e=>key(e)).join('\n'))throw Error('元の音符を保持できません。代替譜を作成しませんでした');
  const source=before.events.filter(e=>e.p===p&&e.staff===String(staff)&&e.i>=first&&e.i<=last).map(e=>key(e,true)).join('\n');

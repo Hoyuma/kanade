@@ -437,8 +437,11 @@ export function repeatVoices(bars,at,voice,current,selected,allowRests){
      continue;
    }
    if(!lane(next[b.i],v)?.includes(range.at(-1)))throw Error('声部'+v+'が選択範囲の途中で終わっています');
-   const to=repeatFigure(next,b.i,lane(next[b.i],v).indexOf(range.at(-1)),range,
-     (i,rests)=>allowRests?allowRests(i,rests,v):!(v!==1&&bars[i].voicesEdited)&&rests.every(plainRest),v);
+   let to;
+   try{
+     to=repeatFigure(next,b.i,lane(next[b.i],v).indexOf(range.at(-1)),range,
+       (i,rests)=>allowRests?allowRests(i,rests,v):!(v!==1&&bars[i].voicesEdited)&&rests.every(plainRest),v);
+   }catch(error){throw Error('声部'+v+'を反復できません。反復先の小節に同じ声部の休符があるか確認してください。'+error.message)}
    if(v===voice)result=to;
    count++;
  }

@@ -37,6 +37,33 @@ async function exercise(){
    const plain=ensemblePlan(s,0,2,[main],60),swapped=ensemblePlan(s,0,2,[main],60,{replacements:[[extra,replacementTargets(s.sheets,extra)[0]]]});
    check(plain.sounds.length===4&&swapped.sounds.length===4&&plain.sounds[1][1]!==swapped.sounds[1][1]&&plain.sounds[2][1]===swapped.sounds[2][1],
      'X02 the new ossia replaces only its own bar');
+   const dir=(body,extra='')=>'<direction><direction-type>'+body+'</direction-type>'+extra+'</direction>';
+   const marked=doc(measure(1,attrs()+dir('<dynamics><p/></dynamics>')+dir('<wedge type="crescendo"/>')+note(96)+dir('<wedge type="stop"/>')+note(96))+
+     measure(2,dir('<dynamics><f/></dynamics>')+dir('<wedge type="diminuendo"/>')+note(96)+note(96)+dir('<wedge type="stop"/>'))+
+     measure(3,dir('<words>dolce</words>')+dir('<metronome><beat-unit>quarter</beat-unit><per-minute>90</per-minute></metronome>','<sound tempo="90"/>')+note(192)));
+   for(const [a,b] of [[1,1],[0,0],[2,2],[0,2]]){
+     const made=open(addOssia(marked,0,'1',a,b).text),[top,alt]=made.sheets;
+     for(const i of [0,1,2]){
+       const x=alt.measures[i].events,y=top.measures[i].events;
+       check(i<a||i>b?x.every(n=>n.r&&!n.dyn&&!n.words&&!n.extraDynamics?.length):x[0].dyn===y[0].dyn&&!x[0].extraDynamics?.length,
+         'X02 markings stay on their own staff '+[a,b,i]);
+     }
+   }
+   const extras=addOssia(marked,0,'1',2,2).text;
+   check(!/<metronome>.*?<\/direction-type><staff>/.test(extras),'X02 tempo stays with the whole score');
+   check(open(addOssia(raw.replace('<clef>','<staves>1</staves><clef>'),0,'1',1,1).text).sheets.length===2,'X02 explicit single staff');
+   const keyed=raw.replace('<divisions>48</divisions>','<divisions>48</divisions><key number="1"><fifths>3</fifths></key>')
+     .replace('</clef></attributes>','</clef><transpose number="1"><diatonic>-1</diatonic><chromatic>-2</chromatic></transpose></attributes>');
+   const kept=open(addOssia(keyed,0,'1',1,1).text),sound=replacements=>ensemblePlan(kept,0,2,[kept.sheets[0]],60,{replacements}).sounds.map(x=>x[1]).join();
+   check(kept.sheets[1].measures[1].fifths===3&&sound([])===sound([[kept.sheets[1],kept.sheets[0]]]),'X02 numbered key and transposition reach the new staff');
+   const crossing=doc(measure(1,attrs()+note(192,'<notations><slur type="start"/></notations>'))+
+     measure(2,note(96,'<notations><slur type="stop"/></notations>')+note(96,'<notations><slur type="start"/></notations>'))+measure(3,note(192,'<notations><slur type="stop"/></notations>')));
+   let why='';try{addOssia(crossing,0,'1',1,1)}catch(e){why=e.message}
+   check(why.includes('前から続く'),'X02 name a line entering the range');
+   const lower=doc(measure(1,attrs().replace('<clef>','<staves>2</staves><clef number="1">').replace('</attributes>','<clef number="2"><sign>F</sign><line>4</line></clef></attributes>')+
+     note(192,'<voice>1</voice><staff>1</staff>')+'<backup><duration>192</duration></backup>'+note(192,'<voice>5</voice><staff>2</staff>')));
+   const deep=addOssia(lower,0,'2',0,0);
+   check(deep.staff===3&&open(deep.text).sheets[2].measures[0].events.some(n=>!n.r),'X02 the lower staff keeps its first voice');
    const again=addOssia(save(s),0,'1',2,2);
    check(again.staff===3&&open(again.text).sheets.length===3,'X02 add another ossia without moving the first');
    for(const [bad,a,b] of [[raw,1,5],[raw,2,1],[raw.replace('<slur type="stop"/>',''),1,1],

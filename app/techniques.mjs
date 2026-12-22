@@ -120,5 +120,6 @@ export function portamento(rows,at,n){
  if(n.delivery&&n.delivery!=='slide'||n.glide)throw Error('ほかの奏法・グリッサンドを先に解除してください');
  if(n.words&&n.words!=='port.')throw Error('この音の演奏指示を移してからポルタメントを付けてください');
  if(!target||target.r||n.chord?.length||target.chord?.length||n.tie)throw Error('ポルタメントは次の単音へつなぎます');
+ if(target.p===n.p&&(target.a??0)===(n.a??0))throw Error('ポルタメントは高さの違う次の音へつなぎます');
  n.delivery='slide';n.words='port.';
 }

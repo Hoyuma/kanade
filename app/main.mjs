@@ -562,10 +562,13 @@ function ossiaDialog(){
      const link=song.measures[0].xmlLink;
      try{
        base=await outputMusic(song,io,originals);
-       if(link&&!link.returned)place=indexMusic(base).lanes.get(link.lane)??place;
+       if(link){
+         place=indexMusic(base).lanes.get(link.lane);
+         if(!place)throw Error('編集中の五線を XML 原文で特定できません。');
+       }
      }catch(error){
        if(!confirm(error.message+'\n今の五線の編集譜だけを使って代替譜を作りますか？ 他の声部・未知の記号・組版は含みません。'))return;
-       base=xml(song);
+       base=xml(song);place={p:0,staff:'1'};
      }
      const {text}=addOssia(base,place.p,place.staff,+form.elements.first.value-1,+form.elements.last.value-1);
      const file=new File([text],'ossia.musicxml',{type:'application/vnd.recordare.musicxml+xml'});
@@ -573,8 +576,9 @@ function ossiaDialog(){
      const edition=projectVoices(indexMusic(text)),r=edition.music;
      const next=createScore({title:(song.title+'（代替譜付き）').slice(0,80),part:song.part,concert:song.concert,genre:song.genre,
        bars:r.bars,bass:r.bass,meters:r.meters,clefs:r.clefs,measureIds:r.measureIds,numbers:r.numbers,attributes:r.attributes});
-     await linkSource(next,file,edition);await originals.store(next,file,null,true);
-     if(!form.isConnected||c!==song)throw Error('曲が切り替わりました。棚から開いてください');
+     await linkSource(next,file,edition);
+     if(!form.isConnected||c!==song)throw Error('曲が切り替わりました。代替譜は作成していません');
+     await originals.store(next,file,null,true);
      items.unshift(next);dlg.close();await activate(next);
      notice('代替譜付きの新しい曲を作成しました。「パート譜」から合奏・大譜表を開いてください');
    }catch(error){const box=form.querySelector('[role=alert]');if(box)box.textContent=error.message}
