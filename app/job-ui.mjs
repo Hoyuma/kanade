@@ -11,6 +11,7 @@ import {staff} from './staff.mjs';
 import {firstReadable,indexMusic} from './exchange.mjs';
 import {topics,jobName,jobBase,ensure,requestSpec,resultData,checkHead,retarget} from './jobs.mjs';
 import {jobApi,listen,listening,retryRemote,receivingStatus} from './job-client.mjs';
+import {confirmedOnly,resumeInfo,withoutReceipt,retainedReason} from './partial-review.mjs';
 import {prepareReview,recordReview,includeEarlierReview,openReview,pitchChoices,adoptedPitch} from './rehearsal.mjs';
 import {draftsFor,batchEditors} from './job-drafts.mjs';
 
@@ -232,7 +233,8 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
        });
        if(row.state!=='done')continue;
      }
-     const current=async()=>{
+     const checkCurrent=async resume=>{
+       if(resume)ensure(await jobBase(x)===resume.base);
        if(!remote&&!row.remote){
          await originals.current(x);
          return;
@@ -243,15 +245,21 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
          const tasks=await jobApi(true,'list',{},version.version);
          ensure(tasks.some(r=>r.spec.id===spec.id&&r.attempt===attempt&&r.state==='done'));
        }else await grant();
-       await checkHead(spec,await editionList(version),r=>fetchEdition(version,r));
+       if(resume){
+         const draft=await io(db,(s,f,t)=>t.get(draftKey(version)));
+         ensure(!draft?.pending&&!draft?.deleted&&!draft?.conflict);
+       }
+       await checkHead(resume?{...spec,base:resume.base,revision:null}:spec,await editionList(version),r=>fetchEdition(version,r));
      };
      if(['waiting','running'].includes(row.state))button(section,'取り消す',()=>run('cancel'));
      if(row.state==='failed')button(section,'再試行',()=>run('retry'));
      if(remote&&row.state==='done')button(section,'クラウドの結果を削除',async()=>{
-       if(confirm('クラウドの結果 XML・位置・指摘を削除しますか？ 未採用の下書きはこの結果から再開できなくなります。採用時に保存した原文と確認記録は残ります。'))await run('discard');
+       if(confirm('クラウドの結果 XML・位置・指摘と共有した校訂用の下書きを削除しますか？ 未採用の下書きはこの結果から再開できなくなります。採用時に保存した原文と確認記録は残ります。'))await run('discard');
      });
      if(row.state==='done')button(section,row.remote?'クラウドの状態と結果を確認':'結果を確認',async()=>{
        await grant();
+       let resume=null;
+       const current=()=>checkCurrent(resume);
        const result=resultData(await jobApi(remote,'result',body,spec.id));
        if(!active()||!section.isConnected)return;
        section.querySelector('.job-result')?.remove();
@@ -271,7 +279,7 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
        const full=spec.op==='transcribe';
        let display,projection='';
        const fingerprint=data=>digest(new Blob([JSON.stringify(data)]));
-       const accept=async(next,alive=()=>true,draft=undefined,summary='')=>{
+       const accept=async(next,alive=()=>true,draft=undefined,summary='',held=[])=>{
            await current();
            if(full){
              const blob=new Blob([result.xml]),hash=await digest(blob);
@@ -284,7 +292,11 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
                if(!confirm('第 '+edits+' 小節の下書きを反映せず、認識時の版を採用しますか？'))return;
              }
              const coverage=structuredClone(display.coverage);
-             includeEarlierReview(coverage,x,next);
+             for(const i of held){
+               if(!coverage.local.has(i))coverage.local.set(i,new Set());
+               coverage.local.get(i).add(retainedReason);
+             }
+             includeEarlierReview(coverage,x,next,resume?retainedReason:null);
              if(summary||projection)coverage.global.push('編集用コピーへの変換　'+(summary||projection));
              if(draft!==undefined&&saved?.history?.length){
                for(const [i] of saved.history){
@@ -292,12 +304,12 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
                  coverage.local.get(i).add('下書きで編集したため再照合が必要です');
                }
              }
-             const resultHash=await fingerprint(result),editionHash=await jobBase(next);
+             const resultHash=await fingerprint(result),editionHash=await withoutReceipt(next),beforeConsent=await jobBase(next);
              const consent=await confirmCoverage(coverage);
              if(!consent)return;
              await current();
              const fresh=resultData(await jobApi(remote,'result',body,spec.id));
-             ensure(await fingerprint(fresh)===resultHash&&await jobBase(next)===editionHash);
+             ensure(await fingerprint(fresh)===resultHash&&await jobBase(next)===beforeConsent);
              ensure((await getDraft())?.version===saved?.version&&await alive());
              await io(db,(s,f)=>f.put(blob,archiveKey(hash)));
              ensure(hash===await digest(await io(db,(s,f)=>f.get(archiveKey(hash)))));
@@ -308,21 +320,36 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
              await originals.current(x);
              ensure((await getDraft())?.version===saved?.version);
            }
-           ensure(await alive()&&await jobBase(x)===spec.base&&active()&&view.isConnected);
+           ensure(await alive()&&await jobBase(x)===(resume?.base??spec.base)&&active()&&view.isConnected);
            const first=display?.coverage.first;
            adopt(next,full&&Number.isFinite(first)?first:Math.max(0,next.measures.findIndex(openReview)));
        };
        const repair=document.createElement('button');
        repair.type='button';repair.className='prime';repair.textContent='下書きで開く';
        const offer=()=>{
-         if(!full||result.xml.length>4194304)return;
+         if(resume||!full||result.xml.length>4194304)return;
          stateLine.after(repair);
          repair.onclick=async()=>{
            if(busy||view.querySelector('.repair'))return;
            busy=true;repair.disabled=true;
            const root=document.createElement('div');view.append(root);
            try{
-             await openRecognition(root,{result,spec,preview:display,song:x.id,attempt,db,source:source&&x.sourceId===spec.version&&x.sourceHash===spec.hash,
+             const transfer=(remote||row.remote)&&!resume?async(op,data={})=>{
+               await grant(true);
+               ensure(active()&&root.isConnected&&await jobBase(x)===spec.base);
+               const resultHash=await fingerprint(result);
+               await originals.current(x);
+               let sourceState,editState;
+               await io(db,(s,f,t)=>{
+                 sourceState=t.get(transferKey(version));editState=t.get(draftKey(version));
+               });
+               const state=editState.result;
+               if(!sourceState.result?.allowed||!state?.grant||state.pending||state.deleted||state.conflict)
+                 throw Error('編集版の同期を許可し、未送信の変更と競合を確認してください。');
+               ensure(active()&&root.isConnected&&signedIn());
+               return jobApi(true,op,{...data,attempt,reader:1,base:spec.base,resultHash},spec.id);
+             }:null;
+             await openRecognition(root,{result,spec,transfer,preview:display,song:x.id,attempt,db,source:source&&x.sourceId===spec.version&&x.sourceHash===spec.hash,
                commit:async(score,alive,draft,summary)=>{
                  await current();
                  const next=await prepareReview(x,row,score,result);
@@ -338,6 +365,15 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
        try{
          if(result.xml.length>4194304)throw Error('譜面の表示上限を超えています。');
          display=showReview(preview,result,source&&x.sourceId===spec.version&&x.sourceHash===spec.hash,spec.targets[0]?.index||0,full);
+         if(full&&ref?.audit&&ref.id===spec.id&&ref.attempt===attempt&&ref.audit.source===spec.version&&ref.audit.base===spec.base){
+           ensure(ref.resultHash===await fingerprint(result)&&ref.hash===await digest(new Blob([result.xml])));
+           const left=new Set(ref.audit.groups.filter(g=>g.reason==='部分採用で元の小節を維持').flatMap(g=>g.ids));
+           const kept=x.measures.flatMap((m,i)=>left.has(m.id)&&!ref.audit.seen.includes(m.id)?[i+1]:[]);
+           stateLine.textContent=kept.length?'部分採用済み　元の内容を維持した小節　'+kept.join('、')+'。校訂で確認し、必要な小節を再依頼できます。':'採用記録あり　この結果は重複して反映しません。';
+           if(!kept.length)return;
+           resume=await resumeInfo(x,row,await fingerprint(result),await digest(new Blob([result.xml])));
+           if(!resume)return;
+         }
          if(adoptedPitch(x,row)){
            stateLine.textContent='採用済み ・ この結果は編集譜に反映されています。';
            if(active()&&view.isConnected)view.scrollIntoView({block:'nearest'});
@@ -433,24 +469,50 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
            }
          }
          if(!full)await current();
-         const next=await prepareReview(x,row,parsed,result);
+         const next=await prepareReview(x,resume?{...row,spec:{...spec,base:resume.base}}:row,parsed,result);
          if(!active()||!view.isConnected)return;
          stateLine.textContent=result.xml.includes('<multiple-rest')?'長休符はまとめて表示し、再生は実際の小節数で進みます。':'採用するまで編集譜は変わりません。';
          const i=spec.targets[0]?.index||0;
-         offer();
+         if(!resume)offer();
+         else stateLine.textContent='部分採用済み ・ 同じ結果から残りの確定小節だけを追加できます。';
          if(!full&&spec.targets.some(t=>next.measures[t.index].review.changes[0]?.manualBefore))
            view.append('手修正した音は「採用」を押して音高の変更を確認した場合だけ変わります。');
          const candidate=full?next:parsed;
          const pane=document.createElement('div');pane.className='compare';
          pane.innerHTML='<div>現在'+staff(x.bars[i],x.clefs[i],i,-1,true,x.meters[i])+'</div><div>候補'+staff(candidate.bars[i],candidate.clefs[i],i,-1,true,candidate.meters[i])+'</div>';
          view.append(pane);
-         view.append(full?'全 '+next.measures.length+' 小節で編集譜を置き換えます。手修正済みの音と枠は保持します。採用時に認識原文をこの端末に保存します。':'まだ音符は変更されません。確認リストから採否を決めてください。');
+         if(!resume)view.append(full?'全 '+next.measures.length+' 小節で編集譜を置き換えます。手修正済みの音と枠は保持します。採用時に認識原文をこの端末に保存します。':'まだ音符は変更されません。確認リストから採否を決めてください。');
          if(full){
            const kept=next.measures.flatMap((m,j)=>x.measures.some(n=>n.id===m.id&&JSON.stringify(n)===JSON.stringify(m))?[j+1]:[]);
            if(kept.length)view.append(' 変更しない小節　'+kept.join('、'));
          }
-         if(full)view.append('下書きの修正を使う場合は、下書き内の採用ボタンを押してください。');
-         button(view,full?'全小節を採用':'確認リストに追加',()=>accept(next));
+         if(full&&!resume)view.append('下書きの修正を使う場合は、下書き内の採用ボタンを押してください。');
+         if(full&&!projection){
+           const coverage=structuredClone(display.coverage);
+           includeEarlierReview(coverage,x,next,resume?retainedReason:null);
+           const partial=confirmedOnly(x,next,coverage,null,resume?.pending);
+           if(resume&&!partial)stateLine.textContent='追加できる確定小節はありません。未確認や手修正のある小節は個別に再依頼してください。';
+           if(!coverage.global.length&&next.measures.length===x.measures.length&&x.measures.length>1){
+             const label=document.createElement('label'),input=document.createElement('input'),summary=document.createElement('p');
+             input.type='number';input.min='1';input.max=String(x.measures.length);input.value=String(index+1);
+             label.append('小節番号（曲の先頭から） ',input);view.append(label,summary);
+             button(view,'関連する小節を確認',()=>{
+               const group=confirmedOnly(x,next,coverage,new Set([input.valueAsNumber-1]),resume?.pending);
+               summary.replaceChildren();
+               if(!group){summary.textContent='対応する小節・手修正・未確認・依存範囲を確認してください。全曲が一組の場合は一括採用を使用します。';return}
+               summary.append('採用する小節　'+group.adopted.join('、')+'。残りは元の内容を維持します。');
+               button(summary,'この範囲を採用',()=>accept(group.next,()=>true,undefined,'',group.held));
+             });
+             input.oninput=()=>summary.replaceChildren();
+           }
+           if(partial){
+             const note=document.createElement('p');
+             note.textContent='採用候補　第'+partial.adopted.join('、')+'小節　保留・手修正を維持　第'+partial.held.map(i=>i+1).join('、')+'小節';
+             view.append(note);
+             button(view,'確定した'+partial.adopted.length+'小節を採用',()=>accept(partial.next,()=>true,undefined,'',partial.held));
+           }
+         }
+         if(!resume)button(view,full?'全小節を採用':'確認リストに追加',()=>accept(next));
        }catch(error){
          stateLine.textContent=view.querySelector('.pitch-compare')?'確認リストへの一括追加はできません。音高は個別に確認して上書きできます。':
            (preview.childElementCount?'閲覧のみ ・ 採用できません。':'結の指摘を表示します。')+error.message;

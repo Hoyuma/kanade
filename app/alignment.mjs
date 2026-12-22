@@ -36,7 +36,7 @@ export function fromPage(regions,{page,x,y}) {
   return null;
 }
 
-export function notePoint(events,j,bass) {
+export function notePoint(events,j,bass,base=bass?18:30) {
   const n=events[j];
   let u=n.u;
   if (u==null) {
@@ -49,7 +49,7 @@ export function notePoint(events,j,bass) {
     const start=events[left]?.u??0,end=events[right]?.u??1;
     u=start+(beat(j)-from)/(to-from)*(end-start);
   }
-  return {u,v:n.r?2:4-(n.p-(bass?18:30))/2,estimated:n.u==null};
+  return {u,v:n.r?2:4-(n.p-base)/2,estimated:n.u==null};
 }
 
 // Stored coordinates divide a measure by normalized page width. Reflow

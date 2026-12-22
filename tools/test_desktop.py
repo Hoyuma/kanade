@@ -2,6 +2,7 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 import ctypes
+from xml.etree import ElementTree as ET
 
 class Cloud(BaseHTTPRequestHandler):
     polls = 0
@@ -95,7 +96,7 @@ with tempfile.TemporaryDirectory(prefix="kanade-webview-") as tmp, sync_playwrig
                KANADE_DIST=str(Path(os.environ.get("KANADE_DIST", "dist")).resolve()),
                KANADE_CLOUD="http://127.0.0.1:"+str(cloud.server_port), KANADE_BACKUP=str(home/"backup"),
                WEBVIEW2_USER_DATA_FOLDER=str(profile),
-               WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=0 --remote-debugging-address=127.0.0.1")
+               WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--mute-audio --remote-debugging-port=0 --remote-debugging-address=127.0.0.1")
     process = subprocess.Popen([exe], env=env, creationflags=subprocess.CREATE_NO_WINDOW)
     try:
         deadline = time.monotonic() + 20
@@ -156,19 +157,49 @@ with tempfile.TemporaryDirectory(prefix="kanade-webview-") as tmp, sync_playwrig
         p.locator('[data-do="library"]').click()
         p.locator('[data-do="new"]').click()
         xml = p.evaluate("""async()=>{const {study,xml}=await import('/score.mjs');
-            return xml({title:'Tauri',part:'vn',bass:false,bars:study()})}""")
+            const {createScore}=await import('/document.mjs');
+            const score=createScore({title:'Tauri',genre:'',concert:'',part:'vn',bass:false,bars:study()});
+            score.measures[2].repeatStart=true;
+            score.measures[3].repeatEnd=8;
+            return xml(score)}""")
         p.set_input_files('input[name="xml"]',dict(name="synthetic.musicxml",mimeType="application/xml",buffer=xml.encode()))
         p.click("#meta .prime")
         p.locator(".song").filter(has_text="Tauri").wait_for()
+        p.locator('[data-do="route"]:visible').first.click()
+        repeated = p.locator('.visit').filter(has_text="反復 × 8")
+        repeated.get_by_label("開始小節").fill("4")
+        repeated.get_by_label("開始回").fill("6")
+        p.evaluate("""() => {
+            const observer = new MutationObserver(() => {
+                const marker = document.querySelector('.sounding[data-play]');
+                if (!marker) return;
+                observer.disconnect();
+                window.firstHeard = [marker.dataset.play, document.querySelector('.route-now').textContent];
+            });
+            observer.observe(document.body, {subtree:true, attributes:true, attributeFilter:['class']});
+        }""")
+        repeated.locator("button").click()
+        p.locator(".sounding").first.wait_for(state="attached")
+        assert p.evaluate("window.firstHeard") == ["3-0", "第4小節 6/8回 → 3"], p.evaluate("window.firstHeard")
+        p.locator(".play:visible").first.click()
+        p.locator('.route-panel [data-do="route"]').click()
         p.locator('[data-do="select:1:1"]').first.click()
         p.keyboard.press("ArrowUp")
-        p.click(".state")
+        p.locator('[data-do="preferences"]:visible').first.click()
+        p.click('[data-do="sync"]')
         p.click("#editSave")
         p.locator("#editStatus").filter(has_text="PC 保存済み").wait_for()
         with sqlite3.connect(vault/"Editions"/"index.sqlite") as db:
-            assert db.execute("SELECT count(*) FROM generations").fetchone()[0] >= 1
+            latest = db.execute("SELECT id FROM generations WHERE local=1 ORDER BY rowid DESC LIMIT 1").fetchone()
+            assert latest
         db.close()
-        assert next((home/"backup").glob("e-*/edited.musicxml")).is_file()
+        saved = home/"backup"/latest[0]/"edited.musicxml"
+        measures = ET.parse(saved).findall("part/measure")
+        assert len(measures) == 8
+        pitch = measures[1].findall("note")[1].find("pitch")
+        assert [pitch.findtext(k) for k in ("step", "alter", "octave")] == ["D", "1", "5"]
+        assert measures[2].find("barline/repeat[@direction='forward']") is not None
+        assert measures[3].find("barline/repeat[@direction='backward']").get("times") == "8"
         close_window(process)
         process = subprocess.Popen([exe], env=env, creationflags=subprocess.CREATE_NO_WINDOW)
         wait_ready(process)
@@ -180,7 +211,7 @@ with tempfile.TemporaryDirectory(prefix="kanade-webview-") as tmp, sync_playwrig
         wait_ready(process)
         time.sleep(1)
         close_window(process)
-        print("Windows Tauri 2 + WebView2: edit, SQLite, backup, close, forced termination, same-port restarts OK")
+        print("Windows Tauri 2 + WebView2: play 6/8, edit, SQLite, backup, close, forced termination, same-port restarts OK")
     finally:
         cloud.shutdown(); cloud.server_close()
         if process.poll() is None:

@@ -492,9 +492,9 @@ export function receipts({db,items,dialog,render,notice,activate,eraseCloud}){
      if(!sync.signedIn()||!m)throw Error('「設定」→「保存と同期」でログインしてください。');
      if(!m.allowed||!m.accepted)await send(m);
      await edits.update(m,d=>({...d,grant:true}));
-   },store,status,show,browse,list,prepare,removable,remember:edits.remember,current:edits.current,
-   async write(x){
-     await edits.write(primary(x),x);
+   },store,status,show,browse,list,prepare,removable,remember:edits.remember,current:edits.current,guardSong:edits.guardSong,
+   async write(x,snapshot){
+     await edits.write(primary(x),x,x,snapshot);
      const marker=document.querySelector('#top .state');
      if(marker&&marker.dataset.song===x.id)marker.textContent=status(x);
    },

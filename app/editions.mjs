@@ -1,7 +1,7 @@
 import {asset,isMusic,same} from './asset.mjs';
 import {cloud,post,desktop,signedIn,retrieve,savePC as saveOriginal,acknowledge,localList} from './sync.mjs';
 import {edition,verifyEdition,combineInk} from './edition.mjs';
-import {digest,record,readRecord} from './document.mjs';
+import {digest,record,readRecord,schemaVersion,notationVersion} from './document.mjs';
 import {io,transferKey,openLibrary} from './storage.mjs';
 
 const json=async response=>(await response).json();
@@ -80,6 +80,12 @@ export async function mirror(m,permit=async()=>{}){
 }
 // An XML-only branch can be adopted on the attached PDF. Never transplant
 // page coordinates between different images, or strip an existing attachment.
+// Restoring a pre-ensemble edition must also remove the previous
+// optional field from the in-memory object retained by the reader.
+export function applyEdition(target,score){
+ if(!Object.hasOwn(score,'ensemble'))delete target.ensemble;
+ return Object.assign(target,score);
+}
 export function boundScore(m,x,e){
  if(m.song!==e.song)throw mismatch();
  const c=readRecord(e.score);
@@ -115,7 +121,11 @@ export function summary(d){
 }
 export function journal(db,notice,refreshed=()=>{}){
  const timers=new Map(),writes=new Map(),observed=new Map(),failures=new Map();
- const contents=x=>packed({...x,musicxml:undefined});
+ // Compare supported versions in the same model as readRecord. An old
+ // v2 three-pass repeat will be written as v3 only on its next save.
+ // Unknown versions remain distinct and cannot pass this guard.
+ const contents=x=>packed({...x,schemaVersion:x.schemaVersion===notationVersion
+   ?schemaVersion:x.schemaVersion,musicxml:undefined});
  const remember=x=>observed.set(x.id,contents(x));
  const stale=()=>Error('別タブの変更または端末への保存失敗があります。今の編集を持ち出してから開き直してください。');
  async function current(x){
@@ -136,10 +146,21 @@ export function journal(db,notice,refreshed=()=>{}){
  const state=async m=>(await io(db(),(s,f,t)=>t.get(draftKey(m))))||blank();
  // Compare the revision counters in the same transaction as the score write.
  // Never hold a transaction across a network request.
- async function update(m,fn,expected){
+ function guardEnsemble(t,snapshot,fail){
+   if(!snapshot)return;
+   const req=t.get(snapshot.key);
+   req.onsuccess=()=>{
+     if((req.result?.revision??null)!==snapshot.revision){
+       fail(Error('別の画面で端末版の合奏譜が変更されました。開き直してください'));
+       t.transaction.abort();
+     }
+   };
+ }
+ async function update(m,fn,expected,snapshot){
    let result,error;
    await io(db(),(s,f,t)=>{
      guard(s,m.song,expected,e=>error=e);
+     guardEnsemble(t,snapshot,e=>error=e);
      const request=t.get(draftKey(m));
      request.onsuccess=()=>{
        try{
@@ -185,15 +206,22 @@ export function journal(db,notice,refreshed=()=>{}){
    await update(m,now=>now.serial===d.serial?{...now,pc:row,backupFailed:false}:now);
    return revision;
  }
- function write(m,x,replacing=x){
+ function write(m,x,replacing=x,snapshot){
    const score=structuredClone(record(x));
    // Compare with the last successful write. One failed transaction must not
    // invalidate the next queued edit, nor allow a concurrent tab to be lost.
    const save=async()=>{
      const expected=observed.get(replacing.id);
      try{
-       if(m)await update(m,(d,s)=>{s.put(score,x.id);return changed(d)},expected);
-       else await io(db(),s=>s.put(score,x.id));
+       if(m)await update(m,(d,s)=>{s.put(score,x.id);return changed(d)},expected,snapshot);
+       else{
+         let error;
+         await io(db(),(s,f,t)=>{
+           guard(s,x.id,expected,e=>error=e);
+           guardEnsemble(t,snapshot,e=>error=e);
+           s.put(score,x.id);
+         }).catch(e=>{throw error||e});
+       }
        remember(score);
        failures.delete(x.id);
      }catch(e){
@@ -242,7 +270,7 @@ export function journal(db,notice,refreshed=()=>{}){
      return {...now,base:localCopy?(e.parents[0]??null):e.id,dirty:!!localCopy,serial:now.serial+1,saved,conflict:false,deleted:false,
        received:!localCopy,pc:localCopy};
    },prior);
-   Object.assign(x,score);remember(x);
+   applyEdition(x,score);remember(x);
  }
  async function publish(m,pending){
    const {revision}=pending;

@@ -5,10 +5,10 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {study,xml,resize,matchesXml} from '../app/score.mjs';
 import {ticks,keyAlter,expandRepeats,changeMeter,metronomeStep,restFill,addTriplet} from '../app/model.mjs';
-import {createScore,record,readRecord,validate,annotation,finishEdit} from '../app/document.mjs';
+import {hydrate,createScore,record,readRecord,validate,annotation,finishEdit} from '../app/document.mjs';
 import {insertEmpty,removeMeasure,splitMeasure,joinMeasures,copyRange,pasteRange} from '../app/bar-ops.mjs';
 import {add,fraction,compareReturn,matchingLane} from '../app/exchange.mjs';
-import {muse} from '../tools/muse.mjs';
+import {muse,nativeNavigation,positionOrder} from '../tools/muse.mjs';
 
 const make=()=>createScore({title:'Synthetic',concert:'A',part:'Violin',genre:'sample',bars:study(false,false,2),bass:false});
 const strip=c=>({bars:structuredClone(c.bars).map(bar=>bar.map(({id,...n})=>n)),numbers:c.measures.map(m=>m.number),meters:c.meters,clefs:c.clefs,measureIds:[]});
@@ -98,6 +98,39 @@ test('a melody shifted by two whole bars is blocked even when each has just one 
  const p=strip(c);
  p.bars[0]=p.bars[2];p.bars[1]=p.bars[3];
  assert.match(compareReturn(c,p).blocked.join(),/2 小節離れた/);
+});
+import {clickPositions,meterLength} from '../app/model.mjs';
+test('T11 additive meter click positions and all-voice resize are atomic',()=>{
+ assert.equal(meterLength('3+3+2/16'),4);
+ assert.deepEqual(clickPositions('3+2+2/8'),[0,1.5,2.5]);
+ assert.deepEqual(restFill(7,30,'3+2+2/8').map(n=>n.d),[3,2,2]);
+ for(const bad of ['0/4','3+/8','12/3','5+0/8','99/4','3/8/4','3/8<'])assert.equal(meterLength(bad),0);
+ const c=make(),m=c.measures[0];
+ m.layers={2:structuredClone(c.bars[1]).map(n=>({...n,id:'n-'+crypto.randomUUID()}))};
+ m.events[3].r=true;
+ const before=structuredClone(c);
+ assert.throws(()=>changeMeter(c,0,'3+2+2/8'),/休符/);
+ assert.deepEqual(structuredClone(c),before);
+ changeMeter(c,0,'3+2+2+2/8');
+ finishEdit(c,before);
+ const restored=readRecord(structuredClone(record(c)));
+ assert.equal(restored.measures[0].layers[2].at(-1).d,1);
+ assert.equal(restored.meters[0],'3+2+2+2/8');
+});
+import {setClef,sameClef} from '../app/clefs.mjs';
+test('T04/A06 split and join preserve octave and C clefs, reject a mid-bar change',()=>{
+ for(const code of ['C3','C4','G1','F-1']){
+   const c=make();setClef(c.measures[0],code);c.measures[0].barline='light-heavy';
+   splitMeasure(c,0,2);
+   const copy=readRecord(structuredClone(record(c)));
+   assert.ok(sameClef(copy.measures[0],copy.measures[1]));
+   assert.equal(copy.measures[0].barline,undefined);
+   assert.equal(copy.measures[1].barline,'light-heavy');
+   setClef(copy.measures[1],code==='C3'?'C4':code==='C4'?'C3':code[0]);
+   assert.throws(()=>joinMeasures(copy,0),/途中/);
+   joinMeasures(c,0);validate(c);
+   assert.equal(c.measures[0].barline,'light-heavy');
+ }
 });
 test('insert, delete, split and join keep IDs and do not guess how to move marks',()=>{
  const c=make(),ids=c.bars.flat().map(n=>n.id);
@@ -228,4 +261,151 @@ test('MusicXML PC editions are immutable and paths and entity declarations are r
  for(const extra of [{song:'../name'},{mode:'read',edition:'../'},{xml:'<!ENTITY>'+data.xml}]){
    await assert.rejects(muse(dir,{...data,...extra}));
  }
+});
+
+test('T07 native instructions retain implicit Fine and Coda targets and reject ambiguous text',()=>{
+ const native=labels=>'<museScore version="4.70">'+labels.map(text=>'<Measure><voice>'+
+   (text?'<StaffText><eid>e</eid><text>'+text+'</text></StaffText>':'')+'</voice></Measure>').join('')+'</museScore>';
+ const fine=[{},{signs:{fine:'yes'}},{signs:{dacapo:'yes'}}];
+ const score=native(['','Fine','D.C.']);
+ const converted=nativeNavigation(score,fine);
+ assert.ok(converted.includes('<jumpTo>start</jumpTo><playUntil>fine</playUntil>'));
+ assert.ok(converted.includes('<markerType>fine</markerType>'));
+ assert.equal(nativeNavigation(converted,fine),undefined);
+ assert.equal(nativeNavigation(score.replace('Fine','Fine extra'),fine),undefined);
+ assert.equal(nativeNavigation(score.replace('</StaffText>','</StaffText><StaffText><eid>x</eid><text>Fine</text></StaffText>'),fine),undefined);
+ const coda=[{signs:{segno:'1'}},{signs:{tocoda:'1'}},{signs:{dalsegno:'1'}},{signs:{coda:'1'}}];
+ const jumped=nativeNavigation(native(['<sym>segno</sym>','To Coda','D.S.','<sym>coda</sym>']),coda);
+ assert.ok(jumped.includes('<playUntil>tocoda</playUntil><continueAt>codab</continueAt>'));
+ assert.ok(jumped.includes('<markerType>codab</markerType>'));
+});
+test('T07 Studio renaming a linked pair cannot mask changes to Fine, D.C. or an unmatched reference',()=>{
+ const c=make();
+ c.measures[0].signs={fine:'yes'};c.measures[1].signs={dacapo:'yes'};
+ const q=strip(c);
+ q.attributes=[{signs:{fine:'yes'}},{signs:{dacapo:'yes'},jumpMode:'fine'}];
+ assert.deepEqual(compareReturn(c,q).blocked,[]);
+ q.attributes[0].signs.fine='256';
+ assert.ok(compareReturn(c,q).blocked.length);
+ q.attributes[0].signs.fine='yes';q.attributes[1].signs.dacapo='no';
+ assert.ok(compareReturn(c,q).blocked.length);
+ c.measures[0].signs={segno:'1'};c.measures[1].signs={dalsegno:'1'};
+ q.attributes=[{signs:{segno:'segno'}},{signs:{dalsegno:'segno'}}];
+ assert.deepEqual(compareReturn(c,q).blocked,[]);
+ q.attributes[1].signs.dalsegno='other';
+ assert.ok(compareReturn(c,q).blocked.length);
+});
+test('T12 keep automatic Studio stems in the layout while protecting explicit directions',()=>{
+ const c=make(),q=strip(c);
+ q.bars[0][0].stem='up';
+ assert.equal(compareReturn(c,q).differences.length,0);
+ c.bars[0][0].stem='down';c.bars[0][0].manual=true;
+ assert.ok(compareReturn(c,q).blocked.length);
+});
+
+test('T07 two separate D.S. chains keep their own targets and reject crossed links on return',()=>{
+ const c=createScore({title:'T07',part:'Violin',genre:'',concert:'',bars:study(false),bass:false});
+ const keys=['segno','tocoda','dalsegno','coda'];
+ for(const [i,m] of c.measures.entries()){
+   m.signs={[keys[i%4]]:i<4?'A':'B'};
+   if(i%4===2)m.jumpMode='coda';
+ }
+ const q=strip(c);
+ q.attributes=c.measures.map(({signs,jumpMode},i)=>({
+   signs:{[keys[i%4]]:(i%2?'codab':'segno')+(i<4?'1':'2')},jumpMode
+ }));
+ assert.deepEqual(compareReturn(c,q).blocked,[]);
+ for(const i of [0,1,2,3]){
+   const a=q.attributes[i],b=q.attributes[i+4];
+   [a.signs,b.signs]=[b.signs,a.signs];
+   assert.ok(compareReturn(c,q).blocked.length);
+   [a.signs,b.signs]=[b.signs,a.signs];
+ }
+ const words=['<sym>segno</sym>','To Coda','D.S. al Coda','<sym>coda</sym>'];
+ const src='<museScore version="4.70">'+[...words,...words].map(text=>
+   '<Measure><StaffText><eid>e</eid><text>'+text+'</text></StaffText></Measure>').join('')+'</museScore>';
+ const converted=nativeNavigation(src,c.measures);
+ for(const n of [1,2])assert.ok(converted.includes('<jumpTo>segno'+n+'</jumpTo><playUntil>tocoda'+n+'</playUntil><continueAt>codab'+n+'</continueAt>'));
+ c.measures[4].repeatStart=true;c.measures[5].repeatEnd=2;
+ c.measures[5].endingStart=c.measures[5].endingStop='1';
+ delete c.measures[6].jumpMode;
+ q.attributes=c.measures.map(({signs,jumpMode,repeatStart,repeatEnd,endingStart,endingStop})=>
+   ({signs,jumpMode,repeatStart,repeatEnd,endingStart,endingStop}));
+ q.attributes[6].jumpMode='coda';
+ assert.ok(compareReturn(c,q).blocked.length);
+ assert.equal(nativeNavigation(src,c.measures),undefined);
+ delete c.measures[4].repeatStart;delete c.measures[5].repeatEnd;
+ delete c.measures[5].endingStart;delete c.measures[5].endingStop;
+ c.measures[7].signs.coda='A';
+ assert.equal(nativeNavigation(src,c.measures),undefined);
+});
+
+test('T07 Fine and To Coda cannot mask a changed return condition',()=>{
+ for(const keys of [['segno','tocoda','fine','dalsegno','coda'],['fine','segno',null,'dalsegno',null]]){
+   const c=createScore({title:'T07',part:'vn',genre:'',concert:'',bars:study(false,false,5),bass:false});
+   keys.forEach((key,i)=>{if(key)c.measures[i].signs={[key]:key==='fine'?'yes':'A'}});
+   const q=strip(c);
+   q.attributes=c.measures.map(({signs})=>({signs}));
+   assert.deepEqual(compareReturn(c,q).blocked,[]);
+   q.attributes[3].jumpMode='fine';
+   assert.ok(compareReturn(c,q).blocked.length);
+ }
+});
+
+test('T13 chord member positions follow pitch across reordering, editing and deletion',()=>{
+ const c=make(),root=c.bars[0][0],id='n-'+crypto.randomUUID();
+ Object.assign(root,{p:30,a:0,string:2,fret:5,chord:[{p:32,a:0,string:1,fret:3,id}]});
+ const p=strip(c),n=p.bars[0][0];
+ Object.assign(n,{p:32,a:0,string:1,fret:3,chord:[{p:30,a:0,string:2,fret:5}]});
+ assert.deepEqual(compareReturn(c,p).differences,[]);
+ for(const position of [{string:3,fret:12},{}]){
+   delete n.string;delete n.fret;Object.assign(n,position);
+   const result=compareReturn(c,p);
+   assert.deepEqual(result.blocked,[]);assert.equal(result.differences.length,1);
+   const copy=hydrate(structuredClone(c));copy.measures=structuredClone(result.next);
+   finishEdit(copy,c);
+   const updated=readRecord(record(copy)).measures[0].events[0];
+   assert.deepEqual(updated.chord,[{p:32,a:0,id,...position}]);
+   assert.deepEqual([updated.p,updated.string,updated.fret],[30,2,5]);
+ }
+});
+
+test('T13 an inconsistent fret in an external chord must not repitch the tone on adoption',()=>{
+ const c=make(),m=c.measures[0];
+ m.tuning=[64,59,55,50,45,40];
+ m.events=m.events.slice(0,2);
+ for(const n of m.events)Object.assign(n,{p:30,d:4,a:0,string:2,fret:5});
+ m.events[0].chord=[{p:32,a:0,string:1,fret:3,id:'n-'+crypto.randomUUID()}];
+ const p=strip(c);p.attributes=[{tuning:m.tuning},{}];
+ const member=p.bars[0][0].chord[0];
+ Object.assign(member,{string:3,fret:13});
+ assert.match(compareReturn(c,p).blocked.join(),/フレット/);
+ member.fret=12;
+ const result=compareReturn(c,p);
+ assert.deepEqual(result.blocked,[]);
+ const copy=hydrate(structuredClone({...c,measures:result.next}));finishEdit(copy,c);
+ assert.deepEqual(readRecord(record(copy)).measures[0].events[0].chord,[member]);
+});
+
+import {applyProposal} from '../app/proposal.mjs';
+test('T14 proposals cannot silently change a pitch through mismatched tuning',()=>{
+ const c=make(),m=c.measures[0];
+ m.tuning=[64,59,55,50,45,40];
+ for(const n of m.events)Object.assign(n,{p:30,a:0,string:1,fret:0});
+ const p=strip(c);p.attributes=[{tuning:[62,59,55,50,45,40]},{}];
+ for(const n of p.bars[0])n.fret=2;
+ assert.throws(()=>applyProposal(c,p,0),/対応/);
+ const next=hydrate(structuredClone(c));
+ next.measures[0].events[0].fret=2;
+ assert.throws(()=>finishEdit(next,c,false));
+ assert.equal(next.bars[0][0].a,0);
+ assert.equal(c.bars[0][0].fret,0);
+});
+
+test('T07 Studio verification includes revisits and refuses missing or ambiguous events',()=>{
+ const e=(id,t)=>'<event elid="'+id+'" position="'+t+'"></event>';
+ const valid=e(0,0)+e(1,2000)+e(0,4000);
+ assert.deepEqual(positionOrder(valid),[0,1,0]);
+ for(const raw of ['',valid+e(3,3999),valid+e(1,4000),valid+e('x',5000),e(0,'9007199254740992'),valid+'<event/>'])
+   assert.throws(()=>positionOrder(raw),/演奏位置/);
 });

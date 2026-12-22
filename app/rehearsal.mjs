@@ -20,8 +20,7 @@ export function adoptedPitch(c,row){
    });
  });
 }
-const attr=m=>[m.fifths??0,m.chromatic??0,m.pickup??null,m.rehearsal||'',!!m.repeatStart,m.repeatEnd||0];
-const symbols=n=>[n.d,n.r,n.tri||0,n.art,n.dyn,n.finger,n.bow||'',n.slur||'',!!n.tie,n.wedge||'',n.grace||0,n.tremolo||0,!!n.courtesy];
+import {attributes as attr,symbols} from './notation-identity.mjs';
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 
 // Compare the returned pitch to the request first. Comparing only to today's
@@ -48,12 +47,12 @@ export async function pitchChoices(c,row,p,readRequest){
    const old=before.measures[t.index],i=c.measures.findIndex(m=>m.id===t.measure);
    const measure=c.measures[i],incoming=p.bars[t.index];
    if(!measure||old?.id!==t.measure||p.measureIds[t.index]!==t.measure||!incoming||
-       incoming.length!==old.events.length||p.meters[t.index]!==old.meter||p.clefs[t.index]!==old.clef)
+       incoming.length!==old.events.length||!equal(attr(old),attr(p.attributes?.[t.index]))||p.meters[t.index]!==old.meter||p.clefs[t.index]!==old.clef)
      fail('第 '+(t.index+1)+' 小節の対応を確認できません。小節と拍子を確認してください。');
    const changes=[];
    for(const [k,n] of old.events.entries()){
      const y=incoming[k];
-     if(n.id!==y.id||n.r!==y.r||n.d!==y.d||(n.tri||0)!==(y.tri||0)||n.chord?.length||y.chord?.length)
+     if(n.id!==y.id||!equal(symbols(n),symbols(y))||n.chord?.length||y.chord?.length)
        fail('第 '+(t.index+1)+' 小節の音符やリズムが依頼時と異なります。');
      if(!n.r&&(n.p!==y.p||n.a!==y.a))changes.push(y);
    }
@@ -170,7 +169,7 @@ export async function prepareReview(c,row,p,data){
    throw Error('指定ページだけの認識で曲全体を置き換えられません。結果の XML を別の曲で開いてください。');
  await matchMissingIds(next,p);
  const holds=reviewCoverage(data,p.bars.length).local;
- const preserve=preservedRecognition(next,p,data.boxes);
+ const preserve=preservedRecognition(next,p,data.boxes,!!c.sourceId&&!!c.sourceHash);
  const kept=new Set(preserve.values());
  if(next.measures.some(m=>openReview(m)&&!kept.has(m)))throw Error('前回の要確認・保留があります。先に採否を決めてください。');
  applyProposal(next,p,null,data.boxes,preserve);
@@ -207,11 +206,12 @@ export function outstanding(c,m){
 
 // Unresolved observations follow only an identical persistent measure ID.
 // An unmatched old region must never be attributed to the new ordinal position.
-export function includeEarlierReview(coverage,before,next){
+export function includeEarlierReview(coverage,before,next,omit=null){
  const old=reviewAudit(before);
  if(!old)return;
  const positions=new Map(next.measures.map((m,i)=>[m.id,i]));
  for(const group of old.groups){
+   if(group.reason===omit)continue;
    const reason=group.reason.startsWith('前回未確認 ・ ')?group.reason:'前回未確認 ・ '+group.reason;
    for(const id of group.ids){
      if(old.seen.includes(id))continue;

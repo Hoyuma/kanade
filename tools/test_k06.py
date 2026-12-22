@@ -56,7 +56,7 @@ def click(p, op):
         if op=='cloud':
             p.locator('#modal [data-do="sync"]').tap()
     scope = p.locator('#modal[open]')
-    (scope if scope.count() else p).locator('[data-do="'+op+'"]:visible').first.tap()
+    (scope if op in ('sync','cloud') or scope.count() else p).locator('[data-do="'+op+'"]:visible').first.tap()
 
 
 def login(p):
@@ -195,7 +195,8 @@ def decisions(p):
     click(p,"play")
     p.reload()
     click(p,"workspace:correct")
-    assert '採用済み' in p.inner_text(".palette")
+    click(p,'select:1:0')  # The submitted target was the second measure.
+    p.locator('.palette').filter(has_text='採用済み').first.wait_for()
     practice(p)
 
 
@@ -326,6 +327,71 @@ with tempfile.TemporaryDirectory() as home:
     p.close()
 
 
+def shared_corrections(p, pc):
+    # Local Worker with real R2 result and independent PC / mobile credentials.
+    p.get_by_text("下書きで開く", exact=True).click()
+    panel = p.locator(".repair")
+    panel.locator(".repair-transfer summary").click()
+    action = lambda key: panel.locator(f'[data-repair="{key}"]').click()
+    msg = panel.locator(".repair-message")
+    p.context.set_offline(True)
+    action("step:1")
+    msg.filter(has_text="この端末").wait_for()
+    p.context.set_offline(False)
+    with p.expect_response(lambda r: "/api/jobdraftput/" in r.url) as upload:
+        action("share")
+    assert upload.value.status == 200, msg.inner_text()
+    job = upload.value.url.split("/")[-1]
+    rev = upload.value.json()["rev"]
+    payload = upload.value.request.post_data_json
+    assert list(payload["draft"]) == ["format", "position", "history"]
+    assert payload["draft"]["history"][0][2:] == ["step", 1]
+    other = pc.evaluate("""async ([job,rev,body])=>{
+      const {jobApi}=await import('/job-client.mjs');
+      const {draft,...meta}=body;
+      const read=async (op,data)=>jobApi(true,op,{...meta,...data},job);
+      const previous=await read('draftget',{rev});
+      if(JSON.stringify(previous.draft)!==JSON.stringify(draft))throw Error('wrong content');
+      for(const data of [{attempt:0},{base:'0'.repeat(64)},{resultHash:'f'.repeat(64)},{reader:0},
+         {draft:{...draft,history:[[0,0,'apply',0]]}}]){
+        let rejected=false;
+        try{await read('draftput',{draft,...data})}catch{rejected=true}
+        if(!rejected)throw Error('stale or unsafe revision');
+      }
+      const duplicate=await read('draftput',{draft});
+      if(duplicate.rev!==rev)throw Error('retry');
+      draft.history[0][3]=-1;
+      return (await read('draftput',{draft})).rev;
+    }""", [job, rev, payload])
+    assert other != rev
+    action("list")
+    buttons = panel.locator(".repair-revisions button")
+    buttons.nth(1).wait_for()
+    assert buttons.count() == 2
+    panel.get_by_text("共有版 "+other[:10], exact=True).click()
+    msg.filter(has_text="読み込みました").wait_for()
+    get_state = """async ()=>{const {openLibrary,io}=await import('/storage.mjs');
+      const db=await openLibrary();
+      try{return (await io(db,(s,f,t)=>t.getAll(IDBKeyRange.bound(['recognition-draft'],['recognition-draft',[]]))))
+        .map(row=>row.history.map(edit=>edit[3]))}finally{db.close()}}"""
+    assert sorted(p.evaluate(get_state)) == [[-1], [1]]
+    action("local")
+    panel.locator(".repair-revisions button").filter(has_text="退避版").first.click()
+    p.wait_for_function("async ()=> (await ("+get_state+")()).length===3")
+    assert sorted(p.evaluate(get_state)) == [[-1], [1], [1]]
+    action("undo")
+    panel.locator('[data-repair="redo"]:enabled').wait_for()
+    action("exit")
+    p.get_by_text("下書きで開く", exact=True).click()
+    panel.locator('[data-repair="redo"]:enabled').wait_for()
+    action("redo")
+    panel.locator('[data-repair="undo"]:enabled').wait_for()
+    action("undo")
+    panel.locator('[data-repair="redo"]:enabled').wait_for()
+    action("exit")
+    print("T10 offline correction, PC competing revision, stale refusal, retry, mobile restore and redo OK", flush=True)
+
+
 def round_trip(pc,mobile,home):
     p = page(mobile,True)
     login(p)
@@ -333,6 +399,7 @@ def round_trip(pc,mobile,home):
     click(p,"more")
     click(p,"yui")
     p.get_by_text("結果を確認",exact=True).click()
+    shared_corrections(p, pc)
     try:
         p.get_by_text("全小節を採用",exact=True).click()
         p.locator('#modal:not([open]),.coverage-confirm[open]').first.wait_for(state='attached')
@@ -377,9 +444,13 @@ def round_trip(pc,mobile,home):
     p.locator(".marks path").first.wait_for()
     p.context.set_offline(False)
     login(p)
-    with p.expect_response(lambda r:"/api/publish/" in r.url and r.status==200):
-        p.click("#editSync")
-    p.locator("#editSync:enabled").wait_for()
+    try:
+        with p.expect_response(lambda r:"/api/publish/" in r.url and r.status==200,timeout=30000):
+            p.click("#editSync")
+        p.locator("#editSync:enabled").wait_for()
+    except Exception:
+        print(p.locator("#editStatus").inner_text(),p.locator("#notice").inner_text(),errors)
+        raise
     click(p,"close")
     click(pc,"close")
     click(pc,"recent")

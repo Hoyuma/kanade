@@ -48,6 +48,38 @@ def capture(p, name):
         p.screenshot(path=f"docs/design/K08-{name}.png")
 
 
+def studio_route(p, double=False):
+    raw = p.evaluate("""async double=>{
+        const {study,xml}=await import('/score.mjs');
+        const {createScore}=await import('/document.mjs');
+        const c=createScore({bars:study(false),title:'Route',part:'Violin',genre:'test',concert:'test',bass:false});
+        for(const [i,k] of ['segno','tocoda','dalsegno','coda'].entries())c.measures[4+i].signs={[k]:'1'};
+        c.measures[6].jumpMode='coda';
+        if(double){
+          for(const [i,k] of ['segno','tocoda','dalsegno','coda'].entries())c.measures[i].signs={[k]:'A'};
+          c.measures[2].jumpMode='coda';c.title='Two routes';
+        }
+        return xml(c);
+    }""",double)
+    attach(p,raw.encode())
+    p.click("#meta .prime")
+    p.locator(".song").filter(has_text="Two routes" if double else "Route").wait_for()
+    tap(p,"more")
+    tap(p,"muse")
+    p.locator("#xmlActions").get_by_text(".mscz を生成").click()
+    visits = 12 if double else 10
+    checked = p.locator("#editions section").filter(has_text=f"生成時の小節位置を照合済み（{visits}小節分・発音未照合）")
+    checked.wait_for(timeout=60000)
+    assert "生成元が一致" in checked.inner_text()
+    p.locator("#editions").get_by_text("保存済み .mscz から戻す").click()
+    p.locator("#returnInfo p").wait_for(timeout=25000)
+    info=p.inner_text("#returnInfo")
+    assert "差分 0 件" in info and "保留" not in info, info
+    p.locator("#returnInfo").get_by_text("差分を採用して戻る").click()
+    p.locator("#modal").wait_for(state="hidden")
+    print("T07: D.S. al Coda Studio timeline and linked-marker return OK")
+
+
 def studio_order(p, folder):
     """Studio normalizes articulation and chord order and omits trailing dynamics."""
     for first in (0, 1):
@@ -403,6 +435,8 @@ def exercise(browser, url, folder):
     p.set_viewport_size(dict(width=1440,height=900))
     real_part(p,raw,folder)
     studio_order(p,folder)
+    studio_route(p)
+    studio_route(p, True)
     assert not errors, errors
     p.close()
     print("K08: MuseScore CLI, file return, pitch diff, adoption, stale score, undo, four viewports OK")

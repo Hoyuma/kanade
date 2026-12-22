@@ -88,6 +88,29 @@ def linked_sources(browser, pdf, folder):
     pc.locator("#editSave:enabled").wait_for()
     assert len(editions())==2
     print("N4: damaged cached generation retained, fresh save and dedup OK")
+    tap(pc,"close")
+
+    def open_band(page):
+        tap(page,"commands")
+        page.fill("#query","パート譜")
+        page.locator("#results [data-do=parts]").first.tap()
+        page.get_by_role("button",name="合奏・大譜表を開く").tap()
+        page.locator("#partSource [name=pitch]").wait_for()
+
+    def band(page,op):
+        page.locator("[data-ensemble="+op+"]").tap()
+
+    open_band(pc)
+    pitch = "#partSource [name=pitch]"
+    before = pc.input_value(pitch)
+    after = "34" if before!="34" else "35"
+    pc.select_option(pitch, after)
+    band(pc,"change")
+    pc.locator("#partSource [name=status]").filter(has_text="端末に保存済み").wait_for()
+    band(pc,"attach")
+    pc.locator("[data-ensemble=local]").wait_for()
+    tap(pc,"close")
+    tap(pc,"sync")
     login(pc)
     pc.click("#send0")
     pc.locator("#send0").filter(has_text="再送").wait_for()
@@ -98,6 +121,14 @@ def linked_sources(browser, pdf, folder):
     login(phone)
     phone.locator("#versions button").filter(has_text="Dual").click()
     phone.locator(".song").filter(has_text="Dual").wait_for()
+    open_band(phone)
+    assert phone.input_value(pitch)==after
+    phone.context.set_offline(True)
+    band(phone,"undo")
+    phone.locator("#partSource [name=status]").filter(has_text="編集版を端末に保存済み").wait_for()
+    assert phone.input_value(pitch)==before
+    tap(phone,"close")
+    phone.context.set_offline(False)
     tap(pc,"more")
     with pc.expect_file_chooser() as picker:
         tap(pc,"file")
@@ -132,6 +163,7 @@ def linked_sources(browser, pdf, folder):
     rows.first.wait_for()
     assert rows.count()==3, rows.all_inner_texts()
     rows.first.filter(has_text="MUSICXML").get_by_text("差分・復元").click()
+    pc.get_by_text("合奏譜の履歴が異なります", exact=False).first.wait_for()
     pc.get_by_text("この版を採用").click()
     pc.locator("#modal").wait_for(state="hidden")
     pc.locator(".song").filter(has_text="Dual").wait_for()
@@ -142,8 +174,14 @@ def linked_sources(browser, pdf, folder):
         assert page.evaluate("""async()=>{
             const {openLibrary,loadLibrary}=await import('/storage.mjs');
             const db=await openLibrary(),x=(await loadLibrary(db)).find(x=>x.title==='Dual');
-            db.close();return !!x.sourceId&&x.notes.some(n=>n.text==='Old branch');
+            db.close();return !!x.sourceId&&x.notes.some(n=>n.text==='Old branch')&&x.ensemble?.draft.undo.length===0&&x.ensemble.draft.redo.length===1;
         }""")
+    for page in [pc,phone]:
+        open_band(page)
+        assert page.input_value(pitch)==before
+        assert page.locator("[data-ensemble=redo]").is_enabled()
+        tap(page,"close")
+    print("T10: PC ensemble, offline phone undo, PDF and XML conflict, chosen redo retained on both clients")
     # Exercise autosave through the actual timer callback, without waiting
     # a minute. The notice and rescue option must survive reopening the dialog.
     pc.route("**/vault/edition",lambda r:r.fulfill(status=507))

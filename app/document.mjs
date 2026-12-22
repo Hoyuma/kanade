@@ -1,5 +1,11 @@
+import {checkPattern,checkPatternEdit} from './simile.mjs';
+import {syncFrets} from './tab.mjs';
+import {checkSlideEdits} from './slides.mjs';
+import {checkOctaveEdits} from './octaves.mjs';
+import {slurChannels} from './connections.mjs';
+import {checkGroupEdits,divisions} from './rhythm.mjs';
 import {check, valid, xml} from './score.mjs';
-import {meters,ticks} from './model.mjs';
+import {meterLength,ticks,checkLayer,checkSlurEdits,alterations} from './model.mjs';
 import {region, rowPoint, splitStroke} from './alignment.mjs';
 
 export const schemaVersion=2;
@@ -35,23 +41,47 @@ function validRegion(r,i) {
     r.staffTop>=r.y && r.staffTop+4*r.staffSpace<=r.y+r.h+1e-8;
 }
 
+// Shared by the browser and the Worker. Only patches are transported.
+// Replaying them against the verified original requires a DOM on the reader.
+export function validEnsemble(value){
+ const keys=(v,expected)=>v&&typeof v==='object'&&!Array.isArray(v)&&
+   Object.keys(v).length===expected.length&&expected.every(k=>Object.hasOwn(v,k));
+ if(!keys(value,['hash','draft'])||typeof value.hash!=='string'||!/^[a-f0-9]{64}$/.test(value.hash))return false;
+ const d=value.draft;
+ const pitch=t=>Array.isArray(t)&&t.length===2&&Number.isInteger(t[0])&&t[0]>=7&&t[0]<=56&&alterations.includes(t[1]);
+ const staff=v=>typeof v==='string'&&/^[1-9][0-9]{0,3}$/.test(v);
+ const patch=p=>Number.isSafeInteger(p?.serial)&&p.serial>=0&&
+   (p.kind==='staff'?keys(p,['serial','from','to','kind'])&&staff(p.from)&&staff(p.to):
+      keys(p,['serial','from','to'])&&pitch(p.from)&&pitch(p.to));
+ return keys(d,['version','undo','redo'])&&d.version===1&&Array.isArray(d.undo)&&Array.isArray(d.redo)&&
+   d.undo.length+d.redo.length<=4096&&d.undo.every(patch)&&d.redo.every(patch);
+}
+
 export function validate(c) {
+  if(c.ensemble!=null){
+    const link=c.measures?.[0]?.xmlLink;
+    requireValid(validEnsemble(c.ensemble)&&(!link||link.returned||link.hash===c.ensemble.hash));
+  }
   requireValid(c.schemaVersion===schemaVersion && identifier(c.id) && c.localOnly===true &&
     [c.title,c.part,c.genre,c.concert].every(short) && bool(c.bass) &&
     Array.isArray(c.measures) && c.measures.length<=512 && Array.isArray(c.notes) &&
     (!c.ref || (check(c.ref) && c.ref.length<=8)));
+  checkPattern(c.measures);
   requireValid(c.sourceId===null || identifier(c.sourceId));
   requireValid(c.sourceHash===null || (c.sourceId && typeof c.sourceHash==='string' && /^[a-f0-9]{64}$/.test(c.sourceHash)));
   requireValid(!c.file || (c.sourceHash && short(c.file.name) && Number.isSafeInteger(c.file.size) &&
     c.file.size>0 && c.file.size<=96*1024*1024 && !c.ref));
   let until=0;
   for(const [i,m] of c.measures.entries()){
+    if(m.format!=null)requireValid(validFormat(m.format));
+    if(m.staffKind!=null)requireValid(['percussion','TAB'].includes(m.staffKind)&&!m.clef&&!m.cLine&&!m.clefShift);
+    if(m.atonal!=null)requireValid(m.atonal===true&&!m.fifths);
     if(m.breakBefore!=null)requireValid(['page','system'].includes(m.breakBefore));
     if(m.restSpan!=null){
       requireValid(i>=until&&Number.isInteger(m.restSpan)&&m.restSpan>=2&&i+m.restSpan<=c.measures.length);
       until=i+m.restSpan;
     }
-    if(i<until&&(!m.events.every(n=>n.r&&!n.grace)||m.events.reduce((s,n)=>s+ticks(n),0)!==meters[m.meter]*6))
+    if(i<until&&(Object.keys(m.layers??{}).length||m.endClef||m.free||!m.events.every(n=>n.r&&!n.grace&&!n.inline)||m.events.reduce((s,n)=>s+ticks(n),0)!==meterLength(m.meter)*6))
       throw Error('長休符は休みの小節だけをまとめられます。先に「長休符」でまとめを解除してください。');
   }
   const used=new Set(), targets=new Map();
@@ -85,17 +115,28 @@ export function validate(c) {
           (k.manualBefore===undefined||typeof k.manualBefore==='string'&&k.manualBefore.length>0&&k.manualBefore.length<=16384)));
     }
     if(m.xmlLink!=null){
-      const {hash,lane,summary,returned,ids}=m.xmlLink;
+      const {hash,lane,summary,returned,ids,chordIds}=m.xmlLink;
+      if(m.xmlLink.returnChordHash!=null)requireValid(returned&&typeof m.xmlLink.returnChordHash==='string'&&/^[0-9a-f]{64}$/.test(m.xmlLink.returnChordHash));
+      if(chordIds!=null)requireValid(!returned&&Array.isArray(chordIds)&&chordIds.length<=512&&
+        chordIds.every(row=>Array.isArray(row)&&row.length<=4096&&row.every(group=>Array.isArray(group)&&
+          group.length>=2&&group.length<=12&&group.every(xmlId))));
       requireValid(typeof hash==='string'&&/^[0-9a-f]{64}$/.test(hash)&&short(lane)&&short(summary)&&
-        bool(returned)&&Array.isArray(ids)&&ids.length<=512&&ids.every(row=>Array.isArray(row)&&row.length<=145&&row.every(xmlId)));
+        bool(returned)&&Array.isArray(ids)&&ids.length<=512&&ids.every(row=>Array.isArray(row)&&row.length<=4097&&row.every(xmlId)));
     }
     if(m.returnHash!=null)requireValid(typeof m.returnHash==='string'&&/^[0-9a-f]{64}$/.test(m.returnHash));
     if(m.returnIds!=null)requireValid(typeof m.returnIds==='string'&&/^[0-9a-f]{64}$/.test(m.returnIds)&&short(m.returnLane));
-    requireValid(short(m.number) && bool(m.clef) && typeof m.meter==='string' && Object.hasOwn(meters,m.meter) &&
+    requireValid(short(m.number) && bool(m.clef) && typeof m.meter==='string' && meterLength(m.meter) &&
       Array.isArray(m.events) && Array.isArray(m.regions) && Array.isArray(m.candidates) &&
       (c.sourceId || !(m.regions.length || m.candidates.length)) &&
       m.regions.every(validRegion) && m.candidates.every((r,i)=>validRegion(r,i) && !r.manual));
     if (m.sampleIndex!=null) requireValid(Number.isInteger(m.sampleIndex) && c.ref?.[m.sampleIndex]);
+    if(m.layers!=null){
+      requireValid(typeof m.layers==='object'&&!Array.isArray(m.layers));
+      for(const [key,bar] of Object.entries(m.layers)){
+        requireValid(['2','3','4'].includes(key)&&Array.isArray(bar)&&bar.length>0&&!m.restSpan);
+        for(const n of bar){unique(n.id);requireValid(n.manual==null||bool(n.manual));for(const t of n.chord??[])unique(t.id)}
+      }
+    }
     const notes=new Set();
     targets.set(m.id,notes);
     let last=-1;
@@ -108,6 +149,11 @@ export function validate(c) {
     }
   }
   requireValid(check(c.bars,c.meters,c.measures));
+  for(const v of [2,3,4])requireValid(checkLayer(c.measures,v));
+  // An endpoint collision may exceed MusicXML's numbering range even
+  // if each individual voice is valid. Reject before committing the edit.
+  slurChannels(c);
+  divisions([...c.bars,...c.measures.flatMap(m=>Object.values(m.layers??{}))]);
   for (const a of c.notes) {
     unique(a.id);
     const page=a.page!=null;
@@ -125,13 +171,39 @@ export function validate(c) {
   return c;
 }
 
+// A v2 reader ignores some unknown note fields. Mark records that need the
+// notation reader so those clients skip them instead of editing a projection.
+export const notationVersion=3;
+import {validFormat} from './engraving.mjs';
+import {detailKeys} from './expression.mjs';
+import {techniqueKeys} from './techniques.mjs';
+const extendedNote=n=>n.inline||techniqueKeys.some(k=>n[k]!=null)||n.graces||n.wedgePhase||n.moreSlurs||n.roll||n.slurNumber||detailKeys.some(k=>n[k]!=null)||n.parenthesized||n.arpeggio||!Number.isInteger(n.a)||n.chord?.some(t=>t.cue||t.slur||t.tie||t.string||t.fret!=null||t.drum!=null||!Number.isInteger(t.a))||n.drum!=null||n.ratio||n.motif||n.beatPattern||n.slot||n.cue||n.head||n.fret!=null||n.string||n.words!=null||n.lyric!=null||
+ n.stem||n.tempo||n.metric||n.beam||n.tech||n.fermataShape||n.pair||n.longGrace||n.graceType||n.tremolo>3||
+ ![.125,.25,.5,.75,1,1.5,2,3,4,6,8].includes(n.d)||
+ [n.art,...n.extraArts??[]].some(k=>!['','staccato','tenuto','accent','trill','fermata','staccatissimo','strong-accent','turn','mordent'].includes(k))||
+ [n.dyn,...n.extraDynamics??[]].some(k=>!['','ppp','pp','p','mp','mf','f','ff','fff','sfz','fp'].includes(k));
+function memberDestination(measures){
+  let prior;
+  for(const m of measures)for(const n of m.events){
+    if(prior?.tie&&(prior.p!==n.p||prior.a!==n.a))return true;
+    prior=n;
+  }
+  return false;
+}
+export const storageVersion=c=>c.ensemble!=null||memberDestination(c.measures)||c.measures.some(m=>m.xmlLink?.chordIds||m.xmlLink?.returnChordHash||m.voicesEdited||m.routeEdited||m.layers||m.signs||m.pattern||
+ m.repeatAfterJump!=null||m.format||m.endClef||m.timeSymbol||m.free||m.staffKind||m.staffLines||m.tuning||m.atonal||m.cLine||m.clefShift||m.breakBefore||m.barline||m.endingStart||m.endingStop||m.repeatEnd>2||
+ !['2/4','3/4','4/4','5/4','6/4','3/8','4/8','5/8','6/8','7/8','9/8','12/8','2/2','3/2'].includes(m.meter)||m.events.some(extendedNote))?notationVersion:schemaVersion;
+
 export function record(c) {
   validate(c);
-  return {...c,musicxml:xml(c)};
+  return {...c,schemaVersion:storageVersion(c),musicxml:xml(c)};
 }
 
 export function readRecord(value) {
   const {musicxml,...data}=value;
+  if(data.ensemble!=null)requireValid(data.schemaVersion===notationVersion);
+  if(data.schemaVersion===notationVersion)data.schemaVersion=schemaVersion;
+  else if(data.schemaVersion!==schemaVersion)throw Error('新しい保存形式です。奏を更新してから開いてください');
   // musicxml is an exported copy for tools outside 奏. The measures are the
   // source of truth, so a change in how xml() writes never locks a score out.
   requireValid(typeof musicxml==='string');
@@ -161,6 +233,13 @@ export function insertMeasure(c,index,events) {
   requireValid(Number.isInteger(index) && index>=0 && index<=c.measures.length && c.measures.length<512);
   const prev=c.measures[Math.max(0,index-1)];
   const m=newMeasure(events.map(n=>({...n,id:uid('n')})),c.measures.length+1,prev.meter,prev.clef);
+  if(prev.timeSymbol)m.timeSymbol=prev.timeSymbol;
+  if(prev.cLine)m.cLine=prev.cLine;
+  if(prev.staffKind)m.staffKind=prev.staffKind;
+  if(prev.staffLines)m.staffLines=prev.staffLines;
+  if(prev.tuning)m.tuning=[...prev.tuning];
+  if(prev.atonal)m.atonal=true;
+  if(prev.clefShift)m.clefShift=prev.clefShift;
   if(prev.fifths)m.fifths=prev.fifths;
   if(prev.chromatic)m.chromatic=prev.chromatic;
   if(prev.diatonic!=null)m.diatonic=prev.diatonic;
@@ -213,11 +292,23 @@ export function resolveMark(c,m) {
 
 // Run after an edit, never as an automatic repair of an untrusted backup.
 export function finishEdit(c,before,manual=true) {
+  if(manual)syncFrets(c,before);
+  const oldMeasures=new Map(before.measures.map(m=>[m.id,m]));
   const previous=new Map(before.measures.flatMap(m=>m.events.map(n=>[n.id,n])));
   const targets=new Map();
   for (const m of c.measures) {
-    const ids=new Set();
+    const ids=new Set(),old=oldMeasures.get(m.id);
+    if(manual&&old&&['rehearsal','fifths','clef','meter','cLine','clefShift','chromatic','diatonic','barline',
+      'staffKind','staffLines','atonal','free','timeSymbol','endClef','breakBefore','restSpan','repeatStart','repeatEnd','repeatAfterJump','endingStart','endingStop','endingType','jumpMode','pattern']
+      .some(k=>old[k]!==m[k])||manual&&old&&['format','tuning'].some(k=>JSON.stringify(old[k])!==JSON.stringify(m[k])))m.routeEdited=true;
+    if(manual&&old)for(const [v,events] of Object.entries(m.layers??{})){
+      const prior=new Map(old.layers?.[v]?.map(n=>[n.id,n]));
+      for(const n of events)if(JSON.stringify(prior.get(n.id))!==JSON.stringify(n)){
+        n.manual=true;m.voicesEdited=true;
+      }
+    }
     for (const n of m.events) {
+      if(n.slot&&(!n.r||m.events.length>1))delete n.slot;
       if (previous.get(n.id)?.r===false && n.r) n.id=uid('n');
       n.id??=uid('n');
       for(const tone of n.chord??[])tone.id??=uid('n');
@@ -232,11 +323,39 @@ export function finishEdit(c,before,manual=true) {
       a.needsTarget=true;
     }
   }
+  // Older records may contain a tie entering a cue. Keep them readable,
+  // but never introduce a new connection across a guide/player boundary.
+  const mixedTies=measures=>{
+    const keys=new Set();
+    for(const v of [1,2,3,4]){
+      let previous;
+      for(const m of measures)for(const n of v===1?m.events:m.layers?.[v]??[]){
+        if(!!previous?.cue!==!!n.cue&&(previous?.tie||previous?.chord?.some(t=>t.tie)))
+          keys.add(JSON.stringify([v,previous.id,n.id]));
+        previous=n;
+      }
+    }
+    return keys;
+  };
+  const mixed=mixedTies(c.measures);
+  if(mixed.size){
+    const old=mixedTies(before.measures);
+    for(const key of mixed)if(!old.has(key))throw Error('キューと通常音をタイで接続できません');
+  }
+  checkGroupEdits(c.measures,before.measures);
+  checkSlideEdits(c.measures,before.measures);
+  checkOctaveEdits(c.measures,before.measures);
+  checkSlurEdits(c.measures,before.measures);
   validate(c);
+  checkPatternEdit(c.measures,before.measures);
 }
 
 export async function migrate(value,file) {
-  if (value.schemaVersion===schemaVersion) return validate(hydrate(structuredClone(value)));
+  if (value.schemaVersion===notationVersion) return readRecord(structuredClone(value));
+  if (value.schemaVersion===schemaVersion) {
+    requireValid(value.ensemble==null);
+    return validate(hydrate(structuredClone(value)));
+  }
   requireValid(value.schemaVersion===undefined && identifier(value.id) && Array.isArray(value.notes) &&
     value.boxes && !Array.isArray(value.boxes) && typeof value.boxes==='object' &&
     check(value.bars,value.meters) && (!value.meters || value.bars.length===value.meters.length) &&

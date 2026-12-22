@@ -1,0 +1,122 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {tone,xml,matchesXml} from '../app/score.mjs';
+import {createScore,newMeasure,finishEdit,readRecord,record} from '../app/document.mjs';
+import {toggleCues} from '../app/voices.mjs';
+import {writtenCounts,ensembleCounts} from '../app/ensemble-counts.mjs';
+import {ensemblePlan} from '../app/ensemble-play.mjs';
+import {scheduleNote} from '../app/performance.mjs';
+import {timeline} from '../app/take.mjs';
+import {symbols} from '../app/notation-identity.mjs';
+const chord=(p=28)=>({...tone(p,8),chord:[{p:p+2,a:0},{p:p+4,a:0}]});
+const make=(bars=[[chord()],[chord()]])=>createScore({title:'I05',genre:'',concert:'',part:'Piano',bass:false,bars});
+const staff=(measures,staff='1',role='regular')=>({p:0,name:'Piano',staff,roles:measures.map(()=>role),measures});
+const session=(...sheets)=>({sheets,sizes:sheets[0].measures.map(()=>8)});
+const pitches=plan=>plan.sounds.map(([,hz])=>Math.round(69+12*Math.log2(hz/440)));
+const grace=after=>({after,p:after?29:27,a:0,type:'eighth',long:false});
+
+test('I05 member guides, tied player tones and graces keep their own denominators',()=>{
+ const c=make(),[a,b]=c.bars.flat(),before=structuredClone(c);
+ c.measures[0].layers={2:newMeasure([tone(29,8,true)],1,'4/4',false).events};
+ c.measures[1].layers={2:newMeasure([{...tone(23,8),grace:1,cue:true}],2,'4/4',false).events};
+ a.graces=[grace(false),grace(true)];
+ a.chord[0].tie=true;
+ const initial=symbols(a);
+ toggleCues(c.bars,[a,b],2);
+ assert.notDeepEqual(symbols(a),initial);
+ c.measures[0].repeatStart=true;c.measures[1].repeatEnd=3;
+ finishEdit(c,before);
+ const saved=record(c);
+ assert.equal(saved.schemaVersion,3);
+ assert.equal(saved.musicxml.match(/<cue\/>/g).length,4);
+ assert.equal(saved.musicxml.match(/<cue\/><chord\/>/g).length,2);
+ const copy=readRecord(structuredClone(saved)),s=session(staff(copy.measures));
+ assert.deepEqual(writtenCounts(copy.measures),{written:10,player:6,guide:4,reference:0,rests:1,
+   slots:0,unknown:0,chord:4,before:2,after:1,tied:1,drums:0});
+ assert.equal(writtenCounts(copy.measures,1,1).tied,1);
+ assert.equal(writtenCounts(copy.measures,0,1,2).player,0);
+ assert.equal(writtenCounts(copy.measures,0,1,1).player,6);
+ assert.deepEqual(ensembleCounts(s),writtenCounts(copy.measures));
+ const notes=[59,60,64,62,60];
+ assert.deepEqual(pitches(ensemblePlan(s,0,1)),[...notes,...notes,...notes]);
+ assert.deepEqual(pitches(ensemblePlan(s,0,1,undefined,80,{occurrence:3})),notes);
+ assert.deepEqual(pitches(ensemblePlan(s,1,1)),[60,64]);
+});
+test('I05 a whole cue retains prior immutable XML and regenerates all chord and grace guides',()=>{
+ const c=make(),[a,b]=c.bars.flat();
+ a.graces=[grace(false),grace(true)];
+ toggleCues(c.bars,[a]);
+ const raw=xml(c),old=raw.replaceAll('/><cue/><pitch>','/><pitch>').replaceAll('<cue/><chord/>','<chord/>');
+ assert.equal(raw.match(/<cue\/>/g).length,5);
+ assert.equal(old.match(/<cue\/>/g).length,1);
+ assert.ok(matchesXml(c,old,3));
+ assert.ok(!matchesXml(c,old.replace('<cue/>',''),3));
+ assert.ok(!matchesXml(c,old.replace('<octave>4','<octave>5'),3));
+ const copy=readRecord({...record(c),musicxml:old});
+ assert.equal(record(copy).musicxml,raw);
+ assert.deepEqual(pitches(ensemblePlan(session(staff(copy.measures)),0,1)),[60,64,67]);
+ assert.equal(writtenCounts(copy.measures).guide,5);
+ toggleCues(c.bars,[a]);toggleCues(c.bars,[b],2);
+ assert.ok(!matchesXml(c,xml(c).replace('<cue/>',''),3));
+});
+test('I05 mixed cue edits cannot interrupt a tie, legacy arrivals remain readable',()=>{
+ const c=make(),[a,b]=c.bars.flat();
+ a.chord[1].tie=true;
+ const before=structuredClone(c);
+ for(const n of [a,b]){
+   assert.throws(()=>toggleCues(c.bars,[n],2),/タイ/);
+   assert.throws(()=>toggleCues(c.bars,[n]),/タイ/);
+ }
+ assert.deepEqual(c.measures,before.measures);
+ toggleCues(c.bars,[b],1);
+ assert.throws(()=>toggleCues(c.bars,[b]),/キュー/);
+ assert.doesNotThrow(()=>record(c));
+ b.chord[1].cue=true;assert.throws(()=>record(c));delete b.chord[1].cue;
+ toggleCues(c.bars,[b],1);b.cue=true;
+ assert.throws(()=>finishEdit(c,before),/キュー/);
+ const old=readRecord(record(c));
+ assert.equal(writtenCounts(old.measures).guide,3);
+ toggleCues(old.bars,[old.bars[1][0]]);
+ assert.doesNotThrow(()=>record(old));
+});
+test('I05 selected alternatives, reference-only staffs and empty rows',()=>{
+ const a=make(),b=make([[tone(23,8)],[tone(25,8,true)]]),d=make();
+ a.measures[0].repeatStart=true;a.measures[1].repeatEnd=10000;
+ a.measures[0].layers={2:newMeasure([{...tone(29,8,true),slot:true}],1,'4/4',false).events};
+ const main=staff(a.measures),ossia=staff(b.measures,'2','ossia'),guide=staff(d.measures,'3','cue');
+ const s=session(main,ossia,guide);
+ assert.equal(ensembleCounts(s).written,6);
+ assert.equal(ensembleCounts(s).slots,1);
+ assert.equal(ensembleCounts(s,0,1,[main],[[ossia,main]]).written,4);
+ assert.equal(ensembleCounts(s,0,1,[main],[[ossia,main]]).slots,0);
+ assert.equal(ensembleCounts(s,0,1,[]).written,0);
+ assert.throws(()=>ensembleCounts(s,0,1,[guide]));
+ assert.throws(()=>ensembleCounts(s,1,0));
+ assert.throws(()=>writtenCounts(a.measures,0,1,5));
+});
+test('I05 silent members do not dilute or delay normal rolled attacks',()=>{
+ const n=chord();n.arpeggio=true;
+ const capture=n=>{
+   const calls=[];
+   scheduleNote((...args)=>calls.push(args),[n],0,0,2,1,1,{name:'Piano'},0);
+   return calls;
+ };
+ const control=structuredClone(n);control.chord.shift();
+ n.chord[0].cue=true;
+ assert.deepEqual(capture(n),capture(control));
+});
+test('I05 recording begins after guides and rests, including earlier attacks in another voice',()=>{
+ const mute={...chord(),cue:true},player={...tone(28,6),octave:1,chord:[{p:30,a:0,cue:true}]};
+ const bars=[{id:'a',events:[mute]},{id:'b',chromatic:-2,events:[mute],layers:{2:[tone(22,2,true),player]}}];
+ const compare=()=>timeline(bars,120,[{ms:3500}]);
+ assert.equal(compare().expected,70);
+ assert.deepEqual(compare().points,[{id:'a',ms:1000},{id:'b',ms:3000}]);
+ delete player.chord[0].cue;
+ assert.equal(compare().expected,null);
+ player.grace=1;
+ assert.equal(compare().expected,72);
+ player.afterGrace=true;
+ assert.equal(compare().expected,null);
+ delete bars[1].layers;
+ assert.deepEqual(compare(),{expected:null,points:[{id:'a',ms:0},{id:'b',ms:2000}]});
+});

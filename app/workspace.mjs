@@ -1,3 +1,4 @@
+import {catalogOp} from './expression.mjs';
 import catalog from './catalog.mjs';
 import {jobLabel} from './job-ui.mjs';
 import {tabs as draftTabs} from './job-drafts.mjs';
@@ -104,16 +105,39 @@ export function shortcut(e){
 const actions={'長休符（指定小節休み）':'restGroup','録音':'study:2','小節を分割 / 結合':'bars','コピー / 貼り付け':'bars','ダブルシャープ':'alt:2','ダブルフラット':'alt:-2','括弧付き臨時記号（注意喚起）':'courtesy',
  '反復の始まり':'repeat:start','反復の終わり':'repeat:end','反復を展開して再生':'expand',
  'トレモロ 8 分（単音）':'tremolo:1','トレモロ 16 分（単音）':'tremolo:2','トレモロ 32 分（単音）':'tremolo:3',
- 'MuseScore で開く（浄書・パート譜・印刷）':'muse','棚を開く':'recent','原譜どおりに配置':'layout:page','小節で組む':'layout:reflow',
+ 'MuseScore で開く（浄書・パート譜・印刷）':'muse','棚を開く':'library','原譜どおりに配置':'layout:page','小節で組む':'layout:reflow',
  '行頭に音部記号と調号を補う':'prefix','行頭に拍子記号も補う':'prefixTime',
  '原譜だけ表示':'view:source','原譜と編集譜を重ねる':'view:overlay','編集譜だけ表示':'view:edit',
  '原譜と編集譜を上下に並べる':'view:both','書き込みの表示':'visible','メトロノーム':'tick','反復範囲を選ぶ':'practicePlan',
  'MusicXML を書き出す':'export','ト音記号':'clef:0','ヘ音記号':'clef:1','アップボウ':'bow:up-bow','ダウンボウ':'bow:down-bow',
  'フェルマータ':'art:fermata','マルカート':'art:strong-accent','トリル':'art:trill','ターン':'art:turn','モルデント':'art:mordent'};
 export function commands(q,cat){
- const match=catalog.filter(x=>(!cat||cat===x.cat)&&[x.name,x.key,x.en,x.glyph].some(s=>s.toLowerCase().includes(q.toLowerCase())));
- return match.map(x=>{
-   const op=shortcuts[x.key]||actions[x.name]||(x.cat==='強弱記号'&&dynamics.includes(x.name)?'dyn:'+x.name:
+ const norm=s=>s.normalize('NFKC').toLowerCase().replace(/\s+/g,'');
+ const query=norm(q).replace(/^(14連符|14:16)$/,'連符(その他の比)').replace(/^リピート$/,'反復').replace(/^弓に戻す$/,'arco');
+ const match=catalog.filter(x=>(!cat||cat===x.cat)&&[x.name,x.key,x.en,x.glyph].some(s=>norm(s).includes(query))).sort((a,b)=>Number(norm(b.name)===query)-Number(norm(a.name)===query));
+ // These are shortcuts to the route panel outside the numbered command list.
+ const route=query&&(!cat||cat==='繰り返しとジャンプ')?[
+   ['1拍反復','拍反復 1拍 beat repeat','beatPattern:1'],
+   ['2拍反復','拍反復 2拍 beat repeat','beatPattern:2'],
+   ['選択音型を直後に反復','音型反復 figure repeat','figureRepeat'],
+   ['全声部の音型を直後に反復','音型反復 複声部 figure repeat voices','figureRepeat:all'],
+   ['simile','シミーレ 奏法を継続 sim.','words:simile']
+ ].filter(([name,alias])=>[name,alias].some(s=>norm(s).includes(query)))
+  .map(([name,,op])=>'<button data-do="'+op+'"><span>'+name+'</span> <small>演奏順</small></button>').join(''):'';
+ const extra=query&&!cat?[
+   ['無拍子','カデンツァ senza misura','freeTime'],
+   ['小節途中の音部・調・拍子','音部記号 調号 拍子変更','inline'],
+   ['奏法・倍音と指替え','自然倍音 人工倍音 弱音器 ミュート プリング スライド ハンマリング スラップ ポップ ゴースト フラッター ポジション','playingTech'],
+   ['ポルタメント','portamento port. 滑らせる','portamento'],
+   ['代替譜（ossia）を追加','オッシア ossia 別の譜','ossia'],
+   ['前打音・後打音の列','連続装飾音 同音 grace notes','graceRun'],
+   ['調弦とTAB','開放弦 フレット ギター ベース tuning','tuning'],
+   ['非音高打楽器','ドラム 一線譜 drum','drum'],
+   ['編集譜の印刷用 PDF','A4 印刷 print','travel']
+ ].filter(([name,alias])=>[name,alias].some(s=>norm(s).includes(query)))
+  .map(([name,,op])=>'<button data-do="'+op+'"><span>'+name+'</span> <small>奏</small></button>').join(''):'';
+ return route+extra+match.map(x=>{
+   const op=shortcuts[x.key]||actions[x.name]||catalogOp(x)||(x.cat==='強弱記号'&&dynamics.includes(x.name)?'dyn:'+x.name:
      x.cat==='調号'&&/^[♯♭][1-7]$/.test(x.glyph)?'key:'+Number(x.glyph[1])*(x.glyph[0]==='♯'?1:-1):
      x.cat==='調号'&&x.glyph==='♮'?'key:0':
      x.cat==='拍子記号'&&Object.hasOwn(meters,x.glyph)?'meter:'+x.glyph:null);

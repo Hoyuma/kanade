@@ -1,0 +1,235 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>奏　08 ｜編集と部分採用</title>
+<style>
+*{box-sizing:border-box}body{font:16px/1.7 "Yu Gothic UI",sans-serif;color:#272538;background:#f6f4ef;margin:0}main{max-width:910px;margin:auto;padding:5vw 18px}small{color:#6156a5;font-weight:bold}h1{font-size:clamp(23px,4vw,34px)}h2{font-size:19px}article{padding:20px;background:#fffefb;border:1px solid #ddd9d0;border-radius:14px;margin:18px 0}button{border:1px solid #cec8df;border-radius:9px;color:#44379b;background:white;padding:10px 13px;font:inherit;margin:3px;cursor:pointer}button[aria-pressed=true],button.primary{background:#5041ab;color:white}button:disabled{opacity:.5;cursor:default}svg{width:100%}.list{display:grid;grid-template-columns:repeat(auto-fit,minmax(85px,1fr));gap:6px}.bar{background:#e4f2ed;color:#205a4c;padding:8px;border-radius:8px}.held{background:#fff0da;color:#815700}.saved{background:#e9e4ff;color:#463b8c}output{display:block;padding:8px 0}
+</style>
+<main><small>奏　／　画面案08　補足　・　合成例</small><h1>編集と部分採用の確認</h1>
+<article><h2>第2小節　声部1</h2>
+<svg viewBox="0 0 480 144" role="img" aria-label="4分音符の編集例">
+<path d="M10 52H470M10 62H470M10 72H470M10 82H470M10 92H470M10 52V92M470 52V92" stroke="#55515c"/>
+<g fill="#242135" stroke="#242135"><ellipse cx="72" cy="72" rx="6" ry="4"/><path d="M77 72V41"/>
+<g fill="#5041ab" stroke="#5041ab"><ellipse cx="180" cy="67" rx="6" ry="4"/><path d="M185 67V36"/></g>
+<ellipse cx="285" cy="62" rx="6" ry="4"/><path d="M290 62V31"/><ellipse cx="392" cy="72" rx="6" ry="4"/><path d="M397 72V41"/></g>
+<g id="oct"><text x="166" y="20">8va</text><path d="M193 16H254V23" stroke="#322b72" fill="none"/></g>
+<g id="glide"><path d="M190 67L275 62" stroke="#5041ab" stroke-width="2"/></g>
+<g id="pedal"><path d="M174 106v7h90v-7" stroke="#5041ab" fill="none"/></g></svg>
+<div id="tools"></div><p>紫の音を選択中です。記号をもう一度押すと解除できます。グリッサンドは次の音まで、ペダルは選んだ音の長さに付きます。</p></article>
+<article><h2>声部2　小節線をまたぐタイ</h2>
+<svg viewBox="0 0 420 100" role="img" aria-label="2つの和音を構成音ごとに結ぶ例">
+<path d="M20 25H400M20 35H400M20 45H400M20 55H400M20 65H400M210 25V65" stroke="#554d67"/>
+<g fill="#262039"><ellipse cx="140" cy="55" rx="8" ry="5"/><ellipse cx="140" cy="35" rx="8" ry="5"/><ellipse cx="280" cy="55" rx="8" ry="5"/><ellipse cx="280" cy="35" rx="8" ry="5"/></g>
+<g fill="none" stroke="#5041ab" stroke-width="2.5"><path id="lower" d="M150 59Q210 87 270 59" visibility="hidden"/><path id="upper" d="M150 31Q210 4 270 31"/></g></svg>
+タイ　<button data-note="lower" aria-pressed="false">ソ4</button><button data-note="upper" aria-pressed="true">レ5</button>
+<p>押した音だけを結びます。後ろの小節から開始すると、結ばれた音も鳴ります。</p></article>
+<article><h2>小節と通過回数で移動</h2>
+<p>第1〜6小節を1万回演奏し、第7小節の D.S. から第4小節へ戻る例です。ジャンプ後も曲頭から通算します。</p>
+<form id="seek">第4小節　<label>通過回数 <input name="nth" type="number" min="1" required value="9999"></label><button>表示</button></form>
+<output id="found" aria-live="polite"></output>
+<button id="toggleVisit" type="button" aria-expanded="true" aria-controls="seek found">一覧を閉じる</button></article>
+<article><h2>選択した音型と奏法</h2>
+<p>声部1　ド♪ ミ♩ レ♪ を選択。続く2拍の休符が反復先です。</p>
+<button id="figure" aria-pressed="false">選択音型を直後に反復</button>
+<button id="sim" aria-pressed="false">simile</button>
+<output id="figureResult" aria-live="polite"></output>
+<p>反復先の先頭で再操作すると印だけを外します。simile は直前の奏法を次の音に引き継ぎます。</p></article>
+<article><h2>合奏・大譜表</h2>
+<p>原文から別の編集譜を開きました。端末版の合奏履歴はこの端末に保存します。</p>
+<button id="copyBand">履歴を編集版にコピーして開く</button>
+<output id="bandMessage" aria-live="polite">端末版　変更 2 件</output>
+<script>
+{
+ const copy=document.getElementById('copyBand'),info=document.getElementById('bandMessage');
+ let shared=false;
+ copy.onclick=()=>{
+   shared=!shared;
+   copy.textContent=shared?'端末版を開く':'編集版の合奏譜を開く';
+   info.textContent=shared?'編集版　変更 2 件。「保存と同期」で通常の編集譜と一緒に扱います。':'端末版　変更 2 件。編集版の変更は含みません。';
+ };
+}
+</script>
+<label>対象音 <select id="ensembleExample"><option>ピアノ　右手　第2音</option><option>フルート　第1音</option></select></label>
+<button id="crossExample">下段へ移動</button>
+<output id="crossStatus" aria-live="polite">ピアノ　右手　レ4　上段</output>
+<script>
+{
+ const target=document.getElementById('ensembleExample'),move=document.getElementById('crossExample'),status=document.getElementById('crossStatus');
+ let lower=false;
+ function update(){
+   move.disabled=!!target.selectedIndex;move.textContent=lower?'上段に戻す':'下段へ移動';
+   status.textContent=target.selectedIndex?'フルート　レ5　単一譜表':'ピアノ　右手　レ4　'+(lower?'下段':'上段');
+ }
+ target.onchange=update;move.onclick=()=>{lower=!lower;update()};
+}
+</script></article>
+<article><h2>MuseScore で編集</h2>
+<p>編集用の版　生成時の演奏順を照合済み（10小節分）</p>
+<p>未照合の版や外部で編集した版では、再生して戻り先を確認します。</p></article>
+<article><h2>結から届いた8小節</h2><div id="grid" class="list"></div><output id="summary" aria-live="polite"></output>
+<button id="one">第1小節だけ採用</button><button id="open">同じ結果を開き直す</button><button id="all" class="primary"></button><button id="reset">初期状態へ</button>
+<p>第3〜4小節の反復回数が不明です。第6小節は手修正済みです。この3小節は元の音を残します。</p></article>
+<article><h2>第3〜4小節を8回反復</h2>
+<p>第4小節の終端に「×8」を印字。練習範囲を第3〜4小節に固定。演奏順の「ここから再生」で途中の回を選びます。</p>
+<label>開始回 <input id="pass" type="number" value="6" min="1" max="8"></label>
+<button id="run">ここから再生</button><output id="remaining" aria-live="polite"></output>
+<p>小節反復の補助数字は元の音型を1組目として数えます。2小節の反復なら、次の組の先頭に 𝄎 2小節 (2)、その次の組に 𝄎 2小節 (3) と表示します。</p></article>
+<script>
+document.getElementById('run').onclick=()=>{
+ const pass=Number(document.getElementById('pass').value);
+ document.getElementById('remaining').textContent=Number.isInteger(pass)&&pass>=1&&pass<=8?
+  pass+'回目の第3小節から、8回目の第4小節まで。残り'+(9-pass)*2+'小節分。':'1〜8回を指定してください。';
+};
+</script>
+<article><h2>第3小節　声部を選んで編集</h2>
+<label>声部 <select id="sampleLane"><option>1</option><option>2</option><option>3</option><option>4</option></select></label>
+<p><button data-example="選択した音型を直後に反復。他の声部は元のままです。">音型反復</button>
+<button data-example="2小節の松葉。反復で戻ると入口の強弱に戻ります。">範囲の松葉</button>
+<button data-example="2拍ずつ連桁をまとめ、二音間は4本で交互に発音します。">トレモロ・連桁</button>
+<button data-example="5対4の中に3対2。外側は比を上に、内側は数字を下に表示。">連符の括弧</button>
+<button data-example="前打音 D4・C♯4、主音、後打音 E♭4の順。主音の中に収めます。">前打音・後打音</button>
+<button data-example="A4の開放弦で3倍音を選択。触点は弦長の1/3、発音は1320 Hzです。">奏法・倍音</button>
+<button data-example="声部2の和音を選択。2番目のシに＋50セントを指定し、タイでつないだ2音をまとめて変更します。">構成音の音高</button>
+<button data-example="右手の通常譜を差し替え先に指定。代替譜に音がある小節だけ右手の代わりに演奏し、空の小節では通常譜を使います。">代替譜で練習</button>
+<button data-example="第2小節はソとシを読めました。間に四分休符を仮置きし、ソを二分音符に延ばします。不足分を確認するまで採用を保留します。">不足位置を選ぶ</button>
+<button data-example="ミの上にトリル延長線を引き、先頭で補助音を♯に指定。ミとファ♯を交互に鳴らします。同じ範囲でもう一度押すと解除します。">トリル（線）</button>
+<button data-example="連桁の先頭を選び、上の声部は加速、下の声部は減速。4音の間隔が逆向きに変わり、次の拍で両声部がそろいます。">連桁の加速・減速</button>
+<button data-example="今の小節はト音、末尾に次のヘ音記号があります。末尾の記号は編集中の音を切り替えません。">小節末の音部記号</button>
+<button data-example="第2音からヘ音、♭2つ、3/8。次の小節頭で元の指定に戻ります。">途中の音部・調・拍子</button>
+<button data-example="記譜された長さで進みます。拍の補充やクリックはありません。">無拍子</button>
+<button data-example="C/Eを鳴らした後、低音と6・♯4・♮3を試聴します。">和声を試聴</button>
+<button data-example="ギターの第2弦5フレットと五線のミが連動します。">調弦とTAB</button>
+<button data-example="一線譜の小太鼓。表示位置を保って楽器を指定できます。">打楽器</button></p>
+<output id="lanePreview" aria-live="polite">声部を選んで操作します。</output></article>
+<article><h2>演奏順と印刷</h2><p>第3小節　6 / 8回　→　第4小節　→　第3小節　7 / 8回</p>
+<button data-example="1〜4小節と5〜8小節を2ページに分けます。編集譜だけを出力します。">印刷用 PDF を保存（見本）</button>
+<p id="printPreview" aria-live="polite">第5小節で改ページ</p></article>
+<article><h2>反復を含む譜面をStudioへ</h2>
+<p>第2小節のタイが反復先で鳴らないため、編集用の生成を保留しました。</p>
+<button id="playCopy">反復を展開した演奏専用 .mscz を別に作成</button>
+<p id="playStatus" aria-live="polite">選択中の五線だけを使います。編集譜へは戻せません。</p></article>
+<article><h2>別の端末で校訂を続ける</h2>
+<p>合成例　遠隔依頼の第3小節をスマホで修正しました。採用前の下書きです。</p>
+<button id="draftSend">版を送る</button><button id="draftFetch">共有版を取得</button><button id="draftLocal">端末の退避版</button>
+<p id="draftStatus" aria-live="polite">この端末だけに自動保存します。</p></article>
+<article><h2>小節をまたぐ音型反復</h2><p>声部3で第1小節の後半から第2小節の前半まで選択中</p>
+<button id="crossBar">音型反復</button><p id="crossInfo" aria-live="polite">休符は第2小節後半と第3小節前半です。</p></article>
+<article><h2>入れ子連符をStudioへ</h2><p>通常版は拍数が変わる場合があるため保留しました。演奏専用版では5連符内の3連符を15対8に換算します。元の括弧は編集譜に残ります。</p></article>
+<article id="returnRepeat"><h2>D.C. 後の反復</h2>
+<p>1〜2小節を3回。3小節目に Fine、4小節目に D.C. al Fine。</p>
+<label>第2小節の反復終了　戻った後は <select id="replayChoice"><option value="no">反復を省略する</option><option value="yes">反復する</option></select></label>
+<p>演奏順　<output id="replayOrder" aria-live="polite"></output></p>
+<h3>同じ五線での途中変更</h3><label>第2声部から拍子を変更 <select id="voiceMeter"><option>3/8</option><option>2/4</option></select></label>
+<p>第1声部の持続音と第2声部に共通の拍子　<output id="sharedMeter"></output></p></article>
+<article id="slideStep"><h2>小節をまたぐ滑奏</h2>
+<p>第1小節のドから第2小節のミへ。第1小節は2回演奏。</p><p>Studio の編集版は戻る回にも途中音が鳴るため保留。展開した演奏専用版では滑奏が半音刻みになることがあります。</p>
+<label>通過回 <select id="glideVisit"><option value="1">1回目</option><option value="2">2回目</option></select></label>
+<p><output id="glideResult" aria-live="polite">第1小節へ戻るため、ドから滑奏しません。</output></p></article>
+<article id="savedPass"><h2>反復範囲とテンポ段階</h2>
+<p>1・2小節を2回、3小節目に Fine、4小節目に D.C.。戻った後も反復します。</p>
+<label>第1小節の何回目から <select id="passDemo"><option>1</option><option>2</option><option>3</option><option selected>4</option></select></label>
+<label>練習倍率 <select id="rateDemo"><option>75</option><option>100</option><option selected>200</option></select>%</label>
+<p><output id="passPreview"></output></p>
+<h3>オクターブ線</h3>
+<label>第2声部のド〜ミ <select id="octDemo"><option>8va</option><option>8vb</option><option>15ma</option><option>15mb</option></select></label>
+<p>記譜位置 C4〜E4　実音 <output id="octPreview"></output></p></article>
+<article><h2>第1声部　構成音のスラー</h2>
+<label>始点　第1小節 <select id="fromMember"><option>1　ド</option><option>2　ミ</option><option>3　ソ</option></select></label>
+<label>終点　第3小節 <select id="toMember"><option>1　ミ</option><option>2　ソ</option><option>3　シ</option></select></label>
+<p><output id="memberPreview" aria-live="polite"></output></p><button type="button" id="linkMember"></button></article>
+<article><h2>MuseScore と往復</h2>
+<p>第1声部は8va、第2声部は8vb。Studioで声部の指定が失われるため、編集用 .mscz の生成を保留します。</p>
+<p>MusicXML を保存できます。演奏専用コピーではオクターブ線を音高に反映します。編集譜には戻せません。</p></article>
+<article><h2>音域（記譜音）　移調指定の修正</h2>
+<p>第1〜8小節　全声部　記譜音 C4</p>
+<p>奏者 5音 ／ 記譜 10音（キュー・合図譜 3、参照譜 2）</p>
+<label>楽器 <select id="i05kind"><option>実音譜</option><option>B♭管</option><option>F管</option></select></label>
+<output id="i05preview">現在の実音 C4</output>
+<label><input id="i05check" type="checkbox" disabled>範囲と変更内容を確認しました</label>
+<button id="i05apply" disabled>移調指定を変更</button></article>
+<a href="UX08.html">承認済みの画面案08に戻る</a></main>
+<script>
+const el=id=>document.getElementById(id);
+{
+ const kind=el('i05kind'),check=el('i05check'),apply=el('i05apply'),preview=el('i05preview'),tones=['C4','B♭3','F3'];
+ let saved=0;
+ kind.onchange=()=>{
+   check.checked=false;apply.disabled=true;check.disabled=saved===kind.selectedIndex;
+   preview.textContent='実音 '+tones[saved]+' → '+tones[kind.selectedIndex]+'　記譜音は保持';
+ };
+ check.onchange=()=>apply.disabled=!check.checked;
+ apply.onclick=()=>{saved=kind.selectedIndex;kind.onchange();preview.textContent='変更後の実音 '+tones[saved]+'　記譜音 C4'};
+}
+const connected=new Set(),pair=()=>el('fromMember').value+' → '+el('toMember').value;
+function memberPreview(){
+ el('memberPreview').textContent=[...connected].join('、')||'接続なし';
+ el('linkMember').textContent=connected.has(pair())?'このスラーを解除':'この2音をスラーで結ぶ';
+}
+el('fromMember').onchange=el('toMember').onchange=memberPreview;
+el('linkMember').onclick=()=>{if(!connected.delete(pair()))connected.add(pair());memberPreview()};
+memberPreview();
+el('playCopy').onclick=()=>el('playStatus').textContent='見本　8小節 → 17小節　演奏専用。元の8小節とその反復は変わりません。';
+for(const button of document.querySelectorAll('[data-example]'))button.onclick=()=>{
+ const printing=button.closest('article').contains(el('printPreview'));
+ el(printing?'printPreview':'lanePreview').textContent=(printing?'':'声部'+el('sampleLane').value+'　')+button.dataset.example;
+};
+let shared=false;
+el('draftSend').onclick=()=>{shared=true;el('draftStatus').textContent='見本　スマホの修正と位置を別の版として保存しました。'};
+el('draftFetch').onclick=()=>el('draftStatus').textContent=shared?'見本　スマホの版とPCの版を選べます。':'見本　PCで修正した第4小節から再開できます。';
+el('draftLocal').onclick=()=>el('draftStatus').textContent='見本　共有版の読込み前に退避した第3小節の修正を確認できます。';
+el('crossBar').onclick=()=>el('crossInfo').textContent='見本　声部3　ド レ ｜ ミ ソ ド レ ｜ ミ ソ。他の声部はそのままです。';
+function showShared(){
+ el('replayOrder').textContent='1 2 1 2 1 2 3 4 → '+(el('replayChoice').value==='yes'?'1 2 1 2 1 2':'1 2')+' 3';
+ el('sharedMeter').textContent=el('voiceMeter').value;
+}
+el('replayChoice').onchange=el('voiceMeter').onchange=showShared;
+showShared();
+el('glideVisit').onchange=()=>el('glideResult').textContent=el('glideVisit').value==='1'?'第1小節へ戻るため、ドから滑奏しません。':'次の小節に進み、ドからミへ滑奏します。';
+function previewPass(){
+ const pass=Number(el('passDemo').value),oct=[5,3,6,2][el('octDemo').selectedIndex];
+ el('octPreview').textContent='C'+oct+'〜E'+oct;
+ el('passPreview').textContent='第1〜3小節をループ　'+(pass%2?'1 2 1 2 3':'1 2 3')+' ｜ '+el('rateDemo').value+'%';
+}
+el('passDemo').onchange=el('rateDemo').onchange=el('octDemo').onchange=previewPass;
+previewPass();
+let copied=false;
+function demoFigure(){
+ const on=id=>el(id).getAttribute('aria-pressed')==='true';
+ el('figureResult').textContent='ド♪ ミ♩ レ♪ ｜ '+(on('figure')?'𝄎 ':'')+
+  (copied?'ド♪ ミ♩ レ♪':'二分休符')+' ｜ '+(on('sim')?'simile　ソ♩（前の奏法を継続）':'ソ♩');
+}
+for(const id of ['figure','sim'])el(id).onclick=()=>{
+ if(id==='figure')copied=true;
+ el(id).setAttribute('aria-pressed',el(id).getAttribute('aria-pressed')!=='true');demoFigure();
+};
+demoFigure();
+for(const b of document.querySelectorAll('[data-note]'))b.onclick=()=>{
+ const on=b.getAttribute('aria-pressed')!=='true';
+ b.setAttribute('aria-pressed',on);el(b.dataset.note).setAttribute('visibility',on?'visible':'hidden');
+};
+el('toggleVisit').onclick=()=>{
+ const hidden=!el('seek').hidden;
+ el('seek').hidden=el('found').hidden=hidden;
+ el('toggleVisit').setAttribute('aria-expanded',String(!hidden));
+ el('toggleVisit').textContent=hidden?'一覧を開く':'一覧を閉じる';
+};
+el('seek').onsubmit=e=>{
+ e.preventDefault();const n=Number(e.target.elements.nth.value);
+ el('found').textContent=n>10001?'指定した通過回はありません':n===10001?'ジャンプ後　第4小節 → 第5小節':'第4小節　'+n+' / 10000回 → 第5小節';
+};
+for(const [key,label] of [['oct','8va'],['glide','グリッサンド'],['pedal','ペダル']]){
+ const b=document.createElement('button');b.textContent=label;b.setAttribute('aria-pressed',true);
+ b.onclick=()=>{const next=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',next);el(key).style.display=next?'':'none'};el('tools').append(b);
+}
+const adopted=new Set(),held=[3,4,6];
+function draw(reopen=false){
+ let html='',n=0;
+ for(let i=1;i<=8;i++){
+  const done=adopted.has(i),hold=held.includes(i);
+  html+='<div class="bar '+(hold?'held':done?'saved':'')+'">'+i+' 小節<br>'+(done?'採用済':hold?i===6?'手修正':'要確認':'確定')+'</div>';
+  if(!done&&!hold)n++;
+ }
+ el('grid').innerHTML=html;el('all').textContent='確定した'+n+'小節を採用';el('all').disabled=!n;
+ el('one').disabled=adopted.has(1);el('summary').textContent=(reopen?'同じ結果を再確認しました。':'')+'採用済み '+adopted.size+' 小節　追加可能 '+n+' 小節';
+}
+el('one').onclick=()=>{adopted.add(1);draw()};el('open').onclick=()=>draw(true);
+el('all').onclick=()=>{for(const i of [1,2,5,7,8])adopted.add(i);draw()};el('reset').onclick=()=>{adopted.clear();draw()};draw();
+</script></html>

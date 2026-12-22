@@ -8,7 +8,7 @@ import {history} from '../tools/history.mjs';
 import {createScore,digest,readRecord,annotation} from '../app/document.mjs';
 import {study} from '../app/score.mjs';
 import {edition,verifyEdition,combineInk} from '../app/edition.mjs';
-import {changed,delivered} from '../app/editions.mjs';
+import {applyEdition,changed,delivered} from '../app/editions.mjs';
 
 async function fixture(){
  const bytes=Buffer.from('%PDF-1.4\n% synthetic\n%%EOF');
@@ -144,4 +144,32 @@ test('H1: trim only auto revisions, pin manual saves, invalidate checked origina
  await writeFile(join(root,original,'original.pdf'),'bad');
  await assert.rejects(h.save(edition(m,x),true));
  assert.equal(reads,2);
+});
+
+test('T10: an ensemble revision binds the original, retains redo and never leaks into an older edition',async()=>{
+ const {x,m}=await fixture();
+ m.kind='mxl';x.sourceId=x.sourceHash=null;delete x.file;
+ const base=edition(m,x);
+ const redo={kind:'staff',serial:2,from:'1',to:'2'};
+ const change={serial:1,from:[28,0],to:[27,-.5]};
+ x.ensemble={hash:m.hash,draft:{version:1,undo:[change],redo:[redo]}};
+ const newer=edition(m,x,[base.id]);
+ assert.equal(newer.score.schemaVersion,3);
+ assert.throws(()=>verifyEdition(m,{...newer,score:{...newer.score,schemaVersion:2}}));
+ const restored=readRecord(JSON.parse(JSON.stringify(newer.score)));
+ assert.deepEqual(restored.ensemble,x.ensemble);
+ assert.equal(combineInk(base,base,newer),undefined);
+ assert.throws(()=>verifyEdition({...m,hash:'a'.repeat(64)},{...newer,hash:'a'.repeat(64)}));
+ for(const bad of [{version:2},{undo:[{...change,serial:-1}]},{redo:[{...redo,to:'0'}]},
+     {undo:[{...change,to:[27,NaN]}]},{undo:[{...change,other:'untrusted'}]},
+     {redo:new Array(4097).fill(redo)},{redo:[null]}]){
+   const score=structuredClone(newer.score);
+   Object.assign(score.ensemble.draft,bad);
+   assert.throws(()=>verifyEdition(m,{...newer,score}));
+ }
+ applyEdition(restored,readRecord(base.score));
+ assert.ok(!Object.hasOwn(restored,'ensemble'));
+ assert.deepEqual(edition(m,restored,[newer.id]).score,base.score);
+ applyEdition(restored,readRecord(newer.score));
+ assert.deepEqual(restored.ensemble.draft.redo,[redo]);
 });

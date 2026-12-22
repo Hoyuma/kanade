@@ -39,7 +39,7 @@ async function archive(file){
    pos+=46+u16(pos+28)+u16(pos+30)+u16(pos+32);
  }
  assert(pos===end&&entries.has('META-INF/container.xml'));
- return async(name,max=limit)=>{
+ const get=async(name,max=limit)=>{
    const e=entries.get(name);
    assert(e!==undefined);
    const offset=u32(e+42),size=u32(e+24),method=u16(e+10);
@@ -62,24 +62,74 @@ async function archive(file){
    assert(used===size&&crc32(data)===u32(e+16));
    return decodeXml(data);
  };
+ return {get,entries,bytes,end,u16,u32};
 }
 export async function isMxl(file){
  const sig=new Uint8Array(await file.slice(0,4).arrayBuffer());
  return sig[0]===80&&sig[1]===75&&sig[2]===3&&sig[3]===4;
 }
-export async function musicText(file){
- assert(file.size<=limit);
- if(!await isMxl(file))return decodeXml(new Uint8Array(await file.arrayBuffer()));
- const get=await archive(file);
+async function scorePath(get){
  const container=await get('META-INF/container.xml',65536);
  assert(!/<!ENTITY|<!DOCTYPE|<!\[|\0/i.test(container));
  const doc=new DOMParser().parseFromString(container,'application/xml');
  const path=doc.querySelector('container > rootfiles > rootfile')?.getAttribute('full-path');
  assert(path&&!doc.querySelector('parsererror'));
- return get(path);
+ return path;
+}
+export async function musicText(file){
+ assert(file.size<=limit);
+ if(!await isMxl(file))return decodeXml(new Uint8Array(await file.arrayBuffer()));
+ const {get}=await archive(file);
+ return get(await scorePath(get));
+}
+// Preserve non-score members, including images, byte for byte. Rewrite the
+// selected rootfile and the ZIP offsets in a new Blob, never the source.
+export async function editedMxl(file,text){
+ const {get,entries,bytes,end,u16,u32}=await archive(file);
+ const name=await scorePath(get);
+ const initial=await get(name);
+ if(initial===text)return file;
+ text=text.replace(/^<\?xml\s+[^?]*\?>/i,
+   declaration=>declaration.replace(/\bencoding\s*=\s*(['"])utf-16(?:le|be)?\1/i,'encoding="UTF-8"'));
+ const entry=entries.get(name),offset=u32(entry+42),central=u32(end+16);
+ const body=offset+30+u16(offset+26)+u16(offset+28);
+ const tail=body+u32(entry+20);
+ const other=[...entries.values()].filter(x=>x!==entry);
+ const after=Math.min(central,...other.map(e=>u32(e+42)).filter(i=>i>offset));
+ const descriptor=u16(offset+6)&8;
+ assert(name!=='META-INF/container.xml'&&other.every(e=>{
+   const start=u32(e+42);
+   if(start>=central||u32(start)!==0x04034b50)return false;
+   const stop=start+30+u16(start+26)+u16(start+28)+u32(e+20);
+   return stop<=offset||start>=after&&stop<=central;
+ })&&
+   (descriptor?after===tail+12||after===tail+16:after===tail));
+ const data=new TextEncoder().encode(text);
+ assert(data.length&&data.length<=limit);
+ const method=u16(entry+10);
+ const payload=method===0?data:new Uint8Array(await new Response(
+   new Blob([data]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
+ const crc=crc32(data),delta=body+payload.length-after;
+ const header=bytes.slice(offset,body),directory=bytes.slice(central);
+ const head=new DataView(header.buffer),dir=new DataView(directory.buffer);
+ head.setUint16(6,u16(offset+6)&~8,true);
+ dir.setUint16(entry-central+8,u16(entry+8)&~8,true);
+ for(const [i,value] of [crc,payload.length,data.length].entries()){
+   head.setUint32(14+i*4,value,true);
+   dir.setUint32(entry-central+16+i*4,value,true);
+ }
+ for(const e of other){
+   const start=u32(e+42);
+   if(start>=after)dir.setUint32(e-central+42,start+delta,true);
+ }
+ dir.setUint32(end-central+16,central+delta,true);
+ const result=new Blob([bytes.subarray(0,offset),header,payload,bytes.subarray(after,central),directory],
+   {type:'application/vnd.recordare.musicxml'});
+ assert(await musicText(result)===text);
+ return result;
 }
 export async function validateContainer(file){
- const read=await archive(file);
- const metadata=await read('META-INF/container.xml',65536);
+ const {get}=await archive(file);
+ const metadata=await get('META-INF/container.xml',65536);
  assert(/<rootfile\s/.test(metadata));
 }
