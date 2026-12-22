@@ -8,7 +8,7 @@ import {ticks,keyAlter,expandRepeats,changeMeter,metronomeStep,restFill,addTripl
 import {createScore,record,readRecord,validate,annotation,finishEdit} from '../app/document.mjs';
 import {insertEmpty,removeMeasure,splitMeasure,joinMeasures,copyRange,pasteRange} from '../app/bar-ops.mjs';
 import {add,fraction,compareReturn,matchingLane} from '../app/exchange.mjs';
-import {muse} from '../tools/muse.mjs';
+import {muse,nativeNavigation} from '../tools/muse.mjs';
 
 const make=()=>createScore({title:'Synthetic',concert:'A',part:'Violin',genre:'sample',bars:study(false,false,2),bass:false});
 const strip=c=>({bars:structuredClone(c.bars).map(bar=>bar.map(({id,...n})=>n)),numbers:c.measures.map(m=>m.number),meters:c.meters,clefs:c.clefs,measureIds:[]});
@@ -261,4 +261,44 @@ test('MusicXML PC editions are immutable and paths and entity declarations are r
  for(const extra of [{song:'../name'},{mode:'read',edition:'../'},{xml:'<!ENTITY>'+data.xml}]){
    await assert.rejects(muse(dir,{...data,...extra}));
  }
+});
+
+test('T07 native instructions retain implicit Fine and Coda targets and reject ambiguous text',()=>{
+ const native=labels=>'<museScore version="4.70">'+labels.map(text=>'<Measure><voice>'+
+   (text?'<StaffText><eid>e</eid><text>'+text+'</text></StaffText>':'')+'</voice></Measure>').join('')+'</museScore>';
+ const fine=[{},{signs:{fine:'yes'}},{signs:{dacapo:'yes'}}];
+ const score=native(['','Fine','D.C.']);
+ const converted=nativeNavigation(score,fine);
+ assert.ok(converted.includes('<jumpTo>start</jumpTo><playUntil>fine</playUntil>'));
+ assert.ok(converted.includes('<markerType>fine</markerType>'));
+ assert.equal(nativeNavigation(converted,fine),undefined);
+ assert.equal(nativeNavigation(score.replace('Fine','Fine extra'),fine),undefined);
+ assert.equal(nativeNavigation(score.replace('</StaffText>','</StaffText><StaffText><eid>x</eid><text>Fine</text></StaffText>'),fine),undefined);
+ const coda=[{signs:{segno:'1'}},{signs:{tocoda:'1'}},{signs:{dalsegno:'1'}},{signs:{coda:'1'}}];
+ const jumped=nativeNavigation(native(['<sym>segno</sym>','To Coda','D.S.','<sym>coda</sym>']),coda);
+ assert.ok(jumped.includes('<playUntil>tocoda</playUntil><continueAt>codab</continueAt>'));
+ assert.ok(jumped.includes('<markerType>codab</markerType>'));
+});
+test('T07 Studio renaming a linked pair cannot mask changes to Fine, D.C. or an unmatched reference',()=>{
+ const c=make();
+ c.measures[0].signs={fine:'yes'};c.measures[1].signs={dacapo:'yes'};
+ const q=strip(c);
+ q.attributes=[{signs:{fine:'yes'}},{signs:{dacapo:'yes'},jumpMode:'fine'}];
+ assert.deepEqual(compareReturn(c,q).blocked,[]);
+ q.attributes[0].signs.fine='256';
+ assert.ok(compareReturn(c,q).blocked.length);
+ q.attributes[0].signs.fine='yes';q.attributes[1].signs.dacapo='no';
+ assert.ok(compareReturn(c,q).blocked.length);
+ c.measures[0].signs={segno:'1'};c.measures[1].signs={dalsegno:'1'};
+ q.attributes=[{signs:{segno:'segno'}},{signs:{dalsegno:'segno'}}];
+ assert.deepEqual(compareReturn(c,q).blocked,[]);
+ q.attributes[1].signs.dalsegno='other';
+ assert.ok(compareReturn(c,q).blocked.length);
+});
+test('T12 keep automatic Studio stems in the layout while protecting explicit directions',()=>{
+ const c=make(),q=strip(c);
+ q.bars[0][0].stem='up';
+ assert.equal(compareReturn(c,q).differences.length,0);
+ c.bars[0][0].stem='down';c.bars[0][0].manual=true;
+ assert.ok(compareReturn(c,q).blocked.length);
 });

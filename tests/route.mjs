@@ -326,3 +326,51 @@ test('T05 bounded buffers give the same clock as a single pass across 33000 visi
  }
  assert.equal(n,33001);
 });
+
+import {repeatFigure} from '../app/simile.mjs';
+import {similePlan} from '../app/performance.mjs';
+test('T08 repeat a selected figure across a page, keep physical bars, protect edits and unmark without data loss',()=>{
+ const source=[tone(30,1),tone(32,2),tone(33,1)];
+ source[0].chord=[{p:35,a:0}];
+ const c=createScore({title:'T08',part:'test',genre:'',concert:'',bass:false,
+   bars:[[tone(28,4),...source],[tone(30,4,true),tone(31,4)]]});
+ const [a,b]=c.measures;
+ b.breakBefore='page';
+ const selected=a.events.slice(1);
+ const snapshot=structuredClone(b);
+ assert.throws(()=>repeatFigure(c.measures,0,3,selected,()=>false),/未編集/);
+ assert.deepEqual(b,snapshot);
+ b.events[0].manual=true;
+ assert.throws(()=>repeatFigure(c.measures,0,3,selected),/未編集/);
+ assert.deepEqual(repeatFigure(c.measures,0,3,selected,(i,rests)=>i===1&&rests.length===1),[1,0]);
+ assert.deepEqual(b.events.map(e=>e.p),[30,32,33,31]);
+ assert.equal(b.events[0].motif,3);
+ assert.notEqual(b.events[0].chord[0].id,selected[0].chord[0].id);
+ assert.equal(b.breakBefore,'page');
+ const ids=b.events.map(e=>e.id);
+ assert.equal(itinerary(c.measures).length,2);
+ selected[1].p++;
+ assert.throws(()=>checkPattern(c.measures),/音型/);
+ selected[1].p--;
+ assert.ok(xml(c).includes('𝄎 音型反復 3'));
+ repeatFigure(c.measures,1,0,[]);
+ assert.deepEqual(b.events.map(e=>e.id),ids);
+ assert.ok(!b.events[0].motif);
+});
+test('T08 simile continues articulation across a page without repeating notes or leaking to other voices',()=>{
+ const measures=[{events:[{...tone(29,2),art:'staccato',extraArts:['accent']}]},
+   {breakBefore:'page',events:[{...tone(35,1),words:'simile'},{...tone(32,4),words:'Allegro'},{...tone(30,1),art:'tenuto'},tone(28,2)],
+     layers:{2:[tone(26,8)]}}];
+ const before=structuredClone(measures),plan=similePlan(measures);
+ const bar=measures[1].events;
+ assert.equal(plan.size,2);
+ assert.equal(plan.get(bar[1]).p,32);assert.equal(plan.get(bar[1]).d,4);
+ const sounds=[];
+ scheduleNote((...args)=>sounds.push(args),bar,1,0,2,1,.2,{},0,plan.get(bar[1]));
+ assert.equal(sounds[0][2],.8);assert.equal(sounds[0][3],.27);
+ assert.deepEqual(before,measures);
+ const pluck=[{...tone(29,2),words:'pizz.'},{...tone(30,1),words:'simile'},tone(31,4),{...tone(32,1),words:'arco'}];
+ const playing=similePlan([{events:pluck}]);
+ assert.equal(playing.size,3);
+ assert.ok(playing.get(pluck[2]).pizz&&!playing.has(pluck[3]));
+});

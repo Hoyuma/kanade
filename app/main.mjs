@@ -20,7 +20,7 @@ import {shelfTools} from './shelf.mjs';
 import {selection,applyRange} from './selection.mjs';
 import {tempoMap} from './tempo.mjs';
 import {beatUnits} from './expression.mjs';
-import {beatPattern,pattern} from './simile.mjs';
+import {beatPattern,pattern,repeatFigure} from './simile.mjs';
 import {annotation,createScore,finishEdit,insertMeasure,playOrder,record,resolveMark,digest,hydrate} from './document.mjs';
 import {io as transact,openLibrary,loadLibrary} from './storage.mjs';
 import {region,notePoint} from './alignment.mjs';
@@ -628,7 +628,7 @@ function stop(){
  playing=false;seq++;for(const o of voices)try{o.stop()}catch{}voices=new Set();
  const b=page.querySelector('.play');if(b)b.textContent='▶ 再生'
 }
-import {scheduleNote,playCost,sustainPlan} from './performance.mjs';
+import {scheduleNote,playCost,sustainPlan,similePlan} from './performance.mjs';
 async function play(preview,offset){
  if(playing){
    const m=playback?.times.findLast(t=>t.start<=ac.currentTime)?.measure;
@@ -647,6 +647,7 @@ async function play(preview,offset){
  const sound=(...args)=>sounds.push(args);
  let activeTone=u.tone;
  const range=preview||u.rehearse?.ids;
+ const styles=similePlan(c.measures);
  const costs=new Map(),shown=[],barTones=new Map();
  const cost=m=>{
    if(!costs.has(m))costs.set(m,[m.events,...Object.values(m.layers??{})].reduce((sum,b)=>sum+b.reduce((n,e)=>n+playCost(e),0),0));
@@ -700,7 +701,7 @@ async function play(preview,offset){
          const e=lane[k],idx=k,start=seconds(offset);offset+=time(e)/2;
          const len=seconds(offset)-start;
          if(e.dyn)level=levels[e.dyn]??level;
-         scheduleNote(sound,lane,idx,t+start,len,timing.beats[cursor],level*.72,voice,chromatic,e,sustain[visit][number][idx]);
+         scheduleNote(sound,lane,idx,t+start,len,timing.beats[cursor],level*.72,voice,chromatic,styles.get(e)??e,sustain[visit][number][idx]);
 
        }
      }
@@ -711,7 +712,7 @@ async function play(preview,offset){
      const len=timing.lengths[cursor];
      if(e.dyn)volume=levels[e.dyn];
      cursor++;
-     scheduleNote(sound,events,index,t,len,beat,volume,activeTone,chromatic,e,sustain[visit][1][index]);
+     scheduleNote(sound,events,index,t,len,beat,volume,activeTone,chromatic,styles.get(e)??e,sustain[visit][1][index]);
      t+=len;
      }
    }
@@ -823,6 +824,16 @@ async function act(key){
  stop();
  if(!['select','slur','next','prev','view'].includes(op))u.from=null;
  switch(op){
+ case 'figureRepeat':{
+   if(u.lane!==1)return notice('声部1で範囲選択してください');
+   return edit(()=>{
+     const [i,k]=repeatFigure(c.measures,at,j,selection(c.bars,u.rangeId,n()),(to,rests)=>{
+       if(c.notes.some(mark=>rests.some(n=>n.id===mark.noteId)))throw Error('反復先にメモのある休符があります');
+       return !rests.some(n=>n.manual)||confirm('第'+(to+1)+'小節に手修正済みの休符があります。休符'+rests.length+'個を選択音型に置き換えますか？');
+     });
+     u.rangeId=null;u.route=false;goto(i,k);
+   });
+ }
  case 'beatPattern':if(u.lane!==1)return notice('声部1で拍を選択してください');return edit(()=>beatPattern(c.measures[at],j,+v));
  case 'pattern':return edit(()=>{pattern(c.measures,at,+v);j=0});
  case 'routeEdit':return editRoute({c,at,dialog,edit,dlg,preset:v,mode:i});

@@ -219,11 +219,44 @@ function printedNumbers(measures){
  });
 }
 const flatten=(p,i)=>({number:p.numbers[i],meter:p.meters[i],clef:p.clefs[i],...p.attributes?.[i]});
+// Studio renames linked markers to segno/codab and drops the qualifier
+// on plain jumps. For a single complete chain, compare the locations and
+// pairing of every sign. Never normalize an unmatched or duplicate marker.
+function returnedStructure(c,p){
+ const incoming=c.measures.map((_,i)=>flatten(p,i));
+ const canonical=rows=>{
+   const found=new Map();
+   for(const m of rows)for(const [key,val] of Object.entries(m.signs??{})){
+     if(found.has(key))return;
+     found.set(key,val);
+   }
+   if(found.has('dacapo')===found.has('dalsegno')||
+      found.get('segno')!==found.get('dalsegno')||found.get('coda')!==found.get('tocoda'))return;
+   return rows.map(m=>{
+     const signs=m.signs&&Object.fromEntries(Object.keys(m.signs).sort().map(k=>
+       [k,['segno','dalsegno','coda','tocoda'].includes(k)?'linked':m.signs[k]]));
+     const jump=signs?.dacapo||signs?.dalsegno;
+     const implied=found.has('fine')?'fine':found.has('tocoda')?'coda':'plain';
+     return structure({...m,signs,jumpMode:jump&&!m.jumpMode?implied:m.jumpMode});
+   });
+ };
+ const old=canonical(c.measures),next=canonical(incoming);
+ return i=>old&&next?eq(old[i],next[i]):eq(structure(c.measures[i]),structure(incoming[i]));
+}
 export async function linkSource(c,file,edition,returned=false){
  c.measures[0].xmlLink={layoutKnown:true,hash:await digest(file),lane:edition.lane,summary:edition.summary,
    ids:c.measures.map(identity),returned};
 }
 
+// Studio engraves stems even when no stem direction was specified. Keep
+// that automatic layout in the returned file without making it a manual
+// property of every note. Explicit directions in Kanade remain protected.
+function returnedEvent(before,after){
+ if(!after.stem||before.stem)return after;
+ const event={...after};
+ delete event.stem;
+ return event;
+}
 export async function preserve(c,file){
  const source=c.measures[0].xmlLink;
  if(!file||!source||await digest(file)!==source.hash)throw Error('対応する XML 原文をこの端末で取得してください');
@@ -242,9 +275,10 @@ export async function preserve(c,file){
  if(!eq(source.ids,c.measures.map(identity))||music.bars.length!==c.measures.length)
    throw Error('音や小節の追加・削除後は原文に安全に反映できません');
  let index=0;
- const printed=printedNumbers(c.measures);
+ const printed=printedNumbers(c.measures),matches=source.returned?returnedStructure(c,music):
+   i=>eq(structure(c.measures[i]),structure(flatten(music,i)));
  for(const [i,m] of c.measures.entries()){
-   if((m.restSpan??0)!==(music.attributes[i].restSpan??0)||!printed[i].includes(music.numbers[i])||!eq(structure(m),structure(flatten(music,i)))||m.events.length!==music.bars[i].length)
+   if((m.restSpan??0)!==(music.attributes[i].restSpan??0)||!printed[i].includes(music.numbers[i])||!matches(i)||m.events.length!==music.bars[i].length)
      throw Error('拍子や小節構造が変わりました');
    const ending=music.attributes[i].endDynamics??[];
    if(!eq(m.endDynamics??[],ending)){
@@ -267,7 +301,7 @@ export async function preserve(c,file){
    }
    const signs=new Map(),originalSigns=new Map();
    for(const [j,n] of m.events.entries()){
-     const old=music.bars[i][j],el=notes[index++].el;
+     const incoming=music.bars[i][j],old=source.returned?returnedEvent(n,incoming):incoming,el=notes[index++].el;
      if(!eq(symbols(old),symbols(n)))throw Error('音価・記号の変更は原文と別の編集用コピーで保存してください');
      if(n.r)continue;
      const changed=!samePitch(n,old);
@@ -310,7 +344,7 @@ export async function preserve(c,file){
  for(const [i,m] of c.measures.entries()){
    if(!eq(m.endDynamics??[],reread.attributes[i].endDynamics??[]))throw Error('書き出した小節末の強弱が一致しません');
    for(const [j,n] of m.events.entries()){
-     const r=reread.bars[i][j];
+     const r=source.returned?returnedEvent(n,reread.bars[i][j]):reread.bars[i][j];
      if(!eq(symbols(r),symbols(n))||!samePitch(r,n))throw Error('書き出した音が一致しません');
    }
  }
@@ -347,7 +381,7 @@ export function compareReturn(c,p){
  const unique=values=>new Set(values).size===values.length;
  if(c.measures.length!==p.bars.length)blocked.push('小節数が異なります');
  if(!unique(c.measures.map(m=>m.number))||!unique(p.numbers))blocked.push('印刷番号が重複しています');
- const printed=printedNumbers(c.measures);
+ const printed=printedNumbers(c.measures),matches=returnedStructure(c,p);
  const marks=new Set(c.notes.map(a=>a.noteId||a.measureId));
  for(const [i,bar] of p.bars.entries()){
    const old=c.measures[i],label='第 '+(i+1)+' 小節';
@@ -355,7 +389,7 @@ export function compareReturn(c,p){
      blocked.push(label+' の番号または ID が不一致です');continue;
    }
    if(old.layers&&!eq(old.layers,p.attributes?.[i]?.layers))blocked.push(label+' の他声部を確認してください');
-   if(!eq(structure(old),structure(flatten(p,i))))blocked.push(label+' の拍子・音部記号・調号・移調・反復・練習番号が異なります');
+   if(!matches(i))blocked.push(label+' の拍子・音部記号・調号・移調・反復・練習番号が異なります');
    if(!eq(bar.map(ticks),old.events.map(ticks))||bar.some((n,j)=>n.r!==old.events[j].r)){
      blocked.push(label+' の音数・休符・音価が異なります');continue;
    }
@@ -364,6 +398,7 @@ export function compareReturn(c,p){
    const events=bar.map((n,j)=>{
      const prev=old.events[j],title=label+' '+(j+1)+' 音目';
      if(n.id&&prev.id!==n.id)blocked.push(title+' の ID が不一致です');
+     n=returnedEvent(prev,n);
      const same=samePitch(prev,n);
      const chordChanged=!same&&!eq(pitches(prev.chord??[]),pitches(n.chord??[]));
      if(chordChanged)blocked.push(title+' の和音が異なります');

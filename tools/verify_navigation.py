@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from xml.etree import ElementTree as ET
 from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,7 +61,9 @@ CHECK = """async payload=>{
    if(order(value)!==order(original))throw Error('incorrect route '+order(value));
  }
  if(!reviewAudit(restored).unverified)throw Error('missing pending');
- return [order(restored),next.measures.length,restored.bars.flat().length,coverage.local.size,reviewAudit(restored).unverified,blocked,!!payload.round];
+ return [order(restored),next.measures.length,restored.bars.flat().length,coverage.local.size,reviewAudit(restored).unverified,blocked,!!payload.round,
+   {xml:xml(restored),navigation:restored.measures.some(m=>m.signs?.dalsegno)?
+     restored.measures.map(({signs,jumpMode})=>({signs,jumpMode})):undefined}];
 }"""
 WORKER = """
 from test_jobs import adapters, run
@@ -99,6 +102,26 @@ convert('out.mscz', 'round.musicxml')
 """
 
 
+STUDIO = """
+import {muse} from './tools/muse.mjs';
+import {readFile} from 'node:fs/promises';
+import {join} from 'node:path';
+const folder=process.argv[1],data=JSON.parse(await readFile(join(folder,'edition.json'),'utf8'));
+const item=await muse(folder,{song:'synthetic',mode:'make',...data});
+if(data.navigation&&!item.visits)throw Error('missing playback check');
+"""
+TIMELINE = """
+from test_jobs import adapters
+import subprocess,sys
+from pathlib import Path
+d=Path(sys.argv[1])
+score,=d.glob('MuseScore/*/*/score.mscz')
+subprocess.run([adapters.executable('musescore', {}),'-o',d/'played.mpos',score],
+               check=True, cwd=d, timeout=90, stdout=subprocess.DEVNULL,
+               creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+"""
+
+
 class Static(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -108,6 +131,10 @@ def verify(page, kind, python):
     with tempfile.TemporaryDirectory(prefix="kanade-navigation-") as temp:
         d = Path(temp)
         source = subprocess.check_output(["node", "--input-type=module", "-e", GENERATE, kind], cwd=ROOT)
+        for label in ("8 times", "8 volte", "合計8回"):
+            if kind == label:
+                assert source.count("×8".encode()) == 1
+                source = source.replace("×8".encode(), label.encode())
         (d/"in.musicxml").write_bytes(source)
         subprocess.run([python, "-c", WORKER, temp, kind], check=True, cwd=ROOT/"tools", timeout=420)
         raw = (d/"in.pdf").read_bytes()
@@ -121,7 +148,13 @@ def verify(page, kind, python):
             expected = list(range(1,9)) + [i+8 for i in expected]
         assert result[0] == ",".join(map(str, expected))
         assert result[1:3] == ([16, 64] if kind == 'pages' else [8, 32]) and result[3] and all(result[4:])
-        print(kind, len(expected), "visits", result[3], "pending")
+        (d/'edition.json').write_text(json.dumps(result[-1]), encoding='utf8')
+        subprocess.run(['node', '--input-type=module', '-e', STUDIO, temp], cwd=ROOT, check=True, timeout=240)
+        subprocess.run([python, '-c', TIMELINE, temp], cwd=ROOT/'tools', check=True, timeout=120)
+        events = ET.parse(d/'played.mpos').findall('.//event')
+        assert [int(e.get('elid'))+1 for e in events] == expected
+        assert all(int(a.get('position')) < int(b.get('position')) for a, b in zip(events, events[1:]))
+        print(kind, len(expected), 'visits', result[3], 'pending, Studio timeline OK')
 
 
 def main(python):
@@ -135,7 +168,7 @@ def main(python):
                 page = browser.new_page(service_workers="block")
                 page.route("**/*", lambda r: r.continue_() if r.request.url.startswith(origin+"/") else r.abort())
                 page.goto(origin)
-                for kind in ("pages", "scan", "eight", "coda"):
+                for kind in ("8 times", "8 volte", "合計8回", "pages", "scan", "eight", "coda"):
                     verify(page, kind, python)
                 browser.close()
         finally:

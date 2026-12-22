@@ -184,6 +184,7 @@ export async function localApi(req,res,origin){
    if(req.url==='/vault/read')return res.end(await store.read(data));
    return res.writeHead(404).end();
  }catch(e){
+   if(e?.museStatus===422)return res.writeHead(422).end('MUSE_ROUTE');
    if(e?.editionDamaged)return res.writeHead(500).end('EDITION_DAMAGED');
    return res.writeHead(e?.jobStatus===409?409:e?.backupFailed?507:e?.missingRecognition?424:503).end();
  }

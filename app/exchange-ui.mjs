@@ -198,7 +198,7 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
        report.style.whiteSpace='pre-wrap';
        report.textContent=[result.summary,'音・記号の差分 '+differences.length+' 件',...differences,
          ...warnings.map(s=>'要確認　'+s),
-         ...blocked.map(s=>'保留　'+s),'声部外の変更・印刷レイアウトは原文で確認してください。'].join('\n');
+         ...blocked.map(s=>'保留　'+s),'未指定の符幹方向は組版として原文に保持します。声部外の変更・印刷レイアウトは原文で確認してください。'].join('\n');
        info.append(report);
        if(blocked.length)return;
        let check;
@@ -251,6 +251,9 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
    $('xmlLimit').textContent=e.message+'　選択声部版では他の声部・未知の記号・組版が省かれます。';
  }
  if(!desktop()||!present())return;
+ const navigation=c.measures.some(m=>m.signs?.dacapo||m.signs?.dalsegno)&&
+   !c.measures.some(m=>m.repeatEnd||m.repeatStart||m.endingStart!=null)?
+   c.measures.map(({signs,jumpMode})=>({signs,jumpMode})):undefined;
  const current=full??copy,hash=await digest(sourceFile(current));
  let layout,layoutHash;
  const first=c.measures[0];
@@ -278,7 +281,8 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
    for(const item of items){
      const row=document.createElement('section');row.className='panel';
      const match=item.hash===hash||!!layoutHash&&item.hash===layoutHash;
-     row.textContent=(match?'生成元が一致':'古い版・再生成してください')+'　'+new Date(+item.edition.split('-')[0]).toLocaleString('ja-JP');
+     row.textContent=(match?'生成元が一致':'古い版・再生成してください')+'　'+new Date(+item.edition.split('-')[0]).toLocaleString('ja-JP')+
+       (item.visits?'　生成時の演奏順を照合済み（'+item.visits+'小節分）':c.measures.some(m=>m.signs)?'　演奏順未照合':'');
      const ref={edition:item.edition};
      action(row,'MuseScore で開く',()=>api('open',ref));
      if(match)action(row,'保存済み .mscz から戻す',async()=>{
@@ -293,10 +297,10 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
    await api('save',{xml:full});status.textContent='PC 保管庫の MuseScore に MusicXML を保存しました。';
  });
  if(layout)action(actions,'戻りの組版で .mscz を再生成',async()=>{
-   await api('make',{xml:layout});await list();
+   await api('make',{xml:layout,navigation});await list();
  },true);
  action(actions,(full?'':'選択声部版の ')+'.mscz を生成・再生成'+(layout?'（組版をリセット）':''),async()=>{
-   await api('make',{xml:current});await list();
+   await api('make',{xml:current,navigation});await list();
  },!layout);
  try{await list()}catch{status.textContent='PC 保管庫の一覧を取得できませんでした。'}
 }

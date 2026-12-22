@@ -21,6 +21,13 @@ window.notationFixture=()=>{
  c.measures[3].signs={segno:'A'};c.measures[6].signs={dalsegno:'A'};
  render();
 };
+window.figureFixture=()=>{
+ stop();c=demo(0);items=[c];start=at=j=0;undo=[];redo=[];
+ Object.assign(u,{workspace:'correct',layout:'reflow',mode:'select',lane:1,rangeId:null,route:false,palette:true});
+ c.measures[0].events=[tone(31,1),tone(34,2),tone(30,1),tone(30,4,true)].map(n=>({...n,id:'n-'+crypto.randomUUID()}));
+ render();
+};
+window.figureStatus=()=>[c.bars[0].length,c.bars[0][3].motif,j];
 window.notationStatus=()=>[!!c.measures[0].layers[2][0].chord[0].tie,
  !!c.measures[0].layers[2][0].tie,currentVisit?.offset];
 """
@@ -71,7 +78,23 @@ def check(browser, origin, width, height):
         assert page.evaluate("notationStatus()[2]") == 59991
         assert not errors, errors
         click(".play")
-        print(width, "member tie, undo/redo, seek 9999, play and stop OK", flush=True)
+        assert page.evaluate("""async () => {
+          const {commands}=await import('/workspace.mjs');
+          return commands('シミーレ').includes('data-do="words:simile"') &&
+            commands('音型反復','繰り返しとジャンプ').includes('data-do="figureRepeat"') &&
+            !commands('simile','音高').includes('data-do="words:simile"');
+        }""")
+        page.evaluate("figureFixture()")
+        click('.palette [data-do="rangeSelect"]')
+        click('[data-do="select:0:2"]')
+        click('.palette [data-do="route"]')
+        click('[data-do="figureRepeat"]')
+        assert page.evaluate("figureStatus()") == [6, 3, 3], page.inner_text("#notice")
+        click('.palette [data-do="route"]')
+        click('[data-do="figureRepeat"]')
+        assert page.evaluate("figureStatus()") == [6, None, 3]
+        assert not errors, errors
+        print(width, "member tie, undo/redo, seek 9999, play, stop and figure repeat OK", flush=True)
     finally:
         ctx.close()
 

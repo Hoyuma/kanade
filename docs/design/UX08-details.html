@@ -25,6 +25,15 @@
 <p>第1〜6小節を1万回演奏し、第7小節の D.S. から第4小節へ戻る例です。ジャンプ後も曲頭から通算します。</p>
 <form id="seek">第4小節　<label>通過回数 <input name="nth" type="number" min="1" required value="9999"></label><button>表示</button></form>
 <output id="found" aria-live="polite"></output></article>
+<article><h2>選択した音型と奏法</h2>
+<p>声部1　ド♪ ミ♩ レ♪ を選択。続く2拍の休符が反復先です。</p>
+<button id="figure" aria-pressed="false">選択音型を直後に反復</button>
+<button id="sim" aria-pressed="false">simile</button>
+<output id="figureResult" aria-live="polite"></output>
+<p>反復先の先頭で再操作すると印だけを外します。simile は直前の奏法を次の音に引き継ぎます。</p></article>
+<article><h2>MuseScore で編集</h2>
+<p>編集用の版　生成時の演奏順を照合済み（10小節分）</p>
+<p>未照合の版や外部で編集した版では、再生して戻り先を確認します。</p></article>
 <article><h2>結から届いた8小節</h2><div id="grid" class="list"></div><output id="summary" aria-live="polite"></output>
 <button id="one">第1小節だけ採用</button><button id="open">同じ結果を開き直す</button><button id="all" class="primary"></button><button id="reset">初期状態へ</button>
 <p>第3〜4小節の反復回数が不明です。第6小節は手修正済みです。この3小節は元の音を残します。</p></article>
@@ -43,6 +52,17 @@ document.getElementById('run').onclick=()=>{
 <a href="UX08.html">承認済みの画面案08に戻る</a></main>
 <script>
 const el=id=>document.getElementById(id);
+let copied=false;
+function demoFigure(){
+ const on=id=>el(id).getAttribute('aria-pressed')==='true';
+ el('figureResult').textContent='ド♪ ミ♩ レ♪ ｜ '+(on('figure')?'𝄎 ':'')+
+  (copied?'ド♪ ミ♩ レ♪':'二分休符')+' ｜ '+(on('sim')?'simile　ソ♩（前の奏法を継続）':'ソ♩');
+}
+for(const id of ['figure','sim'])el(id).onclick=()=>{
+ if(id==='figure')copied=true;
+ el(id).setAttribute('aria-pressed',el(id).getAttribute('aria-pressed')!=='true');demoFigure();
+};
+demoFigure();
 for(const b of document.querySelectorAll('[data-note]'))b.onclick=()=>{
  const on=b.getAttribute('aria-pressed')!=='true';
  b.setAttribute('aria-pressed',on);el(b.dataset.note).setAttribute('visibility',on?'visible':'hidden');

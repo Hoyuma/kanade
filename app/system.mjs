@@ -28,7 +28,7 @@ export function layout(c,ids,cols,options={}){
    const degree=l+t.p-n.p;
    max=Math.max(max,degree);min=Math.min(min,degree);
  }
- const additions=[n.systemLine,n.staffLine,n.line,n.curve,n.harmony,n.systemText,n.soundName,n.effect,n.octave,n.vibrato||n.ornament,n.short].filter(Boolean).length;
+ const additions=[n.systemLine,n.staffLine,n.line,n.curve,n.harmony,n.motif,n.beatPattern,n.systemText,n.soundName,n.effect,n.octave,n.vibrato||n.ornament,n.short].filter(Boolean).length;
  if(additions)max=Math.max(max,Math.max(8,l)+additions*4);
  if(n.figures)min=Math.min(min,-4);
  const extra=Math.ceil((stemHeight(baseDuration(n.d))-31)/5);
@@ -162,6 +162,7 @@ function note(pos,line,prev,active,beam){
    s+=text(x,t,13,label)+path('M'+(x+11)+' '+(t-5)+'q3 -5 6 0t6 0'.repeat(Math.max(1,Math.floor((step*.7-12)/12))));
    t-=14;
  }
+ if(n.motif){s+=text(x,t,12,'𝄎 音型 '+n.motif);t-=15}
  if(n.beatPattern){s+=text(x,t,12,'𝄎 '+n.beatPattern+'拍');t-=15}
  if(n.tech){s+=text(x,t,15,playingMarks[n.tech]);t-=15}
  if(n.fermataShape){s+=text(x,t,11,n.fermataShape==='angled'?'短':'長');t-=13}
@@ -310,11 +311,12 @@ export function system(c,g,at,j,source=false){
    const color=['','','#007d70','#bd5a22','#8353aa'][voice];
    for(const [from,to,kind,member] of spans(lanes)){
      const a=layerPoints.get(all[from]),b=layerPoints.get(all[to]);
-     if(!a&&!b)continue;
+     const between=kind==='slur'?all.slice(from,to+1).map(e=>layerPoints.get(e)).filter(Boolean):[];
+     if(!a&&!b&&!between.length)continue;
      const x=a?a.x+4:bars[0].left-4,z=b?b.x-4:end-1;
      const pitch=member==null?all[from].p:all[from].chord[member].p;
      const anchor=t=>!t?0:t.y-(kind==='tie'?(pitch-t.n.p)*5:0);
-     const y=Math.max(anchor(a),anchor(b))+9;
+     const y=Math.max(anchor(a),anchor(b),...between.map(p=>p.y))+9;
      s+='<g color="'+color+'" data-link="'+voice+'-'+kind+'">'+
        path('M'+x+' '+y+'q'+(z-x)/2+' '+(kind==='tie'?10:16)+' '+(z-x)+' 0',1.5)+'</g>';
    }
@@ -336,6 +338,8 @@ export function system(c,g,at,j,source=false){
  }
  if(p.n.glide&&notes[k+1]?.i===p.i)s+=path('M'+(p.x+8)+' '+p.y+'L'+(notes[k+1].x-8)+' '+notes[k+1].y,1.5);
  const tab=c.measures?.[p.i]?.staffKind==='TAB'&&p.n.string&&p.n.string<=6&&p.n.fret!=null;
+ if((p.n.r||tab)&&(p.n.motif||p.n.beatPattern))
+   s+=text(p.x,line-59,12,'𝄎 '+(p.n.motif?'音型 '+p.n.motif:p.n.beatPattern+'拍'));
  if(tab)s+=text(p.x,line-50+(p.n.string-1)*10+4,12,p.n.fret,'stroke="white" stroke-width="3" paint-order="stroke"');
  else s+=note(p,line,prev,!source&&at===p.i&&j===p.j,beam.groups.get(p.k));
  if(p.n.groupStart&&p.n.ratio){

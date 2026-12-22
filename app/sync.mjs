@@ -23,6 +23,8 @@ export async function post(path,body,headers={},signal){
  const res=await fetch(path,{method:'POST',signal,body,headers:{'X-Kanade':'1',...headers},redirect:'error',credentials:'omit',cache:'no-store'});
  if(!res.ok){
    const revoked=res.status===403&&(await res.json().catch(()=>null))?.code==='DEVICE_REVOKED';
+   if(res.status===422&&path==='/vault/muse'&&await res.text()==='MUSE_ROUTE')
+     throw Object.assign(Error('MuseScore の演奏順が譜面と一致しません。移動標識を確認してください。'),{status:422});
    if(res.status===500&&path.startsWith('/vault/')&&await res.text()==='EDITION_DAMAGED')
      throw Object.assign(Error('PC の編集版が破損しているか、読み取れません。外部アプリを閉じて複製先を接続し、再試行してください。直らない場合は世代別バックアップを確認してください。'),{status:500});
    if(res.status===503&&path.startsWith('/api/')&&await res.text()==='NO_CLOUD')

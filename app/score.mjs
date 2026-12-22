@@ -132,6 +132,8 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering,print
  // A playback attribute alone does not engrave a repeat count in Studio.
  if(printCount&&voice==='1'&&measure?.repeatEnd>2&&position===events.length-1)
    s+='<direction placement="above"><direction-type><words>×'+measure.repeatEnd+'</words></direction-type>'+part+'</direction>';
+ if(n.motif)s+='<direction><direction-type><words>𝄎 音型反復 '+n.motif+'</words></direction-type>'+part+
+   '<sound><play><other-play type="kanade-figure">'+n.motif+'</other-play></play></sound></direction>';
  if(n.beatPattern===2)s+=dir('<words>𝄎 2拍反復</words>');
  s+=harmonyXML(n);
  for(const [k,value] of Object.entries({systemText:n.systemText,systemLine:n.systemLine,staffLine:n.staffLine,curve:n.curve&&n.curve+'.',soundName:n.soundName,effect:n.effect})){
@@ -243,7 +245,7 @@ export function parse(text){
    remaining=Number(count);seen++;
  }
  numbers.push(m.getAttribute('number')??String(numbers.length+1));measureIds.push(readId(m));
- const b=[],dynamic=[];let harmony,figures,beatPattern,triplet=0,outer,inner,words,tempo,metric,unit,dottedBeat;
+ const b=[],dynamic=[];let harmony,figures,motif,beatPattern,triplet=0,outer,inner,words,tempo,metric,unit,dottedBeat;
  for(const x of m.children){
  if(v(x,'divisions'))div=+v(x,'divisions');
  if(v(x,'beats'))meter=v(x,'beats')+'/'+v(x,'beat-type');
@@ -288,6 +290,12 @@ export function parse(text){
    const text=v(x,'direction-type > words');
    const endCount=m.querySelector('barline repeat[direction="backward"]')?.getAttribute('times');
    if(x.getAttribute('placement')==='above'&&endCount&&text==='×'+endCount&&+endCount>2){/* printed counterpart of the repeat */}
+   else if(x.querySelector('other-play[type="kanade-figure"]')){
+     const count=v(x,'other-play[type="kanade-figure"]');
+     if(!/^[1-9][0-9]{0,2}$/.test(count)||text!=='𝄎 音型反復 '+count)throw Error('音型反復の音数を確認してください');
+     if(motif)throw Error('音型反復の重複を確認してください');
+     motif=Number(count);
+   }
    else if(text==='𝄎 2拍反復')beatPattern=2;
    else if(text&&!/^(D\.[SC]\.|Fine|To Coda|Coda|Segno|\uE047|\uE048)/.test(text))words=text;
    const units=[...x.querySelectorAll('metronome > beat-unit')];
@@ -343,6 +351,7 @@ export function parse(text){
  if(!r&&pedal)n.pedal=pedal;
  if(x.querySelector('glissando[type="start"]'))n.glide=true;
  if(!!b.at(-1)?.glide!==!!x.querySelector('glissando[type="stop"]'))throw Error('グリッサンドの終点を確認してください');
+ if(motif){n.motif=motif;motif=null}
  if(beatPattern){n.beatPattern=beatPattern;beatPattern=null}
  if(words){n.words=words;words=null}
  if(metric){if(tempo)throw Error('速度と拍の置き換えが重複しています');n.metric=metric;metric=null}
@@ -398,6 +407,7 @@ export function parse(text){
  if(slurNumber!==1)n.slurNumber=slurNumber;
  n.finger=v(x,'fingering')||'';b.push(n);
  }
+ if(motif)throw Error('音型反復の開始位置を確認してください');
  const [beats,den]=total(b),size=beats*12/den;
  if(remaining){
    if(!b.length||!b.every(n=>n.r)||size!==meterLength(meter)*6||m.querySelector('grace'))

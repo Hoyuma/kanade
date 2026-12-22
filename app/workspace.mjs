@@ -115,7 +115,13 @@ export function commands(q,cat){
  const norm=s=>s.normalize('NFKC').toLowerCase().replace(/\s+/g,'');
  const query=norm(q).replace(/^(14連符|14:16)$/,'連符(その他の比)').replace(/^リピート$/,'反復').replace(/^弓に戻す$/,'arco');
  const match=catalog.filter(x=>(!cat||cat===x.cat)&&[x.name,x.key,x.en,x.glyph].some(s=>norm(s).includes(query))).sort((a,b)=>Number(norm(b.name)===query)-Number(norm(a.name)===query));
- return match.map(x=>{
+ // These are shortcuts to the route panel outside the numbered command list.
+ const route=query&&(!cat||cat==='繰り返しとジャンプ')?[
+   ['選択音型を直後に反復','音型反復 figure repeat','figureRepeat'],
+   ['simile','シミーレ 奏法を継続 sim.','words:simile']
+ ].filter(([name,alias])=>[name,alias].some(s=>norm(s).includes(query)))
+  .map(([name,,op])=>'<button data-do="'+op+'"><span>'+name+'</span> <small>演奏順</small></button>').join(''):'';
+ return route+match.map(x=>{
    const op=shortcuts[x.key]||actions[x.name]||catalogOp(x)||(x.cat==='強弱記号'&&dynamics.includes(x.name)?'dyn:'+x.name:
      x.cat==='調号'&&/^[♯♭][1-7]$/.test(x.glyph)?'key:'+Number(x.glyph[1])*(x.glyph[0]==='♯'?1:-1):
      x.cat==='調号'&&x.glyph==='♮'?'key:0':

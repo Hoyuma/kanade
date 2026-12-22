@@ -11,7 +11,7 @@ import {restFill} from '/model.mjs';
 import {tone} from '/score.mjs';
 import {newMeasure} from '/document.mjs';
 import {projectVoices} from '/exchange.mjs';
-import {beatPattern,pattern} from '/simile.mjs';
+import {beatPattern,pattern,repeatFigure} from '/simile.mjs';
 import {xml,parse} from '/score.mjs';
 
 const check=(ok,message)=>{if(!ok)throw Error(message)};
@@ -78,6 +78,20 @@ async function exercise(){
    const tied=createScore({title:'Synthetic',part:'vn',concert:'',genre:'',bass:false,bars:[[root,lower]]});
    check(record(tied).schemaVersion===3,'T10 legacy readers cannot match a root to a chord member');
  }finally{db.close()}
+ const figure=createScore({title:'Synthetic',part:'vn',concert:'',genre:'',bass:false,
+   bars:[[tone(31,1),tone(34,2),tone(30,1),tone(30,4,true)]]});
+ repeatFigure(figure.measures,0,2,figure.bars[0].slice(0,3));
+ const restoredFigure=readRecord(structuredClone(record(figure)));
+ const motifBack=createScore({...parse(xml(restoredFigure)),title:'Synthetic',part:'vn',concert:'',genre:'',bass:false});
+ check(motifBack.bars[0][3].motif===3&&motifBack.bars[0][4].p===34,'T08 figure round trip');
+ const mixed=createScore({title:'Mixed',part:'vn',concert:'',genre:'',bass:false,
+   bars:[[tone(31,4),tone(33,2,true),tone(30,2)],[tone(21,4,true),tone(23,4)]]});
+ mixed.measures[1].clef=true;
+ mixed.bars[0][0].words='𝄎 音型反復 1';
+ repeatFigure(mixed.measures,0,2,mixed.bars[0].slice(1));
+ const fromXML=createScore({...parse(xml(mixed)),title:'Mixed',part:'vn',concert:'',genre:'',bass:false});
+ check(fromXML.bars[0][0].words==='𝄎 音型反復 1'&&!fromXML.bars[0][0].motif,'T08 literal label');
+ check(fromXML.bars[1][0].motif===2&&system(fromXML,layout(fromXML,[1],1),1,0).includes('音型 2'),'T08 rest and clef');
  const page=document.createElement('div'),ui={expand:true};
  const long={measures:Array.from({length:320},(_,i)=>({id:'m'+i,repeatStart:true,repeatEnd:8}))};
  let position;

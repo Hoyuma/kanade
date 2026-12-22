@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import {mkdir,mkdtemp,readFile,writeFile,readdir,stat,rm} from 'node:fs/promises';
 import {join,isAbsolute} from 'node:path';
 import {spawn} from 'node:child_process';
+import {itinerary,validSigns,labels} from '../app/route.mjs';
 
 const hash=data=>createHash('sha256').update(data).digest('hex');
 const limit=4*1024**2;
@@ -35,7 +36,76 @@ async function fromStudio(file,dest){
  valid(xml);
  return xml;
 }
-export async function muse(home,{song,mode,xml,edition}){
+// Studio may import jump instructions as inert StaffText. Only replace
+// exact, generated labels in a disposable native conversion. Do not edit
+// an existing .mscz or infer a destination from an arbitrary text string.
+export function nativeNavigation(text,bars){
+ if(!Array.isArray(bars)||!bars.length||bars.length>512||
+    !/<museScore version="4\.[0-9]+">/.test(text)||/<(?:Jump|Marker)\b/.test(text))return;
+ const seen=new Set(),plan=[];
+ let mode;
+ for(const bar of bars){
+   if(!bar||bar.signs?.dacapo&&bar.signs.dacapo!=='yes'||bar.signs?.fine&&bar.signs.fine!=='yes'||!validSigns(bar.signs)||bar.repeatStart||bar.repeatEnd||bar.endingStart!=null)return;
+   const keys=Object.keys(bar.signs??{});
+   if(keys.length>1)return;
+   const k=keys[0];
+   plan.push(k);
+   if(!k)continue;
+   if(seen.has(k))return;
+   seen.add(k);
+   if(k==='dacapo'||k==='dalsegno')mode=bar.jumpMode;
+ }
+ const printedMode=mode;
+ mode??=seen.has('fine')?'fine':seen.has('tocoda')?'coda':'plain';
+ if(seen.has('dacapo')===seen.has('dalsegno')||seen.has('segno')!==seen.has('dalsegno')||
+    seen.has('fine')!==(mode==='fine')||seen.has('tocoda')!==(mode==='coda')||
+    seen.has('coda')!==(mode==='coda')||!['coda','fine','plain',undefined].includes(mode))return;
+ const measures=text.split(/(?=<Measure(?:\s|>))/);
+ if(measures.length!==bars.length+1)return;
+ for(const [i,k] of plan.entries()){
+   if(!k)continue;
+   const block=measures[i+1],end=block.indexOf('</Measure>');
+   if(end<0)return;
+   const isJump=k==='dacapo'||k==='dalsegno';
+   const id=k==='coda'?'codab':k;
+   const value=k==='segno'||k==='coda'?'<sym>'+k+'</sym>':labels[k]+(!isJump?'':printedMode==='coda'?' al Coda':printedMode==='fine'?' al Fine':printedMode==='plain'?' (最後まで)':'');
+   const title='<text>'+value+'</text>';
+   const hits=block.slice(0,end).split('<StaffText>').slice(1)
+     .map(part=>part.split('</StaffText>')[0]).filter(t=>t.includes(title));
+   if(hits.length!==1||!/^<eid>[^<>]+<\/eid>\s*$/.test(hits[0].split(title)[0].trim())||
+      hits[0].split(title).length!==2||hits[0].split(title)[1].trim())return;
+   const native=isJump?'<Jump>'+title+'<jumpTo>'+(k==='dacapo'?'start':'segno')+'</jumpTo><playUntil>'+
+     (mode==='coda'?'tocoda':mode==='fine'?'fine':'end')+'</playUntil><continueAt>'+
+     (mode==='coda'?'codab':'')+'</continueAt></Jump>':
+     '<Marker><markerType>'+id+'</markerType>'+title+'<label>'+id+'</label></Marker>';
+   measures[i+1]=block.replace('<StaffText>'+hits[0]+'</StaffText>','').replace('</Measure>',native+'</Measure>');
+ }
+ return measures.join('');
+}
+async function studioScore(path,out,dir,bars){
+ if(!bars){await convert(path,out);return}
+ if(!Array.isArray(bars)||!bars.length||bars.length>512)throw Error('演奏順の小節数を確認してください');
+ const expected=itinerary(bars).map(v=>v.index);
+ const work=await mkdtemp(join(dir,'navigation-'));
+ const read=async file=>{
+   if((await stat(file)).size>16*1024**2)throw Error('演奏順の検証用ファイルが大きすぎます');
+   return readFile(file,'utf8');
+ };
+ try{
+   const source=join(work,'source.mscx'),edited=join(work,'routed.mscx');
+   await convert(path,source);
+   const original=await read(source),native=nativeNavigation(original,bars);
+   if(native)await writeFile(edited,native,{flag:'wx',mode:0o600});
+   await convert(native?edited:path,out);
+   const pos=join(work,'positions.mpos');
+   await convert(out,pos);
+   const events=[...(await read(pos)).matchAll(/<event elid="(\d+)" position="(\d+)">/g)];
+   if(events.length!==expected.length||events.some((event,i)=>+event[1]!==expected[i]||i&&+event[2]<=+events[i-1][2]))
+     throw Object.assign(Error('MuseScore の演奏順が譜面と一致しません。MusicXML と移動標識を確認してください'),{routeMismatch:true});
+   return expected.length;
+ }finally{await rm(work,{recursive:true,force:true,maxRetries:3})}
+}
+export async function muse(home,{song,mode,xml,edition,navigation}){
  if(typeof song!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(song))throw Error('曲 ID が不正です');
  const folder=join(home,'MuseScore',hash(song));
  if(mode==='status'){
@@ -59,14 +129,22 @@ export async function muse(home,{song,mode,xml,edition}){
    await writeFile(path,xml,{flag:'wx',mode:0o600});
    const digest=hash(xml);
    if(hash(await readFile(path))!==digest)throw Error('書き込みを確認できません');
-   let baseline;
+   let baseline,visits;
    if(mode==='make'){
      const out=join(dir,'score.mscz');
-     await convert(path,out);
+     try{
+       visits=await studioScore(path,out,dir,navigation);
+     }catch(error){
+       // This folder was allocated above for this attempt. It has no
+       // version record and has never been available in the edition list.
+       await rm(dir,{recursive:true,force:true,maxRetries:3});
+       if(navigation&&error?.routeMismatch)throw Object.assign(error,{museStatus:422});
+       throw error;
+     }
      if(!(await stat(out)).size)throw Error('変換失敗');
      baseline=hash(await fromStudio(out,join(dir,'baseline.musicxml')));
    }
-   const item={song,hash:digest,edition:dir.slice(folder.length+1),mscz:mode==='make',baseline};
+   const item={song,hash:digest,edition:dir.slice(folder.length+1),mscz:mode==='make',baseline,...(visits?{visits}:{})};
    await writeFile(join(dir,'version.json'),JSON.stringify(item,null,2),{flag:'wx',mode:0o600});
    return item;
  }
