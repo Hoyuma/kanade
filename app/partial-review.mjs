@@ -1,20 +1,42 @@
+import {jobBase,ensure} from './jobs.mjs';
 import {hydrate,validate} from './document.mjs';
 import {itinerary} from './route.mjs';
 import {spans} from './model.mjs';
 
 // Only combine stable one-to-one measures. Never infer a correspondence from
 // a repeated printed label, nor move a handwritten anchor to another event.
-export function confirmedOnly(before,candidate,coverage,selection=null){
+export const retainedReason='部分採用で元の小節を維持';
+export async function withoutReceipt(score){
+ const copy=structuredClone(score);
+ for(const m of copy.measures){delete m.recognition;delete m.detachedAudit}
+ return jobBase(copy);
+}
+// Only reopen untouched portions of this exact result. A receipt is not
+// permission to rebase arbitrary edits or to skip remote head validation.
+export async function resumeInfo(score,row,resultHash,xmlHash){
+ const {spec,attempt}=row,ref=score.measures.find(m=>m.recognition)?.recognition;
+ ensure(row.state==='done'&&spec.op==='transcribe'&&ref?.audit&&ref.id===spec.id&&ref.attempt===attempt&&
+   score.id===spec.song&&score.sourceId===spec.version&&score.sourceHash===spec.hash&&
+   ref.audit.source===spec.version&&ref.audit.base===spec.base&&ref.audit.revision===spec.revision&&
+   ref.hash===xmlHash&&ref.resultHash===resultHash&&!ref.draft);
+ const pending=new Set(ref.audit.groups.filter(g=>g.reason===retainedReason).flatMap(g=>g.ids));
+ if(!pending.size)return null;
+ const base=await jobBase(score);
+ ensure(!ref.audit.global.length&&!ref.audit.seen.length&&await withoutReceipt(score)===ref.editionHash&&
+   base===await jobBase(score)&&score.measures.filter(m=>pending.has(m.id)).length===pending.size);
+ return {pending,base};
+}
+export function confirmedOnly(before,candidate,coverage,selection=null,pending=null){
  const original=before.measures,next=hydrate(structuredClone(candidate)),bars=next.measures;
  if(coverage.global.length||original.length!==bars.length||new Set(original.map(m=>m.number)).size!==bars.length||
     original.some((m,i)=>m.id!==bars[i].id||m.number!==bars[i].number))return null;
  const held=new Set(coverage.local.keys()),links=[],jumps=[];
  for(const [i,m] of original.entries()){
-   if(m.events.some(n=>n.manual)||m.voicesEdited||m.routeEdited||m.layers||m.review||
+   if(pending&&!pending.has(m.id)||m.events.some(n=>n.manual)||m.events.some(n=>n.u!=null)&&m.regions.some(r=>r.manual)||m.voicesEdited||m.routeEdited||m.layers||m.review||
       before.notes.some(n=>n.measureId===m.id))held.add(i);
  }
  for(const measures of [original,bars]){
-   const stack=[],targets=new Map();
+   const stack=[],targets=new Map();let implicit=0;
    const mapping=measures.flatMap((m,i)=>m.events.map(()=>i));
    for(const [a,b] of spans(measures.map(m=>m.events)))links.push([mapping[a],mapping[b]]);
    for(const [i,m] of measures.entries()){
@@ -25,7 +47,8 @@ export function confirmedOnly(before,candidate,coverage,selection=null){
        if(m.endingStop!=null)while(measures[end+1]?.endingStart!=null){
          end++;while(end<measures.length&&measures[end].endingStop==null)end++;
        }
-       links.push([stack.pop()??0,end]);
+       links.push([stack.pop()??implicit,end]);
+       if(!stack.length)implicit=i+1;
      }
      if(m.pattern)links.push([i-m.pattern,i]);
      if(m.restSpan)links.push([i,i+m.restSpan-1]);
@@ -39,6 +62,11 @@ export function confirmedOnly(before,candidate,coverage,selection=null){
      }
    }
  }
+ // Changing the return command, Fine or the To Coda transition may
+ // redirect an otherwise valid route. Take changed navigation as one edit.
+ const nav=m=>JSON.stringify([m.signs,m.jumpMode]);
+ const changed=bars.flatMap((m,i)=>nav(m)!==nav(original[i])?[i]:[]);
+ for(const i of changed.slice(1))jumps.push([changed[0],i]);
  function closeDependencies(held){
  let prior;
  do{
@@ -68,5 +96,5 @@ export function confirmedOnly(before,candidate,coverage,selection=null){
    else adopted.push(i+1);
  }
  try{itinerary(bars);validate(next)}catch{return null}
- return {next,adopted,held:[...held].sort((a,b)=>a-b)};
+ return {next,adopted,held:[...held].filter(i=>!pending||pending.has(original[i].id)).sort((a,b)=>a-b)};
 }

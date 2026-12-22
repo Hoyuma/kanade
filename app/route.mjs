@@ -14,6 +14,7 @@ export function readSigns(m){
  }
  // Studio may flatten navigation into Leland/SMuFL glyphs and plain text.
  for(const node of m.querySelectorAll('direction-type > words')){
+   if(node.closest('direction')?.querySelector('other-play[type="kanade-direction"]'))continue;
    const label=node.textContent.trim().replace(/\s+/g,' ');
    if(/^D\.[SC]\. al (Fine|Coda)$/.test(label))mode=label.endsWith('Fine')?'fine':'coda';
    if(/^D\.[SC]\. \(最後まで\)$/.test(label)){mode='plain';signs[label.startsWith('D.C.')?'dacapo':'dalsegno']??=label.startsWith('D.C.')?'yes':'1'}
@@ -81,6 +82,7 @@ export function itinerary(bars,{skip=false,afterJump=false,limit=32768}={}){
  const dest=(i,k,v)=>targets.get(k+v)??fail(i,'対応する '+labels[k]+' がありません');
  for(const [i,m] of bars.entries()){
    const s=m.signs??{};
+   if((s.tocoda&&s.fine)||((s.dalsegno||s.dacapo)&&(s.tocoda||s.fine)))fail(i,'同じ位置の終止・移動指示が競合しています');
    if(s.dalsegno&&s.dacapo)fail(i,'ジャンプ命令が重複しています');
    if(s.dalsegno&&dest(i,'segno',s.dalsegno)>=i)fail(i,'D.S. の戻り先を確認してください');
    if(s.tocoda&&dest(i,'coda',s.tocoda)<=i)fail(i,'コーダの進行が循環します');
@@ -88,24 +90,25 @@ export function itinerary(bars,{skip=false,afterJump=false,limit=32768}={}){
  let budget=limit*3;
  function sequence(once){
    const list=[];
-   function run(a,b,owner=null,pass=1){
+   function run(a,b,owner=null,pass=1,outerFinal=true){
      for(let i=a;i<=b;i++){
        if(--budget<0)fail(i,'演奏順の展開上限です');
        const block=blocks.get(i);
        if(block&&block!==owner){
          if((block.last??block.to)>b)fail(i,'反復範囲が交差しています');
          for(let n=once?block.count:1;n<=block.count;n++){
-           run(i,(block.split??(block.to+1))-1,block,n);
-           const e=block.choices?.get(n);if(e)run(e.from,e.to,block,n);
+           const final=outerFinal&&n===block.count;
+           run(i,(block.split??(block.to+1))-1,block,n,final);
+           const e=block.choices?.get(n);if(e)run(e.from,e.to,block,n,final);
          }
          i=block.last??block.to;
-       }else list.push({index:i,pass:once?1:pass,count:once?1:owner?.count??1,measure:bars[i]});
+       }else list.push({index:i,outerFinal,pass:once?1:pass,count:once?1:owner?.count??1,measure:bars[i]});
        if(list.length>limit)fail(i,'演奏順の展開上限です');
      }
    }
    run(0,bars.length-1);return list;
  }
- let list=sequence(skip),jumped=false,mode;
+ let list=sequence(skip),jumped=false,mode,onceList;
  if(skip)return list;
  const result=[],used=new Set();
  for(let j=0;j<list.length;j++){
@@ -118,11 +121,12 @@ export function itinerary(bars,{skip=false,afterJump=false,limit=32768}={}){
      const to=dest(i,'coda',s.tocoda);
      j=list.findIndex(x=>x.index===to)-1;
      if(j< -1)fail(i,'コーダが演奏範囲外です');
-   }else if((s.dalsegno||s.dacapo)&&!used.has(i)&&v.pass===v.count){
+   }else if((s.dalsegno||s.dacapo)&&!used.has(i)&&v.outerFinal&&v.pass===v.count){
+     if(mode==='fine'||mode==='coda')fail(i,'移動先の終止条件より前に別のジャンプがあります');
      used.add(i);jumped=true;mode=v.measure.jumpMode;
      const to=s.dalsegno?dest(i,'segno',s.dalsegno):0;
      if(to>=i)fail(i,'ジャンプが循環します');
-     if(!afterJump)list=sequence(true);
+     if(!afterJump)list=onceList??=sequence(true);
      j=list.findIndex(x=>x.index===to)-1;
      if(j< -1)fail(i,'戻り先が演奏範囲外です');
    }

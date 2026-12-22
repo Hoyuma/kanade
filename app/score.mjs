@@ -3,7 +3,7 @@ import {writeClef,sameClef} from './clefs.mjs';
 import {beatUnits,metricRatios} from './expression.mjs';
 import {beatStyles,patternXML,readPattern} from './simile.mjs';
 import {readSigns,signXML} from './route.mjs';
-import {printed,outerRatio,dots,divisions,duration,total,undisplaced,units,base} from './rhythm.mjs';
+import {beamAt,beamLevels,printed,outerRatio,dots,divisions,duration,total,undisplaced,units,base} from './rhythm.mjs';
 export {types,check};
 export const changeLength=(bars,at,j,d,meter)=>undisplaced(bars,at,j,d,(len,p,offset)=>restFill(len,p,meter,offset));
 export const tone=(p,d=2,r=false)=>({p,d,r,a:0,art:'',dyn:'',finger:''});
@@ -35,6 +35,32 @@ export function rect(a,b){
 export const valid=b=>b&&[b.x,b.y,b.w,b.h].every(Number.isFinite)&&b.x>=0&&b.y>=0&&b.w>=.01&&b.h>=.01&&b.x+b.w<1.00001&&b.y+b.h<1.00001;
 export const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const pitch=(p,a=0)=>'<pitch><step>'+'CDEFGAB'[p%7]+'</step><alter>'+a+'</alter><octave>'+Math.floor(p/7)+'</octave></pitch>';
+import {validDetails} from './expression.mjs';
+const extras=['curve','line','bracket','short','ornament','vibrato','effect','soundName','systemText','systemLine','staffLine','mirror'];
+const harmonies={'':'major',m:'minor',maj7:'major-seventh',m7:'minor-seventh',7:'dominant',dim:'diminished',aug:'augmented',sus4:'suspended-fourth'};
+function harmonyXML(n){
+ let result='';
+ if(n.harmony){
+   const [,root,acc,kind]=n.harmony.match(/^([A-G])([#b]?)(.*)$/);
+   result+='<harmony><root><root-step>'+root+'</root-step>'+(acc?'<root-alter>'+(acc==='#'?1:-1)+'</root-alter>':'')+'</root><kind>'+harmonies[kind]+'</kind></harmony>';
+ }
+ if(n.figures)result+='<figured-bass>'+n.figures.split(' ').map(k=>'<figure><figure-number>'+k+'</figure-number></figure>').join('')+'</figured-bass>';
+ return result;
+}
+function annotations(n){
+ const details=Object.fromEntries(extras.filter(k=>n[k]!=null).map(k=>[k,n[k]]));
+ if(!Object.keys(details).length)return '';
+ return '<other-notation type="single" print-object="no">kanade/1 '+esc(JSON.stringify(details))+'</other-notation>';
+}
+function readAnnotations(x,n){
+ for(const tag of x.querySelectorAll('notations > other-notation')){
+   if(!tag.textContent.startsWith('kanade/1 '))continue;
+   if(tag.textContent.length>2048)throw Error('追加記号のサイズを確認してください');
+   const obj=JSON.parse(tag.textContent.slice(9));
+   for(const k of extras)if(Object.hasOwn(obj,k))n[k]=obj[k];
+   if(!validDetails(n))throw Error('追加記号を確認してください');
+ }
+}
 const orn={'inverted-turn':'inverted-turn','inverted-mordent':'inverted-mordent',trill:'trill-mark',turn:'turn',mordent:'mordent'};
 const dir=s=>'<direction><direction-type>'+s+'</direction-type></direction>';
 // Earlier generations did not emit accidentals or diatonic transposition.
@@ -52,7 +78,7 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering){
  const measure=c.measures?.[i];
  const key=measure?.fifths??0,trans=measure?.chromatic??0,last=c.measures?.[i-1];
  const steps=measure?.diatonic??diatonicSteps(trans);
- const keyChange=!i||key!==(last?.fifths??0),transpose=trans!==(last?.chromatic??0)||steps!==(last?.diatonic??diatonicSteps(last?.chromatic??0));
+ const keyChange=!i||!!measure?.atonal!==!!last?.atonal||key!==(last?.fifths??0),transpose=trans!==(last?.chromatic??0)||steps!==(last?.diatonic??diatonicSteps(last?.chromatic??0));
  const alterations=new Map();
  const sign=(n,continuation=false)=>{
    if(n.r||continuation&&!n.courtesy&&!oldTies)return '';
@@ -62,11 +88,12 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering){
  };
  const implicit=oldNumbering?measure?.pickup:implicitBar(measure,i,c.measures?.length);
  s+='<measure number="'+esc(measure?.number??i+1)+'"'+(measure?' id="'+esc(measure.id)+'"':'')+(implicit?' implicit="yes"':'')+'>';
+ if(measure?.format)s+='<direction><direction-type><other-direction print-object="no">kanade/format '+esc(JSON.stringify(measure.format))+'</other-direction></direction-type></direction>';
  if(measure?.breakBefore)s+='<print '+(measure.breakBefore==='page'?'new-page':'new-system')+'="yes"/>';
  const patternMark=patternXML(last?.pattern,measure?.pattern);
  const clefChange=!i||clef!==f||!sameClef(measure,last);
  if(clefChange||patternMark||keyChange||transpose||m!==meter||clef!==f||measure?.restSpan){
- s+='<attributes>'+(!i?'<divisions>'+divs+'</divisions>':'')+(keyChange?'<key><fifths>'+key+'</fifths></key>':'');
+ s+='<attributes>'+(!i?'<divisions>'+divs+'</divisions>':'')+(keyChange?'<key><fifths>'+key+'</fifths>'+(measure?.atonal?'<mode>none</mode>':'')+'</key>':'');
  if(!i||m!==meter){
    const [beats,unit]=m.split('/');
    s+='<time><beats>'+beats+'</beats><beat-type>'+unit+'</beat-type></time>';
@@ -98,6 +125,11 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering){
  for(const [position,n] of events.entries()){
  s+=styles.get(position)??'';
  if(n.beatPattern===2)s+=dir('<words>𝄎 2拍反復</words>');
+ s+=harmonyXML(n);
+ for(const [k,value] of Object.entries({systemText:n.systemText,systemLine:n.systemLine,staffLine:n.staffLine,curve:n.curve&&n.curve+'.',soundName:n.soundName,effect:n.effect})){
+   if(value)s+='<direction'+(k.startsWith('system')?' system="only-top"':'')+'><direction-type><words>'+esc(value)+'</words></direction-type>'+part+'<sound><play><other-play type="kanade-direction">'+k+'</other-play></play></sound></direction>';
+ }
+ if(n.curve||n.staffLine||n.systemLine||n.line)s+=dir('<bracket type="start" line-end="none" line-type="'+(n.curve?'dashed':'solid')+'"/>');
  if(n.words)s+=dir('<words>'+esc(n.words)+'</words>');
  if(n.metric){
    const units=[...n.metric].map(k=>'<beat-unit>'+({q:'quarter',h:'half',d:'quarter',e:'eighth'})[k]+'</beat-unit>'+(k==='d'?'<beat-unit-dot/>':''));
@@ -106,17 +138,21 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering){
  if(n.tempo)s+='<direction><direction-type><metronome><beat-unit>'+(n.unit??'quarter')+'</beat-unit>'+(n.dottedBeat?'<beat-unit-dot/>':'')+'<per-minute>'+n.tempo/(beatUnits[n.unit??'quarter']*(n.dottedBeat?1.5:1))+'</per-minute></metronome></direction-type>'+part+'<sound tempo="'+n.tempo+'"/></direction>';
  for(const dynamic of [...(n.extraDynamics??[]),n.dyn])if(dynamic)s+=dir('<dynamics><'+dynamic+'/></dynamics>');
  if(n.wedge)s+=dir('<wedge type="'+n.wedge+'"/>');
- if(n.grace)s+='<note><grace slash="'+(n.longGrace?'no':'yes')+'"/>'+pitch(n.p+n.grace)+part+'<type>'+(n.graceType??'eighth')+'</type></note>';
+ const shift=7*(n.octave??0),size=Math.abs(shift)===14?15:8;
+ if(n.octave)s+=dir('<octave-shift type="'+(shift>0?'down':'up')+'" size="'+size+'"/>');
+ if(n.pedal)s+=dir('<pedal type="start" line="'+(n.pedal==='line'?'yes':'no')+'"/>');
+ const graceNote=after=>'<note><grace '+(after?'steal-time-previous="18" ':'')+'slash="'+(n.longGrace?'no':'yes')+'"/>'+pitch(n.p+n.grace+shift)+part+'<type>'+(n.graceType??'eighth')+'</type></note>';
+ if(n.grace&&!n.afterGrace)s+=graceNote(false);
  const ties=tag=>(prev?.tie?'<'+tag+' type="stop"/>':'')+(n.tie?'<'+tag+' type="start"/>':'');
  const whole=!legacy&&fullRest(n,events,m);
  const type=whole?'':'<type>'+types[n.d]+'</type>'+'<dot/>'.repeat(dots(n.d));
- s+='<note'+(n.id?' id="'+esc(n.id)+'"':'')+'>'+(n.cue?'<cue/>':'')+(whole?'<rest measure="yes"/>':n.r?'<rest/>':pitch(n.p,n.a))+'<duration>'+duration(n,divs)+'</duration>'+ties('tie')+part+type+sign(n,prev?.tie);
+ s+='<note'+(n.id?' id="'+esc(n.id)+'"':'')+'>'+(n.cue?'<cue/>':'')+(whole?'<rest measure="yes"/>':n.r?'<rest/>':pitch(n.p+shift,n.a))+'<duration>'+duration(n,divs)+'</duration>'+ties('tie')+part+type+sign(n,prev?.tie);
  if(n.ratio)s+='<time-modification><actual-notes>'+n.ratio[0]+'</actual-notes><normal-notes>'+n.ratio[1]+'</normal-notes></time-modification>';
  if(n.tri)s+='<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>';
  if(n.stem)s+='<stem>'+n.stem+'</stem>';
  if(n.head||n.parenthesized)s+='<notehead'+(n.parenthesized?' parentheses="yes"':'')+'>'+(n.head==='cross'?'x':n.head||'normal')+'</notehead>';
- if(n.beam&&n.beam!=='none')for(let level=1;level<=1+Math.log2(1/printed(n.d));level++)s+='<beam number="'+level+'">'+n.beam+'</beam>';
- let marks=ties('tied')+(n.slur?'<slur type="'+n.slur+'"/>':'');
+ if(n.beam&&n.beam!=='none')for(let level=1;level<=beamLevels(n);level++)s+='<beam number="'+level+'">'+beamAt(events,position,level)+'</beam>';
+ let marks=ties('tied')+(n.slur?'<slur type="'+n.slur+'"'+(n.slurNumber?' number="'+n.slurNumber+'"':'')+'/>':'');
  const tuple=(num,ratio)=>'<tuplet type="start" number="'+num+'" bracket="yes" show-number="both"><tuplet-actual><tuplet-number>'+ratio[0]+'</tuplet-number></tuplet-actual><tuplet-normal><tuplet-number>'+ratio[1]+'</tuplet-number></tuplet-normal></tuplet>';
  if(n.groupStart)marks+=tuple(1,outerRatio(n));
  if(n.innerStart)marks+=tuple(2,n.innerRatio);
@@ -129,17 +165,27 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering){
  else marks+='<articulations><'+art+'/></articulations>';
  }
  if(n.tremolo&&!n.r)marks+='<ornaments><tremolo type="'+(n.pair||'single')+'">'+n.tremolo+'</tremolo></ornaments>';
+ if(events[position-1]?.glide)marks+='<glissando type="stop" number="1"/>';
+ if(n.glide)marks+='<glissando type="start" number="1" line-type="solid"/>';
  if(n.arpeggio)marks+='<arpeggiate/>';
  if(n.tech)marks+='<technical>'+(n.tech==='left-pizzicato'?'<other-technical>left-pizzicato</other-technical>':'<'+n.tech+'/>')+'</technical>';
  if(n.string||n.fret!=null)marks+='<technical>'+(n.string?'<string>'+n.string+'</string>':'')+(n.fret!=null?'<fret>'+n.fret+'</fret>':'')+'</technical>';
  if(n.finger||n.bow)marks+='<technical>'+(n.bow?'<'+n.bow+'/>':'')+(n.finger?'<fingering>'+n.finger+'</fingering>':'')+'</technical>';
+ if(n.short&&!marksOf(n).includes('staccatissimo'))marks+='<articulations><staccatissimo/></articulations>';
+ if(n.ornament==='trill'&&!marksOf(n).includes('trill'))marks+='<ornaments><trill-mark/></ornaments>';
+ if(n.ornament==='picking'&&!n.tremolo)marks+='<ornaments><tremolo type="single">3</tremolo></ornaments>';
+ marks+=annotations(n);
  s+=(marks?'<notations>'+marks+'</notations>':'')+(n.lyric?'<lyric><text>'+esc(n.lyric)+'</text></lyric>':'')+'</note>';prev=n;
  for(const t of n.chord??[]){
-   s+='<note'+(t.id?' id="'+esc(t.id)+'"':'')+'><chord/>'+pitch(t.p,t.a)+'<duration>'+duration(n,divs)+'</duration>'+part+type+sign(t);
+   s+='<note'+(t.id?' id="'+esc(t.id)+'"':'')+'><chord/>'+pitch(t.p+shift,t.a)+'<duration>'+duration(n,divs)+'</duration>'+part+type+sign(t);
    if(n.ratio)s+='<time-modification><actual-notes>'+n.ratio[0]+'</actual-notes><normal-notes>'+n.ratio[1]+'</normal-notes></time-modification>';
    if(n.tri)s+='<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>';
    s+='</note>';
  }
+ if(n.curve||n.staffLine||n.systemLine||n.line)s+=dir('<bracket type="stop" line-end="'+(n.line==='arrow'?'arrow':n.line?'none':'down')+'"/>');
+ if(n.afterGrace)s+=graceNote(true);
+ if(n.pedal)s+=dir('<pedal type="stop" line="'+(n.pedal==='line'?'yes':'no')+'"/>');
+ if(n.octave)s+=dir('<octave-shift type="stop" size="'+size+'"/>');
  if(n.wedge)s+=dir('<wedge type="stop"/>');
  }
  s+=styles.get(events.length)??'';
@@ -157,9 +203,9 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering){
 export function parse(text){
  if(/<!ENTITY|<!\[|\0/i.test(text))throw Error('特殊な XML は扱えません');
  const doc=new DOMParser().parseFromString(text,'application/xml');
- const v=(e,k)=>e.querySelector(k)?.textContent.trim(),bad=doc.querySelector('parsererror,chord,backup,forward,unpitched,octave-shift,pedal,glissando');
+ const v=(e,k)=>e.querySelector(k)?.textContent.trim(),bad=doc.querySelector('parsererror,chord,backup,forward,unpitched');
  if(bad||doc.documentElement.tagName!=='score-partwise'||doc.querySelectorAll('part').length!==1)throw Error('未対応の記号または形式です '+(bad?.tagName||''));
- let div=0,meter='',wedge='',grace,graceType,longGrace,clef,cLine,clefShift;
+ let div=0,meter='',wedge='',grace,graceType,longGrace,clef,cLine,clefShift,staffKind,atonal,octave,pedal;
  let fifths=0,chromatic=0,diatonic;
  const attributes=[];
  const meters=[],clefs=[],numbers=[],measureIds=[],ids=new Set(['P1']);
@@ -184,7 +230,7 @@ export function parse(text){
    remaining=Number(count);seen++;
  }
  numbers.push(m.getAttribute('number')??String(numbers.length+1));measureIds.push(readId(m));
- const b=[],dynamic=[];let beatPattern,triplet=0,outer,inner,words,tempo,metric,unit,dottedBeat;
+ const b=[],dynamic=[];let harmony,figures,beatPattern,triplet=0,outer,inner,words,tempo,metric,unit,dottedBeat;
  for(const x of m.children){
  if(v(x,'divisions'))div=+v(x,'divisions');
  if(v(x,'beats'))meter=v(x,'beats')+'/'+v(x,'beat-type');
@@ -192,7 +238,7 @@ export function parse(text){
    if(b.length&&[...x.children].some(el=>el.tagName!=='divisions'&&!(el.tagName==='measure-style'&&el.querySelector('beat-repeat'))))
      throw Error('小節途中の属性変更は原文で確認してください');
    if(x.querySelector('beat-repeat[type="start"]'))beatPattern=1;
-   if(x.querySelector('key'))fifths=Number(v(x,'fifths'));
+   if(x.querySelector('key')){fifths=Number(v(x,'fifths'));atonal=v(x,'key mode')==='none'}
    if(x.querySelector('transpose')){
      const octave=Number(v(x,'transpose octave-change')||0);
      chromatic=Number(v(x,'chromatic'))+12*octave;
@@ -204,10 +250,28 @@ export function parse(text){
  const line=+v(x,'clef line');
  cLine=sign==='C'?line:undefined;
  clefShift=Number(v(x,'clef-octave-change')||0);
- if(b.length||!['G','F','C'].includes(sign)||!(sign==='C'?[3,4].includes(line):line===(clef?4:2))||![-2,-1,0,1,2].includes(clefShift))
+ staffKind=['percussion','TAB'].includes(sign)?sign:null;
+ if(b.length||(!staffKind&&(!['G','F','C'].includes(sign)||!(sign==='C'?[3,4].includes(line):line===(clef?4:2))))||![-2,-1,0,1,2].includes(clefShift))
    throw Error('小節頭のト音・ヘ音・アルト・テノール記号に対応しています');
  }
+ if(x.tagName==='harmony'){
+   const root=v(x,'root-step'),a=Number(v(x,'root-alter')||0),suffix=Object.keys(harmonies).find(k=>harmonies[k]===v(x,'kind'));
+   if(suffix!=null&&root&&Math.abs(a)<=1)harmony=root+(a===1?'#':a===-1?'b':'')+suffix;
+ }
+ if(x.tagName==='figured-bass')figures=[...x.querySelectorAll('figure-number')].map(e=>e.textContent.trim()).join(' ');
  if(x.tagName==='direction'){
+   if(x.querySelector('other-play[type="kanade-direction"]'))continue;
+   for(const line of x.querySelectorAll('octave-shift,pedal')){
+     const type=line.getAttribute('type'),stop=type==='stop';
+     if(line.tagName==='pedal'){
+       if(!['start','stop','change','continue'].includes(type))throw Error('ペダルの種類を確認してください');
+       pedal=stop?null:line.getAttribute('line')==='yes'?'line':'sign';
+     }else{
+       const size=Number(line.getAttribute('size')??8);
+       if(![8,15].includes(size)||!['up','down','stop','continue'].includes(type))throw Error('オクターブ線を確認してください');
+       if(type!=='continue')octave=stop?0:(type==='down'?1:-1)*(size===15?2:1);
+     }
+   }
    const text=v(x,'direction-type > words');
    if(text==='𝄎 2拍反復')beatPattern=2;
    else if(text&&!/^(D\.[SC]\.|Fine|To Coda|Coda|Segno|\uE047|\uE048)/.test(text))words=text;
@@ -236,8 +300,13 @@ export function parse(text){
  const r=!!x.querySelector(':scope > rest'),step=v(x,':scope > pitch > step');
  const deg=step?.length===1?'CDEFGAB'.indexOf(step):-1;
  if(clef===undefined||(!r&&deg<0))throw Error('音部記号・音高を確認してください');
- const p=r?(clef?21:33):7*Number(v(x,':scope > pitch > octave'))+deg;
+ const p=r?(clef?21:33):7*(Number(v(x,':scope > pitch > octave'))-(octave??0))+deg;
  const alter=Number(v(x,':scope > pitch > alter')||0);
+ if(x.querySelector('grace[steal-time-previous]')){
+   const n=b.at(-1);
+   if(!n||n.r||n.grace||alter||Math.abs(p-n.p)!==1)throw Error('後打音の対応を確認してください');
+   n.grace=p-n.p;n.afterGrace=true;n.graceType=v(x,'type')||'eighth';n.longGrace=x.querySelector('grace').getAttribute('slash')!=='yes';continue;
+ }
  if(x.querySelector('grace')){if(grace!=null||alter)throw Error('装飾音が対象外です');grace=p;graceType=v(x,'type')||'eighth';longGrace=x.querySelector('grace').getAttribute('slash')!=='yes';continue}
  let d=2*Number(v(x,'duration'))/div;
  const tri=x.querySelector('time-modification');
@@ -252,6 +321,13 @@ export function parse(text){
    d=Number.isFinite(value)?value:d*ratio[0]/ratio[1];
  }
  const n=tone(p,d,r);n.id=readId(x);
+ if(harmony){n.harmony=harmony;harmony=null}
+ if(figures){n.figures=figures;figures=null}
+ readAnnotations(x,n);
+ if(!r&&octave)n.octave=octave;
+ if(!r&&pedal)n.pedal=pedal;
+ if(x.querySelector('glissando[type="start"]'))n.glide=true;
+ if(!!b.at(-1)?.glide!==!!x.querySelector('glissando[type="stop"]'))throw Error('グリッサンドの終点を確認してください');
  if(beatPattern){n.beatPattern=beatPattern;beatPattern=null}
  if(words){n.words=words;words=null}
  if(metric){if(tempo)throw Error('速度と拍の置き換えが重複しています');n.metric=metric;metric=null}
@@ -272,7 +348,7 @@ export function parse(text){
  if(v(x,'notehead'))n.head=v(x,'notehead')==='x'?'cross':v(x,'notehead');
  if(x.querySelector('accidental[parentheses="yes"]'))n.courtesy=true;
  const tremolo=x.querySelector('tremolo[type="single"],tremolo:not([type])');
- if(tremolo)n.tremolo=Number(tremolo.textContent);
+ if(tremolo&&n.ornament!=='picking')n.tremolo=Number(tremolo.textContent);
  if(pair){n.pair=pair.getAttribute('type');n.tremolo=Number(pair.textContent)}
  if(ratio&&!standard){
    n.ratio=ratio;
@@ -294,11 +370,17 @@ export function parse(text){
  if(dynamic.length)n.extraDynamics=dynamic.splice(0);
  if(grace!=null){n.grace=grace-p;if(graceType!=='eighth'||longGrace){n.graceType=graceType;n.longGrace=longGrace}if(!n.grace)throw Error('同音の装飾音は対象外です');grace=null}
  const marks=[...x.querySelectorAll('fermata,trill-mark,turn,mordent,inverted-turn,inverted-mordent,articulations > *')].map(e=>e.tagName==='trill-mark'?'trill':e.tagName);
+ if(n.short&&marks.includes('staccatissimo'))marks.splice(marks.indexOf('staccatissimo'),1);
+ if(n.ornament==='trill'&&marks.includes('trill'))marks.splice(marks.indexOf('trill'),1);
  n.art=marks.shift()||'';
  if(marks.length)n.extraArts=marks;
  n.bow=x.querySelector('up-bow,down-bow')?.tagName||'';
  n.tie=!!x.querySelector('tie[type="start"],tied[type="start"]');
- n.slur=x.querySelector('slur')?.getAttribute('type')||'';
+ const endpoints=[...x.querySelectorAll('slur')].filter(s=>s.getAttribute('type')!=='continue');
+ if(endpoints.length>1)throw Error('同じ音に複数のスラー端点があります。原文で確認してください');
+ n.slur=endpoints[0]?.getAttribute('type')||'';
+ const slurNumber=Number(endpoints[0]?.getAttribute('number')??1);
+ if(slurNumber!==1)n.slurNumber=slurNumber;
  n.finger=v(x,'fingering')||'';b.push(n);
  }
  const [beats,den]=total(b),size=beats*12/den;
@@ -317,7 +399,9 @@ export function parse(text){
    if(key==='endingStop')endings.endingType=ending.getAttribute('type');
  }
  const br=m.querySelector(':scope > print');
- attributes.push({...(cLine?{cLine}:{}),...(clefShift?{clefShift}:{}),...readPattern(m,attributes.at(-1)?.pattern),...(marks.length&&+marks[0].textContent>1?{restSpan:+marks[0].textContent}:{}),
+ const formatTag=[...m.querySelectorAll('other-direction')].find(el=>el.textContent.startsWith('kanade/format '));
+ const format=formatTag&&JSON.parse(formatTag.textContent.slice(14));
+ attributes.push({...(format?{format}:{}),...(staffKind?{staffKind}:{}),...(atonal?{atonal:true}:{}),...(cLine?{cLine}:{}),...(clefShift?{clefShift}:{}),...readPattern(m,attributes.at(-1)?.pattern),...(marks.length&&+marks[0].textContent>1?{restSpan:+marks[0].textContent}:{}),
    ...(br?.getAttribute('new-page')==='yes'?{breakBefore:'page'}:br?.getAttribute('new-system')==='yes'?{breakBefore:'system'}:{}),
    fifths,chromatic,pickup:partial?size:null,rehearsal:v(m,'rehearsal')||'',
    ...(partial?{implicit:m.getAttribute('implicit')==='yes'}:{}),

@@ -10,8 +10,23 @@ export const metricRatios={qd:1.5,dq:2/3,hq:.5,qh:2,ee:1,qe:.5};
 export const beatLabel=n=>n.metric?[...n.metric].map(c=>metricSymbols[c]).join('='):({half:'𝅗𝅥',quarter:'♩',eighth:'♪'})[n.unit??'quarter']+(n.dottedBeat?'·':'')+'='+n.tempo/(beatUnits[n.unit??'quarter']*(n.dottedBeat?1.5:1));
 export const playingMarks={'open-string':'○',stopped:'＋',harmonic:'◇','snap-pizzicato':'⦶','left-pizzicato':'＋'};
 export const validText=s=>typeof s==='string'&&s.length<=128&&!/[\x00-\x1f]/.test(s);
+const choices={curve:['rit','accel'],short:['stroke','wedge'],ornament:['trill','prall','picking','up','down'],
+ pedal:['line','sign'],octave:[-2,-1,1,2],line:['arrow','plain'],effect:['tremolo','harmonics','distort','overdrive','jazz tone']};
+const flags=['mirror','glide','vibrato','bracket','afterGrace'];
+const labels=['systemText','staffLine','systemLine','harmony','figures','soundName'];
+export const detailKeys=[...Object.keys(choices),...flags,...labels];
+export function validDetails(n){
+ const arts=[n.art,...n.extraArts??[]];
+ if(n.short&&arts.includes('staccatissimo')||n.ornament==='trill'&&arts.includes('trill')||n.ornament==='picking'&&n.tremolo)return false;
+ return Object.entries(choices).every(([k,list])=>n[k]==null||list.includes(n[k]))&&
+ flags.every(k=>n[k]==null||n[k]===true)&&(!n.afterGrace||!!n.grace)&&
+ labels.every(k=>n[k]==null||validText(n[k])&&n[k].length>0&&n[k].length<=48)&&
+ (!n.r||!detailKeys.some(k=>n[k]!=null))&&
+ (!n.harmony||/^[A-G][#b]?(?:m|maj7|m7|7|dim|aug|sus4)?$/.test(n.harmony))&&
+ (!n.figures||/^[1-9](?: [1-9]){0,3}$/.test(n.figures));
+}
 export function validExpression(n){
- return ['words','lyric'].every(k=>n[k]==null||validText(n[k]))&&
+ return validDetails(n)&&['words','lyric'].every(k=>n[k]==null||validText(n[k]))&&
  (n.parenthesized==null||typeof n.parenthesized==='boolean')&&(n.arpeggio==null||typeof n.arpeggio==='boolean')&&
  (n.head==null||Object.hasOwn(symbols,n.head))&&(n.cue==null||typeof n.cue==='boolean')&&
  (n.string==null||Number.isInteger(n.string)&&n.string>=1&&n.string<=12)&&
@@ -29,6 +44,28 @@ export function validExpression(n){
 }
 export function catalogOp(x){
  const name=x.name;
+ const extended={
+ '綴で曲のノートを開く':'songNotebook','挿入モード':'insertMode','符頭の左右反転':'detail:mirror','選択を繰り返す':'duplicate','音域（アンビトゥス）':'ambitus','移調':'transposition',
+ '実音 / 記譜音の切り替え':'concertPitch','打楽器記号':'staffClef:percussion','TAB 譜':'staffClef:TAB',
+ '無調（調号を使わない）':'atonal','調号を作る':'chooseKey',
+ 'rit.（線）':'detail:curve:rit','accel.（線）':'detail:curve:accel',
+ 'スタッカーティッシモ（線）':'detail:short:stroke','スタッカーティッシモ（楔）':'detail:short:wedge',
+ 'トリル（線）':'detail:ornament:trill','プラルトリラー（短いトリル）':'detail:ornament:prall',
+ 'トレモロ・ピッキング（線）':'detail:ornament:picking','アップ・プラル / ダウン・プラル':'prall',
+ '後打音':'afterGrace','グリッサンド':'detail:glide','ヴィブラート（線）':'detail:vibrato',
+ '線（直線・矢印）':'chooseLine','括弧（縦）':'detail:bracket',
+ '自分の運指は書き込みで':'fingeringInk','段テキスト':'annotation:systemText','楽器を変更':'changeVoice',
+ '譜表テキストの線（Staff ┐）':'annotation:staffLine','段テキストの線（System ┐）':'annotation:systemLine',
+ 'コード記号':'annotation:harmony','数字付き低音':'annotation:figures',
+ 'ペダル（線）':'detail:pedal:line','ペダル記号 / 離す':'detail:pedal:sign',
+ 'セクションの区切り':'format:section','段をまとめる（改段しない）':'format:join',
+ '譜表の間隔（下に広げる）':'format:below','譜表の間隔（上に広げる）':'format:above','譜表の間隔（固定）':'format:fixed',
+ '水平フレーム':'format:horizontal','縦フレーム':'format:vertical','テキストフレーム':'format:caption',
+ '小節の幅を狭める / 広げる':'format:scale','位置を戻す':'format:reset'
+ }[name];
+ if(extended)return extended;
+ if(['tremolo','harmonics','distort','overdrive','jazz tone'].includes(name))return 'effect:'+name;
+ if(/^(8va|8vb|15ma|15mb)（/.test(name))return 'detail:octave:'+((name.startsWith('8')?1:2)*(name.includes('上')?1:-1));
  const tempo=name.match(/^メトロノーム記号 (付点 )?([248]) 分音符 = 80$/);
  if(tempo)return 'pulse:'+({2:'half',4:'quarter',8:'eighth'})[tempo[2]]+':'+Number(!!tempo[1]);
  const mod=name.match(/^拍の置き換え (付点 4|[248]) 分 = (付点 4|[248]) 分$/);

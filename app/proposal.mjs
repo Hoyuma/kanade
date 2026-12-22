@@ -1,5 +1,6 @@
 import {newMeasure,digest} from './document.mjs';
 import {symbols,attributes} from './notation-identity.mjs';
+import {itinerary} from './route.mjs';
 import {region} from './alignment.mjs';
 
 // Re-recognition can change bar counts. Never move existing annotations by
@@ -37,7 +38,14 @@ export function applyProposal(c,proposal,target,boxes={},preserve=new Map()) {
       });
       next[i]={...old,events:m.events};
       if (full) Object.assign(next[i],{meter:m.meter,clef:m.clef,number:m.number});
-      if (full && proposal.attributes?.[i])Object.assign(next[i],proposal.attributes[i]);
+      if (full && proposal.attributes?.[i]){
+        // Keep local anchors and decisions. A missing notation attribute in
+        // the replacement XML must not resurrect a sign from an older pass.
+        for(const key of ['signs','jumpMode','endingStart','endingStop','endingType','repeatStart','repeatEnd',
+          'format','staffKind','atonal','pattern','cLine','clefShift','diatonic','endDynamics','restSpan','implicit','barline','breakBefore'])
+          delete next[i][key];
+        Object.assign(next[i],proposal.attributes[i]);
+      }
     } else next[i]=m;
     if (full && boxes[i]) next[i].candidates=[region(boxes[i],'yui')];
   }
@@ -47,6 +55,7 @@ export function applyProposal(c,proposal,target,boxes={},preserve=new Map()) {
     if (!ids && (m.layers || m.routeEdited || m.voicesEdited || m.review || protectedBars.has(m.id) || m.regions.length || m.sampleIndex!=null)) conflict();
     if (m.events.some(n=>n.manual && !ids?.has(n.id))) conflict();
   }
+  if(full)itinerary(next);
   c.measures=next;
   if (full) c.bass=proposal.bass;
 }
@@ -54,7 +63,7 @@ export function applyProposal(c,proposal,target,boxes={},preserve=new Map()) {
 // A repeated OMR pass usually regenerates every XML ID. Keep a protected bar
 // whole only if the original page and its unique printed bar still agree.
 // Never transplant notes by ordinal position across unrelated measures.
-export function preservedRecognition(c,p,boxes){
+export function preservedRecognition(c,p,boxes,restoreIds=false){
   const preserved=new Map();
   const overlaps=(a,b)=>{
     if(!a||!b||a.page!==b.page)return false;
@@ -64,14 +73,22 @@ export function preservedRecognition(c,p,boxes){
   };
   const marks=new Set(c.notes.map(a=>a.measureId));
   for(const m of c.measures){
-    if(!m.layers&&!m.routeEdited&&!m.voicesEdited&&!m.events.some(n=>n.manual)&&!m.regions.length&&!marks.has(m.id)&&!m.review)continue;
+    const protect=m.layers||m.routeEdited||m.voicesEdited||m.events.some(n=>n.manual)||
+      m.events.some(n=>n.u!=null)&&m.regions.some(r=>r.manual)||marks.has(m.id)||m.review;
+    if(!protect&&!restoreIds&&!m.regions.length)continue;
     const sources=m.regions.length?m.regions:m.candidates;
     if(sources.length!==1||!m.number||c.measures.filter(n=>n.number===m.number).length!==1)continue;
     const i=p.numbers.indexOf(m.number);
     if(i<0||p.numbers.lastIndexOf(m.number)!==i||!overlaps(sources[0],boxes[i]))continue;
     if(Object.values(boxes).filter(b=>overlaps(sources[0],b)).length!==1)continue;
     if(p.measureIds[i]&&c.measures.some(n=>n.id===p.measureIds[i]&&n!==m))continue;
-    preserved.set(i,m);
+    if(protect||m.regions.length&&(!restoreIds||p.measureIds.length!==c.measures.length||c.measures[i]!==m))preserved.set(i,m);
+    else if(p.measureIds.length===c.measures.length&&c.measures[i]===m&&!p.measureIds.includes(m.id)&&
+      !c.measures.some(other=>other!==m&&[...other.regions,...other.candidates].some(b=>overlaps(b,boxes[i])))){
+      // A fresh XML ID can only be replaced with the ID of the very same
+      // printed bar on the same source page. Never infer event identity.
+      p.measureIds[i]=m.id;
+    }
   }
   return preserved;
 }

@@ -1,6 +1,7 @@
 import {history as generations} from './history.mjs';
 import {windowsUpdate} from './updates.mjs';
 import {diagnostics} from './desktop-settings.mjs';
+import {openNotebook} from './notebook.mjs';
 import {muse} from './muse.mjs';
 import {localJobs} from './jobs.mjs';
 import {listPractice,readTake,savePracticeEntry} from './practice.mjs';
@@ -123,6 +124,12 @@ export async function localApi(req,res,origin){
      return res.writeHead(reply.status,{'content-type':'application/octet-stream'}).end(Buffer.from(await reply.arrayBuffer()));
    }
    if(req.url.startsWith('/vault/job'))return res.end(JSON.stringify(await localJobs(req.url,JSON.parse((await body(req,65536)).toString()),store,home,history)));
+   if(req.url==='/vault/notebook'){
+      const {id}=JSON.parse((await body(req,256)).toString());
+      if(!/^[a-zA-Z0-9_-]{1,128}$/.test(id)||typeof id!=='string')return res.writeHead(400).end();
+      res.setHeader('content-type','application/json');
+      return res.end(JSON.stringify({opened:await openNotebook(home,id)}));
+    }
    if(req.url==='/vault/muse')return res.end(JSON.stringify(await muse(home,JSON.parse((await body(req,24*1024*1024)).toString()))));
    if(req.url==='/vault/rescue'){
      // Explicit opt-in only. A rescue is self-contained and can never be

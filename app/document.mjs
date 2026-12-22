@@ -49,6 +49,9 @@ export function validate(c) {
     c.file.size>0 && c.file.size<=96*1024*1024 && !c.ref));
   let until=0;
   for(const [i,m] of c.measures.entries()){
+    if(m.format!=null)requireValid(validFormat(m.format));
+    if(m.staffKind!=null)requireValid(['percussion','TAB'].includes(m.staffKind)&&!m.clef&&!m.cLine&&!m.clefShift);
+    if(m.atonal!=null)requireValid(m.atonal===true&&!m.fifths);
     if(m.breakBefore!=null)requireValid(['page','system'].includes(m.breakBefore));
     if(m.restSpan!=null){
       requireValid(i>=until&&Number.isInteger(m.restSpan)&&m.restSpan>=2&&i+m.restSpan<=c.measures.length);
@@ -139,13 +142,15 @@ export function validate(c) {
 // A v2 reader ignores some unknown note fields. Mark records that need the
 // notation reader so those clients skip them instead of editing a projection.
 const notationVersion=3;
-const extendedNote=n=>n.parenthesized||n.arpeggio||!Number.isInteger(n.a)||n.chord?.some(t=>!Number.isInteger(t.a))||n.ratio||n.beatPattern||n.slot||n.cue||n.head||n.fret!=null||n.string||n.words!=null||n.lyric!=null||
+import {validFormat} from './engraving.mjs';
+import {detailKeys} from './expression.mjs';
+const extendedNote=n=>n.slurNumber||detailKeys.some(k=>n[k]!=null)||n.parenthesized||n.arpeggio||!Number.isInteger(n.a)||n.chord?.some(t=>!Number.isInteger(t.a))||n.ratio||n.beatPattern||n.slot||n.cue||n.head||n.fret!=null||n.string||n.words!=null||n.lyric!=null||
  n.stem||n.tempo||n.metric||n.beam||n.tech||n.fermataShape||n.graceType||n.tremolo>3||
  ![.125,.25,.5,.75,1,1.5,2,3,4,6,8].includes(n.d)||
  [n.art,...n.extraArts??[]].some(k=>!['','staccato','tenuto','accent','trill','fermata','staccatissimo','strong-accent','turn','mordent'].includes(k))||
  [n.dyn,...n.extraDynamics??[]].some(k=>!['','ppp','pp','p','mp','mf','f','ff','fff','sfz','fp'].includes(k));
 export const storageVersion=c=>c.measures.some(m=>m.voicesEdited||m.routeEdited||m.layers||m.signs||m.pattern||
- m.cLine||m.clefShift||m.breakBefore||m.barline||m.endingStart||m.endingStop||m.repeatEnd>2||
+ m.format||m.staffKind||m.atonal||m.cLine||m.clefShift||m.breakBefore||m.barline||m.endingStart||m.endingStop||m.repeatEnd>2||
  !['2/4','3/4','4/4','5/4','6/4','3/8','4/8','5/8','6/8','7/8','9/8','12/8','2/2','3/2'].includes(m.meter)||m.events.some(extendedNote))?notationVersion:schemaVersion;
 
 export function record(c) {
@@ -187,6 +192,8 @@ export function insertMeasure(c,index,events) {
   const prev=c.measures[Math.max(0,index-1)];
   const m=newMeasure(events.map(n=>({...n,id:uid('n')})),c.measures.length+1,prev.meter,prev.clef);
   if(prev.cLine)m.cLine=prev.cLine;
+  if(prev.staffKind)m.staffKind=prev.staffKind;
+  if(prev.atonal)m.atonal=true;
   if(prev.clefShift)m.clefShift=prev.clefShift;
   if(prev.fifths)m.fifths=prev.fifths;
   if(prev.chromatic)m.chromatic=prev.chromatic;
@@ -240,10 +247,14 @@ export function resolveMark(c,m) {
 
 // Run after an edit, never as an automatic repair of an untrusted backup.
 export function finishEdit(c,before,manual=true) {
+  const oldMeasures=new Map(before.measures.map(m=>[m.id,m]));
   const previous=new Map(before.measures.flatMap(m=>m.events.map(n=>[n.id,n])));
   const targets=new Map();
   for (const m of c.measures) {
-    const ids=new Set();
+    const ids=new Set(),old=oldMeasures.get(m.id);
+    if(manual&&old&&['rehearsal','fifths','clef','meter','cLine','clefShift','chromatic','diatonic','barline',
+      'staffKind','atonal','breakBefore','restSpan','repeatStart','repeatEnd','endingStart','endingStop','endingType','jumpMode','pattern']
+      .some(k=>old[k]!==m[k])||manual&&old&&JSON.stringify(old.format)!==JSON.stringify(m.format))m.routeEdited=true;
     for (const n of m.events) {
       if(n.slot&&(!n.r||m.events.length>1))delete n.slot;
       if (previous.get(n.id)?.r===false && n.r) n.id=uid('n');

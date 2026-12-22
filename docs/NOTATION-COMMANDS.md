@@ -2,7 +2,7 @@
 
 npm run build の後で node tools/notation-commands.mjs を実行して更新する。
 
-全329件。操作先あり277件、無効52件。操作先は共通ダイアログや外部アプリへの入口を含む。端末別の操作合格は別に判定する。
+全329件。操作先あり329件、無効0件。操作先は共通ダイアログや外部アプリへの入口を含む。端末別の操作合格は別に判定する。
 
 | 番号 | 分類 | コマンド | 操作先 |
 |---|---|---|---|
@@ -36,7 +36,7 @@ npm run build の後で node tools/notation-commands.mjs を実行して更新�
 | 28 | 奏 | MuseScore で開く（浄書・パート譜・印刷） | muse |
 | 29 | 奏 | MusicXML を書き出す | export |
 | 30 | 奏 | 書き込み付き原譜 PDF を書き出す | travel |
-| 31 | 奏 | 綴で曲のノートを開く | 無効 |
+| 31 | 奏 | 綴で曲のノートを開く | songNotebook |
 | 32 | 音符入力 | 音符入力モード | mode:input |
 | 33 | 音符入力 | 64 分音符 | dur:0.125 |
 | 34 | 音符入力 | 32 分音符 | dur:0.25 |
@@ -62,7 +62,7 @@ npm run build の後で node tools/notation-commands.mjs を実行して更新�
 | 54 | 音符入力 | 9 連符 | rhythm:9 |
 | 55 | 音符入力 | 連符（その他の比） | rhythm |
 | 56 | 音符入力 | 向きの反転 | flipStem |
-| 57 | 音符入力 | 符頭の左右反転 | 無効 |
+| 57 | 音符入力 | 符頭の左右反転 | detail:mirror |
 | 58 | 音符入力 | タイ | tie |
 | 59 | 音符入力 | スラー | slur |
 | 60 | 音符入力 | 声部 1 | lane:1 |
@@ -71,9 +71,9 @@ npm run build の後で node tools/notation-commands.mjs を実行して更新�
 | 63 | 音符入力 | 声部 4 | lane:4 |
 | 64 | 音符入力 | 和音に音を足す | addInterval |
 | 65 | 音符入力 | 上に音程を足す | addInterval |
-| 66 | 音符入力 | 挿入モード | 無効 |
+| 66 | 音符入力 | 挿入モード | insertMode |
 | 67 | 音符入力 | リピッチ | repitch |
-| 68 | 音符入力 | 選択を繰り返す | 無効 |
+| 68 | 音符入力 | 選択を繰り返す | duplicate |
 | 69 | 音符入力 | 小節を挿入 | insert |
 | 70 | 音符入力 | 小節を末尾に追加 | append |
 | 71 | 音符入力 | 小節を分割 / 結合 | bars |
@@ -87,13 +87,13 @@ npm run build の後で node tools/notation-commands.mjs を実行して更新�
 | 79 | 音高 | オクターブ上げる | pitch:7 |
 | 80 | 音高 | オクターブ下げる | pitch:-7 |
 | 81 | 音高 | 異名同音に書き換える | respell |
-| 82 | 音高 | 8va（オクターブ上） | 無効 |
-| 83 | 音高 | 8vb（オクターブ下） | 無効 |
-| 84 | 音高 | 15ma（2 オクターブ上） | 無効 |
-| 85 | 音高 | 15mb（2 オクターブ下） | 無効 |
-| 86 | 音高 | 音域（アンビトゥス） | 無効 |
-| 87 | 音高 | 移調 | 無効 |
-| 88 | 音高 | 実音 / 記譜音の切り替え | 無効 |
+| 82 | 音高 | 8va（オクターブ上） | detail:octave:1 |
+| 83 | 音高 | 8vb（オクターブ下） | detail:octave:-1 |
+| 84 | 音高 | 15ma（2 オクターブ上） | detail:octave:2 |
+| 85 | 音高 | 15mb（2 オクターブ下） | detail:octave:-2 |
+| 86 | 音高 | 音域（アンビトゥス） | ambitus |
+| 87 | 音高 | 移調 | transposition |
+| 88 | 音高 | 実音 / 記譜音の切り替え | concertPitch |
 | 89 | 音高 | A〜G で音名入力 | noteNames |
 | 90 | 臨時記号 | フラット | alt:-1 |
 | 91 | 臨時記号 | ナチュラル | alt:0 |
@@ -112,8 +112,8 @@ npm run build の後で node tools/notation-commands.mjs を実行して更新�
 | 104 | 音部記号 | ヘ音記号 | clef:1 |
 | 105 | 音部記号 | ヘ音記号 8vb 下 | staffClef:F-1 |
 | 106 | 音部記号 | ヘ音記号 8va 上 | staffClef:F1 |
-| 107 | 音部記号 | 打楽器記号 | 無効 |
-| 108 | 音部記号 | TAB 譜 | 無効 |
+| 107 | 音部記号 | 打楽器記号 | staffClef:percussion |
+| 108 | 音部記号 | TAB 譜 | staffClef:TAB |
 | 109 | 調号 | 調号なし（ハ長調 / イ短調） | key:0 |
 | 110 | 調号 | ト長調 / ホ短調（♯1） | key:1 |
 | 111 | 調号 | ニ長調 / ロ短調（♯2） | key:2 |
@@ -129,8 +129,8 @@ npm run build の後で node tools/notation-commands.mjs を実行して更新�
 | 121 | 調号 | 変ニ長調 / 変ロ短調（♭5） | key:-5 |
 | 122 | 調号 | 変ト長調 / 変ホ短調（♭6） | key:-6 |
 | 123 | 調号 | 変ハ長調 / 変イ短調（♭7） | key:-7 |
-| 124 | 調号 | 無調（調号を使わない） | 無効 |
-| 125 | 調号 | 調号を作る | 無効 |
+| 124 | 調号 | 無調（調号を使わない） | atonal |
+| 125 | 調号 | 調号を作る | chooseKey |
 | 126 | 拍子記号 | 2/4 拍子 | meter:2/4 |
 | 127 | 拍子記号 | 3/4 拍子 | meter:3/4 |
 | 128 | 拍子記号 | 4/4 拍子 | meter:4/4 |
@@ -173,8 +173,8 @@ npm run build の後で node tools/notation-commands.mjs を実行して更新�
 | 165 | テンポ | 拍の置き換え 4 分 = 2 分 | metric:qh |
 | 166 | テンポ | 拍の置き換え 8 分 = 8 分 | metric:ee |
 | 167 | テンポ | 拍の置き換え 4 分 = 8 分 | metric:qe |
-| 168 | テンポ | rit.（線） | 無効 |
-| 169 | テンポ | accel.（線） | 無効 |
+| 168 | テンポ | rit.（線） | detail:curve:rit |
+| 169 | テンポ | accel.（線） | detail:curve:accel |
 | 170 | テンポ | a tempo | words:a tempo |
 | 171 | テンポ | Tempo primo | words:Tempo primo |
 | 172 | 強弱記号 | ppp | dyn:ppp |
@@ -210,8 +210,8 @@ npm run build の後で node tools/notation-commands.mjs を実行して更新�
 | 202 | アーティキュレーション | アクセント＋スタッカート | art:accent,staccato |
 | 203 | アーティキュレーション | マルカート＋スタッカート | art:strong-accent,staccato |
 | 204 | アーティキュレーション | マルカート＋テヌート | art:strong-accent,tenuto |
-| 205 | アーティキュレーション | スタッカーティッシモ（線） | 無効 |
-| 206 | アーティキュレーション | スタッカーティッシモ（楔） | 無効 |
+| 205 | アーティキュレーション | スタッカーティッシモ（線） | detail:short:stroke |
+| 206 | アーティキュレーション | スタッカーティッシモ（楔） | detail:short:wedge |
 | 207 | アーティキュレーション | ストレス | art:stress |
 | 208 | アーティキュレーション | テヌート＋アクセント | art:tenuto,accent |
 | 209 | アーティキュレーション | アンストレス | art:unstress |
@@ -223,13 +223,13 @@ npm run build の後で node tools/notation-commands.mjs を実行して更新�
 | 215 | アーティキュレーション | スナップ・ピチカート | tech:snap-pizzicato |
 | 216 | アーティキュレーション | 左手ピチカート | tech:left-pizzicato |
 | 217 | 装飾 | トリル | art:trill |
-| 218 | 装飾 | トリル（線） | 無効 |
+| 218 | 装飾 | トリル（線） | detail:ornament:trill |
 | 219 | 装飾 | ターン | art:turn |
 | 220 | 装飾 | 逆ターン | art:inverted-turn |
 | 221 | 装飾 | モルデント | art:mordent |
-| 222 | 装飾 | プラルトリラー（短いトリル） | 無効 |
-| 223 | 装飾 | トレモロ・ピッキング（線） | 無効 |
-| 224 | 装飾 | アップ・プラル / ダウン・プラル | 無効 |
+| 222 | 装飾 | プラルトリラー（短いトリル） | detail:ornament:prall |
+| 223 | 装飾 | トレモロ・ピッキング（線） | detail:ornament:picking |
+| 224 | 装飾 | アップ・プラル / ダウン・プラル | prall |
 | 225 | ブレスと休止 | フェルマータ | art:fermata |
 | 226 | ブレスと休止 | 短いフェルマータ | fermata:angled |
 | 227 | ブレスと休止 | 長いフェルマータ | fermata:square |
@@ -239,16 +239,16 @@ npm run build の後で node tools/notation-commands.mjs を実行して更新�
 | 231 | 装飾音 | 長前打音（アッポジャトゥーラ） | appoggiatura:eighth:long |
 | 232 | 装飾音 | 16 分の前打音 | appoggiatura:16th |
 | 233 | 装飾音 | 32 分の前打音 | appoggiatura:32nd |
-| 234 | 装飾音 | 後打音 | 無効 |
-| 235 | 線・アルペジオ・トレモロ | グリッサンド | 無効 |
+| 234 | 装飾音 | 後打音 | afterGrace |
+| 235 | 線・アルペジオ・トレモロ | グリッサンド | detail:glide |
 | 236 | 線・アルペジオ・トレモロ | アルペジオ | arpeggio |
 | 237 | 線・アルペジオ・トレモロ | トレモロ 8 分（単音） | tremolo:1 |
 | 238 | 線・アルペジオ・トレモロ | トレモロ 16 分（単音） | tremolo:2 |
 | 239 | 線・アルペジオ・トレモロ | トレモロ 32 分（単音） | tremolo:3 |
 | 240 | 線・アルペジオ・トレモロ | 2 音間のトレモロ | pair |
-| 241 | 線・アルペジオ・トレモロ | ヴィブラート（線） | 無効 |
-| 242 | 線・アルペジオ・トレモロ | 線（直線・矢印） | 無効 |
-| 243 | 線・アルペジオ・トレモロ | 括弧（縦） | 無効 |
+| 241 | 線・アルペジオ・トレモロ | ヴィブラート（線） | detail:vibrato |
+| 242 | 線・アルペジオ・トレモロ | 線（直線・矢印） | chooseLine |
+| 243 | 線・アルペジオ・トレモロ | 括弧（縦） | detail:bracket |
 | 244 | 符頭 | 通常の符頭 | head:normal |
 | 245 | 符頭 | ハーモニクスの符頭（菱形） | head:diamond |
 | 246 | 符頭 | 十字の符頭 | head:cross |
@@ -264,30 +264,30 @@ npm run build の後で node tools/notation-commands.mjs を実行して更新�
 | 256 | 運指・弦 | 弦番号 III | string:3 |
 | 257 | 運指・弦 | 弦番号 IV | string:4 |
 | 258 | 運指・弦 | ポジション（Pos.） | positionText |
-| 259 | 運指・弦 | 自分の運指は書き込みで | 無効 |
+| 259 | 運指・弦 | 自分の運指は書き込みで | fingeringInk |
 | 260 | テキスト | 譜表テキスト | words |
-| 261 | テキスト | 段テキスト | 無効 |
+| 261 | テキスト | 段テキスト | annotation:systemText |
 | 262 | テキスト | 発想標語 | words |
 | 263 | テキスト | リハーサルマーク | rehearsal |
-| 264 | テキスト | 楽器を変更 | 無効 |
-| 265 | テキスト | 譜表テキストの線（Staff ┐） | 無効 |
-| 266 | テキスト | 段テキストの線（System ┐） | 無効 |
+| 264 | テキスト | 楽器を変更 | changeVoice |
+| 265 | テキスト | 譜表テキストの線（Staff ┐） | annotation:staffLine |
+| 266 | テキスト | 段テキストの線（System ┐） | annotation:systemLine |
 | 267 | テキスト | legato | words:legato |
 | 268 | テキスト | pizz. | words:pizz. |
 | 269 | テキスト | arco | words:arco |
-| 270 | テキスト | tremolo | 無効 |
+| 270 | テキスト | tremolo | effect:tremolo |
 | 271 | テキスト | mute（con sord.） | words:con sord. |
 | 272 | テキスト | open（senza sord.） | words:senza sord. |
-| 273 | テキスト | harmonics | 無効 |
+| 273 | テキスト | harmonics | effect:harmonics |
 | 274 | テキスト | normal（ord.） | words:ord. |
-| 275 | テキスト | distort | 無効 |
-| 276 | テキスト | overdrive | 無効 |
-| 277 | テキスト | jazz tone | 無効 |
+| 275 | テキスト | distort | effect:distort |
+| 276 | テキスト | overdrive | effect:overdrive |
+| 277 | テキスト | jazz tone | effect:jazz tone |
 | 278 | テキスト | 歌詞 | lyric |
-| 279 | テキスト | コード記号 | 無効 |
-| 280 | テキスト | 数字付き低音 | 無効 |
-| 281 | 鍵盤 | ペダル（線） | 無効 |
-| 282 | 鍵盤 | ペダル記号 / 離す | 無効 |
+| 279 | テキスト | コード記号 | annotation:harmony |
+| 280 | テキスト | 数字付き低音 | annotation:figures |
+| 281 | 鍵盤 | ペダル（線） | detail:pedal:line |
+| 282 | 鍵盤 | ペダル記号 / 離す | detail:pedal:sign |
 | 283 | 鍵盤 | 右手 / 左手（m.d. / m.s.） | hand |
 | 284 | 繰り返しとジャンプ | 1 小節の反復 | pattern:1 |
 | 285 | 繰り返しとジャンプ | 2 小節の反復 | pattern:2 |
@@ -322,16 +322,16 @@ npm run build の後で node tools/notation-commands.mjs を実行して更新�
 | 314 | 縦線 | 太い複縦線 | barline:heavy-heavy |
 | 315 | レイアウト | 改段 | break:system |
 | 316 | レイアウト | 改ページ | break:page |
-| 317 | レイアウト | セクションの区切り | 無効 |
-| 318 | レイアウト | 段をまとめる（改段しない） | 無効 |
-| 319 | レイアウト | 譜表の間隔（下に広げる） | 無効 |
-| 320 | レイアウト | 譜表の間隔（上に広げる） | 無効 |
-| 321 | レイアウト | 譜表の間隔（固定） | 無効 |
-| 322 | レイアウト | 水平フレーム | 無効 |
-| 323 | レイアウト | 縦フレーム | 無効 |
-| 324 | レイアウト | テキストフレーム | 無効 |
-| 325 | レイアウト | 小節の幅を狭める / 広げる | 無効 |
-| 326 | レイアウト | 位置を戻す | 無効 |
+| 317 | レイアウト | セクションの区切り | format:section |
+| 318 | レイアウト | 段をまとめる（改段しない） | format:join |
+| 319 | レイアウト | 譜表の間隔（下に広げる） | format:below |
+| 320 | レイアウト | 譜表の間隔（上に広げる） | format:above |
+| 321 | レイアウト | 譜表の間隔（固定） | format:fixed |
+| 322 | レイアウト | 水平フレーム | format:horizontal |
+| 323 | レイアウト | 縦フレーム | format:vertical |
+| 324 | レイアウト | テキストフレーム | format:caption |
+| 325 | レイアウト | 小節の幅を狭める / 広げる | format:scale |
+| 326 | レイアウト | 位置を戻す | format:reset |
 | 327 | レイアウト | ページ設定・スタイル | pagination |
 | 328 | レイアウト | パート譜 | parts |
 | 329 | レイアウト | ミキサー・音源 | playSettings |

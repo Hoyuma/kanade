@@ -81,3 +81,25 @@ test('T07 explicit jump conditions do not stop at an unrelated Fine',()=>{
  delete bars[1].signs;assert.throws(()=>ids(bars),/Fine/);
  bars[3].jumpMode='plain';assert.deepEqual(ids(bars),[1,2,3,4,1,2,3,4,5]);
 });
+test('T07 wait for both the inner and outer repeat before DC and reject competing exits',()=>{
+ const bars=[{repeatStart:true},{repeatStart:true},{repeatEnd:2,signs:{dacapo:'yes'},jumpMode:'plain'},{repeatEnd:2},{}];
+ assert.deepEqual(ids(bars),[1,2,3,2,3,4,1,2,3,2,3,1,2,3,4,5]);
+ assert.throws(()=>ids([{signs:{fine:'yes',tocoda:'B'}},{signs:{coda:'B'}}]),/競合/);
+ const many=[{repeatStart:true},{repeatEnd:10000}];
+ assert.equal(itinerary(many).length,20000);
+ assert.equal(sections(itinerary(many))[0].times,10000);
+});
+test('T09 implicit repeats are independent, changed navigation is indivisible',()=>{
+ const c=createScore({title:'test',genre:'',concert:'',part:'test',bass:false,bars:study(false,false,6)});
+ c.measures[1].repeatEnd=c.measures[3].repeatEnd=2;
+ const clear={global:[],local:new Map()};
+ assert.deepEqual(confirmedOnly(c,c,clear,new Set([3])).adopted,[3,4]);
+ delete c.measures[1].repeatEnd;delete c.measures[3].repeatEnd;
+ c.measures[1].signs={tocoda:'A'};c.measures[4].signs={coda:'A'};
+ const next=hydrate(structuredClone(c));
+ next.measures[1].signs={tocoda:'B'};next.measures[3].signs={dacapo:'yes'};
+ next.measures[3].jumpMode='coda';next.measures[5].signs={coda:'B'};
+ const part=confirmedOnly(c,next,clear,new Set([3]));
+ assert.deepEqual(ids(part.next.measures),[1,2,3,4,1,2,6]);
+ assert.equal(confirmedOnly(c,next,{global:[],local:new Map([[1,['?']]])},new Set([3])),null);
+});

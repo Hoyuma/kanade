@@ -34,7 +34,7 @@ export function toneOptions(selected){
    .map(t=>'<option'+(t===selected?' selected':'')+'>'+t.name+'</option>').join('')+'</optgroup>').join('');
 }
 const waves=new WeakMap();
-export function sound(ac,voices,when,hz,len,amp,tone){
+export function sound(ac,voices,when,hz,len,amp,tone,expression={}){
  const end=when+Math.min(len,tone?.decay??len);
  const g=ac.createGain(),o=ac.createOscillator();
  const track=node=>{
@@ -65,7 +65,17 @@ export function sound(ac,voices,when,hz,len,amp,tone){
    if(tone.name!=='ティンパニ')hz=230-220*tone.dark;
    o.frequency.setValueAtTime(hz*1.45,when);
    o.frequency.exponentialRampToValueAtTime(hz,when+.04);
- }else o.frequency.value=hz;
+ }else{
+   o.frequency.setValueAtTime(hz,when);
+   if(expression.glideTo)o.frequency.exponentialRampToValueAtTime(expression.glideTo,end);
+   if(expression.vibrato){
+     const lfo=ac.createOscillator(),depth=ac.createGain();
+     lfo.frequency.value=5.6;depth.gain.value=22;lfo.connect(depth).connect(o.detune);track(lfo);
+   }
+   if(expression.effect==='distort')o.type='square';
+   if(expression.effect==='overdrive')o.type='sawtooth';
+   if(expression.effect==='jazz tone'||expression.effect==='harmonics')o.type='sine';
+ }
  const peak=when+Math.min(tone?.attack??.01,(end-when)*.28);
  g.gain.setValueAtTime(.0001,when);
  g.gain.linearRampToValueAtTime(amp,peak);

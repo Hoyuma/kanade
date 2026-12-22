@@ -40,6 +40,26 @@ async function exercise(){
  check(ui.routePaused&&ui.routeGroup===9,'T13 manual scroll retained');
  route.querySelector('[data-follow]').click();
  check(!ui.routePaused&&ui.routeGroup===0&&route.querySelector('.visit[aria-current]').dataset.offset==='0','T13 resume current pass');
+ {
+ const detail=create(score(doc(measure(1,attrs()+note(48).repeat(4))+measure(2,note(192)))));
+ const firstBar=detail.measures[0];
+ Object.assign(firstBar,{atonal:true,format:{above:21,caption:'New & <line>',section:true,scale:130}});
+ setClef(firstBar,'percussion');setClef(detail.measures[1],'TAB');
+ const decorations={curve:'rit',ornament:'up',vibrato:true,octave:1,mirror:true,line:'arrow',short:'stroke',pedal:'line',
+   glide:true,bracket:true,afterGrace:true,grace:1,graceType:'eighth',longGrace:false,harmony:'F#m7',figures:'6 4',
+   systemText:'A & B',staffLine:'G',systemLine:'V',soundName:'ヴァイオリン',effect:'harmonics'};
+ Object.assign(firstBar.events[0],decorations);
+ Object.assign(firstBar.events[1],{octave:-2,pedal:'sign',ornament:'picking'});
+ Object.assign(detail.measures[1].events[0],{string:3,fret:5});
+ const written=xml(detail),recovered=create(score(written));
+ for(const tag of ['<mode>none','<sign>TAB','<sign>percussion','<octave-shift type="down" size="8"','<octave-shift type="up" size="15"','<harmony>','<figured-bass>','<glissando type="stop"','steal-time-previous','<pedal type="stop"'])check(written.includes(tag),'Missing '+tag);
+ for(const [k,v] of Object.entries(decorations))check(recovered.bars[0][0][k]===v,'T11 lost '+k);
+ check(recovered.bars[0][0].p===firstBar.events[0].p&&recovered.bars[0][1].p===firstBar.events[1].p&&recovered.bars[0][1].octave===-2,'octave sounding pitch');
+ check(recovered.measures[0].format.caption==='New & <line>'&&recovered.measures[0].atonal&&recovered.measures[1].staffKind==='TAB','T12 layout/clef');
+ const draw=system(recovered,layout(recovered,[0,1],2),0,0);
+ check(draw.includes('A &amp; B')&&draw.includes('F#m7')&&draw.includes('rit.')&&draw.includes('>5</text>')&&!draw.includes('NaN'),'T11 printable detail');
+ check(readRecord(structuredClone(record(recovered))).bars[0][0].effect==='harmonics','schema3 details');
+ }
  const nested=create(score(doc(measure(1,attrs()+note(192)))));
  const group=nested.measures[0].events;
  splitGroup(group,0,5,4);

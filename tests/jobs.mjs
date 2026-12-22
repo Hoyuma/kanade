@@ -631,3 +631,75 @@ test('I07: PC queue retains the assessment and refuses an older reader or altere
  await writeFile(path,JSON.stringify(saved));
  await assert.rejects(load());
 });
+import {confirmedOnly,withoutReceipt,resumeInfo,retainedReason} from '../app/partial-review.mjs';
+import {finishEdit} from '../app/document.mjs';
+test('T09 reject orphan jumps and remove obsolete signs on full adoption',async()=>{
+ const {c,spec}=await fixture();
+ c.measures[0].signs={segno:'A'};c.measures[1].signs={dalsegno:'A'};c.measures[1].jumpMode='plain';
+ const proposal={bars:structuredClone(c.bars),measureIds:c.measures.map(m=>m.id),numbers:c.measures.map(m=>m.number),
+   meters:c.meters,clefs:c.clefs,bass:c.bass,attributes:c.measures.map(()=>({}))};
+ const row={state:'done',spec:{...spec,op:'transcribe',base:await jobBase(c),targets:[]}};
+ const result=await prepareReview(c,row,proposal,{boxes:{},holds:[]});
+ assert.ok(!result.measures.some(m=>m.signs||m.jumpMode));
+ proposal.attributes[1].signs={dalsegno:'A'};
+ await assert.rejects(prepareReview(c,row,proposal,{boxes:{},holds:[]}),/Segno/);
+ assert.equal(c.measures[0].signs.segno,'A');
+});
+test('T09 preserve manual attributes and match regenerated IDs only by unique verified source regions',async()=>{
+ const {c,spec}=await fixture();
+ const boxes=c.measures.map((m,i)=>({page:1,x:i*.12,y:.1,w:.11,h:.15}));
+ c.measures.forEach((m,i)=>m.candidates=[region(boxes[i],'yui')]);
+ const before=structuredClone(c);
+ c.measures[5].rehearsal='A';c.measures[5].fifths=3;
+ finishEdit(c,before);
+ assert.ok(c.measures[5].routeEdited);
+ const make=()=>({bars:structuredClone(c.bars).map(bar=>bar.map(n=>({...n,id:uid('n'),p:n.p+1}))),
+   measureIds:c.measures.map(()=>uid('m')),numbers:c.measures.map(m=>m.number),
+   meters:c.meters,clefs:c.clefs,bass:c.bass,attributes:c.measures.map(()=>({}))});
+ const row={state:'done',spec:{...spec,op:'transcribe',base:await jobBase(c),targets:[]}};
+ const candidate=await prepareReview(c,row,make(),{boxes,holds:[2,3]});
+ const coverage={global:[],local:new Map([[2,['?']],[3,['?']]])};
+ const result=confirmedOnly(c,candidate,coverage);
+ assert.deepEqual(result.adopted,[1,2,5,7,8]);
+ assert.equal(result.next.measures[5].rehearsal,'A');
+ assert.equal(result.next.measures[5].fifths,3);
+
+ for(const m of c.measures){m.regions=m.candidates;m.candidates=[]}
+ const same={...row,spec:{...row.spec,base:await jobBase(c)}};
+ const corrected=confirmedOnly(c,await prepareReview(c,same,make(),{boxes,holds:[2,3]}),coverage);
+ assert.deepEqual(corrected.adopted,[1,2,5,7,8]);
+ assert.deepEqual(corrected.next.measures.map((m,i)=>m.events[0].p-c.measures[i].events[0].p),[1,1,0,0,1,0,1,1]);
+ assert.deepEqual(corrected.next.measures.map(m=>m.regions),c.measures.map(m=>m.regions));
+ for(const m of c.measures){m.candidates=m.regions;m.regions=[]}
+ boxes[1]=boxes[0];
+ const ambiguous=await prepareReview(c,row,make(),{boxes,holds:[]});
+ assert.equal(confirmedOnly(c,ambiguous,coverage),null);
+});
+
+test('T09 reopen only untouched held measures, reject a different attempt, result or edit',async()=>{
+ const {c,spec}=await fixture();
+ const boxes=c.measures.map((m,i)=>({page:1,x:i*.12,y:.1,w:.11,h:.15}));
+ for(const [i,m] of c.measures.entries())m.regions=[region(boxes[i],'yui')];
+ const row={state:'done',attempt:1,spec:{...spec,op:'transcribe',base:await jobBase(c),targets:[]}};
+ const make=()=>({bars:structuredClone(c.bars).map(bar=>bar.map(n=>({...n,id:uid('n'),p:n.p+1}))),
+   measureIds:c.measures.map(()=>uid('m')),numbers:c.measures.map(m=>m.number),
+   meters:c.meters,clefs:c.clefs,bass:c.bass,attributes:c.measures.map(()=>({}))});
+ const data={boxes,holds:[]},coverage={summary:'test',global:[],local:new Map()};
+ const next=await prepareReview(c,row,make(),data);
+ const first=confirmedOnly(c,next,coverage,new Set([0]));
+ assert.deepEqual(first.adopted,[1]);
+ const x=first.next;
+ recordReview(x,row.spec,{id:spec.id,attempt:1,hash:spec.hash,resultHash:spec.hash,editionHash:await withoutReceipt(x),remote:true},
+   {...coverage,local:new Map(first.held.map(i=>[i,new Set([retainedReason])]))},true);
+ const resume=await resumeInfo(x,row,spec.hash,spec.hash);
+ const second=await prepareReview(x,{...row,spec:{...row.spec,base:resume.base}},make(),data);
+ assert.equal(confirmedOnly(x,second,coverage,new Set([0]),resume.pending),null);
+ const rest=confirmedOnly(x,second,coverage,null,resume.pending);
+ assert.deepEqual(rest.adopted,[2,3,4,5,6,7,8]);assert.deepEqual(rest.held,[]);
+ assert.deepEqual(rest.next.measures[0],x.measures[0]);
+ assert.deepEqual(rest.next.bars.map((b,i)=>b[0].p-c.bars[i][0].p),Array(8).fill(1));
+ await assert.rejects(resumeInfo(x,{...row,attempt:2},spec.hash,spec.hash));
+ await assert.rejects(resumeInfo(x,row,spec.base,spec.hash));
+ x.measures[3].events[0].p++;
+ await assert.rejects(resumeInfo(x,row,spec.hash,spec.hash));
+});

@@ -8,6 +8,20 @@ export function fraction(a,b=1){
 export const add=([a,b],[c,d])=>fraction(a*d+b*c,b*d);
 export const units=['long','breve','whole','half','quarter','eighth','16th','32nd','64th','128th','256th','512th','1024th'];
 export const base=units.map((_,i)=>32/2**i);
+export function beamLevels(note){
+ const d=printed(note?.d);
+ return !note?.r&&d&&d<=1?1+Math.log2(1/d):0;
+}
+export function beamAt(events,i,level){
+ const current=events[i];
+ if(!current?.beam||current.beam==='none'||level>beamLevels(current))return '';
+ const left=current.beam!=='begin'&&level<=beamLevels(events[i-1]);
+ const right=current.beam!=='end'&&level<=beamLevels(events[i+1]);
+ if(left&&right)return 'continue';
+ if(right)return 'begin';
+ if(left)return 'end';
+ return current.beam==='end'||current.beam!=='begin'&&beamLevels(events[i-1])>beamLevels(events[i+1])?'backward hook':'forward hook';
+}
 export const printed=d=>base.find(x=>x<=d&&d<2*x);
 export const dots=d=>[0,1,2,3,4].find(n=>printed(d)*(2-2**(-n))===d);
 export const kinds=Object.fromEntries(units.flatMap((name,i)=>Array.from({length:5},(_,n)=>[base[i]*(2-2**(-n)),name])));
@@ -104,11 +118,18 @@ export function undisplaced(bars,at,j,d,rest){
  }
  const extra=rest(-diff,n.p,2*end[0]/end[1]);
  const removed=new Set(bar.slice(j+1,k)),all=bars.flat();
- let start;
+ const starts=new Map();
  for(const [i,item] of all.entries()){
    if(item.tie&&(removed.has(all[i+1])||item===n&&extra.length))delete item.tie;
-   if(item.slur==='start')start=item;
-   if(item.slur==='stop'&&start&&(removed.has(start)||removed.has(item))){delete item.slur;delete start.slur}
+   if(item.glide&&(removed.has(all[i+1])||item===n&&extra.length))delete item.glide;
+   const id=item.slurNumber??1;
+   if(item.slur==='start')starts.set(id,item);
+   if(item.slur==='stop'){
+     const start=starts.get(id);starts.delete(id);
+     if(start&&(removed.has(start)||removed.has(item))){
+       delete item.slur;delete item.slurNumber;delete start.slur;delete start.slurNumber;
+     }
+   }
  }
  bar.splice(j+1,k-j-1,...extra);n.d=d;
 }

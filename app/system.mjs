@@ -4,7 +4,7 @@ import {outerRatio} from './rhythm.mjs';
 import {playingMarks,beatLabel} from './expression.mjs';
 import {notePoint,inRow,storedU} from './alignment.mjs';
 import {labels} from './route.mjs';
-import {dots} from './rhythm.mjs';
+import {dots,beamAt,beamLevels} from './rhythm.mjs';
 import paths from './glyphs.mjs';
 import {name,esc} from './score.mjs';
 import {time,sum,spans,keyAlter,baseDuration,dotted,marksOf,fullRest} from './model.mjs';
@@ -27,6 +27,9 @@ export function layout(c,ids,cols,options={}){
    const degree=l+t.p-n.p;
    max=Math.max(max,degree);min=Math.min(min,degree);
  }
+ const additions=[n.systemLine,n.staffLine,n.line,n.curve,n.harmony,n.systemText,n.soundName,n.effect,n.octave,n.vibrato||n.ornament,n.short].filter(Boolean).length;
+ if(additions)max=Math.max(max,Math.max(8,l)+additions*4);
+ if(n.figures)min=Math.min(min,-4);
  const extra=Math.ceil((stemHeight(baseDuration(n.d))-31)/5);
  min=Math.min(min,l-extra);
  max=Math.max(max,l+extra+3*marksOf(n).length+(n.bow?2:0)+(n.finger?2:0)+(n.tri?2:0));min=Math.min(min,l)
@@ -48,7 +51,9 @@ export function layout(c,ids,cols,options={}){
  // The bitmap and its overlay share the same staff-space units. Natural
  // spacing limits apply only to engraving, never to a scanned measure.
  const sourceWidth=options.sourceWidths?.get(i);
- const width=sourceWidth??(measured?Math.max(natural,Math.min(460,measured)):natural);
+ const format=c.measures?.[i]?.format;
+ if(sourceWidth==null)x+=format?.horizontal??0;
+ const width=sourceWidth??Math.max(100,(measured?Math.max(natural,Math.min(460,measured)):natural)*(format?.scale??100)/100);
  const left=x+prefix,step=width/b.length;
  const bar={restSpan:options.printed?.folds.get(i),x,left,i,id:c.measures?.[i].id,w:width+prefix,width,clef,f,meter,step,base,signature,cancel,natural};
  if(options.sourceParts?.has(i))bar.parts=options.sourceParts.get(i);
@@ -68,7 +73,7 @@ export function layout(c,ids,cols,options={}){
  for(let m=i;m<next;m++)offset+=c.measures?.[m]?.events?.length??c.bars[m].length;
  x+=bar.w;
  });
- return {w:x+4+(cols-ids.length)*182,h,line,bars,notes,end:x};
+ return {w:x+4+Math.max(0,cols-ids.length)*182,h,line,bars,notes,end:x};
 }
 export function locate(g,x,y){
  const b=g.bars.find(b=>x>=b.x&&x<=b.x+b.w);
@@ -102,13 +107,15 @@ function note(pos,line,prev,active,beam){
  for(let a=10;a<=l;a+=2)s+=path('M'+(x-10)+' '+(line-a*5)+'h20');
  for(let a=-2;a>=l;a-=2)s+=path('M'+(x-10)+' '+(line-a*5)+'h20');
  if(n.grace){
- const gx=x-(n.a?26:16),gy=y-5*n.grace;
+ const gx=n.afterGrace?x+15:x-(n.a?26:16),gy=y-5*n.grace;
  s+='<g transform="translate('+gx+' '+gy+') scale(.63)">'+head(0,0)+path('M5 0v-30q14 7 7 18'+(n.longGrace?'':'M-3 -8l17 -16')+(n.graceType==='16th'||n.graceType==='32nd'?'M5 -23q14 7 7 18':'')+(n.graceType==='32nd'?'M5 -16q14 7 7 18':''),1.8)+'</g>';
  }
+ if(n.mirror)s+='<g transform="translate('+(10.5*sgn)+' 0)">';
  if(n.head==='diamond')s+=path('M'+(x-6)+' '+y+'l6 -5 6 5-6 5Z',1.5);
  else if(n.head==='cross')s+=path('M'+(x-5)+' '+(y-5)+'l10 10m0 -10l-10 10',2);
  else if(n.head==='slash')s+=path('M'+(x-5)+' '+(y+6)+'l10 -12',3);
  else s+=head(x,y,n.d>=4);
+ if(n.mirror)s+='</g>';
  if(d>=16)s+=path('M'+(x-8)+' '+(y-6)+'v12m16 -12v'+(d===32?32:12),2);
  for(const t of n.chord??[]){
    const level=l+t.p-n.p,cy=line-level*5,cx=Math.abs(t.p-n.p)<=1?x+10*sgn:x;
@@ -129,6 +136,30 @@ function note(pos,line,prev,active,beam){
  else if(art==='mordent')s+=path('M'+(x-9)+' '+t+'l4 -6 5 6 4 -6 5 6',2);
  else s+=text(x,t,17,({'breath-mark':'，',caesura:'//',stress:'∪',unstress:'∩','detached-legato':'–·','inverted-turn':'∾','inverted-mordent':'ϟ',trill:'tr',tenuto:'–',accent:'>',turn:'∽',staccatissimo:'▾','strong-accent':'∧'})[art],'font-weight="bold" font-style="italic"');
  t-=14;
+ }
+ if(n.short){s+=n.short==='stroke'?path('M'+x+' '+(t-9)+'v9',2.2):text(x,t,16,'▼');t-=12}
+ if(n.bracket)s+=path('M'+(x-10)+' '+(y-15)+'h-5v30h5',1.6);
+ if(n.pedal){
+   const py=line+33;
+   s+=n.pedal==='line'?path('M'+(x-7)+' '+py+'v6h'+(step*.8)+'v-6',1.5):text(x-3,py,13,'Ped.')+text(x+step*.55,py,14,'✳');
+ }
+ if(n.figures)n.figures.split(' ').forEach((v,i)=>s+=text(x,line+19+i*12,12,v));
+ for(const label of [n.harmony,n.systemText,n.soundName,n.effect,n.octave&&({'-2':'15mb','-1':'8vb',1:'8va',2:'15ma'})[n.octave]]){
+   if(!label)continue;
+   s+=text(x,t,13,label,label===n.systemText||label===n.harmony?'font-weight="bold"':'');
+   if(n.octave&&String(label).match(/^(8v|15m)/))s+=path('M'+(x+14)+' '+(t-5)+'h'+Math.max(5,step*.5-14)+'v6');
+   t-=15;
+ }
+ for(const label of [n.curve&&n.curve+'.',n.staffLine,n.systemLine,n.line&&' ']){
+   if(!label)continue;
+   const end=x+step*.7;
+   s+=text(x,t,12,label,label===n.systemLine?'font-weight="bold"':'')+path('M'+(x-3)+' '+(t+3)+'H'+end+(n.line==='arrow'?'l-5 -3m5 3l-5 3':n.line?'':'v5'));
+   t-=17;
+ }
+ if(n.vibrato||n.ornament){
+   const label=({trill:'tr',picking:'trem.',prall:'𝆗',up:'↗tr',down:'↘tr'})[n.ornament]??'vib.';
+   s+=text(x,t,13,label)+path('M'+(x+11)+' '+(t-5)+'q3 -5 6 0t6 0'.repeat(Math.max(1,Math.floor((step*.7-12)/12))));
+   t-=14;
  }
  if(n.beatPattern){s+=text(x,t,12,'𝄎 '+n.beatPattern+'拍');t-=15}
  if(n.tech){s+=text(x,t,15,playingMarks[n.tech]);t-=15}
@@ -159,13 +190,29 @@ function beams(notes){
    end++;
  }else if(t.n.beam||notes.slice(q,end).some(p=>p.n.beam))continue;
  const group=notes.slice(q,end);
- if(t.n.r||baseDuration(t.n.d)>1||t.n.tri>1||group.length<2||!group.every(p=>!p.n.r&&p.i===t.i&&p.n.d===t.n.d&&!!p.n.tri===!!t.n.tri))continue;
+ if(t.n.r||baseDuration(t.n.d)>1||t.n.tri>1||group.length<2||!group.every(p=>!p.n.r&&p.i===t.i&&(t.n.beam==='begin'?beamLevels(p.n)>0:p.n.d===t.n.d&&!!p.n.tri===!!t.n.tri)))continue;
  const stems=new Set(group.map(p=>p.n.stem).filter(Boolean));
  if(stems.size>1)continue;
  const sgn=stems.size?stems.has('up')?1:-1:group.reduce((v,e)=>v+e.level,0)/group.length<4?1:-1;
- const ty=(sgn===1?Math.min:Math.max)(...group.map(p=>p.y))-stemHeight(baseDuration(t.n.d))*sgn;
+ const events=group.map(p=>p.n);
+ const depth=Math.max(...events.map(beamLevels));
+ const ty=(sgn===1?Math.min:Math.max)(...group.map(p=>p.y))-stemHeight(2**(1-depth))*sgn;
  group.forEach(p=>groups.set(p.k,{sgn,ty}));
- for(let r=0;r<flags(baseDuration(t.n.d));r++)s+=path('M'+(t.x+sgn*5.25)+' '+(ty+sgn*r*6)+'h'+(group.at(-1).x-t.x),4.6);
+ for(let level=1;level<=depth;level++){
+   const y=ty+sgn*(level-1)*6;
+   let from;
+   for(const [i,p] of group.entries()){
+     const kind=t.n.beam?beamAt(events,i,level):i===0?'begin':i===group.length-1?'end':'continue';
+     const x=p.x+sgn*5.25;
+     if(kind==='begin')from=x;
+     else if(kind==='end')s+=path('M'+from+' '+y+'H'+x,4.6);
+     else if(kind.endsWith('hook')){
+       const dir=kind==='forward hook'?1:-1;
+       const length=Math.min(12,Math.abs(group[i+dir].x-p.x)*.45);
+       s+=path('M'+x+' '+y+'h'+(dir*length),4.6);
+     }
+   }
+ }
  q+=group.length-1
  }
  return {groups,s}
@@ -174,6 +221,8 @@ export function prefixGlyphs(c,b,line){
  const {i,x,clef,f,meter,signature,cancel}=b;
  let s=clef?glyph(f?'F':'G',x+1,line,.04):'',dx=x+(clef?36:0);
  const m=c.measures?.[i];
+ if(clef&&m?.staffKind==='percussion')s=path('M'+(x+10)+' '+(line-31)+'v22m9 0v-22',5);
+ if(clef&&m?.staffKind==='TAB')s=['T','A','B'].map((l,j)=>text(x+13,line-37+j*16,15,l,'font-weight="bold"')).join('');
  if(clef&&m?.cLine){
    const y=line-(m.cLine-1)*10;
    s=path('M'+(x+5)+' '+(y-21)+'v42',4)+path('M'+(x+10)+' '+(y-21)+'v42',1.4)+
@@ -200,6 +249,9 @@ export function system(c,g,at,j,source=false){
  if(i+(b.restSpan||1)===c.bars.length)s+=path('M'+(x+w-5)+' '+top+'v40');
  s+=prefixGlyphs(c,b,line);
  const m=c.measures?.[i];
+ if(m?.format?.section)s+=path('M'+(x+2)+' '+top+'v40m4 -40v40',1.8);
+ if(m?.format?.caption)s+=text(x+w/2,16,13,m.format.caption,'font-weight="bold"');
+ if(m?.staffKind==='TAB')s+=path('M'+x+' '+(line-50)+'h'+w,.85);
  if(m?.rehearsal)s+=text(x+52,17,14,m.rehearsal.slice(0,10),'font-weight="bold"');
  if(m?.endingStart)s+=path('M'+(b.left+1)+' 26v-10h'+(b.width-1))+text(b.left+13,30,14,m.endingStart+'.');
  if(m?.endDynamics?.length)s+=text(x+w-8,line+43,16,m.endDynamics.join(' '),'text-anchor="end" font-style="italic" font-weight="bold"');
@@ -222,10 +274,12 @@ export function system(c,g,at,j,source=false){
      for(const [j,n] of events.entries()){
        const level=8-2*notePoint(events,j,bar.f,bar.base).v;
        const x=bar.left+bar.width*(.08+.84*offset/sum(events));
-       points.push({x,y:line-level*5});
-       s+=note({bar,n,level,x,y:line-level*5,step:bar.width/events.length,whole:fullRest(n,events,m.meter)},line,prev,false);
+       if(events[j-1]?.glide)s+=path('M'+(points.at(-1).x+8)+' '+points.at(-1).y+'L'+(x-8)+' '+(line-level*5),1.5);
+       points.push({bar,n,level,x,y:line-level*5,i:bar.i,k:j,step:bar.width/events.length,whole:fullRest(n,events,m.meter)});
        offset+=time(n);
      }
+     const layerBeams=beams(points);s+=layerBeams.s;
+     for(const p of points)s+=note(p,line,prev,false,layerBeams.groups.get(p.k));
      for(const [from,to,kind] of spans([events])){
        const a=points[from],b=points[to],y=Math.max(a.y,b.y)+9;
        s+=path('M'+a.x+' '+y+'q'+(b.x-a.x)/2+' '+(kind==='tie'?10:16)+' '+(b.x-a.x)+' 0',1.5);
@@ -248,7 +302,10 @@ export function system(c,g,at,j,source=false){
    }
    continue;
  }
- s+=note(p,line,prev,!source&&at===p.i&&j===p.j,beam.groups.get(p.k));
+ if(p.n.glide&&notes[k+1]?.i===p.i)s+=path('M'+(p.x+8)+' '+p.y+'L'+(notes[k+1].x-8)+' '+notes[k+1].y,1.5);
+ const tab=c.measures?.[p.i]?.staffKind==='TAB'&&p.n.string&&p.n.string<=6&&p.n.fret!=null;
+ if(tab)s+=text(p.x,line-50+(p.n.string-1)*10+4,12,p.n.fret,'stroke="white" stroke-width="3" paint-order="stroke"');
+ else s+=note(p,line,prev,!source&&at===p.i&&j===p.j,beam.groups.get(p.k));
  if(p.n.groupStart&&p.n.ratio){
    const q=notes.slice(k).find(v=>v.i===p.i&&v.n.groupStop)??p;
    s+=path('M'+p.x+' '+(top-7)+'v-5H'+q.x+'v5')+text((p.x+q.x)/2,top-15,14,outerRatio(p.n).join(':'));
@@ -262,11 +319,12 @@ export function system(c,g,at,j,source=false){
  s+=path('M'+x+' '+t+'v-5h'+(p.step-7)+'m14 0h'+(p.step-7)+'v5')+text((x+x2)/2,t,14,'3','font-style="italic"')
  }
  }
+ const eventList=c.bars.flat();
  for(const [a,b,type] of spans(c.bars)){
  if(b<notes[0].k||a>notes.at(-1).k)continue;
  const p=notes.find(n=>n.k===a),q=notes.find(n=>n.k===b),x=p?p.x+4:bars[0].left-5,z=q?q.x-4:end-1;
  const y=type==='tie'?Math.max(p?.y??0,q?.y??0)+8:Math.max(line+7,...notes.filter(n=>n.k>=a&&n.k<=b).map(n=>n.y+12));
- const lift=type==='tie'?8:13;
+ const lift=type==='tie'?8:13+6*((eventList[a].slurNumber??1)-1);
  s+='<path d="M'+x+' '+y+'q'+(z-x)/2+' '+lift+' '+(z-x)+' 0q'+(x-z)/2+' '+(lift+3.6)+' '+(x-z)+' 0"/>'
  }
  if(!source)for(const p of notes)s+='<rect class="hit" data-do="select:'+p.i+':'+p.j+'" role="button" tabindex="0" aria-label="'+(p.i+1)+'小節目 '+(p.j+1)+'音目 '+name(p.n)+'" x="'+p.hitStart+'" y="23" width="'+(p.hitEnd-p.hitStart)+'" height="'+(h-23)+'" fill="transparent"/>';

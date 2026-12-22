@@ -1,4 +1,4 @@
-import {setSlur,spans,marksOf,tieOK} from './model.mjs';
+import {setSlur,spans,marksOf,tieOK,baseDuration} from './model.mjs';
 import {changeLength} from './score.mjs';
 
 export function selection(bars,id,n){
@@ -22,8 +22,15 @@ export function applyRange(c,chosen,op,v,transpose){
  }
  if(op==='beam'){
    const b=bars.find(bar=>bar.includes(first));
-   if(!b?.includes(last)||chosen.some(e=>e.r||e.d>1||e.d!==first.d)||chosen.length<2)
-     throw Error('同じ小節で同じ音価の八分音符以下を2音以上選択してください');
+   if(!b?.includes(last)||chosen.some(e=>e.r||baseDuration(e.d)>1)||chosen.length<2)
+     throw Error('同じ小節で八分音符以下の音符を2音以上選択してください');
+   if(v==='join'&&new Set(chosen.map(n=>n.stem).filter(Boolean)).size>1)throw Error('符幹の向きをそろえてください');
+   // Reset the entire old connection, including endpoints just outside the new range.
+   const a=b.indexOf(first),z=b.indexOf(last);
+   for(let i=0;i<b.length;i++)if(b[i].beam==='begin'){
+     let stop=i+1;while(b[stop]?.beam==='continue')stop++;
+     if(b[stop]?.beam==='end'&&i<=z&&stop>=a)for(let k=i;k<=stop;k++)delete b[k].beam;
+   }
    chosen.forEach((e,i)=>{if(v==='auto')delete e.beam;else e.beam=v==='break'?'none':i===0?'begin':e===last?'end':'continue'});
    return;
  }
@@ -49,7 +56,7 @@ export function applyRange(c,chosen,op,v,transpose){
    const on=!links.every(t=>t.tie);for(const t of links)t.tie=on;
  }else if(op==='slur'){
    const all=bars.flat();
-   if(spans(bars).some(([a,b,k])=>k==='slur'&&first===all[a]&&last===all[b])){delete first.slur;delete last.slur}
+   if(spans(bars).some(([a,b,k])=>k==='slur'&&first===all[a]&&last===all[b])){delete first.slur;delete last.slur;delete first.slurNumber;delete last.slurNumber}
    else setSlur(bars,first,last);
  }else if(op==='words'||op==='dyn'||op==='wedge'){
    if(notes[0][op]===v){if(op==='words')delete notes[0][op];else notes[0][op]=''}

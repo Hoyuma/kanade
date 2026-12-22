@@ -102,6 +102,13 @@ export function project(index,lane=[...index.lanes.keys()][0],fill=null){
  }
  const copy=doc.cloneNode(true);
  const nodes=copy.querySelectorAll('part > measure > note');
+ // A harmony or bass figure is attached to the upcoming voice's event.
+ const ownership=new Map(Array.from(nodes,(node,j)=>[node,events[j].lane]));
+ for(const item of copy.querySelectorAll('measure > harmony,measure > figured-bass')){
+   let next=item.nextElementSibling;
+   while(next&&next.tagName!=='note')next=next.nextElementSibling;
+   if(next&&ownership.get(next)!==lane)item.remove();
+ }
  events.forEach((e,j)=>{if(e.lane!==lane||e.chord)nodes[j].remove()});
  copy.querySelectorAll('part').forEach((part,j)=>{if(j!==p)part.remove()});
  copy.querySelectorAll('score-part').forEach(part=>{if(part.id!==parts[p].id)part.remove()});
@@ -121,7 +128,7 @@ export function project(index,lane=[...index.lanes.keys()][0],fill=null){
    const n=copy.createElement('note'),duration=copy.createElement('duration');
    duration.textContent=String(d);n.append(copy.createElement('rest'),duration);m.append(n);slots.add(i);
  }
- copy.querySelectorAll('backup,forward,pedal,glissando,octave-shift').forEach(e=>e.remove());
+ copy.querySelectorAll('backup,forward').forEach(e=>e.remove());
  const music=parse(new XMLSerializer().serializeToString(copy));
  for(const i of slots)music.bars[i][0].slot=true;
  const notes=selected.filter(e=>!e.grace);
@@ -133,7 +140,7 @@ export function project(index,lane=[...index.lanes.keys()][0],fill=null){
    if(!e.chord){posInPart++;continue}
    const base=roots[posInPart],step='CDEFGAB'.indexOf(value(e.el,'pitch > step'));
    if(!base||base.r||step<0||!eq(e.duration,notes[posInPart].duration))continue;
-   const p=7*Number(value(e.el,'pitch > octave'))+step;
+   const p=7*(Number(value(e.el,'pitch > octave'))-(base.octave??0))+step;
    if(!Number.isInteger(p)||p<7||p>56||!alterations.includes(e.alter)||base.chord?.length>=11)continue;
    (base.chord??=[]).push({p,a:e.alter});
  }
@@ -263,7 +270,7 @@ export async function preserve(c,file){
      if(changed){
        const pitch=el.querySelector(':scope > pitch'),oct=pitch.querySelector('octave');
        pitch.querySelector('step').textContent='CDEFGAB'[n.p%7];
-       oct.textContent=Math.floor(n.p/7);
+       oct.textContent=Math.floor(n.p/7)+(n.octave??0);
        let alter=pitch.querySelector('alter');
        if(!alter){alter=doc.createElementNS(pitch.namespaceURI,'alter');pitch.insertBefore(alter,oct)}
        alter.textContent=n.a;

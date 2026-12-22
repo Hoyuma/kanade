@@ -38,7 +38,7 @@ export function splitMeasure(c,i,j){
  unbound(c,m);
  if(j<=0||!m.events[j]||m.events[j].tri>1||c.measures.length>=512)throw Error('2 音目以降、連符の途中以外を選んでください（上限 512 小節）');
  const tail=newMeasure(m.events.splice(j),label(c),m.meter,m.clef);
- for(const k of ['fifths','chromatic','diatonic','cLine','clefShift','routeEdited'])if(m[k]!=null)tail[k]=m[k];
+ for(const k of ['staffKind','atonal','fifths','chromatic','diatonic','cLine','clefShift','routeEdited'])if(m[k]!=null)tail[k]=m[k];
  for(const k of ['repeatEnd','endingStop','endingType','endDynamics','barline'])if(m[k]!=null){tail[k]=m[k];delete m[k]}
  for(const part of [m,tail]){
    part.pickup=part.events.reduce((v,n)=>v+ticks(n),0);
@@ -51,7 +51,7 @@ export function joinMeasures(c,i){
  const a=c.measures[i],b=c.measures[i+1];
  if(!b)throw Error('後ろに小節がありません');
  unbound(c,a);unbound(c,b);
- if(a.signs||b.signs||a.repeatEnd||a.endingStop!=null||a.endDynamics?.length||b.repeatStart||b.endingStart!=null||b.rehearsal||a.barline||b.breakBefore||!sameClef(a,b)||a.meter!==b.meter||a.diatonic!==b.diatonic||
+ if(a.signs||b.signs||a.repeatEnd||a.endingStop!=null||a.endDynamics?.length||b.repeatStart||b.endingStart!=null||b.rehearsal||a.barline||b.breakBefore||b.format||!!a.atonal!==!!b.atonal||!sameClef(a,b)||a.meter!==b.meter||a.diatonic!==b.diatonic||
    (a.chromatic||0)!==(b.chromatic||0)||(a.fifths||0)!==(b.fifths||0))throw Error('途中の記号や拍子・調号の変更を確認してください');
  const total=a.events.concat(b.events).reduce((v,n)=>v+ticks(n),0);
  if(total>meterLength(a.meter)*6)throw Error('合わせた長さが拍子を超えています');

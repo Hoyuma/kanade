@@ -19,10 +19,8 @@ export function wholeRest(c,i,v,k){
    if(!n)throw Error('音符を選択してください');
    changeLength(bars,v===1?i:0,k,8,m.meter);
    const all=bars.flat();
-   let head;
-   for(const e of all){
-     if(e.slur==='start')head=e;
-     if(e.slur==='stop'&&head&&(head===n||e===n)){delete head.slur;delete e.slur}
+   for(const [a,b,type] of spans(bars))if(type==='slur'&&(all[a]===n||all[b]===n)){
+     for(const e of [all[a],all[b]]){delete e.slur;delete e.slurNumber}
    }
    const previous=all[all.indexOf(n)-1];
    if(previous?.tie)delete previous.tie;
@@ -37,7 +35,7 @@ export function clearVoice(c,i,v){
  if(!bar.length||bar[0].slot)throw Error('未入力の声部です');
  const rows=c.measures.map(m=>row(m,v)),all=rows.flat();
  for(const [a,b,type] of spans(rows))if(bar.includes(all[a])||bar.includes(all[b])){
-   delete all[a][type];if(type==='slur')delete all[b].slur;
+   delete all[a][type];if(type==='slur'){delete all[b].slur;delete all[a].slurNumber;delete all[b].slurNumber}
  }
  if(v===1)m.events=[{...tone(30,size(m),true),slot:true,id:id()}];
  else delete m.layers[v];
@@ -73,7 +71,7 @@ export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose
    if(!cur||cur.r)throw Error('声部内の音符を選択してください');
    if(cur.slur){
      const pair=spans([bar]).find(([a,b,type])=>type==='slur'&&(k===a||k===b));
-     commit(()=>{for(const key of pair.slice(0,2))delete bar[key].slur});
+     commit(()=>{for(const key of pair.slice(0,2)){delete bar[key].slur;delete bar[key].slurNumber}});
    }else if(u.laneSlur&&u.laneSlur.voice===voice&&u.laneSlur.measure===m.id){
      const a=bar.findIndex(e=>e.id===u.laneSlur.id);u.laneSlur=null;
      if(a<0||a===k)throw Error('スラーの両端を選択してください');

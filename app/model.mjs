@@ -46,7 +46,7 @@ export function neighbor(bars,i,j,dir=1){
  if(!bars[i+dir])return null;
  return [i+dir,dir===1?0:bars[i-1].length-1];
 }
-export function tieOK(a,b){return a&&b&&!a.r&&!b.r&&a.p===b.p&&a.a===b.a}
+export function tieOK(a,b){return a&&b&&!a.r&&!b.r&&a.p===b.p&&a.a===b.a&&(a.octave??0)===(b.octave??0)}
 export function addTriplet(b,i){
  const n=b[i];
  if(n.tri||!typeOf(n.d/2)||n.tie||n.slur==='stop')throw Error('分割できる音符か休符を選択してください');
@@ -119,18 +119,24 @@ export function changeMeter(c,i,m){
 }
 export function spans(bars){
  const pairs=[],list=bars.flat();
- let begin=-1;
+ const open=new Map();
  list.forEach((n,k)=>{
  if(n.tie){if(!tieOK(n,list[k+1]))throw Error('タイには隣り合う同じ高さの音が必要です');pairs.push([k,k+1,'tie'])}
- if(n.slur==='start'){if(begin!==-1||n.r)throw Error('スラーの重なりは未対応です');begin=k}
- if(n.slur==='stop'){if(begin<0||n.r)throw Error('スラーの端を確認してください');pairs.push([begin,k,'slur']);begin=-1}
+ const id=n.slurNumber??1;
+ if(n.slurNumber!=null&&(!n.slur||!Number.isInteger(id)||id<1||id>16))throw Error('スラー番号は1〜16です');
+ if(n.slur==='start'){if(open.has(id)||n.r)throw Error('同じ番号のスラーが重なっています');open.set(id,k)}
+ if(n.slur==='stop'){if(!open.has(id)||n.r)throw Error('スラーの端を確認してください');pairs.push([open.get(id),k,'slur']);open.delete(id)}
  });
- if(begin!==-1)throw Error('スラーの終点が必要です');
+ if(open.size)throw Error('スラーの終点が必要です');
  return pairs
 }
 export function setSlur(bars,a,b){
  const all=bars.flat(),i=all.indexOf(a),j=all.indexOf(b);
  if(i<0||j<=i||a.r||b.r||a.slur||b.slur)throw Error('後ろの音符を終点に選んでください');
+ const taken=new Set(spans(bars).filter(([left,right,k])=>k==='slur'&&left<j&&i<right).map(([left])=>all[left].slurNumber??1));
+ let id=1;while(taken.has(id))id++;
+ if(id>16)throw Error('スラーの同時使用は16本までです');
+ if(id>1)a.slurNumber=b.slurNumber=id;
  a.slur='start';b.slur='stop';spans(bars)
 }
 export const alterations=[-2,-1.5,-1,-.5,0,.5,1,1.5,2];
@@ -150,6 +156,7 @@ export function check(bars,ms=[],attributes=[]){
  const {rehearsal='',repeatStart=false,repeatEnd=0}=attributes[i]??{};
  const {endingStart,endingStop,endingType,implicit,endDynamics=[],diatonic}=attributes[i]??{};
  if(attributes[i]?.cLine!=null&&(![3,4].includes(attributes[i].cLine)||attributes[i].clef))return false;
+ if(bars[i].some((n,j)=>n.glide&&(!bars[i][j+1]||bars[i][j+1].r||n.tie||n.chord?.length||bars[i][j+1].chord?.length)))return false;
  if(attributes[i]?.clefShift!=null&&![-2,-1,0,1,2].includes(attributes[i].clefShift))return false;
  if(attributes[i]?.jumpMode!=null&&(!['plain','fine','coda'].includes(attributes[i].jumpMode)||!(attributes[i].signs?.dacapo||attributes[i].signs?.dalsegno)))return false;
  if(attributes[i]?.barline!=null&&!barlines.includes(attributes[i].barline))return false;
@@ -173,6 +180,7 @@ export function check(bars,ms=[],attributes=[]){
  }
  if(!['','up-bow','down-bow'].includes(n.bow??'')||!['','start','stop'].includes(n.slur??'')||!['','crescendo','diminuendo'].includes(n.wedge??'')||![-1,0,1].includes(n.grace??0)||n.p+(n.grace||0)<7||n.p+(n.grace||0)>56)return false;
  if(!validExpression(n))return false;
+ if(n.octave&&[n.p,n.p+(n.grace||0),...(n.chord??[]).map(t=>t.p)].some(p=>p+n.octave*7<0||p+n.octave*7>69))return false;
  if(n.slot!=null&&(n.slot!==true||!n.r||b.length!==1))return false;
  if(n.ratio!=null&&(!Array.isArray(n.ratio)||n.ratio.length!==2||n.tri))return false;
  if(n.pair!=null){

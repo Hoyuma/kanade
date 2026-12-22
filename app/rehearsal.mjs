@@ -169,7 +169,7 @@ export async function prepareReview(c,row,p,data){
    throw Error('指定ページだけの認識で曲全体を置き換えられません。結果の XML を別の曲で開いてください。');
  await matchMissingIds(next,p);
  const holds=reviewCoverage(data,p.bars.length).local;
- const preserve=preservedRecognition(next,p,data.boxes);
+ const preserve=preservedRecognition(next,p,data.boxes,!!c.sourceId&&!!c.sourceHash);
  const kept=new Set(preserve.values());
  if(next.measures.some(m=>openReview(m)&&!kept.has(m)))throw Error('前回の要確認・保留があります。先に採否を決めてください。');
  applyProposal(next,p,null,data.boxes,preserve);
@@ -206,11 +206,12 @@ export function outstanding(c,m){
 
 // Unresolved observations follow only an identical persistent measure ID.
 // An unmatched old region must never be attributed to the new ordinal position.
-export function includeEarlierReview(coverage,before,next){
+export function includeEarlierReview(coverage,before,next,omit=null){
  const old=reviewAudit(before);
  if(!old)return;
  const positions=new Map(next.measures.map((m,i)=>[m.id,i]));
  for(const group of old.groups){
+   if(group.reason===omit)continue;
    const reason=group.reason.startsWith('前回未確認 ・ ')?group.reason:'前回未確認 ・ '+group.reason;
    for(const id of group.ids){
      if(old.seen.includes(id))continue;

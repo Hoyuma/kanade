@@ -57,9 +57,11 @@ export function palette(c,u,at,j){
  group('小節と記号','<div class="cells wide">'+b('restGroup','長休符')+b('rehearsal','練習番号')+b('expand','反復展開',u.expand)+b('repeat:start','反復開始',measure.repeatStart)+b('repeat:end','反復終了',!!measure.repeatEnd)+b('alt:-2','♭♭')+b('alt:2','×',false,'ダブルシャープ')+b('courtesy','括弧付き',n.courtesy)+b('tremolo:'+(((n.tremolo||0)+1)%4),'トレモロ '+(n.tremolo||0))+'</div>',false)+
  group('調号',grid('key',[0,1,2,3,4,5,6,7,-1,-2,-3,-4,-5,-6,-7].map(k=>[k,k?(k>0?'♯':'♭')+Math.abs(k):'♮']),c.measures?.[at]?.fifths??0)+'<small>選択小節の調号を変更し、音高を維持します。</small>',false)+'</aside>'
 }
+import {regroup,concertSheet} from './engraving.mjs';
 export function board(c,u,at,j,start,view,ready){
  const ids=u.printed?.ids??c.bars.map((_,i)=>i),folds=u.printed?.folds;
- const list=[],cuts=[],staves=groups(ids.indexOf(start),ids.length,u.cols,u.rows).map(row=>row.map(i=>ids[i]));
+ const list=[],cuts=[],staves=regroup(groups(ids.indexOf(start),ids.length,u.cols,u.rows).map(row=>row.map(i=>ids[i])),c.measures);
+ const display=u.concert&&view==='edit'?concertSheet(c):c;
  function highlight(i,x,y,w,h){
    const selected=Array.from({length:folds?.get(i)??1},(_,k)=>i+k).some(x=>u.highlight?.has(x)),pick=u.workspace==='practice'&&u.pick!=null;
    if(!selected&&!pick)return '';
@@ -89,7 +91,7 @@ export function board(c,u,at,j,start,view,ready){
  }
  function row(ids,source){
  const layer=source?'source':'edit',raw=source&&(!!c.file||ids.some(i=>c.measures[i].regions.length||!c.ref?.[c.measures[i].sampleIndex]));
- const sheet=source&&!raw?{measures:c.measures,bars:c.measures.map(m=>c.ref[m.sampleIndex]??m.events),meters:c.measures.map(()=>'4/4'),clefs:c.measures.map(()=>c.bass)}:c;
+ const sheet=source&&!raw?{measures:c.measures,bars:c.measures.map(m=>c.ref[m.sampleIndex]??m.events),meters:c.measures.map(()=>'4/4'),clefs:c.measures.map(()=>c.bass)}:display;
  const g=rawRows.get(ids)??layout(sheet,ids,u.cols,u);
  let svg=system(sheet,g,at,j,source);
  if(raw){
@@ -139,7 +141,12 @@ export function board(c,u,at,j,start,view,ready){
    if(spread(u)===2&&u.page<pages())html='<div class="spread">'+html+pageLayer('source',u.page+1)+'</div>';
    return {html,list,cuts};
  }
- const html=staves.map(ids=>'<div class="pair '+(view==='overlay'?'stacked':'')+'">'+(view!=='edit'?row(ids,true):'')+(view!=='source'?row(ids,false):'')+'</div>').join('');
+ const spacing=ids=>{
+   const formats=ids.map(i=>c.measures?.[i]?.format??{});
+   const below=formats.find(f=>f.fixed!=null)?.fixed??Math.max(...formats.map(f=>f.below??0));
+   return 'padding-top:'+Math.max(...formats.map(f=>(f.above??0)+(f.vertical??0)))+'px;padding-bottom:'+below+'px';
+ };
+ const html=(u.insert&&u.mode==='input'?'<small>挿入モード</small>':'')+(display!==c?'<small>実音表示</small>':'')+staves.map(ids=>'<div style="'+spacing(ids)+'" class="pair '+(view==='overlay'?'stacked':'')+'">'+(view!=='edit'?row(ids,true):'')+(view!=='source'?row(ids,false):'')+'</div>').join('');
  const margin=c.notes.filter(a=>a.page&&shown(a,u)).length;
  return {html:(margin&&u.visible?'<small class="hint">原譜ページの書き込み '+margin+' 件</small>':'')+html,list,cuts}
 }
