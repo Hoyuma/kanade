@@ -5,6 +5,7 @@ import {desktop,post} from './sync.mjs';
 import {download} from './transfer.mjs';
 import {ensembleUI} from './ensemble-ui.mjs';
 import {studioCopy} from './studio-copy.mjs';
+import {orderedLanes} from './staff-roles.mjs';
 import {partList,extractPart,indexMusic,project,projectVoices,linkSource,preserve,compareReturn,sourceFile,matchingLane} from './exchange.mjs';
 
 const $=id=>document.getElementById(id);
@@ -39,6 +40,7 @@ export function studioWarnings(c,index){
  const locations=edited.length?['編集譜 '+ranges(edited)]:[];
  for(const [p,measures] of source)locations.push('原文のパート'+(p+1)+' '+ranges(measures));
  const messages=[];
+ if(index?.roles?.length||c.measures[0]?.xmlLink?.staffRoles?.length)messages.push('原文に代替譜・校訂案・別表記・合図譜の指定があります。Studio 4.7.8 で指定が失われ、複数の譜表が同時に鳴ることがあります。');
  if(index?.doc.querySelector('other-notation'))messages.push('原文に独自注記があります。MuseScore Studio 4.7.8 では変換が停止することがあります。原文は別に保存してください。');
  if(locations.length)messages.push('入れ子連符（'+locations.join(' ／ ')+'）は MuseScore Studio 4.7.8 で余分な休符が入るか、変換に失敗することがあります。変換後の音価と拍数を原譜と照合してください。');
  if(linked.length)messages.push('五線とTABの併記（'+ranges(linked)+'）は MuseScore Studio 4.7.8 で調弦やフレットが失われることがあります。運指を渡すときはTABのみの表示で書き出してください。');
@@ -53,8 +55,8 @@ const archive=async(io,song,file)=>{
 
 function voices(el,index){
  el.replaceChildren();
- for(const [lane,{p,staff,voice}] of index.lanes){
-   el.add(new Option('パート '+(p+1)+' ・ 五線 '+staff+' ・ 声部 '+voice,lane));
+ for(const {lane,p,staff,voice,label} of orderedLanes(index)){
+   el.add(new Option('パート '+(p+1)+' ・ 五線 '+staff+' ・ 声部 '+voice+(label?'（'+label+'）':''),lane));
  }
  el.hidden=el.length<2;
 }
@@ -254,12 +256,12 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
      if(!lane.value)return;
      try{
        const result=project(index,lane.value);
-       const {differences,blocked,warnings,next}=compareReturn(c,result.music);
+       const {differences,blocked,warnings,next}=compareReturn(c,result.music,sourceIndex);
        if(expected&&result.lane!==target)
          blocked.push('元のパート・五線・声部と一致しません。戻す声部を確認してください。');
        if(reference){
          const base=project(reference,matchingLane(reference,expected,sourceIndex)||result.lane);
-         const prior=compareReturn(c,base.music);
+         const prior=compareReturn(c,base.music,sourceIndex);
          if(prior.blocked.length||prior.differences.length||base.lane!==result.lane)
            blocked.push('生成直後の MuseScore 出力にすでに差があります。変換結果を確認してください。');
        }
@@ -344,6 +346,8 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
      const file=await io((s,f)=>f.get(key(c.id,first.returnHash)));
      if(!file||await digest(file)!==first.returnHash)throw Error('この端末に戻りの原文がありません。');
      const index=indexMusic(await musicText(file));
+     if(JSON.stringify(index.roles)!==JSON.stringify(sourceIndex?.roles??link?.staffRoles??[]))
+       throw Error('戻りの代替譜・校訂案・合図譜・別表記の指定が異なります。');
      if(sourceIndex&&[...sourceIndex.lanes.keys()].some(lane=>!matchingLane(index,lane,sourceIndex)))
        throw Error('戻りのパート・声部構成が異なります。');
      const result=project(index,first.returnLane),snapshot={measures:[{...first},...c.measures.slice(1)]};

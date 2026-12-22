@@ -2,6 +2,7 @@ import {add,beamAt,beamLevels} from './rhythm.mjs';
 import {baseLine} from './clefs.mjs';
 import {keyAlter} from './model.mjs';
 import {ensembleNote} from './system.mjs';
+import {roleAt} from './staff-roles.mjs';
 
 // A continuous beamed run with an explicit common voice can be displayed
 // on both staves without transferring the notes to the other hand. Do not
@@ -37,7 +38,8 @@ export function staffChoices(session,r){
  const source=r.sheet.measures[r.i];
  return session.sheets.filter(s=>{
    const m=s.measures[r.i];
-   return s.p===r.sheet.p&&!(s.alternative||r.sheet.alternative||m.staffKind||m.tuning||source.staffKind||source.tuning)&&
+   return s.p===r.sheet.p&&roleAt(s,r.i)==='regular'&&roleAt(r.sheet,r.i)==='regular'&&
+     !(m.staffKind||m.tuning||source.staffKind||source.tuning)&&
      !source.events.some(n=>n.inline||n.octave)&&!m.events.some(n=>n.inline||n.octave)&&
      m.chromatic===source.chromatic&&m.fifths===source.fifths;
  });

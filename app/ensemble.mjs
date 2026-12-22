@@ -5,6 +5,7 @@ import {accidental} from './score.mjs';
 import {validTab} from './tab.mjs';
 import {validFormat} from './engraving.mjs';
 import {beamOwners,crossed,validCrossing,staffChoices} from './ensemble-beams.mjs';
+import {staffRoles,regular} from './staff-roles.mjs';
 
 const ensure=(condition,message='合奏譜と対象の音が一致しません')=>{if(!condition)throw Error(message)};
 const same=(a,b)=>a[0]===b[0]&&a[1]===b[1];
@@ -26,8 +27,8 @@ function localPart(index,part){
 }
 function buildStaff(index,part,staff,lanes,sizes,spans,refs,records){
  const sheet={...part,staff,voices:[],measures:[]};
- const kind=Array.from(index.parts[0].querySelectorAll('staff-details')).find(el=>(el.getAttribute('number')??'1')===staff)?.querySelector('staff-type')?.textContent;
- sheet.alternative=kind==='ossia'||kind==='alternate'||kind==='cue';
+ sheet.roles=staffRoles(index.roles,staff,part.count);
+ sheet.alternative=!regular(sheet);
  ensure(lanes.length<=4,'1五線に5声部以上あります');
  const coverage=lane=>new Set(refs.get(lane)?.map(r=>r.i)).size;
  const complete=!sizes.length&&coverage(lanes[0])<part.count&&lanes.find(lane=>coverage(lane)===part.count);
@@ -108,11 +109,17 @@ export function ensemble(raw){
      staves.get(staff).push(lane);
    }
    ensure(staves.size,'空のパートがあります');
-   for(const staff of [...staves.keys()].sort(byNumber)){
+   // An upper ossia can be silent for several whole measures. When the
+   // lower staff is complete, use it to establish the real measure sizes.
+   const covers=staff=>staves.get(staff).some(key=>new Set(refs[part.p].get(key)?.map(r=>r.i)).size===part.count);
+   const order=[...staves.keys()].sort(byNumber);
+   const reference=!sizes.length&&order.find(covers),start=sheets.length;
+   for(const staff of reference?[reference,...order.filter(n=>n!==reference)]:order){
      const lanes=staves.get(staff).sort((a,b)=>byNumber(local.lanes.get(a).voice,local.lanes.get(b).voice));
      try{sheets.push(buildStaff(local,part,staff,lanes,sizes,spans,refs[part.p],records))}
      catch(e){throw Error('パート'+(part.p+1)+'・五線'+staff+'　'+e.message)}
    }
+   if(reference&&reference!==order[0])sheets.push(...sheets.splice(start).sort((a,b)=>byNumber(a.staff,b.staff)));
  }
  ensure(records.size===index.events.filter(e=>!e.grace).length);
  const byBar=Array.from({length:sizes.length},()=>[]);

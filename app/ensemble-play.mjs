@@ -5,6 +5,7 @@ import {rehearsal} from './ensemble-route.mjs';
 import {exitLevel} from './ramps.mjs';
 import {time} from './model.mjs';
 import {pressures} from './expression.mjs';
+import {regular,roleAt} from './staff-roles.mjs';
 
 const voiceFor=sheet=>{
  const part=sheet.name.toLowerCase();
@@ -17,7 +18,7 @@ const voiceFor=sheet=>{
 };
 // Rehearse one bounded window. The continuation retains the arithmetic
 // route and score, never a copy of every preceding visit or audio buffer.
-export function ensemblePlan(session,first,last,active=session.sheets.filter(s=>!s.alternative),bpm=80,options){
+export function ensemblePlan(session,first,last,active=session.sheets.filter(regular),bpm=80,options){
  const run=rehearsal(session,first,last,active,bpm,options);
  return renderWindow(run,run.start);
 }
@@ -34,15 +35,31 @@ function renderWindow(run,offset){
    for(const [a,b] of timing.rests[at])rests.push([seconds+a,seconds+b]);
    seconds+=timing.bars[at](session.sizes[index]/2);
  }
- const add=(...args)=>sounds.push(args);
  for(const sheet of active){
+   const primary=sheet.primary??sheet,contexts=new Map();
+   const owner=i=>sheet.replaced?.get(i)??(roleAt(primary,i)==='regular'?primary:null);
+   const changed=i=>i>0&&owner(i-1)!==owner(i);
+   const local=[],cuts=[...edges];
+   const add=(...args)=>local.push(args);
    const instrument=voiceFor(sheet);
    const tone=name=>instruments.find(t=>t.name===name)??instrument;
-   const staff=clock.map(({index,restore})=>({index,restore,measure:sheet.measures[index]}));
-   const plan=sustainPlan(staff.slice(start),timing);
-   const styles=playingStyles(staff,start,sheet.measures);
-   const levels=tempoMap(staff,start,visits.length,bpm,rate,ramps,curves).dynamics;
+   const plan=sustainPlan(visits.map(({index})=>({index,measure:sheet.measures[index]})),timing);
+   // Read dynamics, timbre, and playing style from their own written
+   // staff, even when that staff was not sounding on an earlier visit.
+   function context(source){
+     if(!contexts.has(source)){
+       const staff=clock.map(({index,restore})=>({index,restore,measure:source.measures[index]}));
+       const styles=playingStyles(staff,start,source.measures);
+       const levels=tempoMap(staff,start,visits.length,bpm,rate,ramps,curves).dynamics;
+       contexts.set(source,{styles,levels});
+     }
+     return contexts.get(source);
+   }
    for(const [at,{index:i}] of visits.entries()){
+     if(at&&changed(i))cuts.push(starts[at]);
+     const source=owner(i);
+     if(!source)continue;
+     const {styles,levels}=context(source);
      const m=sheet.measures[i],entry=levels[at];
      let current=tone(styles[at].soundName),elapsed=0;
      const timbres=m.events.map(n=>{
@@ -66,10 +83,21 @@ function renderWindow(run,offset){
        }
      }
    }
+   // Damp only this staff's pedal tails when leaving it. Across a
+   // scheduling boundary, look no further than the next written change.
+   let end=run.end;
+   if((sheet.replaced||primary.roles?.some(k=>k!=='regular'))&&local.some(n=>n[0]+n[2]>seconds+1e-9)){
+     const last=visits.at(-1).index;
+     for(let i=last+1;i<sheet.measures.length;i++)if(changed(i)){
+       end=Math.min(end,next+i-last-1);break;
+     }
+   }
+   local.sort((a,b)=>a[0]-b[0]);
+   cutSilences(local,rests);
+   releaseTails(local,cuts.sort((a,b)=>a-b),seconds,{route:run.route,next,end,visits,bpm,rate,ramps,curves});
+   for(const note of local)sounds.push(note);
  }
  sounds.sort((a,b)=>a[0]-b[0]);
- cutSilences(sounds,rests);
- releaseTails(sounds,edges,seconds,{route:run.route,next,end:run.end,visits,bpm,rate,ramps,curves});
  const order=visits.map(({index,pass,count,jumped})=>({index,pass,count,jumped}));
  return {sounds,starts,seconds,order,offset,total:run.end-run.start,
    more:next<run.end?()=>renderWindow(run,next):null};

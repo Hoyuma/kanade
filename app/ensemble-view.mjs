@@ -2,6 +2,7 @@ import {layout,system} from './system.mjs';
 import {esc,name} from './score.mjs';
 import {baseLine} from './clefs.mjs';
 import {crossed,drawCrossing,staffAccidentals} from './ensemble-beams.mjs';
+import {roleAt,roleNames} from './staff-roles.mjs';
 
 const label=(x,y,s,size=12)=>'<text x="'+x+'" y="'+y+'" font-size="'+size+'" text-anchor="start">'+esc(s)+'</text>';
 // Share exact attack columns and the left edge of the music. A longer key
@@ -67,7 +68,8 @@ export function ensembleGraphic(session,at,selected){
      body+=label(5,top-12,'P'+(sheet.p+1),11)+label(5,top+5,sheet.name.slice(0,9),11);
    }
    const pair=session.sheets.filter(item=>item.p===sheet.p).length===2;
-   const staff=sheet.alternative?'代替譜':pair&&/^[12]$/.test(sheet.staff)?(sheet.staff==='1'?'上段':'下段'):'五線';
+   const kind=roleAt(sheet,at);
+   const staff=kind!=='regular'?roleNames[kind]:pair&&/^[12]$/.test(sheet.staff)?(sheet.staff==='1'?'上段':'下段'):'五線';
    body+=label(5,top+24,staff+' '+sheet.staff,11);
    if(sheet.p!==rows[i+1]?.sheet.p&&first!==top){
      const mid=(first+bottom)/2;

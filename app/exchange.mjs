@@ -1,5 +1,6 @@
 import {codaChains} from './route.mjs';
 import {musicText} from './mxl.mjs';
+import {roleChanges,orderedLanes} from './staff-roles.mjs';
 import {validTab} from './tab.mjs';
 import {validDrums,drumIndex,readDrum} from './drums.mjs';
 // MusicXML stays intact in the received file. This index is a transient view,
@@ -58,11 +59,12 @@ export function indexMusic(text){
    }
  }
  if(!events.length&&!doc.querySelector('forward > voice'))throw Error('音符または休符を確認できません');
+ const roles=doc.querySelector('staff-type')?roleChanges(parts):[];
  if(parts.length===1&&doc.querySelector('forward > voice')&&!lanes.has('[0,"1","1"]')){
    const first='[0,"1","1"]';
-   return {doc,parts,events,lanes:new Map([[first,{p:0,staff:'1',voice:'1'}],...lanes])};
+   return {doc,parts,events,roles,lanes:new Map([[first,{p:0,staff:'1',voice:'1'}],...lanes])};
  }
- return {doc,parts,events,lanes};
+ return {doc,parts,events,roles,lanes};
 }
 
 // A part copy is taken from the source tree, never reconstructed from a
@@ -92,7 +94,7 @@ export function extractPart(index,p){
 }
 
 // Select a continuous staff and voice. Reject gaps instead of moving notes in time.
-export function project(index,lane=[...index.lanes.keys()][0],fill=null){
+export function project(index,lane=orderedLanes(index)[0]?.lane,fill=null){
  const {doc,parts,events,lanes}=index;
  if(!lanes.has(lane))throw Error('選択した声部が見つかりません');
  const {p,staff,voice}=lanes.get(lane);
@@ -143,6 +145,7 @@ export function project(index,lane=[...index.lanes.keys()][0],fill=null){
  const hasTie=(e,type)=>e.ties.includes(type)||!!e.el.querySelector('tied[type="'+type+'"]');
  copy.querySelectorAll('tie,tied').forEach(node=>node.remove());
  const music=parse(new XMLSerializer().serializeToString(copy));
+ if(index.roles?.length)music.staffRoles=index.roles;
  for(const i of slots)music.bars[i][0].slot=true;
  const notes=selected.filter(e=>!e.grace);
  if(notes.length+slots.size!==music.bars.flat().length)throw Error('原文の音符を一意に対応付けられません');
@@ -208,7 +211,7 @@ export function projectVoices(index,lane){
 }
 export function firstReadable(index){
  let first;
- for(const lane of [...index.lanes.keys()].slice(0,16)){
+ for(const {lane} of orderedLanes(index).slice(0,16)){
    try{return project(index,lane)}catch(e){first??=e}
  }
  throw first??Error('読み込める声部がありません');
@@ -276,7 +279,7 @@ function returnedStructure(c,p){
 }
 export async function linkSource(c,file,edition,returned=false){
  c.measures[0].xmlLink={layoutKnown:true,hash:await digest(file),lane:edition.lane,summary:edition.summary,
-   ids:c.measures.map(identity),returned};
+   ids:c.measures.map(identity),...(edition.roles?.length?{staffRoles:edition.roles}:{}),returned};
 }
 
 // Studio engraves stems even when no stem direction was specified. Keep
@@ -413,8 +416,10 @@ const melody=bar=>bar.map(n=>[ticks(n),n.r?null:tones(n)]);
 
 // Never align a changed rhythm, repeated printed number or a displaced ID
 // by array index. An explicit preview is required even for pitch-only changes.
-export function compareReturn(c,p){
+export function compareReturn(c,p,sourceIndex){
  const differences=[],blocked=[],warnings=[],next=[];
+ const priorRoles=sourceIndex?.roles??c.measures[0]?.xmlLink?.staffRoles??[];
+ if(!eq(priorRoles,p.staffRoles??[]))blocked.push('代替譜・校訂案・合図譜・別表記の指定が変わりました。二重発音を防ぐため原文と照合してください');
  const unique=values=>new Set(values).size===values.length;
  if(c.measures.length!==p.bars.length)blocked.push('小節数が異なります');
  if(!unique(c.measures.map(m=>m.number))||!unique(p.numbers))blocked.push('印刷番号が重複しています');

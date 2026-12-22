@@ -1017,6 +1017,47 @@ async function exercise(){
    check(conflict,'T12 stale tab cannot overwrite ensemble edits');
    dlg.close();dlg.remove();db.close();
  }
+ {
+   const {ensemble,ensembleXML,changePart,draftPart,restorePart}=await import('/ensemble.mjs');
+   const {ensemblePlan}=await import('/ensemble-play.mjs');
+   const {ensembleGraphic}=await import('/ensemble-view.mjs');
+   const {studioWarnings}=await import('/exchange-ui.mjs');
+   const header=attrs().replace('<clef>','<staves>2</staves><clef number="1">')
+      .replace('</attributes>','<clef number="2"><sign>G</sign><line>2</line></clef></attributes>');
+   const kind=role=>'<staff-details number="1"><staff-type>'+role+'</staff-type><staff-size>75</staff-size></staff-details>';
+   const top=note(192,'<voice>1</voice><staff>1</staff>');
+   const low=note(192,'<voice>5</voice><staff>2</staff>').replace('<step>G','<step>C');
+   const backup='<backup><duration>192</duration></backup>';
+   const raw=doc(measure(1,header.replace('</attributes>',kind('ossia')+'</attributes>')+low)+
+     measure(2,top+backup+low)+measure(3,'<attributes>'+kind('regular')+'</attributes>'+top+backup+low));
+   const src=indexMusic(raw),main=project(src),c=create(main);
+   check(main.lane==='[0,"2","5"]','X02 select complete regular staff below an ossia');
+   await linkSource(c,new Blob([raw]),main);
+   const original=ensemble(raw),[alt,regular]=original.sheets;
+   const keys=options=>ensemblePlan(original,0,2,undefined,60,options).sounds.map(([,hz])=>Math.round(69+12*Math.log2(hz/440)));
+   check(ensembleGraphic(original,1,0).includes('代替譜')&&!ensembleGraphic(original,2,0).includes('代替譜'),
+     'X02 role changes with the barline');
+   check(String(keys())==='60,60,67,60'&&String(keys({replacements:[[alt,regular]]}))==='60,67,67,60',
+     'X02 silent bar keeps its original, ossia swaps without doubling, third bar restores both regular staves');
+   changePart(original,1,33,0);
+   const recovered=restorePart(raw,draftPart(original));
+   const copy=ensembleXML(recovered);
+   check(copy.includes(kind('ossia'))&&copy.includes(kind('regular'))&&
+     ensemble(copy).records.get(1).t.p===33&&ensemble(raw).records.get(1).t.p===32,
+     'X02 source size, type, pitch, and role history');
+   const lost=project(indexMusic(raw.replace(kind('ossia'),'').replace(kind('regular'),'')),main.lane).music;
+   check(studioWarnings(c,src).includes('代替譜')&&compareReturn(c,lost).blocked.some(v=>v.includes('代替譜'))&&
+     compareReturn(c,main.music).blocked.length===0,'X02 protect staff changes in an unselected lane after Studio');
+   for(const invalid of [raw.replace('ossia','invented'),raw.replace(kind('ossia'),kind('ossia')+kind('regular')),
+     raw.replace(kind('ossia'),kind('ossia').replace('number="1"','number="3"')),
+     raw.replace('<staves>2</staves>','<staves>1</staves>'),
+     raw.replace(kind('ossia'),'<staff-type>ossia</staff-type>'),
+     raw.replace(backup,backup+'<attributes>'+kind('cue')+'</attributes>')]){
+     let refused=false;
+     try{ensemble(invalid)}catch{refused=true}
+     check(refused,'X02 reject ambiguous staff purposes');
+   }
+ }
 }
 try{await exercise();document.body.textContent='MusicXML OK'}
 catch(e){document.body.textContent=e.message+'\n'+e.stack}

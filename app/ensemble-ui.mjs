@@ -2,6 +2,7 @@ import {esc,name,pitchSign} from './score.mjs';
 import {alterations} from './model.mjs';
 import {restorePart,draftPart,stepPart,changePart,changeStaff,editable,ensembleXML} from './ensemble.mjs';
 import {staffChoices,validCrossing} from './ensemble-beams.mjs';
+import {regular,alternative,roleNames,replacementTargets} from './staff-roles.mjs';
 import {ensembleGraphic} from './ensemble-view.mjs';
 import {ensemblePlan} from './ensemble-play.mjs';
 import {sound} from './orchestra.mjs';
@@ -26,7 +27,10 @@ export async function saveEnsemble(io,key,revision,session){
 }
 const option=(v,label,selected)=>'<option value="'+esc(v)+'"'+(v===selected?' selected':'')+'>'+esc(label)+'</option>';
 const button=(op,text,disabled=false)=>'<button type="button" data-ensemble="'+op+'"'+(disabled?' disabled':'')+'>'+text+'</button>';
-const staffLabel=s=>'P'+(s.p+1)+' '+s.name+' 五線'+s.staff+(s.alternative?'（代替譜）':'');
+const staffLabel=s=>{
+ const kinds=[...new Set(s.roles)].map(value=>roleNames[value]);
+ return 'P'+(s.p+1)+' '+s.name+' 五線'+s.staff+(kinds.length>1||s.alternative?'（'+kinds.join('／')+'）':'');
+};
 
 export async function ensembleUI({box,file,raw,c,io,at=0,stop,originals,sourceHash}){
  const link=c.measures[0].xmlLink,hash=sourceHash??link.hash;
@@ -65,7 +69,24 @@ export async function ensembleUI({box,file,raw,c,io,at=0,stop,originals,sourceHa
  const count=session.sizes.length;
  let i=Math.max(0,Math.min(at,count-1)),last=count-1,selected,ac,timer,generation=0,busy=false;
  const rehearsal={occurrence:1,rate:100,written:false,afterJump:false};
- const active=new Set(session.sheets.map((s,k)=>s.alternative?-1:k).filter(k=>k>=0));
+ const active=new Set(session.sheets.map((s,k)=>regular(s)?k:-1).filter(k=>k>=0));
+ const replacements=new Map();
+ const hasRoles=session.index.roles.length>0;
+ function choicesForPlayback(){
+   const sheets=session.sheets;
+   const controls=sheets.map((s,k)=>regular(s)?
+     '<label><input type="checkbox" data-part="'+k+'"'+(active.has(k)?' checked':'')+'>'+esc(staffLabel(s))+'</label>':'').join('');
+   const swaps=sheets.map((s,k)=>{
+     if(!alternative(s))return '';
+     const targets=replacementTargets(sheets,s).map(t=>sheets.indexOf(t)).filter(key=>active.has(key));
+     return '<label class="field">'+esc(staffLabel(s))+' で差し替える五線<select data-ossia="'+k+'">'+
+       option('','差し替えない',replacements.get(k)??'')+
+       targets.map(t=>option(t,staffLabel(sheets[t]),replacements.get(k))).join('')+'</select></label>';
+   }).join('');
+   return '<div class="row">'+controls+'</div>'+(!hasRoles?'':'<p>通常譜を再生します。別表記・合図譜は参照用です。'+
+     (swaps?'代替譜と校訂案は音符がある小節だけ選んだ五線と差し替えます。':'')+
+     'Studioでは譜表の種類が失われ、同時に鳴ることがあります。</p>'+swaps);
+ }
  const end=()=>{
    generation++;clearTimeout(timer);
    if(ac){ac.close().catch(()=>{});ac=null}
@@ -99,7 +120,7 @@ export async function ensembleUI({box,file,raw,c,io,at=0,stop,originals,sourceHa
      '<div class="row">'+button('undo','取り消す',!session.undo.length)+button('redo','やり直す',!session.redo.length)+
      button('xml','全パートを MusicXML で保存')+(compressed?button('mxl','全パートを MXL で保存'):'')+'</div>'+
      '<h3>合奏練習</h3><p>表示中の小節から、共通の演奏順と速度で合成音を再生します。</p>'+
-     '<div class="row">'+session.sheets.map((s,k)=>'<label><input type="checkbox" data-part="'+k+'"'+(active.has(k)?' checked':'')+'>'+esc(staffLabel(s))+'</label>').join('')+'</div>'+
+     choicesForPlayback()+
      '<div class="row"><label>終了小節 <input name="last" type="number" min="'+(i+1)+'" max="'+count+'" value="'+(last+1)+'"></label>'+
      '<label>開始小節の通過回 <input name="occurrence" type="number" min="1" value="'+rehearsal.occurrence+'"></label>'+
      '<label>速度 % <input name="rate" type="number" min="25" max="200" value="'+rehearsal.rate+'"></label></div>'+
@@ -130,11 +151,21 @@ export async function ensembleUI({box,file,raw,c,io,at=0,stop,originals,sourceHa
      if(el.dataset.part!=null){
        const k=+el.dataset.part;
        if(el.checked)active.add(k);else active.delete(k);
+       if(hasRoles){
+         for(const [source,to] of replacements)if(!active.has(to))replacements.delete(source);
+         render();
+       }
+     }
+     if(el.dataset.ossia!=null){
+       const source=+el.dataset.ossia;
+       if(el.value==='')replacements.delete(source);
+       else replacements.set(source,+el.value);
      }
    }catch(e){render(e.message)}
  };
  async function play(){
-   const plan=ensemblePlan(session,i,last,session.sheets.filter((_s,k)=>active.has(k)),80,rehearsal);
+   const plan=ensemblePlan(session,i,last,session.sheets.filter((_s,k)=>active.has(k)),80,{...rehearsal,
+     replacements:[...replacements].map(([s,t])=>[session.sheets[s],session.sheets[t]])});
    if(!plan.sounds.length&&!plan.more)throw Error('再生する音がありません');
    stop?.();
    const id=generation;
