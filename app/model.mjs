@@ -1,6 +1,6 @@
 import {pressures,validExpression,barlines} from './expression.mjs';
 import {itinerary,validCount,validEnding,validSigns} from './route.mjs';
-export const meters={'11/8':11,'13/8':13,'3+2+3/8':8,'8/4':16,'16/4':32,'2/4':4,'3/4':6,'4/4':8,'5/4':10,'6/4':12,
+export const meters={'32/4':64,'11/8':11,'13/8':13,'3+2+3/8':8,'8/4':16,'16/4':32,'2/4':4,'3/4':6,'4/4':8,'5/4':10,'6/4':12,
  '3/8':3,'4/8':4,'5/8':5,'6/8':6,'7/8':7,'9/8':9,'12/8':12,'2/2':8,'3/2':12};
 export const metronomeStep=m=>['6/8','9/8','12/8'].includes(m)?1.5:4/Number(m.split('/')[1]);
 export const expandRepeats=order=>itinerary(order).map(v=>v.measure);
@@ -97,6 +97,7 @@ export function setSlur(bars,a,b){
  if(i<0||j<=i||a.r||b.r||a.slur||b.slur)throw Error('後ろの音符を終点に選んでください');
  a.slur='start';b.slur='stop';spans(bars)
 }
+export const alterations=[-2,-1.5,-1,-.5,0,.5,1,1.5,2];
 export const arts=['','staccato','tenuto','accent','trill','fermata','staccatissimo','strong-accent','turn','mordent','inverted-turn','inverted-mordent','breath-mark','caesura','detached-legato','stress','unstress'];
 export const dynamics=['',...Object.keys(pressures)];
 function exactBar(b,ticks){
@@ -122,14 +123,14 @@ export function check(bars,ms=[],attributes=[]){
  if(typeof rehearsal!=='string'||rehearsal.length>80||/[\x00-\x1f]/.test(rehearsal)||typeof repeatStart!=='boolean'||repeatEnd!==0&&!validCount(repeatEnd)||!validSigns(attributes[i]?.signs))return false;
  if(!Array.isArray(b)||!b.length||b.length>4096||!Object.hasOwn(meters,ms[i]??'4/4')||!exactBar(b,pickup??total)||!nestedValid(b))return false;
  for(const [k,n] of b.entries()){
- if(!Number.isInteger(n.p)||n.p<7||n.p>56||typeof n.r!=='boolean'||![-2,-1,0,1,2].includes(n.a)||typeof n.d!=='number'||(!typeOf(n.d)&&!n.slot&&!fullRest(n,b,ms[i]))||!arts.includes(n.art)||!dynamics.includes(n.dyn)||typeof n.finger!=='string'||!/^[0-7]?$/.test(n.finger))return false;
+ if(!Number.isInteger(n.p)||n.p<7||n.p>56||typeof n.r!=='boolean'||!alterations.includes(n.a)||typeof n.d!=='number'||(!typeOf(n.d)&&!n.slot&&!fullRest(n,b,ms[i]))||!arts.includes(n.art)||!dynamics.includes(n.dyn)||typeof n.finger!=='string'||!/^[0-7]?$/.test(n.finger))return false;
  if(n.extraArts!=null&&(!Array.isArray(n.extraArts)||n.extraArts.length>10||n.extraArts.some(mark=>!mark||!arts.includes(mark))))return false;
  if(n.extraDynamics!=null&&(!Array.isArray(n.extraDynamics)||n.extraDynamics.length>16||n.extraDynamics.some(d=>!d||!dynamics.includes(d))))return false;
  if((n.courtesy!=null&&typeof n.courtesy!=='boolean')||![0,1,2,3,4].includes(n.tremolo??0))return false;
  if(n.chord!=null){
    if(n.r||!Array.isArray(n.chord)||n.chord.length>11)return false;
    for(const member of n.chord){
-     if(!Number.isInteger(member.p)||member.p<7||member.p>56||![-2,-1,0,1,2].includes(member.a))return false;
+     if(!Number.isInteger(member.p)||member.p<7||member.p>56||!alterations.includes(member.a))return false;
    }
  }
  if(!['','up-bow','down-bow'].includes(n.bow??'')||!['','start','stop'].includes(n.slur??'')||!['','crescendo','diminuendo'].includes(n.wedge??'')||![-1,0,1].includes(n.grace??0)||n.p+(n.grace||0)<7||n.p+(n.grace||0)>56)return false;

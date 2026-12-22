@@ -3,7 +3,12 @@ import {createScore,record,readRecord} from '/document.mjs';
 import {expandRepeats} from '/model.mjs';
 import {recognitionDraft,inspect,adjust,readyScore} from '/recognition-draft.mjs';
 import {splitGroup,collapseGroup,total} from '/rhythm.mjs';
-import {pattern} from '/simile.mjs';
+import {base} from '/rhythm.mjs';
+import {restFill} from '/model.mjs';
+import {tone} from '/score.mjs';
+import {newMeasure} from '/document.mjs';
+import {projectVoices} from '/exchange.mjs';
+import {beatPattern,pattern} from '/simile.mjs';
 import {xml,parse} from '/score.mjs';
 
 const check=(ok,message)=>{if(!ok)throw Error(message)};
@@ -27,6 +32,31 @@ async function exercise(){
  check(read.length===7&&undo.z===2&&undo.a===0,'T02 no deletion before confirmation');
  read.splice(undo.a,undo.z+1,undo.value);
  check(String(total(read))==='4,1'&&String(read[0].ratio)==='5,4','T02 outer survives');
+ const micro=create(score(doc(measure(1,attrs()+note(192)))));
+ for(const a of [-1.5,-.5,.5,1.5]){
+    const root=micro.bars[0][0];
+    Object.assign(root,{a,parenthesized:true,head:'diamond',arpeggio:true,chord:[{p:34,a:-a}]});
+    const copy=score(xml(micro)).music.bars[0][0];
+    check(copy.a===a&&copy.chord[0].a===-a&&copy.arpeggio&&copy.parenthesized,'T12 microtone, head and chord '+a);
+ }
+ const matrix=base.flatMap(d=>Array.from({length:5},(_,k)=>d*(2-2**-k)).flatMap(len=>[false,true].map(rest=>({len,rest}))));
+ const generate=(v,{len,rest})=>[tone(28+v,len,rest),...restFill(64-len,30,'32/4',len)];
+ const all=createScore({title:'T03',genre:'',concert:'',part:'Study',bass:false,
+   bars:matrix.map(data=>generate(1,data)),meters:matrix.map(()=>'32/4')});
+ all.measures.forEach((m,i)=>m.layers=Object.fromEntries([2,3,4].map(v=>[v,newMeasure(generate(v,matrix[i]),i+1,'32/4',false).events])));
+ const rebuilt=projectVoices(indexMusic(xml(all))).music;
+ for(const [i,{len,rest}] of matrix.entries())for(const voice of [1,2,3,4]){
+    const bar=voice===1?rebuilt.bars[i]:rebuilt.attributes[i].layers?.[voice];
+    check(bar?.[0].d===len&&bar[0].r===rest&&String(total(bar))==='32,1','T03 matrix '+i+' voice '+voice);
+ }
+ const resolution=parse(doc(measure(1,attrs()+note(48)+'<attributes><divisions>7</divisions></attributes>'+note(7).repeat(3))));
+ check(resolution.bars[0].every(n=>n.d===2),'T01 mid-measure divisions');
+ for(const k of [1,2]){
+   const beat=create(score(doc(measure(1,attrs()+note(48).repeat(4)))));
+   beatPattern(beat.measures[0],k,k);
+   const reread=parse(xml(beat)).bars[0];
+   check(reread.length===4&&reread[k].beatPattern===k,'T08 beat pattern '+k);
+ }
  const dc=create(score(doc(measure(1,attrs()+note(192))+[2,3,4].map(i=>measure(i,note(192))).join(''))));
  dc.measures[0].signs={fine:'yes'};dc.measures[2].signs={dacapo:'yes'};dc.measures[2].jumpMode='plain';
  const dcCopy=createScore({...parse(xml(dc)),title:'DC',genre:'',concert:''});

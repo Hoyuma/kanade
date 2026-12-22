@@ -11,7 +11,7 @@ export function confirmedOnly(before,candidate,coverage,selection=null){
  const held=new Set(coverage.local.keys()),links=[],jumps=[];
  for(const [i,m] of original.entries()){
    if(m.events.some(n=>n.manual)||m.voicesEdited||m.routeEdited||m.layers||m.review||
-      before.notes.some(n=>n.measureId===m.id)||selection&&!selection.has(i))held.add(i);
+      before.notes.some(n=>n.measureId===m.id))held.add(i);
  }
  for(const measures of [original,bars]){
    const stack=[],targets=new Map();
@@ -20,7 +20,13 @@ export function confirmedOnly(before,candidate,coverage,selection=null){
    for(const [i,m] of measures.entries()){
      for(const k of ['segno','coda'])if(m.signs?.[k])targets.set(k+m.signs[k],i);
      if(m.repeatStart)stack.push(i);
-     if(m.repeatEnd)links.push([stack.pop()??0,i]);
+     if(m.repeatEnd){
+       let end=i;
+       if(m.endingStop!=null)while(measures[end+1]?.endingStart!=null){
+         end++;while(end<measures.length&&measures[end].endingStop==null)end++;
+       }
+       links.push([stack.pop()??0,end]);
+     }
      if(m.pattern)links.push([i-m.pattern,i]);
      if(m.restSpan)links.push([i,i+m.restSpan-1]);
    }
@@ -33,6 +39,7 @@ export function confirmedOnly(before,candidate,coverage,selection=null){
      }
    }
  }
+ function closeDependencies(held){
  let prior;
  do{
    prior=held.size;
@@ -46,6 +53,14 @@ export function confirmedOnly(before,candidate,coverage,selection=null){
      }
    }
  }while(prior!==held.size);
+ return held;
+ }
+ if(!closeDependencies(held))return null;
+ if(selection){
+   const include=closeDependencies(new Set(selection));
+   if(!include?.size||[...include].some(i=>held.has(i)||!bars[i]))return null;
+   for(const [i] of bars.entries())if(!include.has(i))held.add(i);
+ }
  if(!held.size||held.size>=bars.length)return null;
  const adopted=[];
  for(const [i,m] of original.entries()){

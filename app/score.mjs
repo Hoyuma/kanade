@@ -1,6 +1,6 @@
 import {kinds as types,check,restFill,ticks,meters as lengths,dotted,marksOf,keyAlter,fullRest,implicitBar} from './model.mjs';
 import {beatUnits} from './expression.mjs';
-import {patternXML,readPattern} from './simile.mjs';
+import {beatStyles,patternXML,readPattern} from './simile.mjs';
 import {readSigns,signXML} from './route.mjs';
 import {printed,outerRatio,dots,divisions,duration,total,undisplaced,units,base} from './rhythm.mjs';
 export {types,check};
@@ -14,8 +14,9 @@ export function study(bass=false,blank=false,size=8){
  }));
 }
 export const midi=n=>12*(1+Math.floor(n.p/7))+[0,2,4,5,7,9,11][n.p%7]+n.a;
-export const accidental=a=>['flat-flat','flat','natural','sharp','double-sharp'][a+2];
-export const name=n=>n.r?'休符':['ド','レ','ミ','ファ','ソ','ラ','シ'][n.p%7]+['𝄫','♭','','♯','𝄪'][n.a+2]+Math.floor(n.p/7);
+export const accidental=a=>['flat-flat','three-quarters-flat','flat','quarter-flat','natural','quarter-sharp','sharp','three-quarters-sharp','double-sharp'][a*2+4];
+export const pitchSign=a=>['𝄫','−150¢','♭','−50¢','♮','+50¢','♯','+150¢','𝄪'][a*2+4];
+export const name=n=>n.r?'休符':['ド','レ','ミ','ファ','ソ','ラ','シ'][n.p%7]+(n.a?pitchSign(n.a):'')+Math.floor(n.p/7);
 export function resize(bar,i,d,meter){
  if(bar[i].tri)throw Error('連符内の音価は固定です');
  if(!Object.hasOwn(types,d))throw Error('音価が不正です');
@@ -90,7 +91,10 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering){
    prev=null;
  }
  const part=layers.length?'<voice>'+voice+'</voice>':'';
- for(const n of events){
+ const styles=voice==='1'&&measure?beatStyles(measure):new Map();
+ for(const [position,n] of events.entries()){
+ s+=styles.get(position)??'';
+ if(n.beatPattern===2)s+=dir('<words>𝄎 2拍反復</words>');
  if(n.words)s+=dir('<words>'+esc(n.words)+'</words>');
  if(n.tempo)s+='<direction><direction-type><metronome><beat-unit>'+(n.unit??'quarter')+'</beat-unit>'+(n.dottedBeat?'<beat-unit-dot/>':'')+'<per-minute>'+n.tempo/(beatUnits[n.unit??'quarter']*(n.dottedBeat?1.5:1))+'</per-minute></metronome></direction-type><sound tempo="'+n.tempo+'"/></direction>';
  for(const dynamic of [...(n.extraDynamics??[]),n.dyn])if(dynamic)s+=dir('<dynamics><'+dynamic+'/></dynamics>');
@@ -102,7 +106,7 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering){
  s+='<note'+(n.id?' id="'+esc(n.id)+'"':'')+'>'+(n.cue?'<cue/>':'')+(whole?'<rest measure="yes"/>':n.r?'<rest/>':pitch(n.p,n.a))+'<duration>'+duration(n,divs)+'</duration>'+ties('tie')+part+type+sign(n,prev?.tie);
  if(n.ratio)s+='<time-modification><actual-notes>'+n.ratio[0]+'</actual-notes><normal-notes>'+n.ratio[1]+'</normal-notes></time-modification>';
  if(n.tri)s+='<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>';
- if(n.head)s+='<notehead>'+(n.head==='cross'?'x':n.head)+'</notehead>';
+ if(n.head||n.parenthesized)s+='<notehead'+(n.parenthesized?' parentheses="yes"':'')+'>'+(n.head==='cross'?'x':n.head||'normal')+'</notehead>';
  if(n.beam&&n.beam!=='none')for(let level=1;level<=1+Math.log2(1/printed(n.d));level++)s+='<beam number="'+level+'">'+n.beam+'</beam>';
  let marks=ties('tied')+(n.slur?'<slur type="'+n.slur+'"/>':'');
  const tuple=(num,ratio)=>'<tuplet type="start" number="'+num+'" bracket="yes" show-number="both"><tuplet-actual><tuplet-number>'+ratio[0]+'</tuplet-number></tuplet-actual><tuplet-normal><tuplet-number>'+ratio[1]+'</tuplet-number></tuplet-normal></tuplet>';
@@ -117,6 +121,7 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering){
  else marks+='<articulations><'+art+'/></articulations>';
  }
  if(n.tremolo&&!n.r)marks+='<ornaments><tremolo type="'+(n.pair||'single')+'">'+n.tremolo+'</tremolo></ornaments>';
+ if(n.arpeggio)marks+='<arpeggiate/>';
  if(n.tech)marks+='<technical>'+(n.tech==='left-pizzicato'?'<other-technical>left-pizzicato</other-technical>':'<'+n.tech+'/>')+'</technical>';
  if(n.string||n.fret!=null)marks+='<technical>'+(n.string?'<string>'+n.string+'</string>':'')+(n.fret!=null?'<fret>'+n.fret+'</fret>':'')+'</technical>';
  if(n.finger||n.bow)marks+='<technical>'+(n.bow?'<'+n.bow+'/>':'')+(n.finger?'<fingering>'+n.finger+'</fingering>':'')+'</technical>';
@@ -129,6 +134,7 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering){
  }
  if(n.wedge)s+=dir('<wedge type="stop"/>');
  }
+ s+=styles.get(events.length)??'';
  }
  prev=bar.at(-1);
  for(const dynamic of measure?.endDynamics??[])s+=dir('<dynamics><'+dynamic+'/></dynamics>');
@@ -170,12 +176,14 @@ export function parse(text){
    remaining=Number(count);seen++;
  }
  numbers.push(m.getAttribute('number')??String(numbers.length+1));measureIds.push(readId(m));
- const b=[],dynamic=[];let triplet=0,outer,inner,words,tempo,unit,dottedBeat;
+ const b=[],dynamic=[];let beatPattern,triplet=0,outer,inner,words,tempo,unit,dottedBeat;
  for(const x of m.children){
  if(v(x,'divisions'))div=+v(x,'divisions');
  if(v(x,'beats'))meter=v(x,'beats')+'/'+v(x,'beat-type');
  if(x.tagName==='attributes'){
-   if(b.length)throw Error('小節途中の属性変更は原文で確認してください');
+   if(b.length&&[...x.children].some(el=>el.tagName!=='divisions'&&!(el.tagName==='measure-style'&&el.querySelector('beat-repeat'))))
+     throw Error('小節途中の属性変更は原文で確認してください');
+   if(x.querySelector('beat-repeat[type="start"]'))beatPattern=1;
    if(x.querySelector('key'))fifths=Number(v(x,'fifths'));
    if(x.querySelector('transpose')){
      const octave=Number(v(x,'transpose octave-change')||0);
@@ -189,7 +197,8 @@ export function parse(text){
  }
  if(x.tagName==='direction'){
    const text=v(x,'direction-type > words');
-   if(text&&!/^(D\.[SC]\.|Fine|To Coda|Coda|Segno|\uE047|\uE048)/.test(text))words=text;
+   if(text==='𝄎 2拍反復')beatPattern=2;
+   else if(text&&!/^(D\.[SC]\.|Fine|To Coda|Coda|Segno|\uE047|\uE048)/.test(text))words=text;
    const rate=x.querySelector('sound[tempo]')?.getAttribute('tempo');
    const written=v(x,'metronome > beat-unit'),dot=!!x.querySelector('metronome > beat-unit-dot');
    const calculated=Object.hasOwn(beatUnits,written)?beatUnits[written]*(dot?1.5:1)*Number(v(x,'per-minute')):NaN;
@@ -220,6 +229,7 @@ export function parse(text){
    d=Number.isFinite(value)?value:d*ratio[0]/ratio[1];
  }
  const n=tone(p,d,r);n.id=readId(x);
+ if(beatPattern){n.beatPattern=beatPattern;beatPattern=null}
  if(words){n.words=words;words=null}
  if(tempo){n.tempo=tempo;tempo=null;if(unit){n.unit=unit;n.dottedBeat=dottedBeat}unit=null}
  const shape=v(x,'fermata');if(['angled','square'].includes(shape))n.fermataShape=shape;
@@ -232,6 +242,8 @@ export function parse(text){
  if(v(x,'technical > fret'))n.fret=+v(x,'technical > fret');
  const beam=v(x,'beam:not([number]),beam[number="1"]');
  if(['begin','continue','end'].includes(beam))n.beam=beam;
+ if(x.querySelector('notehead[parentheses="yes"]'))n.parenthesized=true;
+ if(x.querySelector('notations > arpeggiate'))n.arpeggio=true;
  if(v(x,'notehead'))n.head=v(x,'notehead')==='x'?'cross':v(x,'notehead');
  if(x.querySelector('accidental[parentheses="yes"]'))n.courtesy=true;
  const tremolo=x.querySelector('tremolo[type="single"],tremolo:not([type])');

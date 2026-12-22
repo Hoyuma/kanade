@@ -23,6 +23,21 @@ function legacyPacket(c,file) {
   return new Blob([String(json.length).padStart(10,'0'),json,...(file?[file]:[])]);
 }
 
+test('T10 only extended notation needs a newer reader; future versions never downgrade',async()=>{
+ const c=await migrate(old(),original());
+ const v2=structuredClone(record(c));
+ assert.equal(v2.schemaVersion,2);
+ c.measures[0].signs={segno:'A'};
+ const v3=structuredClone(record(c));
+ assert.equal(v3.schemaVersion,3);
+ assert.equal(readRecord(v3).measures[0].signs.segno,'A');
+ assert.equal(v3.schemaVersion,3);
+ assert.deepEqual(await migrate(v3),c);
+ assert.throws(()=>readRecord({...v3,schemaVersion:4}),/更新/);
+ const {x}=await unpack(await portable(c));
+ assert.equal(record(x).schemaVersion,3);
+ assert.equal(record(readRecord(v2)).schemaVersion,2);
+});
 test('legacy migration is deterministic, immutable and idempotent',async()=>{
   const x=old(),c=await migrate(x,original());
   assert.deepEqual(x,old());

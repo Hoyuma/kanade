@@ -343,6 +343,13 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
        try{
          if(result.xml.length>4194304)throw Error('譜面の表示上限を超えています。');
          display=showReview(preview,result,source&&x.sourceId===spec.version&&x.sourceHash===spec.hash,spec.targets[0]?.index||0,full);
+         if(full&&ref?.audit&&ref.id===spec.id&&ref.attempt===attempt&&ref.audit.source===spec.version&&ref.audit.base===spec.base){
+           ensure(ref.resultHash===await fingerprint(result)&&ref.hash===await digest(new Blob([result.xml])));
+           const left=new Set(ref.audit.groups.filter(g=>g.reason==='部分採用で元の小節を維持').flatMap(g=>g.ids));
+           const kept=x.measures.flatMap((m,i)=>left.has(m.id)&&!ref.audit.seen.includes(m.id)?[i+1]:[]);
+           stateLine.textContent=kept.length?'部分採用済み　元の内容を維持した小節　'+kept.join('、')+'。校訂で確認し、必要な小節を再依頼できます。':'採用記録あり　この結果は重複して反映しません。';
+           return;
+         }
          if(adoptedPitch(x,row)){
            stateLine.textContent='採用済み ・ この結果は編集譜に反映されています。';
            if(active()&&view.isConnected)view.scrollIntoView({block:'nearest'});
@@ -459,6 +466,19 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
            const coverage=structuredClone(display.coverage);
            includeEarlierReview(coverage,x,next);
            const partial=confirmedOnly(x,next,coverage);
+           if(!coverage.global.length&&next.measures.length===x.measures.length&&x.measures.length>1){
+             const label=document.createElement('label'),input=document.createElement('input'),summary=document.createElement('p');
+             input.type='number';input.min='1';input.max=String(x.measures.length);input.value=String(index+1);
+             label.append('小節番号（曲の先頭から） ',input);view.append(label,summary);
+             button(view,'関連する小節を確認',()=>{
+               const group=confirmedOnly(x,next,coverage,new Set([input.valueAsNumber-1]));
+               summary.replaceChildren();
+               if(!group){summary.textContent='対応する小節・手修正・未確認・依存範囲を確認してください。全曲が一組の場合は一括採用を使用します。';return}
+               summary.append('採用する小節　'+group.adopted.join('、')+'。残りは元の内容を維持します。');
+               button(summary,'この範囲を採用',()=>accept(group.next,()=>true,undefined,'',group.held));
+             });
+             input.oninput=()=>summary.replaceChildren();
+           }
            if(partial){
              const note=document.createElement('p');
              note.textContent='採用候補　第'+partial.adopted.join('、')+'小節　保留・手修正を維持　第'+partial.held.map(i=>i+1).join('、')+'小節';

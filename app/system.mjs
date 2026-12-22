@@ -1,3 +1,4 @@
+import {pitchSign} from './score.mjs';
 import {outerRatio} from './rhythm.mjs';
 import {playingMarks,beatLabel} from './expression.mjs';
 import {notePoint,inRow,storedU} from './alignment.mjs';
@@ -79,7 +80,10 @@ function note(pos,line,prev,active,beam){
  s+=d<4?glyph(d<=1?'shortrest':'rest',x-6,line,.04):'<rect x="'+(x-6)+'" y="'+(line-(d===8?30:24))+'" width="12" height="4"/>';
  if(d<1)for(let k=0;k<Math.log2(1/d);k++)s+=dot(x-2-k*2,y+6+k*6,2.7)
  }else{
- if(n.courtesy||Math.abs(n.a)===2)s+=text(x-16,y+5,14,(n.courtesy?'(':'')+['♭♭','♭','♮','♯','×'][n.a+2]+(n.courtesy?')':''));
+ if(n.parenthesized)s+=text(x-11,y+5,16,'(')+text(x+7,y+5,16,')');
+ if(n.arpeggio)s+=text(x-27,y,20,'≀');
+ if(!Number.isInteger(n.a))s+=text(x-10,y-9,10,pitchSign(n.a),'text-anchor="end"');
+ else if(n.courtesy||Math.abs(n.a)===2)s+=text(x-16,y+5,14,(n.courtesy?'(':'')+['♭♭','♭','♮','♯','×'][n.a+2]+(n.courtesy?')':''));
  else if((prev.get(n.p)||0)!==n.a)s+=glyph(['flat','natural','sharp'][n.a+1],x-19,y+4,n.a===1?.026:.032);
  prev.set(n.p,n.a);
  for(let a=10;a<=l;a+=2)s+=path('M'+(x-10)+' '+(line-a*5)+'h20');
@@ -94,7 +98,7 @@ function note(pos,line,prev,active,beam){
  else s+=head(x,y,n.d>=4);
  for(const t of n.chord??[]){
    const level=l+t.p-n.p,cy=line-level*5,cx=Math.abs(t.p-n.p)<=1?x+10*sgn:x;
-   if((prev.get(t.p)||0)!==t.a)s+=text(cx-17,cy+5,15,['♭♭','♭','♮','♯','×'][t.a+2]);
+   if((prev.get(t.p)||0)!==t.a)s+=text(cx-17,cy+5,15,pitchSign(t.a));
    prev.set(t.p,t.a);
    for(let a=10;a<=level;a+=2)s+=path('M'+(cx-10)+' '+(line-a*5)+'h20');
    for(let a=-2;a>=level;a-=2)s+=path('M'+(cx-10)+' '+(line-a*5)+'h20');
@@ -112,6 +116,7 @@ function note(pos,line,prev,active,beam){
  else s+=text(x,t,17,({'breath-mark':'，',caesura:'//',stress:'∪',unstress:'∩','detached-legato':'–·','inverted-turn':'∾','inverted-mordent':'ϟ',trill:'tr',tenuto:'–',accent:'>',turn:'∽',staccatissimo:'▾','strong-accent':'∧'})[art],'font-weight="bold" font-style="italic"');
  t-=14;
  }
+ if(n.beatPattern){s+=text(x,t,12,'𝄎 '+n.beatPattern+'拍');t-=15}
  if(n.tech){s+=text(x,t,15,playingMarks[n.tech]);t-=15}
  if(n.fermataShape){s+=text(x,t,11,n.fermataShape==='angled'?'短':'長');t-=13}
  if(n.words||n.tempo||n.string||n.fret!=null||n.cue){

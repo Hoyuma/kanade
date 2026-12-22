@@ -59,5 +59,5 @@ export function routePanel(c,u){
        '<button>ここから再生</button></div></form>';
    }).join('');
  }catch(e){body='<p role="alert">'+esc(e.message)+'</p>'}
- return '<aside class="palette route-panel"><div class="row between"><strong>演奏順</strong><button data-do="route">閉じる</button></div><div class="row"><button data-do="expand">'+(u.expand?'譜面通り':'反復省略')+'</button><button data-do="jumpRepeat">戻った後も反復 '+(u.afterJump?'あり':'なし')+'</button></div><div class="row">選択小節から '+[1,2,4].map(n=>'<button data-do="pattern:'+n+'">'+n+'小節反復</button>').join('')+'</div><small>空の小節に直前の音型を写します。再操作で省略を解除し、音符を残します。</small>'+body+'</aside>';
+ return '<aside class="palette route-panel"><div class="row between"><strong>演奏順</strong><button data-do="route">閉じる</button></div><div class="row"><button data-do="expand">'+(u.expand?'譜面通り':'反復省略')+'</button><button data-do="jumpRepeat">戻った後も反復 '+(u.afterJump?'あり':'なし')+'</button></div><div class="row">選択小節から '+[1,2,4].map(n=>'<button data-do="pattern:'+n+'">'+n+'小節反復</button>').join('')+'</div><div class="row">選択音から <button data-do="beatPattern:1">1拍反復</button><button data-do="beatPattern:2">2拍反復</button></div><small>空の小節に直前の音型を写します。再操作で省略を解除し、音符を残します。</small>'+body+'</aside>';
 }

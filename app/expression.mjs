@@ -10,6 +10,7 @@ export const playingMarks={'open-string':'○',stopped:'＋',harmonic:'◇','sna
 export const validText=s=>typeof s==='string'&&s.length<=128&&!/[\x00-\x1f]/.test(s);
 export function validExpression(n){
  return ['words','lyric'].every(k=>n[k]==null||validText(n[k]))&&
+ (n.parenthesized==null||typeof n.parenthesized==='boolean')&&(n.arpeggio==null||typeof n.arpeggio==='boolean')&&
  (n.head==null||Object.hasOwn(symbols,n.head))&&(n.cue==null||typeof n.cue==='boolean')&&
  (n.string==null||Number.isInteger(n.string)&&n.string>=1&&n.string<=12)&&
  (n.fret==null||Number.isInteger(n.fret)&&n.fret>=0&&n.fret<=36)&&
@@ -30,7 +31,7 @@ export function catalogOp(x){
  if(art)return 'art:'+art;
  const tech={'開放':'open-string','ミュート（ストップ）':'stopped','ハーモニクス':'harmonic','スナップ・ピチカート':'snap-pizzicato','左手ピチカート':'left-pizzicato'}[name];
  if(tech)return 'tech:'+tech;
- const extra={'書き込み付き原譜 PDF を書き出す':'travel','1 行の小節数 1 / 2 / 3 / 4 / 6':'chooseCols','短いフェルマータ':'fermata:angled','長いフェルマータ':'fermata:square','短前打音（アッチャカトゥーラ）':'appoggiatura:eighth','長前打音（アッポジャトゥーラ）':'appoggiatura:eighth:long','16 分の前打音':'appoggiatura:16th','32 分の前打音':'appoggiatura:32nd','臨時記号なし':'alt:0','強弱記号を入力':'pressure','右手 / 左手（m.d. / m.s.）':'hand','ポジション（Pos.）':'positionText','ミキサー・音源':'playSettings','ページ設定・スタイル':'pagination','通常の符頭':'head:normal','normal（ord.）':'words:ord.','cresc.（線）':'wedge:crescendo','dim.（線）':'wedge:diminuendo'}[name];
+ const extra={'微分音の臨時記号':'quarterTone','括弧付きの符頭':'parenthesized','アルペジオ':'arpeggio','書き込み付き原譜 PDF を書き出す':'travel','1 行の小節数 1 / 2 / 3 / 4 / 6':'chooseCols','短いフェルマータ':'fermata:angled','長いフェルマータ':'fermata:square','短前打音（アッチャカトゥーラ）':'appoggiatura:eighth','長前打音（アッポジャトゥーラ）':'appoggiatura:eighth:long','16 分の前打音':'appoggiatura:16th','32 分の前打音':'appoggiatura:32nd','臨時記号なし':'alt:0','強弱記号を入力':'pressure','右手 / 左手（m.d. / m.s.）':'hand','ポジション（Pos.）':'positionText','ミキサー・音源':'playSettings','ページ設定・スタイル':'pagination','通常の符頭':'head:normal','normal（ord.）':'words:ord.','cresc.（線）':'wedge:crescendo','dim.（線）':'wedge:diminuendo'}[name];
  if(extra)return extra;
  if(/^[124] 小節の反復$/.test(name))return 'pattern:'+name[0];
  if(x.cat==='繰り返しとジャンプ'||name.includes('反復')){

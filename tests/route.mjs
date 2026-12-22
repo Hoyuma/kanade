@@ -44,6 +44,10 @@ test('T09 keep unknown repeat and handwritten bar, adopt five, preserve original
  c.measures[5].events[0].manual=true;
  const snapshot=structuredClone(c),candidate=hydrate(structuredClone(c));
  for(const m of candidate.measures)m.events[0].p++;
+ const clear={global:[],local:new Map()};
+ assert.deepEqual(confirmedOnly(c,candidate,clear,new Set([2])).adopted,[3,4]);
+ assert.equal(confirmedOnly(c,candidate,clear,new Set([5])),null);
+ assert.deepEqual(confirmedOnly(c,candidate,clear,new Set([7])).adopted,[8]);
  const coverage={global:[],local:new Map([[3,new Set(['times'])]])};
  const {adopted,held,next}=confirmedOnly(c,candidate,coverage);
  assert.deepEqual(adopted,[1,2,5,7,8]);assert.deepEqual(held,[2,3,5]);

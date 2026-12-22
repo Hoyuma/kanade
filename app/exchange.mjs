@@ -2,7 +2,7 @@ import {musicText} from './mxl.mjs';
 // MusicXML stays intact in the received file. This index is a transient view,
 // never a replacement for other parts, voices, lyrics, layout or unknown data.
 import {parse,name,accidental,diatonicSteps} from './score.mjs';
-import {meters,ticks,keyAlter,marksOf,implicitBar} from './model.mjs';
+import {alterations,meters,ticks,keyAlter,marksOf,implicitBar} from './model.mjs';
 import {newMeasure,digest} from './document.mjs';
 
 import {fraction,add} from './rhythm.mjs';
@@ -107,7 +107,7 @@ export function project(index,lane=[...index.lanes.keys()][0],fill=null){
    const base=roots[posInPart],step='CDEFGAB'.indexOf(value(e.el,'pitch > step'));
    if(!base||base.r||step<0||!eq(e.duration,notes[posInPart].duration))continue;
    const p=7*Number(value(e.el,'pitch > octave'))+step;
-   if(!Number.isInteger(p)||p<7||p>56||![-2,-1,0,1,2].includes(e.alter)||base.chord?.length>=11)continue;
+   if(!Number.isInteger(p)||p<7||p>56||!alterations.includes(e.alter)||base.chord?.length>=11)continue;
    (base.chord??=[]).push({p,a:e.alter});
  }
  const label='パート '+(p+1)+' ・ 五線 '+staff+' ・ 声部 '+voice;
@@ -153,7 +153,7 @@ export function firstReadable(index){
 const pitches=notes=>notes.map(t=>[t.p,t.a]).sort(([p,a],[q,b])=>p-q||a-b);
 const tones=n=>pitches([n,...n.chord??[]]);
 const samePitch=(a,b)=>a.r&&b.r||eq(tones(a),tones(b));
-const symbols=n=>[n.r,n.d,n.tri||0,[...new Set(marksOf(n))].sort(),n.dyn,n.extraDynamics??[],n.finger,n.bow||'',!!n.tie,n.slur||'',n.wedge||'',n.grace||0,!!n.courtesy,n.tremolo||0,n.ratio,n.innerRatio,!!n.innerStart,!!n.innerStop,!!n.groupStart,!!n.groupStop,n.pair,!!n.slot,!!n.cue,n.words,n.lyric,n.head,n.string,n.fret,n.tempo,n.unit,!!n.dottedBeat,n.graceType??(n.grace?'eighth':null),!!n.longGrace,n.tech,n.fermataShape,n.beam,n.technical];
+const symbols=n=>[n.r,n.d,n.tri||0,[...new Set(marksOf(n))].sort(),n.dyn,n.extraDynamics??[],n.finger,n.bow||'',!!n.tie,n.slur||'',n.wedge||'',n.grace||0,!!n.courtesy,n.tremolo||0,n.ratio,n.innerRatio,!!n.innerStart,!!n.innerStop,!!n.groupStart,!!n.groupStop,n.pair,!!n.slot,!!n.cue,n.words,n.lyric,n.head,!!n.parenthesized,!!n.arpeggio,n.string,n.fret,n.tempo,n.beatPattern,n.unit,!!n.dottedBeat,n.graceType??(n.grace?'eighth':null),!!n.longGrace,n.tech,n.fermataShape,n.beam,n.technical];
 const identity=m=>[m.id,...m.events.map(n=>n.id)];
 const structure=m=>[m.meter,m.clef,m.fifths??0,m.chromatic??0,m.diatonic??diatonicSteps(m.chromatic??0),m.pickup??null,m.rehearsal||'',!!m.repeatStart,m.repeatEnd||0,m.endingStart,m.endingStop,m.endingType??(m.endingStop!=null?(m.repeatEnd?'stop':'discontinue'):null),m.signs,m.jumpMode,m.barline,m.pattern];
 // MuseScore labels implicit measures X1, X2, ... while normalizing printed numbers.

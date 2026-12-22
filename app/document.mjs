@@ -136,13 +136,27 @@ export function validate(c) {
   return c;
 }
 
+// A v2 reader ignores some unknown note fields. Mark records that need the
+// notation reader so those clients skip them instead of editing a projection.
+const notationVersion=3;
+const extendedNote=n=>n.parenthesized||n.arpeggio||!Number.isInteger(n.a)||n.chord?.some(t=>!Number.isInteger(t.a))||n.ratio||n.beatPattern||n.slot||n.cue||n.head||n.fret!=null||n.string||n.words!=null||n.lyric!=null||
+ n.tempo||n.beam||n.tech||n.fermataShape||n.graceType||n.tremolo>3||
+ ![.125,.25,.5,.75,1,1.5,2,3,4,6,8].includes(n.d)||
+ [n.art,...n.extraArts??[]].some(k=>!['','staccato','tenuto','accent','trill','fermata','staccatissimo','strong-accent','turn','mordent'].includes(k))||
+ [n.dyn,...n.extraDynamics??[]].some(k=>!['','ppp','pp','p','mp','mf','f','ff','fff','sfz','fp'].includes(k));
+export const storageVersion=c=>c.measures.some(m=>m.voicesEdited||m.routeEdited||m.layers||m.signs||m.pattern||
+ m.breakBefore||m.barline||m.endingStart||m.endingStop||m.repeatEnd>2||
+ ['32/4','11/8','13/8','3+2+3/8','8/4','16/4'].includes(m.meter)||m.events.some(extendedNote))?notationVersion:schemaVersion;
+
 export function record(c) {
   validate(c);
-  return {...c,musicxml:xml(c)};
+  return {...c,schemaVersion:storageVersion(c),musicxml:xml(c)};
 }
 
 export function readRecord(value) {
   const {musicxml,...data}=value;
+  if(data.schemaVersion===notationVersion)data.schemaVersion=schemaVersion;
+  else if(data.schemaVersion!==schemaVersion)throw Error('新しい保存形式です。奏を更新してから開いてください');
   // musicxml is an exported copy for tools outside 奏. The measures are the
   // source of truth, so a change in how xml() writes never locks a score out.
   requireValid(typeof musicxml==='string');
@@ -248,6 +262,7 @@ export function finishEdit(c,before,manual=true) {
 }
 
 export async function migrate(value,file) {
+  if (value.schemaVersion===notationVersion) return readRecord(structuredClone(value));
   if (value.schemaVersion===schemaVersion) return validate(hydrate(structuredClone(value)));
   requireValid(value.schemaVersion===undefined && identifier(value.id) && Array.isArray(value.notes) &&
     value.boxes && !Array.isArray(value.boxes) && typeof value.boxes==='object' &&
