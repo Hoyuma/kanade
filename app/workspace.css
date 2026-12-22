@@ -399,3 +399,21 @@ body.editing:not(.locked) #notice{bottom:calc(84px + env(safe-area-inset-bottom)
 .system [data-play]{pointer-events:none;fill:transparent}
 .system .sounding{fill:#ffae2e88;stroke:#c85b00;stroke-width:1.6}
 #pagesForm input,#playOptions input,#voice{min-width:0;width:100%}
+
+.route-panel{overflow:auto;padding:12px;min-width:0}
+.route-panel .visit{border-top:1px solid #d5d4df;padding:14px 0}
+.route-panel .row{flex-wrap:wrap;gap:6px}
+.route-panel input{width:68px;min-height:38px}
+.route-panel button{min-height:40px}
+.route-now:empty{display:none}
+@media(orientation:portrait){
+ .stage:has(.route-panel){flex-direction:column}
+ .stage:has(.route-panel) .inspector{display:none}
+ .studio .palette.route-panel{width:100%;flex:0 0 min(38%,320px);border-top:1px solid var(--line)}
+}
+
+.voice-strip{padding:8px 0;border-block:1px solid #dedbe6}
+.voice-strip .row{flex-wrap:wrap;gap:4px;margin:5px 0}
+.voice-strip button{min-height:38px;min-width:38px}
+.lane-notes{display:flex;gap:5px;overflow-x:auto}
+.lane-notes button{flex-shrink:0}

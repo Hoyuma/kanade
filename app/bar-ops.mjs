@@ -4,6 +4,7 @@ import {meters,ticks,restFill} from './model.mjs';
 // Operations are called inside the same transaction as ordinary note edits.
 // Never guess new coordinates for annotations when a measured area is split.
 function unbound(c,m){
+ if(m.layers||m.signs||m.events.some(n=>n.ratio||n.slot))throw Error('声部・連符・標識の対応を確認してください');
  if(m.sampleIndex!=null||m.regions.length||m.candidates.length||m.review||c.notes.some(a=>a.measureId===m.id))
    throw Error('枠・書き込み・見本・校正履歴のある小節は分割・結合・削除できません');
 }
@@ -49,7 +50,7 @@ export function joinMeasures(c,i){
  const a=c.measures[i],b=c.measures[i+1];
  if(!b)throw Error('後ろに小節がありません');
  unbound(c,a);unbound(c,b);
- if(a.repeatEnd||a.endingStop!=null||a.endDynamics?.length||b.repeatStart||b.endingStart!=null||b.rehearsal||a.clef!==b.clef||a.meter!==b.meter||a.diatonic!==b.diatonic||
+ if(a.signs||b.signs||a.repeatEnd||a.endingStop!=null||a.endDynamics?.length||b.repeatStart||b.endingStart!=null||b.rehearsal||a.clef!==b.clef||a.meter!==b.meter||a.diatonic!==b.diatonic||
    (a.chromatic||0)!==(b.chromatic||0)||(a.fifths||0)!==(b.fifths||0))throw Error('途中の記号や拍子・調号の変更を確認してください');
  const total=a.events.concat(b.events).reduce((v,n)=>v+ticks(n),0);
  if(total>meters[a.meter]*6)throw Error('合わせた長さが拍子を超えています');

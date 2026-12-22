@@ -1,7 +1,9 @@
 import {notePoint,inRow,storedU} from './alignment.mjs';
+import {labels} from './route.mjs';
+import {dots} from './rhythm.mjs';
 import paths from './glyphs.mjs';
 import {name,esc} from './score.mjs';
-import {spans,keyAlter,baseDuration,dotted,marksOf,fullRest} from './model.mjs';
+import {time,sum,spans,keyAlter,baseDuration,dotted,marksOf,fullRest} from './model.mjs';
 const glyph=(k,x,y,s)=>'<path transform="translate('+x+' '+y+') scale('+s+' -'+s+')" d="'+paths[k]+'"/>';
 const path=(d,size=1)=>'<path d="'+d+'" stroke="currentColor" stroke-width="'+size+'" fill="none"/>';
 const text=(x,y,size,label,extra='')=>'<text x="'+x+'" y="'+y+'" font-size="'+size+'" '+extra+'>'+esc(label)+'</text>';
@@ -44,6 +46,7 @@ export function layout(c,ids,cols,options={}){
  bars.push(bar);
  b.forEach((n,j)=>{
  const point=notePoint(b,j,f),level=8-2*point.v;
+ if(Object.keys(c.measures?.[i]?.layers??{}).length&&point.estimated)point.u=.08+.84*sum(b.slice(0,j))/sum(b);
  const [nx,ny]=inRow(bar,line,point);
  notes.push({x:nx,y:ny,level,n,i,j,step,k:offset+j,bar,whole:fullRest(n,b,c.meters[i]),estimated:point.estimated});
  });
@@ -68,6 +71,7 @@ function note(pos,line,prev,active,beam){
  const {n,x,y,level:l,step}=pos,sgn=beam?.sgn??(l<4?1:-1),tx=x+5.25*sgn,ty=beam?.ty??y-31*sgn;
  let s=active?'<rect x="'+(x-step*.46)+'" y="'+(line-54)+'" width="'+step*.92+'" height="68" rx="4" fill="#4a3cc01a"/>':'';
  s+='<g'+(active?' color="#4a3cc0"':'')+'>';
+ if(n.slot)return s+text(x,line-17,13,'未入力','text-anchor="middle"')+'</g>';
  const d=pos.whole?8:baseDuration(n.d);
  if(n.r){
  s+=d<4?glyph(d<=1?'shortrest':'rest',x-6,line,.04):'<rect x="'+(x-6)+'" y="'+(line-(d===8?30:24))+'" width="12" height="4"/>';
@@ -82,7 +86,10 @@ function note(pos,line,prev,active,beam){
  const gx=x-(n.a?26:16),gy=y-5*n.grace;
  s+='<g transform="translate('+gx+' '+gy+') scale(.63)">'+head(0,0)+path('M5 0v-30q14 7 7 18M-3 -8l17 -16',1.8)+'</g>';
  }
- s+=head(x,y,n.d>=4);
+ if(n.head==='diamond')s+=path('M'+(x-6)+' '+y+'l6 -5 6 5-6 5Z',1.5);
+ else if(n.head==='cross')s+=path('M'+(x-5)+' '+(y-5)+'l10 10m0 -10l-10 10',2);
+ else if(n.head==='slash')s+=path('M'+(x-5)+' '+(y+6)+'l10 -12',3);
+ else s+=head(x,y,n.d>=4);
  for(const t of n.chord??[]){
    const level=l+t.p-n.p,cy=line-level*5,cx=Math.abs(t.p-n.p)<=1?x+10*sgn:x;
    if((prev.get(t.p)||0)!==t.a)s+=text(cx-17,cy+5,15,['♭♭','♭','♮','♯','×'][t.a+2]);
@@ -100,13 +107,17 @@ function note(pos,line,prev,active,beam){
  if(art==='fermata')s+=path('M'+(x-8)+' '+t+'q8 -15 16 0',1.7)+dot(x,t-2,1.7);
  else if(art==='staccato')s+=dot(x,t-2,2.1);
  else if(art==='mordent')s+=path('M'+(x-9)+' '+t+'l4 -6 5 6 4 -6 5 6',2);
- else s+=text(x,t,17,({trill:'tr',tenuto:'–',accent:'>',turn:'∽',staccatissimo:'▾','strong-accent':'∧'})[art],'font-weight="bold" font-style="italic"');
+ else s+=text(x,t,17,({'breath-mark':'，',caesura:'//',stress:'∪',unstress:'∩','detached-legato':'–·','inverted-turn':'∾','inverted-mordent':'ϟ',trill:'tr',tenuto:'–',accent:'>',turn:'∽',staccatissimo:'▾','strong-accent':'∧'})[art],'font-weight="bold" font-style="italic"');
  t-=14;
  }
+ if(n.words||n.tempo||n.string||n.fret!=null||n.cue){
+   s+=text(x,t,12,[n.cue?'cue':'',n.tempo?'♩='+n.tempo:'',n.words,n.string?n.string+'弦':'',n.fret!=null?n.fret+'F':''].filter(Boolean).join(' '));t-=15;
+ }
+ if(n.lyric)s+=text(x,line+48,12,n.lyric,'text-anchor="middle"');
  if(n.finger){s+=text(x,t,13,n.finger);t-=15}
  if(n.bow)s+=bow(n.bow,x,t);
  }
- if(!pos.whole&&dotted(n.d))s+=dot(x+11,y-(l%2?0:4),1.75);
+ if(!pos.whole)for(let z=0;z<dots(n.d);z++)s+=dot(x+11+5*z,y-(l%2?0:4),1.75);
  const low=Math.max(line+26,y+19);
  if(n.dyn||n.extraDynamics?.length)s+=text(x,low,19,[...n.extraDynamics??[],n.dyn].join(' '),'font-weight="bold" font-style="italic"');
  if(n.wedge){
@@ -157,8 +168,26 @@ export function system(c,g,at,j,source=false){
  if(m?.repeatStart)s+=path('M'+(b.left-12)+' '+top+'v40',3)+dot(b.left-6,top+15,2)+dot(b.left-6,top+25,2);
  // A backward repeat on the last real bar belongs at the right edge of the H.
  const last=b.restSpan?c.measures[i+b.restSpan-1]:m;
+ if(m?.signs)s+=text(x+34,33,12,Object.keys(m.signs).map(k=>labels[k]).join(' '));
+ if(last?.repeatEnd>2)s+=text(x+w-6,16,14,'× '+last.repeatEnd,'text-anchor="end" font-weight="bold"');
  if(last?.repeatEnd)s+=path('M'+(x+w)+' '+top+'v40',3)+dot(x+w-7,top+15,2)+dot(x+w-7,top+25,2);
  if(!source)s+='<g class="bar-number" data-do="select:'+i+':0"><rect x="'+x+'" y="1" width="28" height="22" rx="5" fill="'+(i===at?'#ebe8fb':'transparent')+'"/>'+text(x+14,17,12,i+1,'font-family="Yu Gothic UI,system-ui,sans-serif" fill="'+(i===at?'#4a3cc0':'#a39d92')+'"'+(i===at?' font-weight="700"':''))+'</g>';
+ }
+ if(!source)for(const bar of bars){
+   const m=c.measures?.[bar.i];
+   for(const [voice,events] of Object.entries(m?.layers??{})){
+     const color=['','','#007d70','#bd5a22','#8353aa'][voice];
+     s+='<g color="'+color+'" data-voice="'+voice+'">';
+     const prev=new Map();
+     let offset=0;
+     for(const [j,n] of events.entries()){
+       const level=8-2*notePoint(events,j,bar.f).v;
+       const x=bar.left+bar.width*(.08+.84*offset/sum(events));
+       s+=note({bar,n,level,x,y:line-level*5,step:bar.width/events.length,whole:fullRest(n,events,m.meter)},line,prev,false);
+       offset+=time(n);
+     }
+     s+='</g>';
+   }
  }
  const beam=beams(notes);s+=beam.s;let prev;
  for(const [k,p] of notes.entries()){
@@ -176,6 +205,10 @@ export function system(c,g,at,j,source=false){
    continue;
  }
  s+=note(p,line,prev,!source&&at===p.i&&j===p.j,beam.groups.get(p.k));
+ if(p.n.groupStart&&p.n.ratio){
+   const q=notes.slice(k).find(v=>v.i===p.i&&v.n.groupStop)??p;
+   s+=path('M'+p.x+' '+(top-7)+'v-5H'+q.x+'v5')+text((p.x+q.x)/2,top-15,14,p.n.ratio.join(':'));
+ }
  if(p.n.tri===1){
  const t=Math.min(top-11,...notes.slice(k,k+3).map(v=>Math.min(v.y-16,v.level<4?v.y-39:v.y))),x=p.x,x2=notes[k+2].x;
  s+=path('M'+x+' '+t+'v-5h'+(p.step-7)+'m14 0h'+(p.step-7)+'v5')+text((x+x2)/2,t,14,'3','font-style="italic"')

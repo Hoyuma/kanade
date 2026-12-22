@@ -1,3 +1,4 @@
+import {catalogOp} from './expression.mjs';
 import catalog from './catalog.mjs';
 import {jobLabel} from './job-ui.mjs';
 import {tabs as draftTabs} from './job-drafts.mjs';
@@ -111,9 +112,11 @@ const actions={'長休符（指定小節休み）':'restGroup','録音':'study:2
  'MusicXML を書き出す':'export','ト音記号':'clef:0','ヘ音記号':'clef:1','アップボウ':'bow:up-bow','ダウンボウ':'bow:down-bow',
  'フェルマータ':'art:fermata','マルカート':'art:strong-accent','トリル':'art:trill','ターン':'art:turn','モルデント':'art:mordent'};
 export function commands(q,cat){
- const match=catalog.filter(x=>(!cat||cat===x.cat)&&[x.name,x.key,x.en,x.glyph].some(s=>s.toLowerCase().includes(q.toLowerCase())));
+ const norm=s=>s.normalize('NFKC').toLowerCase().replace(/\s+/g,'');
+ const query=norm(q).replace(/^(14連符|14:16)$/,'連符(その他の比)').replace(/^リピート$/,'反復').replace(/^弓に戻す$/,'arco');
+ const match=catalog.filter(x=>(!cat||cat===x.cat)&&[x.name,x.key,x.en,x.glyph].some(s=>norm(s).includes(query))).sort((a,b)=>Number(norm(b.name)===query)-Number(norm(a.name)===query));
  return match.map(x=>{
-   const op=shortcuts[x.key]||actions[x.name]||(x.cat==='強弱記号'&&dynamics.includes(x.name)?'dyn:'+x.name:
+   const op=shortcuts[x.key]||actions[x.name]||catalogOp(x)||(x.cat==='強弱記号'&&dynamics.includes(x.name)?'dyn:'+x.name:
      x.cat==='調号'&&/^[♯♭][1-7]$/.test(x.glyph)?'key:'+Number(x.glyph[1])*(x.glyph[0]==='♯'?1:-1):
      x.cat==='調号'&&x.glyph==='♮'?'key:0':
      x.cat==='拍子記号'&&Object.hasOwn(meters,x.glyph)?'meter:'+x.glyph:null);

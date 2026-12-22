@@ -11,6 +11,7 @@ import {staff} from './staff.mjs';
 import {firstReadable,indexMusic} from './exchange.mjs';
 import {topics,jobName,jobBase,ensure,requestSpec,resultData,checkHead,retarget} from './jobs.mjs';
 import {jobApi,listen,listening,retryRemote,receivingStatus} from './job-client.mjs';
+import {confirmedOnly} from './partial-review.mjs';
 import {prepareReview,recordReview,includeEarlierReview,openReview,pitchChoices,adoptedPitch} from './rehearsal.mjs';
 import {draftsFor,batchEditors} from './job-drafts.mjs';
 
@@ -271,7 +272,7 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
        const full=spec.op==='transcribe';
        let display,projection='';
        const fingerprint=data=>digest(new Blob([JSON.stringify(data)]));
-       const accept=async(next,alive=()=>true,draft=undefined,summary='')=>{
+       const accept=async(next,alive=()=>true,draft=undefined,summary='',held=[])=>{
            await current();
            if(full){
              const blob=new Blob([result.xml]),hash=await digest(blob);
@@ -284,6 +285,10 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
                if(!confirm('第 '+edits+' 小節の下書きを反映せず、認識時の版を採用しますか？'))return;
              }
              const coverage=structuredClone(display.coverage);
+             for(const i of held){
+               if(!coverage.local.has(i))coverage.local.set(i,new Set());
+               coverage.local.get(i).add('部分採用で元の小節を維持');
+             }
              includeEarlierReview(coverage,x,next);
              if(summary||projection)coverage.global.push('編集用コピーへの変換　'+(summary||projection));
              if(draft!==undefined&&saved?.history?.length){
@@ -450,6 +455,17 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
            if(kept.length)view.append(' 変更しない小節　'+kept.join('、'));
          }
          if(full)view.append('下書きの修正を使う場合は、下書き内の採用ボタンを押してください。');
+         if(full&&!projection){
+           const coverage=structuredClone(display.coverage);
+           includeEarlierReview(coverage,x,next);
+           const partial=confirmedOnly(x,next,coverage);
+           if(partial){
+             const note=document.createElement('p');
+             note.textContent='採用候補　第'+partial.adopted.join('、')+'小節　保留・手修正を維持　第'+partial.held.map(i=>i+1).join('、')+'小節';
+             view.append(note);
+             button(view,'確定した'+partial.adopted.length+'小節を採用',()=>accept(partial.next,()=>true,undefined,'',partial.held));
+           }
+         }
          button(view,full?'全小節を採用':'確認リストに追加',()=>accept(next));
        }catch(error){
          stateLine.textContent=view.querySelector('.pitch-compare')?'確認リストへの一括追加はできません。音高は個別に確認して上書きできます。':

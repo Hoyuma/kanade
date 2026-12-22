@@ -3,7 +3,7 @@ import {xml,esc} from './score.mjs';
 import {digest} from './document.mjs';
 import {desktop,post} from './sync.mjs';
 import {download} from './transfer.mjs';
-import {indexMusic,project,linkSource,preserve,compareReturn,sourceFile,matchingLane} from './exchange.mjs';
+import {indexMusic,project,projectVoices,linkSource,preserve,compareReturn,sourceFile,matchingLane} from './exchange.mjs';
 
 const $=id=>document.getElementById(id);
 const limit=4*1024**2;
@@ -72,7 +72,7 @@ export function prepareImport(form,io){
      if(f!==file.files[0])return;
      voices(lane,index);
      const report=()=>{
-       try{status.textContent=project(index,lane.value).summary}
+       try{status.textContent=projectVoices(index,lane.value).summary}
        catch(e){status.textContent=e.message}
      };
      lane.onchange=report;

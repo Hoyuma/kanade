@@ -19,6 +19,7 @@ export function applyProposal(c,proposal,target,boxes={},preserve=new Map()) {
     const id=proposal.measureIds[i];
     const old=full?byId.get(id):c.measures[i];
     if (!full && id && id!==old.id) conflict();
+    if(old?.voicesEdited||old?.routeEdited)conflict();
     if(full&&old?.review){
       if(old.number!==proposal.numbers[i])conflict();
       next[i]=old;
@@ -43,7 +44,7 @@ export function applyProposal(c,proposal,target,boxes={},preserve=new Map()) {
   const retained=new Map(next.map(m=>[m.id,new Set(m.events.map(n=>n.id))]));
   for (const m of c.measures) {
     const ids=retained.get(m.id);
-    if (!ids && (m.review || protectedBars.has(m.id) || m.regions.length || m.sampleIndex!=null)) conflict();
+    if (!ids && (m.routeEdited || m.voicesEdited || m.review || protectedBars.has(m.id) || m.regions.length || m.sampleIndex!=null)) conflict();
     if (m.events.some(n=>n.manual && !ids?.has(n.id))) conflict();
   }
   c.measures=next;
@@ -63,7 +64,7 @@ export function preservedRecognition(c,p,boxes){
   };
   const marks=new Set(c.notes.map(a=>a.measureId));
   for(const m of c.measures){
-    if(!m.events.some(n=>n.manual)&&!m.regions.length&&!marks.has(m.id)&&!m.review)continue;
+    if(!m.routeEdited&&!m.voicesEdited&&!m.events.some(n=>n.manual)&&!m.regions.length&&!marks.has(m.id)&&!m.review)continue;
     const sources=m.regions.length?m.regions:m.candidates;
     if(sources.length!==1||!m.number||c.measures.filter(n=>n.number===m.number).length!==1)continue;
     const i=p.numbers.indexOf(m.number);

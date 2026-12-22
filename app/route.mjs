@@ -1,0 +1,143 @@
+// A visit is independent of printed measure numbers, rehearsal loops and layout.
+export const labels={segno:'Segno',coda:'Coda',tocoda:'To Coda',dalsegno:'D.S.',dacapo:'D.C.',fine:'Fine'};
+export const validCount=n=>Number.isSafeInteger(n)&&n>=2&&n<=10000;
+export const validEnding=s=>typeof s==='string'&&/^[1-9]\d{0,4}(?:,[1-9]\d{0,4}){0,255}$/.test(s);
+export const validSigns=o=>o==null||typeof o==='object'&&!Array.isArray(o)&&Object.entries(o).every(([key,value])=>
+ Object.hasOwn(labels,key)&&typeof value==='string'&&/^[A-Za-z0-9_.-]{1,64}$/.test(value));
+export function readSigns(m){
+ const signs={};
+ for(const el of m.querySelectorAll('sound'))for(const k of Object.keys(labels)){
+   if(!el.hasAttribute(k))continue;
+   const v=el.getAttribute(k);
+   if(signs[k]&&signs[k]!==v)throw Error('同じ小節の標識が重複しています');
+   signs[k]=v;
+ }
+ // Studio may flatten navigation into Leland/SMuFL glyphs and plain text.
+ for(const node of m.querySelectorAll('direction-type > words')){
+   const label=node.textContent.trim().replace(/\s+/g,' ');
+   const kind=({'\uE047':'segno','\uE048':'coda','𝄋':'segno','𝄌':'coda','Segno':'segno','Coda':'coda',
+     'Fine':'fine','To Coda':'tocoda','D.S.':'dalsegno','D.C.':'dacapo',
+     'D.S. al Coda':'dalsegno','D.S. al Fine':'dalsegno','D.C. al Fine':'dacapo','D.C. al Coda':'dacapo'})[label];
+   if(typeof kind==='string'&&!signs[kind])signs[kind]=['fine','dacapo'].includes(kind)?'yes':'1';
+ }
+ for(const k of ['segno','coda'])if(!signs[k]&&m.querySelector('direction-type > '+k))signs[k]='1';
+ if(!validSigns(signs))throw Error('ジャンプ先の識別子を確認してください');
+ return Object.keys(signs).length?{signs}:{};
+}
+export function signXML(signs){
+ if(!validSigns(signs))throw Error('ジャンプ先の識別子を確認してください');
+ return Object.entries(signs??{}).map(([k,v])=>'<direction><direction-type>'+
+ (['segno','coda'].includes(k)?'<'+k+'/>':'<words>'+labels[k]+'</words>')+
+ '</direction-type><sound '+k+'="'+v+'"/></direction>').join('');
+}
+export function itinerary(bars,{skip=false,afterJump=false,limit=32768}={}){
+ const fail=(i,s)=>{throw Error('第'+(i+1)+'小節　'+s)};
+ const endings=()=>{throw Error('番括弧の範囲・番号と反復回数を確認してください')};
+ const targets=new Map(),stack=[],blocks=new Map(),pointers=new Map();
+ let implicit=0,start=null;
+ for(const [i,m] of bars.entries()){
+   if(!validSigns(m.signs))fail(i,'標識が不正です');
+   for(const k of ['segno','coda'])if(m.signs?.[k]){
+     const key=k+m.signs[k];if(targets.has(key))fail(i,'標識が重複しています');targets.set(key,i);
+   }
+   if(m.repeatStart)stack.push(i);
+   if(stack.length>16)fail(i,'反復の入れ子が深すぎます');
+   if(m.endingStart!=null){
+     if(start||!validEnding(m.endingStart))endings();
+     start={from:i,number:m.endingStart};
+   }
+   if(m.endingStop!=null){
+     if(!start||m.endingStop!==start.number)endings();
+     pointers.set(start.from,{...start,to:i});start=null;
+   }
+   if(m.repeatEnd){
+     if(!validCount(m.repeatEnd))fail(i,'反復回数を確認してください');
+     const from=stack.pop()??implicit;
+     if(blocks.has(from)||from>i)fail(i,'反復範囲が交差しています');
+     blocks.set(from,{from,to:i,count:m.repeatEnd});
+     if(!stack.length)implicit=i+1;
+   }
+ }
+ if(start)endings();
+ if(stack.length)fail(stack.at(-1),'反復の終了位置がありません');
+ for(const block of blocks.values()){
+   const first=[...pointers.values()].find(p=>p.to===block.to);
+   if(!first)continue;
+   const choices=new Map();
+   let p=first;
+   while(p&&choices.size<block.count){
+     if(p.from<block.from||p.from!==first.from&&bars[p.to].repeatEnd)endings();
+     for(const n of p.number.split(',').map(Number)){
+       if(n>block.count||choices.has(n))endings();choices.set(n,p);
+     }
+     pointers.delete(p.from);block.last=p.to;p=pointers.get(p.to+1);
+   }
+   if(choices.size!==block.count)endings();
+   block.choices=choices;block.split=first.from;
+ }
+ if(pointers.size)endings();
+ const dest=(i,k,v)=>targets.get(k+v)??fail(i,'対応する '+labels[k]+' がありません');
+ for(const [i,m] of bars.entries()){
+   const s=m.signs??{};
+   if(s.dalsegno&&s.dacapo)fail(i,'ジャンプ命令が重複しています');
+   if(s.dalsegno&&dest(i,'segno',s.dalsegno)>=i)fail(i,'D.S. の戻り先を確認してください');
+   if(s.tocoda&&dest(i,'coda',s.tocoda)<=i)fail(i,'コーダの進行が循環します');
+ }
+ let budget=limit*3;
+ function sequence(once){
+   const list=[];
+   function run(a,b,owner=null,pass=1){
+     for(let i=a;i<=b;i++){
+       if(--budget<0)fail(i,'演奏順の展開上限です');
+       const block=blocks.get(i);
+       if(block&&block!==owner){
+         if((block.last??block.to)>b)fail(i,'反復範囲が交差しています');
+         for(let n=once?block.count:1;n<=block.count;n++){
+           run(i,(block.split??(block.to+1))-1,block,n);
+           const e=block.choices?.get(n);if(e)run(e.from,e.to,block,n);
+         }
+         i=block.last??block.to;
+       }else list.push({index:i,pass:once?1:pass,count:once?1:owner?.count??1,measure:bars[i]});
+       if(list.length>limit)fail(i,'演奏順の展開上限です');
+     }
+   }
+   run(0,bars.length-1);return list;
+ }
+ let list=sequence(skip),jumped=false;
+ if(skip)return list;
+ const result=[],used=new Set();
+ for(let j=0;j<list.length;j++){
+   const v=list[j],i=v.index,s=v.measure.signs??{};
+   if(result.length>=limit)fail(i,'演奏順の展開上限です');
+   result.push({...v,jumped});
+   if(jumped&&s.fine)break;
+   if(jumped&&s.tocoda){
+     const to=dest(i,'coda',s.tocoda);
+     j=list.findIndex(x=>x.index===to)-1;
+     if(j< -1)fail(i,'コーダが演奏範囲外です');
+   }else if((s.dalsegno||s.dacapo)&&!used.has(i)&&v.pass===v.count){
+     used.add(i);jumped=true;
+     const to=s.dalsegno?dest(i,'segno',s.dalsegno):0;
+     if(to>=i)fail(i,'ジャンプが循環します');
+     if(!afterJump)list=sequence(true);
+     j=list.findIndex(x=>x.index===to)-1;
+     if(j< -1)fail(i,'戻り先が演奏範囲外です');
+   }
+ }
+ return result;
+}
+export function sections(visits){
+ const rows=[];
+ for(const [offset,v] of visits.entries()){
+   const prev=rows.at(-1);
+   if(prev&&prev.end+1===v.index&&prev.pass===v.pass&&prev.count===v.count&&prev.jumped===v.jumped)prev.end=v.index;
+   else rows.push({...v,offset,end:v.index});
+ }
+ const grouped=[];
+ for(const row of rows){
+   const prev=grouped.at(-1);
+   if(prev&&prev.index===row.index&&prev.end===row.end&&prev.jumped===row.jumped&&prev.pass+prev.times===row.pass)prev.times++;
+   else grouped.push({...row,times:1});
+ }
+ return grouped;
+}

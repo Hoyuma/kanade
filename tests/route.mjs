@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {itinerary,sections,signXML} from '../app/route.mjs';
+const score=n=>Array.from({length:n},(_,i)=>({id:'m'+i}));
+const ids=bars=>itinerary(bars).map(v=>v.index+1);
+test('T05 total includes first pass, start at visit six, omit repeats',()=>{
+ for(const count of [2,3,4,5,8,16]){
+   const bars=score(8);bars[2].repeatStart=true;bars[3].repeatEnd=count;
+   const visits=itinerary(bars);
+   assert.equal(visits.length,6+2*count);
+   assert.equal(sections(visits)[1].times,count);
+   if(count===8)assert.deepEqual(visits.slice(12,19).map(v=>v.index+1),[3,4,3,4,3,4,5]);
+   assert.equal(itinerary(bars,{skip:true}).length,8);
+ }
+});
+test('T06 nested, common voltas, bounded expansion',()=>{
+ const bars=score(4);bars[0].repeatStart=bars[1].repeatStart=true;
+ bars[2].repeatEnd=bars[3].repeatEnd=2;
+ assert.deepEqual(ids(bars),[1,2,3,2,3,4,1,2,3,2,3,4]);
+ bars[2].repeatEnd=bars[3].repeatEnd=10000;assert.throws(()=>ids(bars),/上限/);
+ const alt=[{repeatStart:true},{endingStart:'1,3',endingStop:'1,3',repeatEnd:4},{endingStart:'2,4',endingStop:'2,4'},{}];
+ assert.deepEqual(ids(alt),[1,2,1,3,1,2,1,3,4]);
+});
+test('T07 DS al Coda, DC al Fine, missing or duplicate targets',()=>{
+ const bars=score(8);
+ for(const [i,k] of ['segno','tocoda','dalsegno','coda'].entries())bars[4+i].signs={[k]:'A'};
+ assert.deepEqual(ids(bars),[1,2,3,4,5,6,7,5,6,8]);
+ assert.deepEqual(sections(itinerary(bars)).map(v=>[v.index,v.end]),[[0,6],[4,5],[7,7]]);
+ assert.throws(()=>ids(bars.slice(0,-1)),/Coda/);
+ bars[1].signs={coda:'A'};assert.throws(()=>ids(bars),/重複/);
+ assert.deepEqual(ids([{}, {signs:{fine:'yes'}},{signs:{dacapo:'yes'}}]),[1,2,3,1,2]);
+ assert.throws(()=>signXML({segno:'" onload="'}));
+});
+test('T13 320 measures are grouped for the panel',()=>{
+ assert.equal(sections(itinerary(score(320))).length,1);
+});
+import {confirmedOnly} from '../app/partial-review.mjs';
+import {study} from '../app/score.mjs';
+import {createScore,hydrate} from '../app/document.mjs';
+test('T09 keep unknown repeat and handwritten bar, adopt five, preserve original',()=>{
+ const c=createScore({title:'test',genre:'',concert:'',part:'test',bass:false,bars:study(false,false,8)});
+ c.measures[2].repeatStart=true;c.measures[3].repeatEnd=8;
+ for(const [i,key] of ['segno','tocoda','dalsegno','coda'].entries())c.measures[i+4].signs={[key]:'1'};
+ c.measures[5].events[0].manual=true;
+ const snapshot=structuredClone(c),candidate=hydrate(structuredClone(c));
+ for(const m of candidate.measures)m.events[0].p++;
+ const coverage={global:[],local:new Map([[3,new Set(['times'])]])};
+ const {adopted,held,next}=confirmedOnly(c,candidate,coverage);
+ assert.deepEqual(adopted,[1,2,5,7,8]);assert.deepEqual(held,[2,3,5]);
+ for(const i of held)assert.deepEqual(next.measures[i],snapshot.measures[i]);
+ assert.deepEqual(structuredClone(c),snapshot);
+ assert.equal(confirmedOnly(c,candidate,{...coverage,global:['page']}),null);
+ candidate.measures[0].id='unmatched';assert.equal(confirmedOnly(c,candidate,coverage),null);
+});

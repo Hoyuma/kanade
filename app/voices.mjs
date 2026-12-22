@@ -1,0 +1,78 @@
+import {check,meters,restFill,spans,time} from './model.mjs';
+import {changeLength,tone,esc,name} from './score.mjs';
+import {splitGroup,printed,dots,base} from './rhythm.mjs';
+
+const id=()=> 'n-'+crypto.randomUUID();
+const row=(m,v)=>v===1?m.events:m.layers?.[v]??[];
+const size=m=>m.pickup?m.pickup/6:meters[m.meter];
+const stamp=b=>b.forEach(n=>{n.id??=id();for(const t of n.chord??[])t.id??=id()});
+export function clearVoice(c,i,v){
+ const m=c.measures[i],bar=row(m,v);
+ if(!bar.length||bar[0].slot)throw Error('未入力の声部です');
+ const rows=c.measures.map(m=>row(m,v)),all=rows.flat();
+ for(const [a,b,type] of spans(rows))if(bar.includes(all[a])||bar.includes(all[b])){
+   delete all[a][type];if(type==='slur')delete all[b].slur;
+ }
+ if(v===1)m.events=[{...tone(30,size(m),true),slot:true,id:id()}];
+ else delete m.layers[v];
+ m.voicesEdited=true;
+}
+export function voicePanel(m,v,j){
+ const events=row(m,v),n=events[j],empty=!events.length||!!events[0].slot;
+ const b=(op,label,on=false)=>'<button type="button" data-do="'+op+'" class="'+(on?'on':'')+'">'+label+'</button>';
+ return '<div class="voice-strip"><div class="row">声部 '+[1,2,3,4].map(x=>b('lane:'+x,x,v===x)).join('')+'</div>'+
+  (empty?'<small>未入力</small>':v===1?'':'<div class="lane-notes">'+events.map((t,k)=>b('laneSelect:'+k,esc(name(t))+' '+(8/printed(t.d))+'分',k===j)).join('')+'</div>')+
+  (v===1&&!empty?'':'<div class="row">'+b('laneAdd','＋ 音符')+b('laneRest','休符')+
+  (empty?'':b('laneShift:-1','↓ 半音')+b('laneShift:1','↑ 半音'))+'</div>')+
+  '<div class="row">'+b('rhythm','音価・連符')+b('clearLane','この声部を削除')+'</div></div>';
+}
+export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose}){
+ const voice=u.lane||1,m=c.measures[at],bar=row(m,voice),k=voice===1?j:Math.min(u.laneIndex||0,Math.max(0,bar.length-1));
+ const cur=bar[k];
+ const commit=fn=>edit(()=>{
+   fn();stamp(row(m,voice));m.voicesEdited=true;
+ });
+ if(op==='clearLane'){
+   if(confirm('第'+(at+1)+'小節の声部'+voice+'を未入力に戻しますか？'))commit(()=>{
+     clearVoice(c,at,voice);if(voice===1)reset(at,0);u.laneIndex=0;
+   });
+ }else if(op==='laneSelect'){u.laneIndex=+v;render()}
+ else if(op==='lane'){
+   const pos=bar.slice(0,k).reduce((s,n)=>s+time(n),0);
+   const target=row(m,+v);let end=0;
+   const index=Math.max(0,target.findIndex(n=>(end+=time(n))>pos));
+   u.mode='select';u.lane=+v;u.laneIndex=index;u.from=null;
+   if(+v===1)reset(at,index);
+   render();
+ }else if(op==='laneShift'||op==='semi')commit(()=>{if(!cur)throw Error('音符を選択してください');transpose(cur,+v)});
+ else if(op==='laneAdd'||op==='laneRest'||op==='rest'){
+   commit(()=>{
+     const rest=op!=='laneAdd';
+     if(!cur||cur.slot){
+       const d=u.duration||2;
+       if(d>size(m))throw Error('小節末を越えるため、変更できません');
+       const notes=[tone(m.clef?21:33,d,rest),...restFill(size(m)-d,30,m.meter,d)];
+       if(voice===1)m.events=notes;else(m.layers??={})[voice]=notes;
+       u.laneIndex=0;
+     }else{
+       if(!rest&&!cur.r)throw Error('入力先の休符を選択してください');
+       cur.r=rest;if(rest)delete cur.chord;
+     }
+   });
+ }else if(op==='dur'&&!cur||op==='dur'&&cur.slot){u.duration=+v;render()}
+ else if(op==='dur')commit(()=>changeLength([bar],0,k,+v,m.meter));
+ else if(op==='rhythm'){
+   const selected=cur&&!cur.slot?cur.d:u.duration;
+   const values=base.map((d,i)=>'<option value="'+d+'" '+(printed(selected)===d?'selected':'')+'>'+(['ロンガ','倍全','全音符'][i]??(8/d)+'分')+'</option>').join('');
+   dialog('声部'+voice+'　'+(cur&&!cur.slot?'選択中の音':'次の音'),'<form id="rhythm"><div class="fields"><label class="field">音価<select name="d">'+values+'</select></label><label class="field">付点数<input name="dots" type="number" min="0" max="4" value="'+(dots(selected)??0)+'" required></label></div><button class="prime" value="length">音価を適用</button>'+
+    (!cur||cur.slot?'':'<h3>選択音を等分</h3><div class="fields"><label class="field">連符の数<input name="a" type="number" min="2" max="512" value="14" required></label><label class="field">通常の数<input name="b" type="number" min="1" max="512" value="16" required></label></div><button value="group">連符に分割</button>')+'</form>');
+   const form=dlg.querySelector('form');
+   form.onsubmit=e=>{
+     e.preventDefault();const data=new FormData(form);dlg.close();
+     const d=Number(data.get('d'))*(2-2**(-Number(data.get('dots'))));
+     if(e.submitter?.value==='group')commit(()=>splitGroup(bar,k,+data.get('a'),+data.get('b')));
+     else if(!cur||cur.slot){u.duration=d;render()}
+     else commit(()=>changeLength(voice===1?c.bars:[bar],voice===1?at:0,k,d,m.meter));
+   };
+ }
+}

@@ -1,6 +1,6 @@
 // The transport and stored data always use real bar indices. Only the
 // engraving folds consecutive rests, and only when they share the same crop.
-const needsOwnBar=m=>m.endingStop!=null||m.endDynamics?.length||
+const needsOwnBar=m=>Object.keys(m.layers??{}).length||m.signs||m.endingStop!=null||m.endDynamics?.length||
  m.events.some(e=>e.dyn||e.extraDynamics?.length||e.wedge||e.finger||e.art||e.extraArts?.length);
 
 export function printedBars(c,open=false){

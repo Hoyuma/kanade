@@ -90,10 +90,17 @@ def correct(service, raw, task, cancelled):
                     raise music.Problem(service.sources.reason) from error
                 if not cfg or not region:
                     raise music.Problem("画像モデルと確定した枠が必要です。定型例　1音目はファ♯") from error
+                try:
+                    from qwen_local_harness.scores.context import window
+                except ModuleNotFoundError:
+                    context = json.dumps(bars[i], ensure_ascii=False)
+                else:
+                    context = window(bars, {i}, cfg.get("_score_ctx", 16384))
+                    require(context is not None, "小節情報が入力枠を超過")
                 prompt = (
-                    "この小節を確認。修正が必要な場合のみ、音高の修正1件を「1音目はファ♯4」の形式で pitch に記入。"
+                    f"第{i+1}小節だけを確認。前後の小節は参照のみ。修正が必要な場合のみ、音高の修正1件を「1音目はファ♯4」の形式で pitch に記入。"
                     "それ以外は空欄。記号などの気付きを memo に短く書く。"
-                    + json.dumps([task["spec"]["context"], item["kinds"], instruction, bars[i]], ensure_ascii=False)
+                    + json.dumps([task["spec"]["context"], item["kinds"], instruction], ensure_ascii=False) + context
                 )
                 answer = reader.ask(service, cfg, check, detail.png(crop(raw, region)), prompt,
                                     {"pitch": reader.TEXT, "memo": reader.TEXT})

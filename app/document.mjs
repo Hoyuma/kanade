@@ -1,3 +1,4 @@
+import {divisions} from './rhythm.mjs';
 import {check, valid, xml} from './score.mjs';
 import {meters,ticks} from './model.mjs';
 import {region, rowPoint, splitStroke} from './alignment.mjs';
@@ -51,7 +52,7 @@ export function validate(c) {
       requireValid(i>=until&&Number.isInteger(m.restSpan)&&m.restSpan>=2&&i+m.restSpan<=c.measures.length);
       until=i+m.restSpan;
     }
-    if(i<until&&(!m.events.every(n=>n.r&&!n.grace)||m.events.reduce((s,n)=>s+ticks(n),0)!==meters[m.meter]*6))
+    if(i<until&&(Object.keys(m.layers??{}).length||!m.events.every(n=>n.r&&!n.grace)||m.events.reduce((s,n)=>s+ticks(n),0)!==meters[m.meter]*6))
       throw Error('長休符は休みの小節だけをまとめられます。先に「長休符」でまとめを解除してください。');
   }
   const used=new Set(), targets=new Map();
@@ -87,7 +88,7 @@ export function validate(c) {
     if(m.xmlLink!=null){
       const {hash,lane,summary,returned,ids}=m.xmlLink;
       requireValid(typeof hash==='string'&&/^[0-9a-f]{64}$/.test(hash)&&short(lane)&&short(summary)&&
-        bool(returned)&&Array.isArray(ids)&&ids.length<=512&&ids.every(row=>Array.isArray(row)&&row.length<=145&&row.every(xmlId)));
+        bool(returned)&&Array.isArray(ids)&&ids.length<=512&&ids.every(row=>Array.isArray(row)&&row.length<=4097&&row.every(xmlId)));
     }
     if(m.returnHash!=null)requireValid(typeof m.returnHash==='string'&&/^[0-9a-f]{64}$/.test(m.returnHash));
     if(m.returnIds!=null)requireValid(typeof m.returnIds==='string'&&/^[0-9a-f]{64}$/.test(m.returnIds)&&short(m.returnLane));
@@ -96,6 +97,13 @@ export function validate(c) {
       (c.sourceId || !(m.regions.length || m.candidates.length)) &&
       m.regions.every(validRegion) && m.candidates.every((r,i)=>validRegion(r,i) && !r.manual));
     if (m.sampleIndex!=null) requireValid(Number.isInteger(m.sampleIndex) && c.ref?.[m.sampleIndex]);
+    if(m.layers!=null){
+      requireValid(typeof m.layers==='object'&&!Array.isArray(m.layers));
+      for(const [key,bar] of Object.entries(m.layers)){
+        requireValid(['2','3','4'].includes(key)&&check([bar],[m.meter],[{pickup:m.pickup}])&&!m.restSpan);
+        for(const n of bar){unique(n.id);for(const t of n.chord??[])unique(t.id)}
+      }
+    }
     const notes=new Set();
     targets.set(m.id,notes);
     let last=-1;
@@ -108,6 +116,7 @@ export function validate(c) {
     }
   }
   requireValid(check(c.bars,c.meters,c.measures));
+  divisions([...c.bars,...c.measures.flatMap(m=>Object.values(m.layers??{}))]);
   for (const a of c.notes) {
     unique(a.id);
     const page=a.page!=null;
@@ -218,6 +227,7 @@ export function finishEdit(c,before,manual=true) {
   for (const m of c.measures) {
     const ids=new Set();
     for (const n of m.events) {
+      if(n.slot&&(!n.r||m.events.length>1))delete n.slot;
       if (previous.get(n.id)?.r===false && n.r) n.id=uid('n');
       n.id??=uid('n');
       for(const tone of n.chord??[])tone.id??=uid('n');

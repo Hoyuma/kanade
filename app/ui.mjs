@@ -1,3 +1,5 @@
+import {techniques,symbols} from './expression.mjs';
+import {voicePanel} from './voices.mjs';
 import {sampleBox,pages,pageRatio} from './paper.mjs';
 import {openReview,summary,outstanding} from './rehearsal.mjs';
 import {padded,spread} from './reader.mjs';
@@ -29,7 +31,7 @@ export function inkTools(u){
 export function palette(c,u,at,j){
  const n=c.bars[at][j];
  const measure=c.measures?.[at]??{};
- const actions='<div class="row review-tools">'+b('hear','前後を聴く')+b('magnify','原譜ルーペ')+b('yui','結に依頼')+'</div>'+
+ const actions='<div class="row review-tools">'+b('route','演奏順')+b('routeEdit','反復・ジャンプ')+b('hear','前後を聴く')+b('magnify','原譜ルーペ')+b('yui','結に依頼')+'</div>'+
    (measure.candidates?.length?'<div class="row review-tools">'+(!measure.regions.length?b('useFrame','候補枠を採用'):'')+b('skipFrame','候補枠を外す')+'</div>':'');
  const concerns=c.measures?outstanding(c,measure):[];
  const currentIssue=concerns.length&&measure.review&&measure.review.job===c.measures.find(b=>b.recognition)?.recognition.id&&!measure.review?.changes.length;
@@ -40,8 +42,10 @@ export function palette(c,u,at,j){
  const beat=+(1+sum(c.bars[at].slice(0,j))/2).toFixed(2);
  return '<aside class="palette"><div class="focus"><div class="row between"><small>第'+(at+1)+'小節　'+beat+'拍目'+(c.sourceHash&&n.u==null?'　横位置は推定':'')+'</small>'+b('more','この楽譜')+'</div><div class="row between"><strong>'+name(n)+'</strong>'+b('step:-1','‹',false,'前の音')+b('step:1','›',false,'次の音')+b('palette','×',false,'校訂欄を閉じる')+'</div></div>'+
  group('音高 ・ 臨時記号','<div class="cells sym">'+b('semi:-1','↓',false,'半音下げる')+b('semi:1','↑',false,'半音上げる')+b('respell','異名')+'</div>'+grid('alt',[[-1,'♭','フラット'],[0,'♮','ナチュラル'],[1,'♯','シャープ']],n.r?null:n.a,'sym'))+
- decisions+actions+'<div class="draft-editor"></div>'+group('音価','<div class="cells">'+lengths.slice().reverse().map(([d,t])=>b('dur:'+d,icon(d),d===(u.mode==='input'?u.duration:n.d),t)).join('')+b('rest','休',n.r,'休符と音符を切り替え')+'</div>')+
+ (measure.events?voicePanel(measure,u.lane||1,u.lane===1?j:u.laneIndex||0):'')+decisions+actions+'<div class="draft-editor"></div>'+group('音価','<div class="cells">'+lengths.slice().reverse().map(([d,t])=>b('dur:'+d,icon(d),d===(u.mode==='input'?u.duration:n.d),t)).join('')+b('rest','休',n.r,'休符と音符を切り替え')+'</div>')+
  group('つながり ・ 入力','<div class="cells wide">'+b('tie','タイ',n.tie)+b('slur','スラー',!!n.slur||!!u.from)+b('triplet','3連符',!!n.tri)+b('mode:input','音符入力',u.mode==='input')+'</div>')+
+ group('演奏指示・奏法',grid('words',techniques.map(x=>[x,x]),n.words,'wide')+b('words','譜表テキスト')+b('tempoMark','速度指定')+b('cue','キュー音符',n.cue)+b('pair','2音間トレモロ',!!n.pair)+b('tremolo:4','64分トレモロ',n.tremolo===4),false)+
+ group('符頭・弦・歌詞',grid('head',Object.entries(symbols),n.head,'wide')+grid('string',[1,2,3,4,5,6].map(x=>[x,x+'弦']),n.string)+b('fret','フレット')+b('lyric','歌詞')+b('break:system','改段')+b('break:page','改ページ'),false)+
  group('強弱記号',grid('dyn',dynamics.slice(1).map(t=>[t,t]),n.dyn,'dynamics')+grid('wedge',[['crescendo','＜','クレッシェンド'],['diminuendo','＞','ディミヌエンド']],n.wedge,'wide'))+
  group('アーティキュレーション',grid('art',[['staccato','•','スタッカート'],['tenuto','–','テヌート'],['accent','>','アクセント'],['strong-accent','∧','マルカート'],['staccatissimo','▾','スタッカティッシモ'],['fermata','𝄐','フェルマータ']],n.art,'sym'))+
  group('装飾音・装飾記号',grid('grace',[[1,'上の前打音'],[-1,'下の前打音']],n.grace,'wide')+grid('art',[['trill','tr','トリル'],['turn','∽','ターン'],['mordent','⌁','モルデント']],n.art,'sym'))+
@@ -147,7 +151,7 @@ export function transport(c,u,start,count,bpm,loop,tick){
  const goal=u.rehearse?.target;
  const tempo='<div class="tempo-buttons">'+b('bpm:-2','−',false,'テンポを下げる')+'<b id="tempo">♩ = '+bpm+'</b>'+
    (goal?'<small>目標 '+goal+' の '+Math.round(100*bpm/goal)+'%</small>':'')+b('bpm:2','＋',false,'テンポを上げる')+'</div>';
- return '<div class="transport row">'+b('play','▶ 再生',false,'再生と停止','play')+b('playSettings',esc(u.tone?.name||'音源')+' ・ '+(u.rehearse?.label||'曲末まで'),false,'音源と再生範囲')+range+
+ return '<div class="transport row">'+b('play','▶ 再生',false,'再生と停止','play')+b('route','演奏順',u.route)+'<small class="route-now"></small>'+b('playSettings',esc(u.tone?.name||'音源')+' ・ '+(u.rehearse?.label||'曲末まで'),false,'音源と再生範囲')+range+
    (range?b('study:0','研究',false,'音と奏法・苦手マップ・録音比較','study-mobile'):'')+tempo+
    b('loop','反復',loop)+(u.rehearse?b('unpin',range?'固定を解除':u.rehearse.label+' ×',true,'再生範囲の固定を解除'):b('hear','前後を聴く'))+
    b('practicePlan','範囲・テンポ'+(u.rehearse?.id?' '+u.rehearse.completed+' 回':''))+b('tick','拍音',tick)+

@@ -27,7 +27,9 @@ class WorkerTests(unittest.TestCase):
                                                             KANADE_QWEN="auto", KANADE_QWEN_POLICY=""):
             (Path(d)/"runtime.toml").touch()
             (Path(d)/"policy.toml").touch()
-            with patch("vision_session.runtime.load", return_value={"host":"127.0.0.1"}), \
+            with patch("vision_session.runtime.load", return_value={"host":"127.0.0.1", "profiles":{"documents":{"ctx":65536}}, "args":[]}), \
+                    patch("vision_session.runtime.resolve", return_value={"ctx":65536,"extra_args":[]}), \
+                    patch("vision_session.runtime.props", return_value={"vision":True,"n_ctx":65536}), \
                     patch("vision_session.runtime.allowance", return_value={}), \
                     patch("vision_session.VisionLease") as lease:
                 source = VisionSources(d, threading.Event(), events.append)
@@ -42,7 +44,8 @@ class WorkerTests(unittest.TestCase):
                 self.assertIsNone(failed.config()[0])
                 failed.close()
                 self.assertEqual(lease.return_value.acquire.call_count,2)
-                self.assertEqual(events,["待機を取り消しました"])
+                self.assertEqual(events[-1],"待機を取り消しました")
+                self.assertIn("65536",events[0])
 
 
 if __name__ == "__main__":
