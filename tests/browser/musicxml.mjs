@@ -45,12 +45,20 @@ async function exercise(){
      const made=open(addOssia(marked,0,'1',a,b).text),[top,alt]=made.sheets;
      for(const i of [0,1,2]){
        const x=alt.measures[i].events,y=top.measures[i].events;
-       check(i<a||i>b?x.every(n=>n.r&&!n.dyn&&!n.words&&!n.extraDynamics?.length):x[0].dyn===y[0].dyn&&!x[0].extraDynamics?.length,
+       check(i<a||i>b?x.every(n=>n.r&&!n.dyn&&!n.words&&!n.extraDynamics?.length):(x[0].dyn||'')===(i===a?['p','f','f'][i]:y[0].dyn||'')&&!x[0].extraDynamics?.length,
          'X02 markings stay on their own staff '+[a,b,i]);
      }
    }
+   for(const early of [true,false])for(const loud of ['','<sound dynamics="40"/>']){
+     const pp=dir('<dynamics><pp/></dynamics>',loud);
+     const quiet=doc(measure(1,attrs()+(early?pp:'')+note(192))+measure(2,(early?'':pp)+note(192))+measure(3,note(192)));
+     const both=open(addOssia(quiet,0,'1',1,1).text),gains=replacements=>JSON.stringify(ensemblePlan(both,0,2,[both.sheets[0]],60,{replacements}).sounds);
+     check(gains([])===gains([[both.sheets[1],both.sheets[0]]]),'X02 the new staff starts equally loud '+[early,loud]);
+   }
+   const trill=doc(measure(1,attrs()+note(192))+measure(2,note(192,'<notations><ornaments><trill-mark/><wavy-line type="start"/><wavy-line type="stop"/></ornaments></notations>'))+measure(3,note(192)));
+   check(open(addOssia(trill,0,'1',1,1).text).sheets.length===2,'X02 copy a trill line on one note');
    const extras=addOssia(marked,0,'1',2,2).text;
-   check(!/<metronome>.*?<\/direction-type><staff>/.test(extras),'X02 tempo stays with the whole score');
+   check([...indexMusic(extras).doc.querySelectorAll('direction')].filter(d=>d.querySelector('metronome')).map(d=>!d.querySelector('staff')).join()==='true','X02 tempo stays with the whole score');
    check(open(addOssia(raw.replace('<clef>','<staves>1</staves><clef>'),0,'1',1,1).text).sheets.length===2,'X02 explicit single staff');
    const keyed=raw.replace('<divisions>48</divisions>','<divisions>48</divisions><key number="1"><fifths>3</fifths></key>')
      .replace('</clef></attributes>','</clef><transpose number="1"><diatonic>-1</diatonic><chromatic>-2</chromatic></transpose></attributes>');

@@ -19,8 +19,10 @@ function closed(copies,first){
  const open=new Map();
  for(const [k,nodes] of copies.entries())for(const node of nodes){
    const items=node.localName==='note'?[...node.querySelectorAll(spanning)]:[...node.querySelectorAll('wedge')];
-   // A note may close one line and open the next in either printed order.
-   items.sort((a,b)=>(b.getAttribute('type')==='stop')-(a.getAttribute('type')==='stop'));
+   // A note may close one line and open the next in either printed order. A
+   // trill line on a single note is the exception: it starts, then stops.
+   const closes=el=>el.localName!=='wavy-line'&&el.getAttribute('type')==='stop';
+   items.sort((a,b)=>closes(b)-closes(a));
    for(const el of items){
      const type=el.getAttribute('type');
      if(!['start','stop','crescendo','diminuendo'].includes(type))continue;
@@ -86,13 +88,27 @@ export function addOssia(raw,p,staff,first,last){
        const gap=create(node.localName);
        gap.append(create('duration',text(node,'duration')));out.push(gap);
      }else if(node.localName==='direction'&&mine(node)&&(count===1||text(node,'staff'))&&
-       [...node.querySelectorAll('direction-type > *')].every(e=>kept.includes(e.localName))&&!node.querySelector('sound'))
+       [...node.querySelectorAll('direction-type > *')].every(e=>kept.includes(e.localName))&&!shared(node))
        out.push(node.cloneNode(true));
    }
    if(!out.some(n=>n.localName==='note'&&!n.querySelector(':scope > rest')))fail(i,'代替譜に写す音がありません');
    return out;
  });
  closed(copies,first);
+ // The level reached before the range also applies to the new staff.
+ const level=d=>[...d.querySelectorAll('dynamics > *')].some(e=>/^(p+|f+|m[pf])$/.test(e.localName));
+ const lead=copies[0].slice(0,copies[0].findIndex(n=>n.localName==='note'));
+ if(!lead.some(n=>n.localName==='direction'&&level(n))){
+   const earlier=bars.slice(0,first).flatMap(bar=>[...bar.children]).filter(n=>n.localName==='direction'&&mine(n)&&level(n)).at(-1);
+   if(earlier&&(count===1||text(earlier,'staff'))){
+     const mark=create('direction'),type=create('direction-type');
+     type.append(earlier.querySelector('dynamics').cloneNode(true));
+     mark.append(type);
+     const sound=earlier.querySelector('sound[dynamics]');
+     if(sound&&!shared(earlier))mark.append(sound.cloneNode(true));
+     copies[0].unshift(mark);
+   }
+ }
 
  // The first attributes establish the additional staff once.
  const before=(tags,node)=>after(attributes,tags,node);
@@ -162,7 +178,7 @@ export function addOssia(raw,p,staff,first,last){
        for(const el of node.querySelectorAll('wedge'))renumber(el,i);
        node.querySelector(':scope > voice')?.remove();
        node.querySelector(':scope > staff')?.remove();
-       node.append(create('staff',target));
+       after(node,['sound','listening'],create('staff',target));
      }
      added.push(node);
    }
