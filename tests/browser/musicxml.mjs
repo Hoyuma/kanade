@@ -27,6 +27,10 @@ async function exercise(){
  check(read.length===7&&undo.z===2&&undo.a===0,'T02 no deletion before confirmation');
  read.splice(undo.a,undo.z+1,undo.value);
  check(String(total(read))==='4,1'&&String(read[0].ratio)==='5,4','T02 outer survives');
+ const dc=create(score(doc(measure(1,attrs()+note(192))+[2,3,4].map(i=>measure(i,note(192))).join(''))));
+ dc.measures[0].signs={fine:'yes'};dc.measures[2].signs={dacapo:'yes'};dc.measures[2].jumpMode='plain';
+ const dcCopy=createScore({...parse(xml(dc)),title:'DC',genre:'',concert:''});
+ check(expandRepeats(dcCopy.measures).map(m=>m.number).join()==='1,2,3,1,2,3,4','explicit DC must play past Fine');
  const shaped=create(score(doc(measure(1,attrs()+note(192))+measure(2,'<note><rest/><duration>192</duration></note>')+measure(3,note(192)))));
  const target=shaped.measures[0].events[0];
  Object.assign(target,{tempo:60,unit:'eighth',dottedBeat:true,grace:1,graceType:'16th',longGrace:false,tech:'harmonic',art:'fermata',fermataShape:'square',extraArts:['accent','staccato'],words:'sul G',lyric:'歌',string:3,fret:5,head:'diamond'});

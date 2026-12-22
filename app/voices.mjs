@@ -1,3 +1,4 @@
+import {selection,applyRange} from './selection.mjs';
 import {check,meters,restFill,spans,time} from './model.mjs';
 import {changeLength,tone,esc,name} from './score.mjs';
 import {collapseGroup,splitGroup,printed,dots,base} from './rhythm.mjs';
@@ -67,9 +68,24 @@ export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose
    dialog('声部'+voice+'　'+(cur&&!cur.slot?'選択中の音':'次の音'),'<form id="rhythm"><div class="fields"><label class="field">音価<select name="d">'+values+'</select></label><label class="field">付点数<input name="dots" type="number" min="0" max="4" value="'+(dots(selected)??0)+'" required></label></div><button class="prime" value="length">音価を適用</button>'+
     (!cur||cur.slot?'':'<h3>選択音を等分</h3><div class="fields"><label class="field">連符の数<input name="a" type="number" min="2" max="512" value="14" required></label><label class="field">通常の数<input name="b" type="number" min="1" max="512" value="16" required></label></div><button value="group">連符に分割</button>'+(cur.ratio&&!cur.pair?'<button value="collapse">連符を解除</button>':''))+'</form>');
    const form=dlg.querySelector('form');
+   if(v==='dots')form.elements.dots.value='2';
+   if(form.elements.a&&/^[2-9]$/.test(v)){
+     form.elements.a.value=v;
+     form.elements.b.value=({2:3,3:2,4:3,5:4,6:4,7:4,8:6,9:8})[v];
+   }
    form.onsubmit=e=>{
      e.preventDefault();const data=new FormData(form);dlg.close();
      const d=Number(data.get('d'))*(2-2**(-Number(data.get('dots'))));
+     const range=voice===1&&u.rangeId?selection(c.bars,u.rangeId,cur):[];
+     if(range.length>1){
+       if(e.submitter?.value==='group'&&Number(data.get('a'))===3&&Number(data.get('b'))===2){
+         commit(()=>applyRange(c,range,'triplet'));return;
+       }
+       if(e.submitter?.value==='group'||e.submitter?.value==='collapse'){
+         alert('範囲からは同じ長さの2音を3対2に変更できます。他の比率と解除では単音を選択してください');return;
+       }
+       edit(()=>{applyRange(c,range,'dur',d);reset(at,c.bars[at].findIndex(t=>t.id===cur.id))});return;
+     }
      if(e.submitter?.value==='collapse'){
        let group;
        try{group=collapseGroup(bar,k)}catch(error){alert(error.message);return}

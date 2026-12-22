@@ -15,6 +15,7 @@ import {plans,position,practiceDialog,practicePanel,selectPlan} from './practice
 import {pcPanel,startPC} from './pc.mjs';
 import {desktop,onLogin,mobileProfile,signedIn} from './sync.mjs';
 import {shelfTools} from './shelf.mjs';
+import {selection,applyRange} from './selection.mjs';
 import {beatUnits} from './expression.mjs';
 import {pattern} from './simile.mjs';
 import {annotation,createScore,finishEdit,insertMeasure,playOrder,record,resolveMark,digest,hydrate} from './document.mjs';
@@ -164,7 +165,7 @@ function lastPosition(id){
 function reset(i=0){at=start=i;j=0}
 let activation=0,opening=false;
 async function activate(x){
- u.route=false;u.lane=1;u.laneIndex=0;
+ u.rangeId=null;u.route=false;u.lane=1;u.laneIndex=0;
  const id=++activation,current=()=>activation===id&&c===x;
  opening=true;
  try{
@@ -216,8 +217,8 @@ async function activate(x){
 }
 const n=()=>c.bars[at][j];
 let copied;
-const snap=()=>({...copy({bass:c.bass,measures:c.measures,notes:c.notes}),at,j,start});
-function restore(r){c.bass=r.bass;c.measures=r.measures;c.notes=r.notes;start=r.start;at=r.at;j=r.j;if(at<start||at>=start+count)start=at}
+const snap=()=>({...copy({bass:c.bass,measures:c.measures,notes:c.notes}),at,j,start,rangeId:u.rangeId});
+function restore(r){u.rangeId=r.rangeId;c.bass=r.bass;c.measures=r.measures;c.notes=r.notes;start=r.start;at=r.at;j=r.j;if(at<start||at>=start+count)start=at}
 function edit(change,manual=true){
  stop();const before=snap();
  try{
@@ -432,6 +433,15 @@ function render(fresh=false){
  const marker=$('top').querySelector('.state');
  if(marker&&c)marker.dataset.song=c.id;
  ({desk,shelf,book,storage})[tab](fresh);
+ if(tab==='desk'&&u.rangeId&&u.lane===1){
+   const selected=new Set(selection(c.bars,u.rangeId,n()));
+   for(const el of page.querySelectorAll('rect.hit[data-do^="select:"]')){
+     const [,a,b]=el.dataset.do.split(':');
+     if(selected.has(c.bars[a]?.[b]))el.setAttribute('fill','rgba(24,135,140,.18)');
+   }
+   const caption=page.querySelector('[data-do="rangeSelect"]');
+   if(caption)caption.textContent='解除（'+selected.size+'個）';
+ }
 }
 function dialog(title,body){dlg.className="";dlg.innerHTML='<div class="row between"><h2>'+esc(title)+'</h2>'+btn('close','閉じる')+'</div>'+body;dlg.showModal()}
 function appSettings(section=0){
@@ -739,6 +749,15 @@ async function act(key){
  if(u.stand&&!['unlock','leaveStand','keepStand','turn','prev','next'].includes(op))return;
  if(view==='source'&&['semi','respell','dot','pitch','dur','art','tie','slur','wedge','grace','dyn','finger','bow','meter','key','courtesy','tremolo','clef','alt','rest','triplet'].includes(op))view='both';
  if(op==='play')return play();
+ if(c&&['workspace','lane','clearLane','mode','tool','prev','next'].includes(op))u.rangeId=null;
+ if(c&&u.lane===1&&u.rangeId&&['triplet','beam','dur','tie','slur','semi','dyn','bow','finger','art','wedge','words'].includes(op)){
+   const selected=selection(c.bars,u.rangeId,n());
+   if(selected.length>1){
+     const arg=op==='words'&&!v?prompt('先頭の音符への指示'):v;
+     if(arg===null)return;
+     return edit(()=>{const id=n().id;applyRange(c,selected,op,arg,transpose);j=c.bars[at].findIndex(t=>t.id===id)});
+   }
+ }
  if(c&&(['lane','laneAdd','laneRest','laneShift','laneSelect','clearLane','rhythm'].includes(op)||
     ((u.lane>1||n()?.slot)&&['dur','rest','semi'].includes(op)))){
    return laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset:goto,render,transpose});
@@ -753,7 +772,7 @@ async function act(key){
  switch(op){
  case 'route':u.route=!u.route;break;
  case 'pattern':return edit(()=>{pattern(c.measures,at,+v);j=0});
- case 'routeEdit':return editRoute({c,at,dialog,edit,dlg});
+ case 'routeEdit':return editRoute({c,at,dialog,edit,dlg,preset:v,mode:i});
  case 'jumpRepeat':u.afterJump=!u.afterJump;break;
  case 'playSettings':return playbackOptions();
  case 'fit':u.fit=!u.fit;if(!u.fit)u.whole=false;u.zoom=1;return render(true);
@@ -774,6 +793,9 @@ async function act(key){
    await logPractice(entry(c,'retry',[c.measures[at]],bpm,u.rehearse?.target,c.measures[at],n()));
    return notice('第 '+(at+1)+' 小節の弾き直しを記録しました。');
  case 'tick':tick=!tick;if(u.rehearse?.id)savePractice();break;
+ case 'beam':return notice('範囲選択で2音以上を指定してください');
+ case 'rangeSelect':u.mode='select';u.from=null;u.rangeId=u.rangeId?null:n().id;break;
+ case 'rangeMeasure':u.mode='select';u.from=null;u.rangeId=c.bars[at][0].id;j=c.bars[at].length-1;break;
  case 'select':{
  if(u.workspace==='correct')u.palette=true;
  if(u.from){const [a,k]=u.from;u.from=null;return edit(()=>{setSlur(c.bars,c.bars[a][k],c.bars[+v][+i]);goto(+v,+i)})}
@@ -949,6 +971,7 @@ async function act(key){
  if(index>=0)reset(index);
  return render(true)
  }
+ case 'chooseCols':return dialog('1行の小節数','<div class="row">'+[1,2,3,4,6].map(k=>btn('cols:'+k,k+'小節',u.cols===k)).join('')+'</div>');
  case 'cols':u.whole=false;u.auto=v==='auto';u.cols=u.auto?density(innerWidth):+v;if(at>=start+u.cols*u.rows)start=at;persist();break;
  case 'palette':u.mode='select';u.palette=u.workspace!=='correct'||!u.palette;u.workspace='correct';break;
  case 'semi':case 'respell':return edit(()=>transpose(n(),+v||0));
@@ -1131,7 +1154,7 @@ async function act(key){
  case 'redo':return swap(redo,undo);
  case 'pitch':return edit(()=>{prepareRest();n().p=Math.max(7,fit(n().p+Number(v),56));n().r=false});
  case 'alt':return edit(()=>{prepareRest();n().r=false;n().a=+v});
- case 'rest':return edit(()=>{prepareRest();n().r=!n().r;n().finger=n().art=n().bow='';n().grace=n().a=0;delete n().courtesy;delete n().tremolo;delete n().chord;delete n().extraArts});
+ case 'rest':return edit(()=>{prepareRest();n().r=!n().r;n().finger=n().art=n().bow='';n().grace=n().a=0;delete n().courtesy;delete n().tremolo;delete n().chord;delete n().extraArts;for(const key of ['tech','graceType','longGrace','fermataShape','head','string','fret','cue','beam'])delete n()[key]});
  case 'append':if(c.bars.length<512)return edit(()=>{
    reset(c.bars.length);
    const meter=c.meters.at(-1),v=meters[meter],p=c.clefs.at(-1)?20:32;
@@ -1169,12 +1192,28 @@ async function act(key){
 }
 function fail(e){stop();notice(e.message||'処理を完了できませんでした')}
 dlg.onclose=()=>{if(!dlg.open)dlg.replaceChildren()};
-document.onclick=e=>{
+let dragAnchor;
+ document.addEventListener('pointerdown',e=>{
+   dragAnchor=null;
+   if(e.pointerType!=='mouse'||e.button!==0||!c||u.mode!=='select'||u.workspace!=='correct'||u.lane!==1||dlg.open)return;
+   const hit=e.target.closest('rect.hit[data-do^="select:"]');
+   if(hit)dragAnchor={x:e.clientX,hit};
+ });
+ document.addEventListener('pointerup',e=>{
+   const previous=dragAnchor;dragAnchor=null;
+   if(!previous||Math.abs(e.clientX-previous.x)<8||!previous.hit.isConnected)return;
+   const end=document.elementFromPoint(e.clientX,e.clientY)?.closest('rect.hit[data-do^="select:"]');
+   if(!end||end===previous.hit)return;
+   const [,i,j]=previous.hit.dataset.do.split(':');
+   u.rangeId=c.bars[i][j].id;u.from=null;act(end.dataset.do).catch(fail);
+ });
+ document.onclick=e=>{
  const b=e.target.closest('[data-page],[data-do]');if(!b)return;
  if(dlg.contains(b)&&dlg.classList.contains('preferences')&&['tablet','stylus'].includes(b.dataset.do)){
    act(b.dataset.do).then(()=>appSettings()).catch(fail);return;
  }
  if(dlg.contains(b)&&!b.dataset.do.startsWith('size:'))dlg.close();
+ if(e.shiftKey&&b.dataset.do?.startsWith('select:')&&u.lane===1&&!u.rangeId)u.rangeId=n().id;
  act(b.dataset.do).catch(fail);
 };
 document.onkeydown=e=>{
@@ -1187,8 +1226,11 @@ document.onkeydown=e=>{
  if(e.target.matches('rect[data-do]')&&['Enter',' '].includes(e.key)){e.preventDefault();act(e.target.dataset.do).catch(fail);return}
  if(!c||opening||tab!=='desk'||page.inert||dlg.open||e.target.closest('input,select,textarea')||e.isComposing)return;
  const key=e.key.toLowerCase(),mod=e.metaKey||e.ctrlKey;
+ if(e.shiftKey&&u.lane===1&&['ArrowRight','ArrowLeft'].includes(e.key)){
+   e.preventDefault();u.rangeId??=n().id;u.mode='select';u.from=null;stepBy(e.key==='ArrowRight'?1:-1);render();return;
+ }
  const cmd=shortcut(e);
- if(key==='escape'){u.mode='select';u.pick=null;u.from=null;render();return}
+ if(key==='escape'){u.rangeId=null;u.mode='select';u.pick=null;u.from=null;render();return}
  if(cmd){e.preventDefault();act(cmd).catch(fail);return}
  if(!mod&&u.mode==='input'&&/^[a-g]$/.test(key)){
  const p=n().p,delta=('cdefgab'.indexOf(key)-p%7+10)%7-3;

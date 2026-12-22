@@ -39,3 +39,37 @@ test('T04 four voices, remove one, restore without a printed rest',()=>{
  assert.ok(!xml(saved).includes('<voice>2</voice>'));
  clearVoice(saved,0,1);assert.ok(!xml(saved).replace(/<forward>.*?<\/forward>/g,'').includes('<voice>1</voice>'));
 });
+import {selection,applyRange} from '../app/selection.mjs';
+test('T04 reverse range across a barline, reject a partial tie and invalid bulk durations',()=>{
+ const c=make(),b=c.bars;
+ const a=b[0][3],z=b[1][0],selected=selection(b,z.id,a);
+ assert.deepEqual(selected,[a,z]);
+ z.p=a.p;z.a=a.a;
+ applyRange(c,selected,'tie');assert.equal(a.tie,true);
+ assert.throws(()=>applyRange(c,[a],'semi',1,()=>assert.fail()),/両端/);
+ applyRange(c,selected,'slur');assert.equal(z.slur,'stop');
+ const before=structuredClone(c);
+ assert.throws(()=>applyRange(c,selected,'dur','4'),/小節末/);
+ assert.deepEqual(structuredClone(c),before);
+ applyRange(c,selected,'slur');assert.ok(!a.slur&&!z.slur);
+});
+test('T02 range triplet keeps pitches and adds a rest; T03 manual beams',()=>{
+ const c=make(),b=c.bars[0],first=b[0],last=b[1];
+ applyRange(c,[first,last],'triplet');
+ assert.equal(b[0],first);assert.equal(b[1],last);assert.ok(b[2].r);
+ assert.deepEqual(total(b),[4,1]);
+ const e=make();e.measures[0].events=Array.from({length:8},()=>tone(30,1));
+ const range=e.bars[0].slice(1,5);
+ applyRange(e,range,'beam','join');
+ assert.equal(xml(e).match(/<beam number="1">/g).length,4);
+ applyRange(e,range,'beam','break');assert.ok(!xml(e).includes('<beam'));
+});
+test('T04 an empty voice cannot be materialized by a range edit',()=>{
+ const c=make();clearVoice(c,1,1);
+ const old=structuredClone(c);
+ assert.throws(()=>applyRange(c,selection(c.bars,c.bars[0][3].id,c.bars[2][0]),'dur',2),/未入力/);
+ assert.deepEqual(structuredClone(c),old);
+ const b=c.bars[0];
+ assert.throws(()=>applyRange(c,b.slice(0,2),'dur',4),/重なり/);
+ assert.deepEqual(structuredClone(c),old);
+});

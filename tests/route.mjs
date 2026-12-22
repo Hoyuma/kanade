@@ -70,3 +70,10 @@ test('T08 copy one, two and four measures with independent IDs, keep physical co
   pattern(m,count,count);checkPattern(m);assert.ok(!xml(c).includes('measure-repeat'));
  }
 });
+test('T07 explicit jump conditions do not stop at an unrelated Fine',()=>{
+ const bars=[{signs:{segno:'A'}},{signs:{fine:'yes'}},{signs:{tocoda:'B'}},{signs:{dalsegno:'A'},jumpMode:'coda'},{signs:{coda:'B'}}];
+ assert.deepEqual(ids(bars),[1,2,3,4,1,2,3,5]);
+ bars[3].jumpMode='fine';assert.deepEqual(ids(bars),[1,2,3,4,1,2]);
+ delete bars[1].signs;assert.throws(()=>ids(bars),/Fine/);
+ bars[3].jumpMode='plain';assert.deepEqual(ids(bars),[1,2,3,4,1,2,3,4,5]);
+});

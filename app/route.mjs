@@ -5,7 +5,7 @@ export const validEnding=s=>typeof s==='string'&&/^[1-9]\d{0,4}(?:,[1-9]\d{0,4})
 export const validSigns=o=>o==null||typeof o==='object'&&!Array.isArray(o)&&Object.entries(o).every(([key,value])=>
  Object.hasOwn(labels,key)&&typeof value==='string'&&/^[A-Za-z0-9_.-]{1,64}$/.test(value));
 export function readSigns(m){
- const signs={};
+ const signs={};let mode;
  for(const el of m.querySelectorAll('sound'))for(const k of Object.keys(labels)){
    if(!el.hasAttribute(k))continue;
    const v=el.getAttribute(k);
@@ -15,6 +15,8 @@ export function readSigns(m){
  // Studio may flatten navigation into Leland/SMuFL glyphs and plain text.
  for(const node of m.querySelectorAll('direction-type > words')){
    const label=node.textContent.trim().replace(/\s+/g,' ');
+   if(/^D\.[SC]\. al (Fine|Coda)$/.test(label))mode=label.endsWith('Fine')?'fine':'coda';
+   if(/^D\.[SC]\. \(最後まで\)$/.test(label)){mode='plain';signs[label.startsWith('D.C.')?'dacapo':'dalsegno']??=label.startsWith('D.C.')?'yes':'1'}
    const kind=({'\uE047':'segno','\uE048':'coda','𝄋':'segno','𝄌':'coda','Segno':'segno','Coda':'coda',
      'Fine':'fine','To Coda':'tocoda','D.S.':'dalsegno','D.C.':'dacapo',
      'D.S. al Coda':'dalsegno','D.S. al Fine':'dalsegno','D.C. al Fine':'dacapo','D.C. al Coda':'dacapo'})[label];
@@ -22,12 +24,12 @@ export function readSigns(m){
  }
  for(const k of ['segno','coda'])if(!signs[k]&&m.querySelector('direction-type > '+k))signs[k]='1';
  if(!validSigns(signs))throw Error('ジャンプ先の識別子を確認してください');
- return Object.keys(signs).length?{signs}:{};
+ return Object.keys(signs).length?{signs,...(mode?{jumpMode:mode}:{})}:{};
 }
-export function signXML(signs){
+export function signXML(signs,mode){
  if(!validSigns(signs))throw Error('ジャンプ先の識別子を確認してください');
  return Object.entries(signs??{}).map(([k,v])=>'<direction><direction-type>'+
- (['segno','coda'].includes(k)?'<'+k+'/>':'<words>'+labels[k]+'</words>')+
+ (['segno','coda'].includes(k)?'<'+k+'/>':'<words>'+labels[k]+(['dacapo','dalsegno'].includes(k)?mode==='coda'?' al Coda':mode==='fine'?' al Fine':mode==='plain'?' (最後まで)':'':'')+'</words>')+
  '</direction-type><sound '+k+'="'+v+'"/></direction>').join('');
 }
 export function itinerary(bars,{skip=false,afterJump=false,limit=32768}={}){
@@ -103,20 +105,21 @@ export function itinerary(bars,{skip=false,afterJump=false,limit=32768}={}){
    }
    run(0,bars.length-1);return list;
  }
- let list=sequence(skip),jumped=false;
+ let list=sequence(skip),jumped=false,mode;
  if(skip)return list;
  const result=[],used=new Set();
  for(let j=0;j<list.length;j++){
    const v=list[j],i=v.index,s=v.measure.signs??{};
    if(result.length>=limit)fail(i,'演奏順の展開上限です');
    result.push({...v,jumped});
-   if(jumped&&s.fine)break;
-   if(jumped&&s.tocoda){
+   if(jumped&&s.fine&&(!mode||mode==='fine')){mode=null;break}
+   if(jumped&&s.tocoda&&(!mode||mode==='coda')){
+     mode='plain';
      const to=dest(i,'coda',s.tocoda);
      j=list.findIndex(x=>x.index===to)-1;
      if(j< -1)fail(i,'コーダが演奏範囲外です');
    }else if((s.dalsegno||s.dacapo)&&!used.has(i)&&v.pass===v.count){
-     used.add(i);jumped=true;
+     used.add(i);jumped=true;mode=v.measure.jumpMode;
      const to=s.dalsegno?dest(i,'segno',s.dalsegno):0;
      if(to>=i)fail(i,'ジャンプが循環します');
      if(!afterJump)list=sequence(true);
@@ -124,6 +127,7 @@ export function itinerary(bars,{skip=false,afterJump=false,limit=32768}={}){
      if(j< -1)fail(i,'戻り先が演奏範囲外です');
    }
  }
+ if(mode==='fine'||mode==='coda')fail(result.at(-1).index,mode==='fine'?'Fine に到達できません':'To Coda に到達できません');
  return result;
 }
 export function sections(visits){

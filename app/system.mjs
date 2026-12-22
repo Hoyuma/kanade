@@ -133,7 +133,13 @@ function note(pos,line,prev,active,beam){
 function beams(notes){
  const groups=new Map();let s='';
  for(let q=0;q<notes.length;q++){
- const t=notes[q],group=notes.slice(q,q+(t.n.tri===1?3:2));
+ const t=notes[q];let end=q+(t.n.tri===1?3:2);
+ if(t.n.beam==='begin'){
+   end=q+1;while(notes[end]?.i===t.i&&notes[end].n.beam==='continue')end++;
+   if(notes[end]?.i!==t.i||notes[end]?.n.beam!=='end')continue;
+   end++;
+ }else if(t.n.beam||notes.slice(q,end).some(p=>p.n.beam))continue;
+ const group=notes.slice(q,end);
  if(t.n.r||baseDuration(t.n.d)>1||t.n.tri>1||group.length<2||!group.every(p=>!p.n.r&&p.i===t.i&&p.n.d===t.n.d&&!!p.n.tri===!!t.n.tri))continue;
  const sgn=group.reduce((v,e)=>v+e.level,0)/group.length<4?1:-1;
  const ty=(sgn===1?Math.min:Math.max)(...group.map(p=>p.y))-29*sgn;

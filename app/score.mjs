@@ -2,7 +2,7 @@ import {kinds as types,check,restFill,ticks,meters as lengths,dotted,marksOf,key
 import {beatUnits} from './expression.mjs';
 import {patternXML,readPattern} from './simile.mjs';
 import {readSigns,signXML} from './route.mjs';
-import {outerRatio,dots,divisions,duration,total,undisplaced,units,base} from './rhythm.mjs';
+import {printed,outerRatio,dots,divisions,duration,total,undisplaced,units,base} from './rhythm.mjs';
 export {types,check};
 export const changeLength=(bars,at,j,d,meter)=>undisplaced(bars,at,j,d,(len,p,offset)=>restFill(len,p,meter,offset));
 export const tone=(p,d=2,r=false)=>({p,d,r,a:0,art:'',dyn:'',finger:''});
@@ -74,7 +74,7 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering){
  s+=patternMark+'</attributes>';meter=m;clef=f
  }
  if(measure?.repeatStart||measure?.endingStart!=null)s+='<barline location="left">'+(measure.endingStart!=null?'<ending number="'+measure.endingStart+'" type="start"/>':'')+(measure.repeatStart?'<repeat direction="forward"/>':'')+'</barline>';
- s+=signXML(measure?.signs);
+ s+=signXML(measure?.signs,measure?.jumpMode);
  if(measure?.rehearsal)s+=dir('<rehearsal>'+esc(measure.rehearsal)+'</rehearsal>');
  const layers=Object.entries(measure?.layers??{});
  if(bar[0].slot){
@@ -103,6 +103,7 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering){
  if(n.ratio)s+='<time-modification><actual-notes>'+n.ratio[0]+'</actual-notes><normal-notes>'+n.ratio[1]+'</normal-notes></time-modification>';
  if(n.tri)s+='<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>';
  if(n.head)s+='<notehead>'+(n.head==='cross'?'x':n.head)+'</notehead>';
+ if(n.beam&&n.beam!=='none')for(let level=1;level<=1+Math.log2(1/printed(n.d));level++)s+='<beam number="'+level+'">'+n.beam+'</beam>';
  let marks=ties('tied')+(n.slur?'<slur type="'+n.slur+'"/>':'');
  const tuple=(num,ratio)=>'<tuplet type="start" number="'+num+'" bracket="yes" show-number="both"><tuplet-actual><tuplet-number>'+ratio[0]+'</tuplet-number></tuplet-actual><tuplet-normal><tuplet-number>'+ratio[1]+'</tuplet-number></tuplet-normal></tuplet>';
  if(n.groupStart)marks+=tuple(1,outerRatio(n));
@@ -229,6 +230,8 @@ export function parse(text){
  if(v(x,'lyric > text'))n.lyric=v(x,'lyric > text');
  if(v(x,'technical > string'))n.string=+v(x,'technical > string');
  if(v(x,'technical > fret'))n.fret=+v(x,'technical > fret');
+ const beam=v(x,'beam:not([number]),beam[number="1"]');
+ if(['begin','continue','end'].includes(beam))n.beam=beam;
  if(v(x,'notehead'))n.head=v(x,'notehead')==='x'?'cross':v(x,'notehead');
  if(x.querySelector('accidental[parentheses="yes"]'))n.courtesy=true;
  const tremolo=x.querySelector('tremolo[type="single"],tremolo:not([type])');

@@ -30,21 +30,29 @@ export function catalogOp(x){
  if(art)return 'art:'+art;
  const tech={'開放':'open-string','ミュート（ストップ）':'stopped','ハーモニクス':'harmonic','スナップ・ピチカート':'snap-pizzicato','左手ピチカート':'left-pizzicato'}[name];
  if(tech)return 'tech:'+tech;
- const extra={'短いフェルマータ':'fermata:angled','長いフェルマータ':'fermata:square','短前打音（アッチャカトゥーラ）':'appoggiatura:eighth','長前打音（アッポジャトゥーラ）':'appoggiatura:eighth:long','16 分の前打音':'appoggiatura:16th','32 分の前打音':'appoggiatura:32nd','臨時記号なし':'alt:0','強弱記号を入力':'pressure','右手 / 左手（m.d. / m.s.）':'hand','ポジション（Pos.）':'positionText','ミキサー・音源':'playSettings','ページ設定・スタイル':'pagination','通常の符頭':'head:normal','normal（ord.）':'words:ord.','cresc.（線）':'wedge:crescendo','dim.（線）':'wedge:diminuendo'}[name];
+ const extra={'書き込み付き原譜 PDF を書き出す':'travel','1 行の小節数 1 / 2 / 3 / 4 / 6':'chooseCols','短いフェルマータ':'fermata:angled','長いフェルマータ':'fermata:square','短前打音（アッチャカトゥーラ）':'appoggiatura:eighth','長前打音（アッポジャトゥーラ）':'appoggiatura:eighth:long','16 分の前打音':'appoggiatura:16th','32 分の前打音':'appoggiatura:32nd','臨時記号なし':'alt:0','強弱記号を入力':'pressure','右手 / 左手（m.d. / m.s.）':'hand','ポジション（Pos.）':'positionText','ミキサー・音源':'playSettings','ページ設定・スタイル':'pagination','通常の符頭':'head:normal','normal（ord.）':'words:ord.','cresc.（線）':'wedge:crescendo','dim.（線）':'wedge:diminuendo'}[name];
  if(extra)return extra;
  if(/^[124] 小節の反復$/.test(name))return 'pattern:'+name[0];
- if(x.cat==='繰り返しとジャンプ'&&!/小節の反復/.test(name))return 'routeEdit';
+ if(x.cat==='繰り返しとジャンプ'||name.includes('反復')){
+   const mode=name.includes('al Fine')?'fine':name.includes('al Coda')?'coda':'plain';
+   if(name.startsWith('D.S.'))return 'routeEdit:dalsegno:'+mode;
+   if(name.startsWith('D.C.'))return 'routeEdit:dacapo:'+mode;
+   if(/^[1-3] 番括弧/.test(name))return 'routeEdit:ending:'+name[0]+(name.includes('開き')?'open':'');
+   const preset={'セーニョ':'segno','コーダ':'coda','To Coda':'tocoda','Fine':'fine','反復の終わりと始まり':'both','両反復（縦線）':'both','反復の始まり（縦線）':'begin','反復の終わり（縦線）':'end'}[name];
+   if(preset)return 'routeEdit:'+preset;
+ }
  if(x.cat==='テンポ'&&tempoNames.includes(name)||techniques.includes(name))return 'words:'+name;
  if(/^声部 [1-4]$/.test(name))return 'lane:'+name.at(-1);
  if(/^指番号 [0-7]$/.test(name))return 'finger:'+name.at(-1);
  if(/^弦番号 I/.test(name))return 'string:'+['','I','II','III','IV'].indexOf(name.split(' ')[1]);
- if(/^([2-9] 連符|連符（)/.test(name))return 'rhythm';
+ if(/^[2-9] 連符/.test(name))return 'rhythm:'+name[0];
+ if(name.startsWith('連符（'))return 'rhythm';
  if(x.cat==='縦線'){
    const at=['通常の縦線','複縦線','終止線','破線の縦線','点線の縦線','短い縦線','太い縦線','太い複縦線'].indexOf(name);
    if(at>=0)return 'barline:'+barlines[at];
    if(name.includes('反復'))return 'routeEdit';
  }
- return ({'倍全音符':'dur:16','ロンガ':'dur:32','複付点':'rhythm','音価を倍に':'scale:2','音価を半分に':'scale:0.5',
+ return ({'倍全音符':'dur:16','ロンガ':'dur:32','複付点':'rhythm:dots','音価を倍に':'scale:2','音価を半分に':'scale:0.5',
   'この小節を結に依頼する':'yui','結にまとめて依頼する':'yui','小節番号・練習番号へ移動':'navigator','リハーサルマーク':'rehearsal',
   '立ち上がり':'art:accent','ページ設定':'pagination','音源':'playSettings','改段':'break:system','改ページ':'break:page',
   'C（4/4）':'meter:4/4','¢（アラ・ブレーヴェ）':'meter:2/2','譜表テキスト':'words','発想標語':'words','歌詞':'lyric',
