@@ -11,11 +11,11 @@ export function defaultGroups(meter){
  return Array(n).fill(1).join('+');
 }
 export function metricBeams(events,meter,groups=defaultGroups(meter),respectManual=false){
- const [top,unit]=meter.split('/');
+ let [top,unit]=meter.split('/');
  const count=s=>s.split('+').reduce((a,v)=>a+Number(v),0);
  if(!/^[1-9]\d?(?:\+[1-9]\d?){0,98}$/.test(groups)||count(groups)!==count(top))
    throw Error('連桁の拍群は拍子の分子と同じ合計にしてください');
- const boundaries=groups.split('+').map(Number);
+ let boundaries=groups.split('+').map(Number);
  const result=events.map(n=>respectManual?n.beam:undefined);
  let at=[0,1],limit=0,beat=0,run=[],direction;
  const flush=()=>{
@@ -24,9 +24,15 @@ export function metricBeams(events,meter,groups=defaultGroups(meter),respectManu
    run=[];direction=null;
  };
  for(const [i,n] of events.entries()){
+   if(n.inline?.meter){
+     flush();
+     unit=n.inline.meter.split('/')[1];
+     boundaries=defaultGroups(n.inline.meter).split('+').map(Number);
+     at=[0,1];limit=beat=0;
+   }else if(n.inline)flush();
    if(at[0]*unit>=limit*4*at[1]){
      flush();
-     while(beat<boundaries.length&&at[0]*unit>=limit*4*at[1])limit+=boundaries[beat++];
+     while(at[0]*unit>=limit*4*at[1])limit+=boundaries[beat++%boundaries.length];
    }
    if(n.groupStart||n.tri===1||n.stem&&direction&&n.stem!==direction)flush();
    at=add(at,length(n));

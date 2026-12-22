@@ -32,7 +32,7 @@ export function wholeRest(c,i,v,k){
    if(previous?.tie)delete previous.tie;
    for(const tone of previous?.chord??[])delete tone.tie;
    const rest=tone(n.p,8,true);
-   for(const name of ['u','dyn','extraDynamics','words','tempo','metric','unit','dottedBeat','wedge'])if(n[name]!=null)rest[name]=n[name];
+   for(const name of ['u','inline','dyn','extraDynamics','words','tempo','metric','unit','dottedBeat','wedge','wedgePhase','curve','curvePhase'])if(n[name]!=null)rest[name]=n[name];
    bar[k]=rest;stamp(bar);
  }
  m.voicesEdited=true;
@@ -60,7 +60,7 @@ export function voicePanel(m,v,j){
   (v===1&&!empty?'':'<div class="row">'+b('laneAdd','＋ 音符')+b('laneRest','休符')+
   (empty?'':b('laneShift:-1','↓ 半音')+b('laneShift:1','↑ 半音'))+'</div>')+
   (!n?.chord?.length?'':'<div class="row"><small>タイ</small>'+[n,...n.chord].map((t,i)=>b('memberTie:'+i,esc(name(t)),!!t.tie)).join('')+'</div>')+
-  '<div class="row">'+b('rhythm','音価・連符')+b('strokes','トレモロ・連桁',!!(n?.roll||n?.tremolo||n?.beam))+b('tuning','調弦・TAB',!!m.tuning)+b('drum','打楽器',m.staffKind==='percussion')+b('clearLane','この声部を削除')+'</div></div>';
+  '<div class="row">'+b('rhythm','音価・連符')+(n?.harmony||n?.figures?b('hearHarmony','和声を試聴'):'')+b('freeTime','無拍子',!!m.free)+b('inline','途中の音部・調・拍子',!!n?.inline)+b('playingTech','奏法・倍音',!!(n?.partial||n?.delivery||n?.mute||n?.subFinger||n?.slidePosition))+b('graceRun','前打音・後打音',!!(n?.grace||n?.graces))+b('strokes','トレモロ・連桁',!!(n?.roll||n?.tremolo||n?.beam))+b('tuning','調弦・TAB',!!m.tuning)+b('drum','打楽器',m.staffKind==='percussion')+b('clearLane','この声部を削除')+'</div></div>';
 }
 const choices=(name,label,options)=>'<label class="field">'+label+'<select name="'+name+'">'+
  Object.entries(options).map(([value,title])=>'<option value="'+value+'">'+title+'</option>').join('')+'</select></label>';
@@ -242,7 +242,7 @@ export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose
        if(!rest&&!cur.r)throw Error('入力先の休符を選択してください');
        cur.r=op==='rest'?!cur.r:rest;
        if(cur.r){const event={...tone(cur.p,cur.d,true),id:cur.id};
-         for(const name of ['ratio','groupStart','groupStop','innerRatio','innerStart','innerStop','tupletLayers','tupletStyles','tri','dyn','words','tempo','metric','unit','dottedBeat'])if(cur[name]!=null)event[name]=cur[name];
+         for(const name of ['ratio','groupStart','groupStop','innerRatio','innerStart','innerStop','tupletLayers','tupletStyles','tri','dyn','extraDynamics','words','tempo','metric','unit','dottedBeat','curve','curvePhase','wedge','wedgePhase'])if(cur[name]!=null)event[name]=cur[name];
          bar[k]=event;
        }
      }

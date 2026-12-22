@@ -17,7 +17,7 @@ export function printedBars(c,open=false){
    ids.push(i);
    const folded=!open&&n>1&&!m.repeatEnd&&!needsOwnBar(m)&&m.sampleIndex==null&&c.measures.slice(i+1,i+n).every((b,k)=>
      (!b.repeatEnd||k===n-2)&&
-     !b.rehearsal&&!b.repeatStart&&b.endingStart==null&&!b.breakBefore&&b.meter===m.meter&&
+     !b.rehearsal&&!b.repeatStart&&b.endingStart==null&&!b.breakBefore&&b.meter===m.meter&&b.timeSymbol===m.timeSymbol&&!b.free&&!m.free&&
      sameClef(m,b)&&b.staffLines===m.staffLines&&String(b.tuning)===String(m.tuning)&&
      b.chromatic===m.chromatic&&b.atonal===m.atonal&&b.fifths===m.fifths&&!annotated.has(b.id)&&b.sampleIndex==null&&
      !b.review&&!unresolved.has(b.id)&&JSON.stringify(b.candidates)===JSON.stringify(m.candidates)&&

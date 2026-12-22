@@ -47,7 +47,7 @@ export function applyProposal(c,proposal,target,boxes={},preserve=new Map()) {
         // Keep local anchors and decisions. A missing notation attribute in
         // the replacement XML must not resurrect a sign from an older pass.
         for(const key of ['signs','jumpMode','endingStart','endingStop','endingType','repeatStart','repeatEnd',
-          'format','staffKind','staffLines','tuning','atonal','pattern','cLine','clefShift','diatonic','endDynamics','restSpan','implicit','barline','breakBefore'])
+          'format','free','timeSymbol','staffKind','staffLines','tuning','atonal','pattern','cLine','clefShift','diatonic','endDynamics','restSpan','implicit','barline','breakBefore'])
           delete next[i][key];
         Object.assign(next[i],proposal.attributes[i]);
       }

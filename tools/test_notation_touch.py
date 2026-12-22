@@ -85,6 +85,21 @@ window.voiceState=()=>[c.bars[0].length,c.measures[0].layers[3].map(n=>n.r?0:n.p
 window.polyStatus=()=>[c.measures[1].pattern,c.bars[1][0].p,
  ...[2,3,4].map(v=>c.measures[1].layers?.[v]?.[0].chord[0].p)];
 window.figureStatus=()=>[c.bars[0].length,c.bars[0][3].motif,j];
+window.expressionFixture=()=>{
+ stop();c=demo(0);items=[c];start=at=0;j=1;undo=[];redo=[];
+ Object.assign(u,{workspace:'correct',layout:'reflow',mode:'select',lane:1,laneIndex:0,route:false,palette:true});
+ c.measures[0].events=[30,31,32,33].map(p=>({...tone(p),id:'n-'+crypto.randomUUID()}));
+ render();
+};
+window.harmonyFixture=()=>{
+ window.turnAudio=[];Object.assign(n(),{harmony:'C/E',p:28,a:0,figures:'6 #4 n3'});c.measures[0].chromatic=0;
+ render();
+};
+window.expressionStatus=async()=>{
+ const {record,readRecord}=await import('/document.mjs');
+ const e=readRecord(record(c)).bars[0][1];
+ return [e.inline?.clef,e.inline?.meter,e.inline?.fifths,e.graces?.length,e.mute,e.delivery];
+};
 window.notationStatus=()=>[!!c.measures[0].layers[2][0].chord[0].tie,
  !!c.measures[0].layers[2][0].tie,currentVisit?.offset];
 """
@@ -171,6 +186,30 @@ def check(browser, origin, width, height):
         assert page.evaluate("polyStatus()") == [None, 30, None, None, None]
         click('[data-do="redo"]:visible')
         assert page.evaluate("polyStatus()") == [1, 31, 27, 28, 29]
+        page.evaluate("expressionFixture()")
+        click('.voice-strip [data-do="inline"]')
+        page.select_option('#inlineChange [name=clef]', "F")
+        page.fill('#inlineChange [name=meter]', "3/8")
+        page.fill('#inlineChange [name=fifths]', "-2")
+        click("#inlineChange .prime")
+        click('.voice-strip [data-do="graceRun"]')
+        page.fill("#graces [name=lead]", "D4/16 C#4/8長")
+        page.fill("#graces [name=tail]", "Eb4/32")
+        click("#graces .prime")
+        click('.voice-strip [data-do="playingTech"]')
+        page.select_option("#playingTech [name=mute]", "cup")
+        page.select_option("#playingTech [name=delivery]", "ghost")
+        click("#playingTech .prime")
+        saved_expr = ["F","3/8",-2,3,"cup","ghost"]
+        assert page.evaluate("expressionStatus()") == saved_expr, (page.evaluate("expressionStatus()"),errors)
+        click('[data-do="undo"]:visible')
+        assert page.evaluate("expressionStatus()") == saved_expr[:4]+[None,None]
+        click('[data-do="redo"]:visible')
+        assert page.evaluate("expressionStatus()") == saved_expr
+        page.evaluate("harmonyFixture()")
+        click('.voice-strip [data-do="hearHarmony"]')
+        page.wait_for_function('turnAudio.length>=8')
+        assert page.evaluate("turnAudio.map(t=>Math.round(69+12*Math.log2(t[1]/440)))") == [52,60,64,67,60,69,66,64]
         page.evaluate("turnFixture()")
         click(".play")
         page.evaluate("""()=>new Promise(resolve=>{

@@ -91,6 +91,11 @@ def main(width,height):
     window.reopen08=async (id,before)=>{
       const {record,readRecord}=await import('/document.mjs');
       const saved=record(c),next=readRecord(structuredClone(saved));
+      const {projectVoices,indexMusic,compareReturn}=await import('/exchange.mjs');
+      const round=projectVoices(indexMusic(saved.musicxml)).music;
+      const changes=compareReturn(next,round);
+      if(changes.blocked.length||changes.differences.length)
+         throw Error('MusicXML '+[...changes.blocked,...changes.differences].slice(0,3).join(' / '));
       const after=window.read08();
       if(record(next).musicxml!==saved.musicxml||JSON.stringify(next.measures)!==after)
         throw Error('save/reload changed score '+id);
@@ -191,7 +196,11 @@ def main(width,height):
      if(k==='detail')return e[v]===(v==='octave'?Number(i):i??true);
      if(k==='dur')return e.d===Number(v);
      if(k==='decision')return m.review.decision===v;
-     if(k==='meter')return m.meter===v;
+     if(k==='meter'){
+       if(v==='common'||v==='cut')return m.timeSymbol===v&&m.meter===(v==='common'?'4/4':'2/2')&&
+         xml(c).includes('<time symbol="'+v+'">');
+       return m.meter===v&&m.timeSymbol==null;
+     }
      if(k==='key')return m.fifths===Number(v);
      if(k==='alt')return e.a===Number(v);
      if(k==='pattern')return m.pattern===Number(v);

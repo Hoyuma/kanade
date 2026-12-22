@@ -5,7 +5,7 @@ const rows=m=>({1:m.events,...m.layers});
 const hasFigure=m=>Object.values(rows(m)).some(row=>row.some(n=>n.motif||n.beatPattern));
 const lane=(m,v)=>v===1?m.events:m.layers?.[v];
 const equalRow=(a,b)=>a&&b&&content({events:a})===content({events:b});
-const agrees=(m,s)=>s&&!s.restSpan&&!m.restSpan&&s.meter===m.meter&&
+const agrees=(m,s)=>s&&!m.free&&!s.free&&s.timeSymbol===m.timeSymbol&&!s.restSpan&&!m.restSpan&&s.meter===m.meter&&
  (s.pickup??0)===(m.pickup??0)&&
  (s.chromatic??0)===(m.chromatic??0)&&(s.fifths??0)===(m.fifths??0)&&[1,2,3,4].every(v=>{
    const a=rows(m)[v],b=rows(s)[v];
@@ -168,7 +168,7 @@ export function readPattern(m,prev){
 
 // Count beats in the written meter. A compound beat is a dotted quarter.
 function beatRange(m,j,count,events=m.events){
- if(![1,2].includes(count)||m.restSpan||m.pickup||!events?.[j]||m.meter.includes('+'))
+ if(![1,2].includes(count)||m.free||events?.some(n=>n.inline)||m.restSpan||m.pickup||!events?.[j]||m.meter.includes('+'))
    throw Error('完全小節で1拍か2拍を指定してください');
  const unit=['6/8','9/8','12/8'].includes(m.meter)?3:8/Number(m.meter.split('/')[1]);
  const span=unit*count;
@@ -216,7 +216,7 @@ export function beatStyles(m){
  return marks;
 }
 
-const compatible=(a,b,v)=>[a,b].every(m=>!m.pattern&&!m.restSpan&&!m.pickup&&
+const compatible=(a,b,v)=>[a,b].every(m=>!m.free&&!m.pattern&&!m.restSpan&&!m.pickup&&
  lane(m,v)&&!lane(m,v).some(e=>e.beatPattern))&&a.meter===b.meter&&(a.chromatic??0)===(b.chromatic??0)&&
  (a.fifths??0)===(b.fifths??0);
 function wholeGroups(notes){
@@ -234,7 +234,7 @@ function wholeGroups(notes){
  }
  return !active&&!tri&&nestedValid(notes);
 }
-const plainFigure=notes=>notes.some(n=>!n.r)&&wholeGroups(notes)&&notes.every(n=>!n.slot&&!n.pair&&
+const plainFigure=notes=>notes.some(n=>!n.r)&&wholeGroups(notes)&&notes.every(n=>!n.inline&&!n.slot&&!n.pair&&
  !outgoingTie(n)&&!n.slur&&!n.glide&&!n.beam&&!n.cue&&!n.lyric&&!n.tempo&&!n.metric&&!n.soundName&&
  !n.systemText&&!n.systemLine&&!n.staffLine&&!n.words&&!n.wedge&&!n.curve&&!n.pedal);
 

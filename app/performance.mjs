@@ -1,10 +1,11 @@
 import {marksOf,time} from './model.mjs';
+import {graceTiming} from './graces.mjs';
 import {drumSound} from './drums.mjs';
 import {midi} from './score.mjs';
 const hz=p=>440*2**((p-69)/12);
 export function playCost(e){
  const strikes=e.roll||e.tremolo||e.effect==='tremolo'||e.ornament||marksOf(e).some(m=>['turn','inverted-turn','mordent','inverted-mordent','trill'].includes(m))?64:1;
- return (e.pair?12:1+(e.chord?.length??0))*strikes+(e.grace?1:0);
+ return (e.pair?12:1+(e.chord?.length??0))*strikes+(e.graces?.length??(e.grace?1:0));
 }
 // Each physical edge is checked at the actual visit. Starting within a
 // tie or jumping to a different bar must attack the note again.
@@ -24,13 +25,14 @@ export function sustainPlan(visits,timing){
        const end=clock(q),length=end-start-gap;
        while(cursor<rests.length&&rests[cursor][1]<=start+1e-8)cursor++;
        const interrupted=gap||cursor<rests.length&&rests[cursor][0]<end-1e-8;
-       const last=e.cue?null:active.get(voice),next=new Map(),durations=[];
+       const reattack=e.tremolo||e.roll||e.effect==='tremolo'||e.ornament==='picking';
+       const last=e.cue||reattack?null:active.get(voice),next=new Map(),durations=[];
        for(const [i,n] of [e,...e.chord??[]].entries()){
          const key=n.p+':'+n.a;
          const prior=last?.get(key);
          durations.push(prior?0:length);
          if(prior)prior.array[prior.i]+=length;
-         if(n.tie&&!e.cue&&!interrupted)next.set(key,prior??{array:durations,i});
+         if(n.tie&&!e.cue&&!interrupted&&!reattack)next.set(key,prior??{array:durations,i});
        }
        active.set(voice,next);
        return durations;
@@ -56,10 +58,15 @@ export function playingStyles(visits,first=0){
      for(const voice of [1,2,3,4]){
        const events=voice===1?measure.events:measure.layers?.[voice];
        if(!events?.length||events[0].slot)continue;
-       let {previous,carry,pizz=false}=state.voices[voice]??{};
+       let {previous,carry,pizz=false,mute,contact}=state.voices[voice]??{};
        for(const e of events){
          const word=e.words?.trim().toLowerCase();
          if(e.soundName||word==='arco'||word==='ord.'||word==='ordinario'){pizz=false;previous=carry=null}
+         if(e.soundName){mute=contact=undefined}
+         if(word==='con sord.'||word==='con sordino')mute='on';
+         if(word==='senza sord.'||word==='senza sordino')mute=undefined;
+         if(e.mute)mute=e.mute==='off'?undefined:e.mute;
+         if(['sul pont.','sul tasto','ord.','ordinario'].includes(word))contact=word.startsWith('sul ')?word:undefined;
          if(word==='pizz.'||word==='pizzicato')pizz=true;
          if(word==='simile'||word==='sim.')carry=previous;
          else if(['legato','staccato','pizz.','pizzicato','arco','ord.','ordinario'].includes(word)||e.effect||e.tech)carry=null;
@@ -71,9 +78,9 @@ export function playingStyles(visits,first=0){
            previous=marks.length||e.short||e.vibrato?
              {art:marks[0]??'',extraArts:marks.slice(1),short:e.short,vibrato:e.vibrato}:null;
          }else previous=carry;
-         if(styles&&(carry||pizz))styles.set(e,{...e,...carry,pizz});
+         if(styles&&(carry||pizz||mute||contact))styles.set(e,{...e,...carry,pizz,mute,contact});
        }
-       voices[voice]={previous,carry,pizz};
+       voices[voice]={previous,carry,pizz,mute,contact};
      }
      state={voices,soundName:measure.events.findLast(e=>e.soundName)?.soundName??state.soundName};
    }
@@ -88,7 +95,7 @@ export function similePlan(measures){
    for(const [e,value] of styles)map.set(e,value);
  return map;
 }
-export function scheduleNote(sound,events,index,t,total,beat,volume,instrument,chromatic,e=events[index],sustain,ratio=1){
+export function scheduleNote(sound,events,index,t,total,beat,volume,instrument,chromatic,e=events[index],sustain,ratio=1,clock,q=0){
  if(e.r||e.cue)return;
  const marks=marksOf(e),ornament=e.ornament;
  const conventional=marks.find(m=>['turn','inverted-turn','mordent','inverted-mordent'].includes(m));
@@ -97,11 +104,17 @@ export function scheduleNote(sound,events,index,t,total,beat,volume,instrument,c
  const trill=marks.includes('trill')||ornament==='trill';
  const tremolo=e.tremolo||(e.effect==='tremolo'||ornament==='picking'?3:0);
  const strikes=pattern?.length??(e.roll?Math.max(2,Math.min(64,Math.round(total*22))):trill?Math.max(2,Math.min(64,Math.round(total*12))):
-   tremolo?Math.max(1,Math.min(64,Math.round((e.pair?time(e)/2:total/beat)*2**tremolo))):1);
- const delay=e.grace?Math.min(total*(e.longGrace?.45:.18),beat*({eighth:.5,'16th':.25,'32nd':.125}[e.graceType]??.125)):0;
+   tremolo?Math.max(1,Math.min(64,Math.round(time(e)/2*2**tremolo))):1);
+ const {lead,tail,attacks}=graceTiming(e,total,beat),delay=lead+tail;
  const shift=chromatic+12*(e.octave??0)+(e.effect==='harmonics'?12:0);
- if(delay)sound(t+(e.afterGrace?total-delay:0),hz(midi({p:e.p+e.grace,a:0})+shift),delay*.95,volume*.75,instrument);
+ let front=t,back=t+total-tail;
+ for(const {g,d} of attacks){
+   sound(g.after?back:front,hz(midi(g)+shift),d*.95,volume*.75,instrument);
+   if(g.after)back+=d;else front+=d;
+ }
  const duration=(total-delay)/strikes;
+ const metered=clock&&tremolo&&strikes>1&&!delay&&!pattern&&!e.roll&&!trill;
+ const point=r=>r===strikes?total:clock(q+time(e)*r/(2*strikes))-clock(q);
  for(let r=0;r<strikes;r++){
    const other=events[index+(e.pair==='start'?1:-1)];
    const swap=e.pair==='stop'&&strikes%2===0;
@@ -109,17 +122,20 @@ export function scheduleNote(sound,events,index,t,total,beat,volume,instrument,c
    const group=[note,...note.chord??[]];
    for(const [member,tone] of group.entries()){
      if(sustain?.[member]===0)continue;
-     const span=sustain?.[member]==null?duration:(sustain[member]-delay)/strikes;
+     const exact=metered&&!(sustain?.[member]>total+1e-7);
+     const span=exact?point(r+1)-point(r):sustain?.[member]==null?duration:(sustain[member]-delay)/strikes;
      const lag=e.arpeggio?member*Math.min(.045,span*.5/group.length):0;
      const pitch=midi(tone)+shift+(pattern?.[r]??(trill&&r%2?2:0));
-     const target=e.glide&&events[index+1];
+     const target=(e.glide||e.delivery==='slide')&&events[index+1];
      const glideTo=target?hz(midi(target)+chromatic+12*(target.octave??0)):undefined;
-     const length=e.pizz||['snap-pizzicato','left-pizzicato'].includes(e.tech)?.28:
+     const length=['slap','pop','ghost'].includes(e.delivery)?.42:e.pizz||['snap-pizzicato','left-pizzicato'].includes(e.tech)?.28:
        e.short||marks.includes('staccatissimo')?.22:marks.includes('staccato')?.4:
        marks.includes('detached-legato')?.72:marks.includes('breath-mark')?.78:e.pedal?1.35:marks.includes('tenuto')?1:.98;
-     sound(t+(e.afterGrace?0:delay)+r*span+lag,hz(pitch),(span-lag)*length,
-       (marks.includes('strong-accent')?volume*1.5:marks.includes('accent')?volume*1.35:marks.includes('stress')?volume*1.18:marks.includes('unstress')?volume*.82:volume)*ratio**(r/strikes)/Math.sqrt(group.length),tone.drum!=null?drumSound(tone.drum):instrument,
-       {glideTo,vibrato:e.vibrato,effect:e.effect,levelRatio:ratio**(1/strikes)});
+     const soft=['hammer','pull'].includes(events[index-1]?.delivery);
+     const touch=e.delivery==='ghost'?.23:e.delivery==='slap'?1.35:e.delivery==='pop'?1.22:soft?.7:1;
+     sound(t+lead+(exact?point(r):r*span)+lag,hz(pitch)*(e.partial??1),(span-lag)*length,
+       (marks.includes('strong-accent')?volume*1.5:marks.includes('accent')?volume*1.35:marks.includes('stress')?volume*1.18:marks.includes('unstress')?volume*.82:volume)*touch*ratio**(r/strikes)/Math.sqrt(group.length),tone.drum!=null?drumSound(tone.drum):instrument,
+       {glideTo,vibrato:e.vibrato,effect:e.effect,mute:e.mute,contact:e.contact,delivery:e.delivery,levelRatio:ratio**(1/strikes)});
    }
  }
 }
@@ -136,4 +152,37 @@ export function cutSilences(sounds,rests){
    if(sound[2]>1e-8)sounds[write++]=sound;
  }
  sounds.length=write;
+}
+
+import {tempoMap} from './tempo.mjs';
+// A cut may be in the next scheduling window. Follow only physically
+// adjacent bars while there is still a tail to damp. Never synthesize or
+// keep the future notes, even on a multi-million-visit route.
+export function releaseTails(sounds,edges,seconds,{route,next,end,visits,bpm,rate,ramps,curves}){
+ let until=seconds;
+ for(const [start,,duration] of sounds)until=Math.max(until,start+duration);
+ let index=visits.at(-1).index;
+ lookahead:while(seconds<until-1e-9){
+   const ahead=[];
+   while(ahead.length<8&&next+ahead.length<end){
+     const v=route.at(next+ahead.length);
+     if(v.index!==index+1)break;
+     ahead.push(v);index++;
+   }
+   if(!ahead.length){edges.push(seconds);break}
+   const prefix=route.prefix(next);
+   const timing=tempoMap([...prefix,...ahead],prefix.length,ahead.length,bpm,rate,ramps,curves);
+   for(const [i,{measure}] of ahead.entries()){
+     const cut=timing.rests[i][0];
+     if(cut){edges.push(seconds+cut[0]);break lookahead}
+     seconds+=timing.bars[i](measure.events.reduce((q,n)=>q+time(n)/2,0));
+     if(seconds>=until-1e-9)break lookahead;
+   }
+   next+=ahead.length;
+ }
+ let cursor=0;
+ for(const note of sounds){
+   while(cursor<edges.length&&edges[cursor]<=note[0]+1e-9)cursor++;
+   if(cursor<edges.length)note[2]=Math.min(note[2],edges[cursor]-note[0]);
+ }
 }

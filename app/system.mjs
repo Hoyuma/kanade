@@ -1,3 +1,5 @@
+import {techniqueLabel} from './techniques.mjs';
+import {changedStaff} from './inline.mjs';
 import {baseLine,sameClef} from './clefs.mjs';
 import {pitchSign} from './score.mjs';
 import {crossHead,drumNames} from './drums.mjs';
@@ -40,7 +42,7 @@ function tupletBands(c,ids){
 // width of a single printed note into hundreds of subpixel positions.
 function columns(rows){
  const percussion=rows.some(row=>row.some(n=>n.drum!=null));
- if(!percussion&&(!rows.some(row=>row.some(n=>n.ratio))||rows.some(row=>row.some(n=>n.u!=null))))return;
+ if(!percussion&&!rows.some(row=>row.some(n=>n.graces))&&(!rows.some(row=>row.some(n=>n.ratio))||rows.some(row=>row.some(n=>n.u!=null))))return;
  const times=new Map(),notes=new Map(),hits=new Map();
  for(const [voice,row] of rows.entries()){
    let pos=[0,1];
@@ -65,6 +67,21 @@ function columns(rows){
 }
 export function layout(c,ids,cols,options={}){
  const bars=[],notes=[],baseIndex=options.baseIndex??c.bars.slice(0,ids[0]).reduce((s,b)=>s+b.length,0);
+ const changes=new Map(),ends=new Map();
+ for(const i of new Set(ids.flatMap(i=>i?[i-1,i]:[i]))){
+   let staff=c.measures?.[i],width=0;
+   for(const n of c.bars[i]){
+     let space=0,cancel=0;
+     if(n.inline){
+       const {clef,fifths,meter}=n.inline;
+       cancel=fifths===0?staff?.fifths??0:0;
+       space=(clef?36:0)+(meter?meterSize(meter):0)+13*Math.abs(fifths||cancel)+12;
+       staff=changedStaff(staff,n.inline);width+=space;
+     }
+     if(width)changes.set(n,{staff,width,space,cancel});
+   }
+   if(width)ends.set(i,{staff,width});
+ }
  let min=0,max=8;
  for(const i of ids)for(const bar of [c.bars[i],...Object.values(c.measures?.[i]?.layers??{})])for(const n of bar){
  if(n.r){
@@ -72,12 +89,12 @@ export function layout(c,ids,cols,options={}){
    max=Math.max(max,8+Math.max(0,rows-1)*4);
    continue;
  }
- const l=n.p-baseLine(c.measures?.[i],c.clefs[i]);
- for(const t of n.chord??[]){
+ const l=n.p-(changes.has(n)?baseLine(changes.get(n).staff):baseLine(c.measures?.[i],c.clefs[i]));
+ for(const t of [...n.chord??[],...n.graces??[]]){
    const degree=l+t.p-n.p;
    max=Math.max(max,degree);min=Math.min(min,degree);
  }
- const additions=[n.systemLine,n.staffLine,n.line,n.curve,n.harmony,n.motif,n.beatPattern,n.systemText,n.soundName,n.effect,n.octave,n.vibrato||n.ornament,n.short,
+ const additions=[techniqueLabel(n),n.systemLine,n.staffLine,n.line,n.curve,n.harmony,n.motif,n.beatPattern,n.systemText,n.soundName,n.effect,n.octave,n.vibrato||n.ornament,n.short,
    c.measures?.[i]?.staffKind==='TAB'&&(n.tempo||n.metric||n.words||n.cue)].filter(Boolean).length;
  if(additions)max=Math.max(max,Math.max(8,l)+additions*4);
  if(n.figures)min=Math.min(min,-4);
@@ -97,18 +114,20 @@ export function layout(c,ids,cols,options={}){
  let x=3,offset=baseIndex;
  ids.forEach((i,idx)=>{
  const f=c.clefs[i],head=!idx&&options.prefix!==false;
- const clef=head||(!!i&&(f!==c.clefs[i-1]||!sameClef(c.measures?.[i],c.measures?.[i-1])));
- const meter=(head&&options.prefixTime!==false&&(!i||options.prefix))||(!!i&&c.meters[i]!==c.meters[i-1]);
- const fifths=c.measures?.[i]?.fifths??0,prior=c.measures?.[i-1]?.fifths??0;
+ const priorStaff=ends.get(i-1)?.staff??c.measures?.[i-1];
+ const clef=head||(!!i&&(f!==c.clefs[i-1]||!sameClef(c.measures?.[i],priorStaff)));
+ const meter=c.measures?.[i]?.timeSymbol!==priorStaff?.timeSymbol||!!c.measures?.[i]?.free||!!priorStaff?.free||(head&&options.prefixTime!==false&&(!i||options.prefix))||(!!i&&c.meters[i]!== (priorStaff?.meter??c.meters[i-1]));
+ const fifths=c.measures?.[i]?.fifths??0,prior=priorStaff?.fifths??0;
  const signature=clef||(i&&prior!==fifths)?fifths:0;
  const cancel=i&&prior!==fifths&&prior!==0&&fifths===0?prior:0;
- const prefix=(clef?36:0)+(meter?meterSize(c.meters[i]):0)+(signature||cancel?Math.abs(signature||cancel)*13+5:0)+(c.measures?.[i]?.repeatStart?15:0),b=c.bars[i],base=baseLine(c.measures?.[i],f);
+ const prefix=(clef?36:0)+(c.measures?.[i]?.free?76:meter?meterSize(c.meters[i]):0)+(signature||cancel?Math.abs(signature||cancel)*13+5:0)+(c.measures?.[i]?.repeatStart?15:0),b=c.bars[i],base=baseLine(c.measures?.[i],f);
  const rows=[b,...[2,3,4].map(k=>c.measures?.[i]?.layers?.[k]??[])];
- const positions=options.sourceWidths?.has(i)?null:columns(rows);
+ const anchored=b.some(n=>n.u!=null);
+ const positions=options.sourceWidths?.has(i)||anchored&&ends.has(i)?null:columns(rows);
  const events=positions?rows.flat():b;
  const drumWidth=positions?.depth?Math.max(88,positions.depth*16+10):0;
  if(drumWidth)h=Math.max(h,labelTop+positions.depth*14+3);
- const natural=Math.max(182,(positions?.count??b.length)*Math.max(drumWidth,events.some(n=>n.grace)?58:events.some(n=>n.a)?38:30,...events.map(n=>24+5*(dots(n.d)||0)))+16);
+ const natural=Math.max(182,(positions?.count??b.length)*Math.max(drumWidth,events.some(n=>n.grace)?58:events.some(n=>n.a)?38:30,...events.map(n=>Math.max(24+5*(dots(n.d)||0),n.graces?44+n.graces.length*44:0)))+16);
  const regions=c.measures?.[i]?.regions;
  const measured=regions?.length&&regions.every(r=>r.pageRatio)?regions.reduce((w,r)=>w+10*r.w*r.pageRatio/r.staffSpace,0):0;
  // The bitmap and its overlay share the same staff-space units. Natural
@@ -116,16 +135,19 @@ export function layout(c,ids,cols,options={}){
  const sourceWidth=options.sourceWidths?.get(i);
  const format=c.measures?.[i]?.format;
  if(sourceWidth==null)x+=format?.horizontal??0;
- const width=sourceWidth??Math.max(100,(measured?Math.max(natural,Math.min(460,measured)):natural)*(format?.scale??100)/100);
+ const extra=sourceWidth?0:ends.get(i)?.width??0;
+ const width=sourceWidth??extra+Math.max(100,(measured?Math.max(natural,Math.min(460,measured)):natural)*(format?.scale??100)/100);
  const left=x+prefix,step=width/(positions?.count??b.length);
- const bar={positions,signatureMeter:c.meters[i],restSpan:options.printed?.folds.get(i),x,left,i,id:c.measures?.[i].id,w:width+prefix,width,clef,f,meter,step,base,signature,cancel,natural};
+ const bar={positions,free:c.measures?.[i]?.free,signatureMeter:c.meters[i],restSpan:options.printed?.folds.get(i),x,left,i,id:c.measures?.[i].id,w:width+prefix,width,clef,f,meter,step,base,signature,cancel,natural};
  if(options.sourceParts?.has(i))bar.parts=options.sourceParts.get(i);
  bars.push(bar);
  b.forEach((n,j)=>{
- const point=positions?{u:positions.x(n),v:n.r?2:4-(n.p-base)/2,estimated:true}:notePoint(b,j,f,base),level=8-2*point.v;
+ const change=changes.get(n),noteBase=change?baseLine(change.staff):base;
+ const point=positions?{u:positions.x(n),v:n.r?2:4-(n.p-noteBase)/2,estimated:true}:notePoint(b,j,f,noteBase),level=8-2*point.v;
  if(!positions&&Object.keys(c.measures?.[i]?.layers??{}).length&&point.estimated)point.u=.08+.84*sum(b.slice(0,j))/sum(b);
+ if(extra&&!anchored)point.u=((width-extra)*(j+.5)/b.length+(change?.width??0))/width;
  const [nx,ny]=inRow(bar,line,point);
- notes.push({x:nx+(positions?.drums.get(n)?.offset??0),y:ny,level,n,i,j,step,k:offset+j,bar,whole:fullRest(n,b,c.meters[i]),estimated:point.estimated});
+ notes.push({change,noteBase,x:nx+(positions?.drums.get(n)?.offset??0),y:ny,level,n,i,j,step,k:offset+j,bar,whole:fullRest(n,b,c.meters[i]),estimated:point.estimated});
  });
  const row=notes.slice(-b.length);
  row.forEach((p,j)=>{
@@ -143,10 +165,13 @@ export function layout(c,ids,cols,options={}){
 export function locate(g,x,y){
  const b=g.bars.find(b=>x>=b.x&&x<=b.x+b.w);
  if(!b)return null;
- return {at:b.i,x:(x-b.x)/b.w,musicX:storedU(b,x),y:y-g.line,j:g.notes.find(n=>n.i===b.i&&x<=n.hitEnd)?.j??0,
- p:Math.max(7,Math.min(56,b.base+Math.round((g.line-y)/5)))}
+ const selected=g.notes.find(n=>n.i===b.i&&x<=n.hitEnd);
+ return {at:b.i,x:(x-b.x)/b.w,musicX:storedU(b,x),y:y-g.line,j:selected?.j??0,
+ p:Math.max(7,Math.min(56,(selected?.noteBase??b.base)+Math.round((g.line-y)/5)))}
 }
+export {note as ensembleNote};
 function note(pos,line,prev,active,beam,tab=0){
+ prev=pos.accidentals??prev;
  const {n,x,y,level:l,step}=pos,sgn=beam?.sgn??(n.stem?n.stem==='up'?1:-1:l<4?1:-1),tx=x+5.25*sgn,ty=beam?.ty??y-stemHeight(baseDuration(n.d))*sgn;
  let s=active?'<rect x="'+(x-step*.46)+'" y="'+(line-54)+'" width="'+step*.92+'" height="68" rx="4" fill="#4a3cc01a"/>':'';
  s+='<g class="'+(tab?'tab-expression':'event')+'"'+(active?' color="#4a3cc0"':'')+'>';
@@ -173,6 +198,19 @@ function note(pos,line,prev,active,beam,tab=0){
  prev.set(n.p,n.a);
  for(let a=10;a<=l;a+=2)s+=path('M'+(x-10)+' '+(line-a*5)+'h20');
  for(let a=-2;a>=l;a-=2)s+=path('M'+(x-10)+' '+(line-a*5)+'h20');
+ if(n.graces){
+   let before=n.graces.filter(g=>!g.after).length,after=0;
+   for(const g of n.graces){
+     const gx=g.after?x+22+22*after++:x-22*before--,gy=y-5*(g.p-n.p);
+     s+='<g data-grace="'+(g.after?'after':'before')+'" transform="translate('+gx+' '+gy+') scale(.64)">';
+     const lines=g.p-n.p+l;
+     for(let j=10;j<=lines;j+=2)s+=path('M-9 '+((lines-j)*5/.64)+'h18');
+     for(let j=-2;j>=lines;j-=2)s+=path('M-9 '+((lines-j)*5/.64)+'h18');
+     s+=text(-10,5,16,pitchSign(g.a))+head(0,0)+path('M5 0v-30'+(g.long?'':'M-3 -8l17 -16'),1.8);
+     for(let i=0;i<({eighth:1,'16th':2,'32nd':3})[g.type];i++)s+=path('M5 '+(-30+7*i)+'q14 7 7 18',1.8);
+     s+='</g>';
+   }
+ }
  if(n.grace){
  const gx=n.afterGrace?x+15:x-(n.a?26:16),gy=y-5*n.grace;
  s+='<g transform="translate('+gx+' '+gy+') scale(.63)">'+head(0,0)+path('M5 0v-30q14 7 7 18'+(n.longGrace?'':'M-3 -8l17 -16')+(n.graceType==='16th'||n.graceType==='32nd'?'M5 -23q14 7 7 18':'')+(n.graceType==='32nd'?'M5 -16q14 7 7 18':''),1.8)+'</g>';
@@ -222,7 +260,7 @@ function note(pos,line,prev,active,beam,tab=0){
    if(n.octave&&String(label).match(/^(8v|15m)/))s+=path('M'+(x+14)+' '+(t-5)+'h'+Math.max(5,step*.5-14)+'v6');
    t-=15;
  }
- for(const label of [n.curve&&n.curve+'.',n.staffLine,n.systemLine,n.line&&' ']){
+ for(const label of [n.curve&&!n.curvePhase&&n.curve+'.',n.staffLine,n.systemLine,n.line&&' ']){
    if(!label)continue;
    const end=x+step*.7;
    s+=text(x,t,12,label,label===n.systemLine?'font-weight="bold"':'')+path('M'+(x-3)+' '+(t+3)+'H'+end+(n.line==='arrow'?'l-5 -3m5 3l-5 3':n.line?'':'v5'));
@@ -236,12 +274,14 @@ function note(pos,line,prev,active,beam,tab=0){
  if(n.motif){s+=text(x,t,12,'𝄎 音型 '+n.motif);t-=15}
  if(n.beatPattern){s+=text(x,t,12,'𝄎 '+n.beatPattern+'拍');t-=15}
  if(n.tech){s+=text(x,t,15,playingMarks[n.tech]);t-=15}
+ const special=techniqueLabel(n);
+ if(special){s+=text(x,t,12,special,'font-weight="bold"');t-=15}
  if(n.fermataShape){s+=text(x,t,11,n.fermataShape==='angled'?'短':'長');t-=13}
  if(n.words||n.tempo||n.metric||!tab&&(n.string||n.fret!=null)||n.cue){
    s+=text(x,t,12,[n.cue?'cue':'',n.tempo||n.metric?beatLabel(n):'',n.words,!tab&&n.string?n.string+'弦':'',!tab&&n.fret!=null?n.fret+'F':''].filter(Boolean).join(' '));t-=15;
  }
  if(n.lyric)s+=text(x,line+48,12,n.lyric,'text-anchor="middle"');
- if(n.finger){s+=text(x,t,13,n.finger);t-=15}
+ if(n.finger&&!n.subFinger){s+=text(x,t,13,n.finger);t-=15}
  if(n.bow)s+=bow(n.bow,x,t);
  if(!pos.whole)for(let z=0;z<dots(n.d);z++)s+='<g class="augmentation">'+dot(x+11+5*z,tab?line+8:(n.r?line-20:y)-(l%2?0:4),1.75)+'</g>';
  const low=tab?line+26:Math.max(line+26,y+19);
@@ -260,7 +300,7 @@ function beams(notes){
    let end=i+1;
    while(end<notes.length&&notes[end].i===notes[i].i)end++;
    const points=notes.slice(i,end);
-   const plan=metricBeams(points.map(p=>p.n),notes[i].bar.signatureMeter??'4/4',undefined,true);
+   const plan=points[0].bar.free?[]:metricBeams(points.map(p=>p.n),notes[i].bar.signatureMeter??'4/4',undefined,true);
    points.forEach((p,j)=>projected.push(plan[j]&&!p.n.beam?{...p,n:{...p.n,beam:plan[j]}}:p));
    i=end;
  }
@@ -329,7 +369,12 @@ export function prefixGlyphs(c,b,line){
    dx+=13;
  }
  if(key)dx+=5;
- if(meter)for(const [k,n] of c.meters[i].split('/').entries())s+=text(dx+meterSize(c.meters[i])/2,line-21.5+k*20,26,n,'font-weight="bold"');
+ if(m?.free)s+=text(dx+36,line-18,15,"無拍子",'font-weight="bold"');
+ else if(meter&&m?.timeSymbol){
+   s+=text(dx+12,line-9,33,'C','font-family="serif" font-weight="bold"');
+   if(m.timeSymbol==='cut')s+=path('M'+(dx+12)+' '+(line-39)+'v38',2);
+ }
+ else if(meter)for(const [k,n] of c.meters[i].split('/').entries())s+=text(dx+meterSize(c.meters[i])/2,line-21.5+k*20,26,n,'font-weight="bold"');
  return s;
 }
 function barGlyph(x,top,style){
@@ -458,7 +503,7 @@ export function system(c,g,at,j,source=false){
      for(const [j,n] of events.entries()){
        const level=n.r?4:n.p-bar.base;
        const x=bar.left+bar.width*(bar.positions?.x(n)??(.08+.84*offset/sum(events)))+(bar.positions?.drums.get(n)?.offset??0);
-       if(events[j-1]?.glide)s+=path('M'+(points.at(-1).x+8)+' '+points.at(-1).y+'L'+(x-8)+' '+(line-level*5),1.5);
+       if(events[j-1]?.glide||events[j-1]?.delivery==='slide')s+=path('M'+(points.at(-1).x+8)+' '+points.at(-1).y+'L'+(x-8)+' '+(line-level*5),1.5);
        points.push({bar,n,level,x,y:line-level*5,i:bar.i,k:j,step:bar.width/events.length,whole:fullRest(n,events,m.meter)});
        offset+=time(n);
      }
@@ -491,8 +536,13 @@ export function system(c,g,at,j,source=false){
  const beam=beams(notes.filter(p=>c.measures?.[p.i]?.staffKind!=='TAB'));
  s+=beam.s+drawTuplets(notes,g,1,beam.groups);let prev;
  for(const [k,p] of notes.entries()){
- if(!p.j){
-   const fifths=c.measures?.[p.i]?.fifths??0;
+ if(p.n.inline&&p.change){
+   const {staff,space,cancel}=p.change,a=p.n.inline;
+   s+='<g data-inline="'+p.j+'">'+prefixGlyphs({measures:[staff],meters:[staff.meter]},
+     {i:0,x:p.x-space-13,clef:!!a.clef,f:staff.clef,meter:!!a.meter,signature:a.fifths??0,cancel},line)+'</g>';
+ }
+ if(!p.j||p.n.inline?.fifths!=null){
+   const fifths=p.n.inline?.fifths??c.measures?.[p.i]?.fifths??0;
    prev=new Map();
    if(fifths)for(const n of c.bars[p.i])for(const t of [n,...n.chord??[]])prev.set(t.p,keyAlter(fifths,t.p));
  }
@@ -504,7 +554,7 @@ export function system(c,g,at,j,source=false){
    }
    continue;
  }
- if(p.n.glide&&notes[k+1]?.i===p.i)s+=path('M'+(p.x+8)+' '+p.y+'L'+(notes[k+1].x-8)+' '+notes[k+1].y,1.5);
+ if((p.n.glide||p.n.delivery==='slide')&&notes[k+1]?.i===p.i)s+=path('M'+(p.x+8)+' '+p.y+'L'+(notes[k+1].x-8)+' '+notes[k+1].y,1.5);
  const m=c.measures?.[p.i],active=!source&&at===p.i&&j===p.j;
  const frets=drawFrets(p,m,g,active),tab=frets&&m.staffKind==='TAB';
  if(g.print&&p.n.slot)continue;
@@ -529,6 +579,16 @@ export function system(c,g,at,j,source=false){
      const l=start?(up?0:5):2.5,r=stop?(up?5:0):2.5;
      s+='<g data-hairpin="'+voice+'">'+path('M'+x+' '+(y-l)+'L'+z+' '+(y-r)+'M'+x+' '+(y+l)+'L'+z+' '+(y+r),1.2)+'</g>';
    }
+ }
+ for(let i=0;i<notes.length;i++){
+   const a=notes[i];
+   if(!a.n.curvePhase)continue;
+   while(i+1<notes.length&&notes[i].n.curvePhase!=='stop')i++;
+   const b=notes[i],start=a.n.curvePhase==='start',stop=b.n.curvePhase==='stop';
+   const y=34,x=start?a.x:bars[0].left,z=stop?Math.min(b.bar.x+b.bar.w,b.x+b.step*.75):end;
+   s+='<g data-curve="'+a.n.curve+'">'+(start?text(x,y,13,a.n.curve+'.','font-style="italic"'):'')+
+     '<path d="M'+(start?Math.min(x+22,z):x)+' '+y+'H'+z+'" stroke="currentColor" stroke-dasharray="5 3"/>'+
+     (stop?path('M'+z+' '+y+'v6',1.1):'')+'</g>';
  }
  const eventList=c.bars.flat();
  for(const [a,b,type,member,number=1] of spans(c.bars)){

@@ -10,22 +10,24 @@ export const metricRatios={qd:1.5,dq:2/3,hq:.5,qh:2,ee:1,qe:.5};
 export const beatLabel=n=>n.metric?[...n.metric].map(c=>metricSymbols[c]).join('='):({half:'𝅗𝅥',quarter:'♩',eighth:'♪'})[n.unit??'quarter']+(n.dottedBeat?'·':'')+'='+n.tempo/(beatUnits[n.unit??'quarter']*(n.dottedBeat?1.5:1));
 export const playingMarks={'open-string':'○',stopped:'＋',harmonic:'◇','snap-pizzicato':'⦶','left-pizzicato':'＋'};
 export const validText=s=>typeof s==='string'&&s.length<=128&&!/[\x00-\x1f]/.test(s);
-const choices={curve:['rit','accel'],short:['stroke','wedge'],ornament:['trill','prall','picking','up','down'],
+const choices={curvePhase:['start','continue','stop'],curve:['rit','accel'],short:['stroke','wedge'],ornament:['trill','prall','picking','up','down'],
  pedal:['line','sign'],octave:[-2,-1,1,2],line:['arrow','plain'],effect:['tremolo','harmonics','distort','overdrive','jazz tone']};
 const flags=['mirror','glide','vibrato','bracket','afterGrace'];
 const labels=['systemText','staffLine','systemLine','harmony','figures','soundName'];
 export const detailKeys=[...Object.keys(choices),...flags,...labels];
+import {chord,validBass} from './harmony.mjs';
 export function validDetails(n){
  const arts=[n.art,...n.extraArts??[]];
  if(n.short&&arts.includes('staccatissimo')||n.ornament==='trill'&&arts.includes('trill')||n.ornament==='picking'&&n.tremolo)return false;
  return Object.entries(choices).every(([k,list])=>n[k]==null||list.includes(n[k]))&&
  flags.every(k=>n[k]==null||n[k]===true)&&(!n.afterGrace||!!n.grace)&&
  labels.every(k=>n[k]==null||validText(n[k])&&n[k].length>0&&n[k].length<=48)&&
- (!n.r||!detailKeys.some(k=>n[k]!=null))&&
- (!n.harmony||/^[A-G][#b]?(?:m|maj7|m7|7|dim|aug|sus4)?$/.test(n.harmony))&&
- (!n.figures||/^[1-9](?: [1-9]){0,3}$/.test(n.figures));
+ (!n.r||!detailKeys.some(k=>k!=='curve'&&k!=='curvePhase'&&n[k]!=null))&&
+ (!n.harmony||!!chord(n.harmony))&&(!n.figures||validBass(n.figures));
 }
+import {validGraces} from './graces.mjs';
 export function validExpression(n){
+ if(!validGraces(n))return false;
  return validDetails(n)&&['words','lyric'].every(k=>n[k]==null||validText(n[k]))&&
  (n.parenthesized==null||typeof n.parenthesized==='boolean')&&(n.arpeggio==null||typeof n.arpeggio==='boolean')&&
  (n.head==null||Object.hasOwn(symbols,n.head))&&(n.cue==null||typeof n.cue==='boolean')&&
@@ -105,7 +107,7 @@ export function catalogOp(x){
   '原譜に合わせる（提案を採用）':'decision:accepted','保留にする':'decision:held',
   'この小節を結に依頼する':'yui','結にまとめて依頼する':'draftBatch','小節番号・練習番号へ移動':'navigator','リハーサルマーク':'rehearsal',
   '立ち上がり':'art:accent','全休符を入れる':'wholeRest','A〜G で音名入力':'noteNames','リピッチ':'repitch','向きの反転':'flipStem','パート譜':'parts','ページ設定':'pagination','音源':'playSettings','改段':'break:system','改ページ':'break:page',
-  '拍子を作る（変拍子・追加拍子）':'customMeter','C（4/4）':'meter:4/4','¢（アラ・ブレーヴェ）':'meter:2/2','譜表テキスト':'words','発想標語':'words','歌詞':'lyric',
+  '拍子を作る（変拍子・追加拍子）':'customMeter','C（4/4）':'meter:common','¢（アラ・ブレーヴェ）':'meter:cut','譜表テキスト':'words','発想標語':'words','歌詞':'lyric',
   '通常の符頭':'head:normal','ハーモニクスの符頭（菱形）':'head:diamond','十字の符頭':'head:cross','スラッシュ':'head:slash',
   '2 音間のトレモロ':'pair','mute（con sord.）':'words:con sord.','open（senza sord.）':'words:senza sord.',
   'ブレス':'art:breath-mark','カエスーラ':'art:caesura','ポルタート（ルーレ）':'art:detached-legato','逆ターン':'art:inverted-turn',

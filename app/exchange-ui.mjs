@@ -3,6 +3,8 @@ import {xml,esc} from './score.mjs';
 import {digest} from './document.mjs';
 import {desktop,post} from './sync.mjs';
 import {download} from './transfer.mjs';
+import {ensembleUI} from './ensemble-ui.mjs';
+import {studioCopy} from './studio-copy.mjs';
 import {partList,extractPart,indexMusic,project,projectVoices,linkSource,preserve,compareReturn,sourceFile,matchingLane} from './exchange.mjs';
 
 const $=id=>document.getElementById(id);
@@ -37,6 +39,7 @@ export function studioWarnings(c,index){
  const locations=edited.length?['編集譜 '+ranges(edited)]:[];
  for(const [p,measures] of source)locations.push('原文のパート'+(p+1)+' '+ranges(measures));
  const messages=[];
+ if(index?.doc.querySelector('other-notation'))messages.push('原文に独自注記があります。MuseScore Studio 4.7.8 では変換が停止することがあります。原文は別に保存してください。');
  if(locations.length)messages.push('入れ子連符（'+locations.join(' ／ ')+'）は MuseScore Studio 4.7.8 で余分な休符が入るか、変換に失敗することがあります。変換後の音価と拍数を原譜と照合してください。');
  if(linked.length)messages.push('五線とTABの併記（'+ranges(linked)+'）は MuseScore Studio 4.7.8 で調弦やフレットが失われることがあります。運指を渡すときはTABのみの表示で書き出してください。');
  return messages.join(' ');
@@ -134,7 +137,7 @@ async function output(c,io,originals){
  }
  return preserve(c,await original(c,io,originals));
 }
-export async function partDialog({c,io,originals,dialog}){
+export async function partDialog({c,io,originals,dialog,at,stop}){
  dialog('パート譜','<section id="partCopies"><p>編集中の五線をMusicXMLで保存します。入力した声部を含み、原文だけにある記号・他の五線は含みません。</p><button class="prime" id="saveStaff">編集した五線を書き出す</button><div id="partSource"></div><p role="status" id="partMessage"></p></section>');
  const status=$('partMessage'),target=$('partSource');
  const notice=document.createElement('p');
@@ -146,7 +149,7 @@ export async function partDialog({c,io,originals,dialog}){
  try{
    const file=await original(c,io,originals);
    if(!file||await digest(file)!==c.measures[0].xmlLink.hash)throw Error('元のMusicXMLをこの端末で確認してください');
-   const index=indexMusic(await musicText(file)),parts=partList(index);
+   const raw=await musicText(file),index=indexMusic(raw),parts=partList(index);
    if(!target.isConnected)return;
    notice.textContent=studioWarnings(c,index);notice.hidden=!notice.textContent;
    const label=document.createElement('label'),choice=document.createElement('select'),button=document.createElement('button');
@@ -156,6 +159,17 @@ export async function partDialog({c,io,originals,dialog}){
    label.append(choice);button.textContent='原文のパート譜を書き出す';
    button.onclick=()=>save(()=>download(sourceFile(extractPart(index,+choice.value)),c.title+'-part-'+(+choice.value+1)+'.musicxml'));
    target.append(label,button);
+   const ensemble=document.createElement('button'),box=document.createElement('section');
+   ensemble.type='button';ensemble.textContent='合奏・大譜表を開く';
+   ensemble.onclick=async()=>{
+     ensemble.disabled=true;
+     try{
+       await ensembleUI({box,file,raw,c,io,at,stop});
+       ensemble.hidden=true;
+       box.scrollIntoView({block:'start'});
+     }catch(e){ensemble.disabled=false;status.textContent=e.message}
+   };
+   target.prepend(ensemble,box);
  }catch(e){status.textContent=e.message}
 }
 export async function exportMusic(c,io,originals){
@@ -293,7 +307,18 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
  const navigation=c.measures.some(m=>m.signs?.dacapo||m.signs?.dalsegno)&&
    !c.measures.some(m=>m.repeatEnd||m.repeatStart||m.endingStart!=null)?
    c.measures.map(({signs,jumpMode})=>({signs,jumpMode})):undefined;
- const current=full??copy,hash=await digest(sourceFile(current));
+ const compatible=(text,label)=>{
+   const result=studioCopy(text);
+   if(result.moved||result.unknown){
+     notice.hidden=false;
+     notice.textContent+=' '+label+'　'+(result.unknown?
+       '未識別の独自注記 '+result.unknown+'件を原文に保持しました。この版の自動変換は保留します。':
+       '奏の非表示注記 '+result.moved+'件を Studio 用コピーだけで移します。Studio が省いた記号は戻りの差分で確認してください。');
+   }
+   return result;
+ };
+ const prepared=compatible(full??copy,'編集版');
+ const current=prepared.text,hash=await digest(sourceFile(current));
  let layout,layoutHash;
  const first=c.measures[0];
  if(first.returnIds){
@@ -306,8 +331,11 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
        throw Error('戻りのパート・声部構成が異なります。');
      const result=project(index,first.returnLane),snapshot={measures:[{...first},...c.measures.slice(1)]};
      await linkSource(snapshot,file,result,true);
-     layout=await preserve(snapshot,file);
-     layoutHash=await digest(sourceFile(layout));
+     const prepared=compatible(await preserve(snapshot,file),'戻りの組版');
+     if(!prepared.unknown){
+       layout=prepared.text;
+       layoutHash=await digest(sourceFile(layout));
+     }
    }catch(e){
      if(!present())return;
      $('xmlLimit').textContent+='　戻りの組版の引き継ぎを保留しました。'+e.message;
@@ -338,7 +366,7 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
  if(layout)action(actions,'戻りの組版で .mscz を再生成',async()=>{
    await api('make',{xml:layout,navigation});await list();
  },true);
- action(actions,(full?'':'選択声部版の ')+'.mscz を生成・再生成'+(layout?'（組版をリセット）':''),async()=>{
+ if(!prepared.unknown)action(actions,(full?'':'選択声部版の ')+'.mscz を生成・再生成'+(layout?'（組版をリセット）':''),async()=>{
    await api('make',{xml:current,navigation});await list();
  },!layout);
  try{await list()}catch{status.textContent='PC 保管庫の一覧を取得できませんでした。'}

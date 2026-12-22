@@ -136,12 +136,12 @@ export function adjust(draft,i,j,op,value){
  }
  if(op==='length')resize(bar,j,value,meter);
  else if(op==='rest'){
-   if(n.chord?.length||n.tie||n.slur||n.grace)throw Error('和音・つながりのある音は採用後に校訂してください。');
+   if(n.chord?.length||n.tie||n.slur||n.grace||n.graces)throw Error('和音・つながりのある音は採用後に校訂してください。');
    n.r=!n.r;n.a=0;
  }else if(op==='step'){n.p+=value;n.r=false}
  else if(op==='alter'){n.a=value;n.r=false}
  else throw Error('下書きの操作を確認してください。');
- if(!check([bar.map(({slurNumber,moreSlurs,wedgePhase,...n})=>({...n,tie:false,slur:'',chord:n.chord?.map(t=>({...t,tie:false}))}))],[meter],[inspect(draft).score.attributes[i]]))
+ if(!check([bar.map(({slurNumber,moreSlurs,wedgePhase,curvePhase,...n})=>({...n,tie:false,slur:'',chord:n.chord?.map(t=>({...t,tie:false}))}))],[meter],[inspect(draft).score.attributes[i]]))
    throw Error('拍数・音域を確認してください。全休符は先に音価を短くできます。');
  if(state.confirmed)delete state.confirmed[i];
  n.manual=true;

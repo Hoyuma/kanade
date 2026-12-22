@@ -1,4 +1,4 @@
-import {exitLevel,hairpinSteps} from './ramps.mjs';
+import {exitLevel,hairpinSteps,curveSteps} from './ramps.mjs';
 import {time,marksOf} from './model.mjs';
 import {metricRatios,pressures} from './expression.mjs';
 
@@ -33,10 +33,11 @@ function pauses(m){
 
 // Integrate the conductor voice once. All other layers and clicks query this
 // same piecewise linear map, including notes spanning a change in speed.
-export function tempoMap(visits,first,count,bpm,percent=100,ramps=hairpinSteps([...new Set(visits.map(v=>v.measure))],time)){
+export function tempoMap(visits,first,count,bpm,percent=100,ramps=hairpinSteps([...new Set(visits.map(v=>v.measure))],time),
+ curves=curveSteps([...new Set(visits.map(v=>v.measure))],time)){
  if(!Number.isFinite(percent)||percent<25||percent>200)throw Error('練習倍率を25〜200%にしてください');
  let speed=bpm,original,prior,previous=-1,levels=[.16];
- const dynamics=[],silences=[],rests=[];
+ const dynamics=[],silences=[],rests=[],beatAt=[];
  const entries=new Map(),bars=[],lengths=[],beats=[],exits=[];
  const save=new Set();
  for(let v=0;v<first;v++)if(visits[v].restore!=null)save.add(visits[v].restore);
@@ -74,9 +75,12 @@ export function tempoMap(visits,first,count,bpm,percent=100,ramps=hairpinSteps([
      // Linear BPM ramp over the marked duration. Its integral also drives
      // clicks and other voices beginning partway through the same note.
      const span=time(e)/2,beat=6000/(speed*percent);
-     const next=e.curve?Math.min(720,Math.max(10,speed*(e.curve==='rit'?.8:1.25))):speed;
+     const next=e.curve?Math.min(720,Math.max(10,speed*(curves.get(e)??1))):speed;
      const slope=(next-speed)/(speed*span);
-     if(e.curve){prior=speed;speed=next}
+     if(e.curve){
+       if(!e.curvePhase||e.curvePhase==='start')prior=speed;
+       speed=next;
+     }
      if(v<first)continue;
      const elapsed=q=>beat*(slope?Math.log1p(slope*q)/slope:q);
      const duration=elapsed(span);
@@ -86,11 +90,13 @@ export function tempoMap(visits,first,count,bpm,percent=100,ramps=hairpinSteps([
    }
    if(save.has(v))exits[v]={speed,original,prior,levels};
    if(v<first)continue;
-   const base=q=>{
+   const segment=q=>{
      let a=0,b=segments.length;
      while(b-a>1){const i=(a+b)>>1;if(segments[i].start<=q)a=i;else b=i}
-     const s=segments[a];return s.t+s.elapsed(q-s.start);
+     return segments[a];
    };
+   const base=q=>{const s=segment(q);return s.t+s.elapsed(q-s.start)};
+   beatAt.push(q=>{const s=segment(q+1e-10);return s.beat/(1+s.slope*(q-s.start))});
    const stops=pauses(measure);
    if(!stops.length){bars.push(base);silences.push(()=>0);rests.push([]);continue}
    const gaps=new Map(),offsets=[];
@@ -115,5 +121,5 @@ export function tempoMap(visits,first,count,bpm,percent=100,ramps=hairpinSteps([
    rests.push([...gaps].filter(([,gap])=>gap>0).map(([q,gap])=>[clock(q)-gap,clock(q)]));
    bars.push(clock);silences.push(q=>gaps.get(Math.round(q*1e9)/1e9)??0);
  }
- return {bars,lengths,beats,dynamics,silences,rests};
+ return {bars,lengths,beats,beatAt,dynamics,silences,rests};
 }

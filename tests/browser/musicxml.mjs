@@ -24,10 +24,139 @@ const create=part=>createScore({...part.music,title:'Synthetic',genre:'Test',con
 const triplet=note(12,'<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>');
 async function exercise(){
  {
-   const {setHairpin}=await import('/ramps.mjs');
-   const c=create(score(doc(measure(1,attrs()+note(96)+note(96))+measure(2,note(192)))));
-   setHairpin(c.bars.flat(),'crescendo');
+   const {copyRange,pasteRange,splitMeasure,joinMeasures}=await import('/bar-ops.mjs');
+   const {finishEdit,insertMeasure}=await import('/document.mjs');
+   const c=create(score(doc(measure(1,attrs().replace('<time>','<time symbol="common">')+note(48).repeat(4))+measure(2,note(48).repeat(4)))));
+   splitMeasure(c,0,2);
+   check(c.measures[1].timeSymbol==='common','T04 preserve symbol at split');
+   delete c.measures[1].timeSymbol;
+   let rejected=false;try{joinMeasures(c,0)}catch{rejected=true}
+   check(rejected&&c.measures.length===3,'T04 no time-symbol loss on join');
+   c.measures[1].timeSymbol='common';joinMeasures(c,0);
+   insertMeasure(c,1,[tone(30,8)]);
+   check(c.measures[1].timeSymbol==='common','T04 inherit time symbol');
+   const [a,b]=c.bars[0];
+   a.chord=[{p:35,a:0,id:'toneA',tie:true}];b.chord=[{p:35,a:0,id:'toneB'}];
+   const before=structuredClone(c.measures);
+   pasteRange(c,1,copyRange(c,0,1));finishEdit(c,{measures:before});
+   check(c.bars[1][0].chord[0].tie&&c.bars[1][0].chord[0].id!=='toneA','T04 member ties survive copy with new identity');
+ }
+ {
+   const {audition}=await import('/harmony.mjs');
+   const {keyAlter}=await import('/model.mjs');
+   const song=create(score(doc(measure(1,attrs()+note(48).repeat(4)))));
+   const a=song.bars[0];
+   for(const [i,harmony] of ['C/E','Dm7b5','Abmaj9/Gb','F#sus2'].entries())a[i].harmony=harmony;
+   Object.assign(a[0],{p:28,a:0,figures:'6 #4 n3'});
+   const back=create(score(xml(readRecord(record(song)))));
+   check(back.bars[0].every((n,i)=>n.harmony===a[i].harmony)&&back.bars[0][0].figures==='6 #4 n3','T12 chords and bass alterations');
+   const notes=audition(back.bars[0][0],-2,p=>keyAlter(-1,p));
+   check(notes[0].join()==='50,58,62,65'&&notes[1].join()==='58,67,64,62','T12 slash bass and altered figures in concert pitch');
+   let denied=false;
+   try{parse(xml(song).replace('<kind>major</kind>','<kind>major</kind><inversion>2</inversion>'))}catch{denied=true}
+   check(denied,'T12 do not silently discard inversion');
+ }
+ {
+   const back=create(score(doc(measure(1,attrs().replace('<time>','<time symbol="common">')+note(192))+measure(2,attrs(2,2).replace('<time>','<time symbol="cut">')+note(192))+measure(3,attrs(2,2)+note(192)))));
+   const replay=create(score(xml(back))),svg=system(replay,layout(replay,[0,1,2],3),0,0);
+   check(replay.measures.map(m=>m.timeSymbol).join()==='common,cut,'&&(svg.match(/>C<\/text>/g)??[]).length===2,'T11 distinguish cut, common and numeric meter');
+ }
+ {
+   const {freeTime,inlineClicks}=await import('/inline.mjs');
+   const c=create(score(doc(measure(1,attrs(3)+note(48).repeat(3))+measure(2,note(144)))));
+   const m=c.measures[0];
+   freeTime(m);m.events[0].d=4;
+   const back=create(score(xml(readRecord(record(c)))));
+   check(back.measures[0].free&&back.meters[0]==='3/4'&&!back.measures[1].free&&back.meters[1]==='3/4','T12 senza misura and return');
+   check(back.bars[0].map(e=>e.d).join()==='4,2,2'&&inlineClicks(back.measures[0]).length===0,'T12 no implicit padding or click');
+   check(system(back,layout(back,[0,1],2),0,0).includes('無拍子'),'T12 cadenza displayed');
+   let refused=false;
+   try{freeTime(m)}catch{refused=true}
+   check(refused&&m.free,'T12 never trim the cadenza');
+   m.events[0].d=2;freeTime(m);check(!m.free,'T12 restore meter');
+   const alt=doc(measure(1,attrs()+note(48)+'<attributes><key><fifths>1</fifths></key></attributes>'+note(48).replace('<step>G</step>','<step>F</step><alter>1</alter>')+note(48).repeat(2)));
+   const part=score(alt),song=create(part),blob=new Blob([alt]);
+   await linkSource(song,blob,part);
+   song.bars[0][1].a=0;
+   check(score(await preserve(song,blob)).notes[1].el.querySelector('accidental')?.textContent==='natural','T02 preserved inline cancellation');
+   const {concertSheet}=await import('/engraving.mjs');
+   song.measures[0].chromatic=2;song.bars[0][3].inline={fifths:0};
+   const concert=concertSheet(song);
+   check(concert.measures[0].fifths===2&&concert.bars[0][1].inline.fifths===3&&concert.bars[0][3].inline.fifths===2&&song.bars[0][1].inline.fifths===1,'T11 transpose all keys on a copy');
+ }
+ {
+   const {locate}=await import('/system.mjs');
+   const c=create(score(doc(measure(1,attrs()+note(48).repeat(4))+measure(2,note(192)))));
+   c.bars[0][1].inline={clef:'F',meter:'3/8',fifths:-2};
+   c.bars[0][3].inline={clef:'C3',fifths:0};
+   const raw=xml(c),back=create(score(raw)),g=layout(back,[0,1],2),svg=system(back,g,0,0);
+   check(g.notes.map(n=>n.noteBase).join()==='30,18,18,24,30'&&g.notes.every(n=>locate(g,n.x,n.y).p===n.n.p),'T02 mid-bar clef vertical position and inverse');
+   check((svg.match(/data-inline=/g)??[]).length===2&&!svg.includes('NaN'),'T02 mid-bar glyphs');
+   check(back.meters.join()==='4/4,4/4'&&back.bars[0][1].inline.meter==='3/8'&&back.bars[0][1].inline.fifths===-2,'T02 restore meter and key');
+   const wrap=layout(back,[1],1).bars[0];
+   check(wrap.clef&&wrap.meter,'T02 restore after system break');
+   const {putGraces,parseGraceText}=await import('/graces.mjs');
+   putGraces(back.bars[0][0],parseGraceText('D4/16 C#4/8長',false));
+   const mixed=layout(back,[0],1),focus=mixed.notes[1];
+   check(locate(mixed,focus.x,focus.y).p===focus.n.p,'T02 grace alignment');
+   focus.n.u=.3;
+   const fixed=layout(back,[0],1),anchor=fixed.notes[1];
+   check(Math.abs(locate(fixed,anchor.x,anchor.y).musicX-.3)<1e-8,'T02 respect manual placement');
+   const trip=c.bars[1];splitGroup(trip,0,3,2);
+   trip[1].r=true;trip[1].inline={fifths:1};
+   const {changeLength}=await import('/score.mjs');
+   for(const fn of [()=>collapseGroup(trip,0),()=>changeLength(c.bars,1,0,8,'4/4',()=>true)]){
+     let protectedChange=false;try{fn()}catch{protectedChange=true}
+     check(protectedChange&&trip[1]?.inline?.fifths===1,'T02 protect mid-tuplet change');
+   }
+   const mid='<attributes><clef><sign>F</sign><line>4</line></clef></attributes>';
+   const carried=parse(doc(measure(1,attrs()+note(48)+mid+note(144))+measure(2,note(192))));
+   check(!carried.clefs[0]&&carried.clefs[1],'T02 inherit inline change on external return');
+   let failed=false;
+   try{parse(doc(measure(1,attrs()+note(192)+mid)))}catch{failed=true}
+   check(failed,'T02 no dangling attribute');
+ }
+ {
+   const {playingDialog}=await import('/techniques.mjs');
+   const c=create(score(doc(measure(1,attrs()+note(48).repeat(4)))));
+   const b=c.bars[0],dlg=document.createElement('dialog');
+   document.body.append(dlg);
+   playingDialog({e:b[0],events:b,dlg,dialog:(title,body)=>{dlg.innerHTML=body;dlg.showModal()},edit:fn=>fn()});
+   const fields=dlg.querySelector('form').elements;
+   fields.overtone.value='artificial';fields.partial.value='4';fields.mute.value='cup';
+   dlg.querySelector('button').click();
+   check(b[0].partial===4&&b[0].tech==='harmonic'&&!dlg.open,'T11 artificial harmonic dialog');
+   dlg.remove();
+   Object.assign(b[1],{finger:'2',subFinger:3,slidePosition:4,delivery:'hammer'});
+   Object.assign(b[2],{p:b[1].p+1,delivery:'pull'});
+   Object.assign(b[3],{mute:'off',delivery:'flutter'});
    const raw=xml(c),back=create(score(raw));
+   check(raw.includes('<artificial/>')&&raw.includes('substitution="yes"')&&raw.includes('hammer-on type="stop"'),'T11 XML technique endpoints');
+   check(!compareReturn(c,score(raw).music).differences.length&&back.bars[0][1].subFinger===3,'T11 playing techniques round trip');
+   const printed=system(back,layout(back,[0],1),-1,-1,true);
+   check(printed.includes('人工 4倍音')&&printed.includes('Pos. 4')&&printed.includes('2→3'),'T11 labels');
+   check(readRecord(record(c)).bars[0][2].delivery==='pull','T11 restored gesture');
+   let failed=false;
+   try{score(raw.replace('<hammer-on type="stop"></hammer-on>',''))}catch{failed=true}
+   check(failed,'T11 missing hammer end');
+ }
+ {
+   const {parseGraceText,putGraces,graceText}=await import('/graces.mjs');
+   const c=create(score(doc(measure(1,attrs()+note(192)))));
+   const graces=[...parseGraceText('G4/16 Ab4/32 G4/8長',false),...parseGraceText('F#4/16 G4',true)];
+   putGraces(c.bars[0][0],graces);
+   const raw=xml(c),back=create(score(raw)),e=back.bars[0][0];
+   check(raw.match(/<grace /g).length===5&&e.d===8&&graceText(e,false)==='G4/16 Ab4/32 G4/8長'&&graceText(e,true)==='F#4/16 G4/8','T11 grace run');
+   check(readRecord(record(c)).bars[0][0].graces.length===5,'T11 grace run storage');
+   const draw=system(back,layout(back,[0],1),-1,-1,true);
+   check(draw.match(/data-grace=/g)?.length===5&&!draw.includes('NaN'),'T11 grace run visible');
+ }
+ {
+   const {setHairpin,setCurve}=await import('/ramps.mjs');
+   const c=create(score(doc(measure(1,attrs()+note(96)+note(96))+measure(2,note(192)))));
+   setHairpin(c.bars.flat(),'crescendo');setCurve(c.bars.flat(),'rit');
+   const raw=xml(c),back=create(score(raw));
+   check(raw.match(/<bracket /g).length===2&&back.bars.flat().map(n=>n.curvePhase).join()==='start,continue,stop','T11 one tempo curve');
    check(raw.match(/<wedge /g).length===2,'T11 one start and stop');
    check(back.bars.flat().map(n=>n.wedgePhase).join()==='start,continue,stop','T11 through bar line');
    check(readRecord(record(c)).bars[1][0].wedgePhase==='stop','T11 saved end');
@@ -35,6 +164,13 @@ async function exercise(){
    let refused=false;
    try{score(raw.replace('<wedge type="stop"/>',''))}catch{refused=true}
    check(refused,'T11 missing endpoint');
+   for(const i of [0,1]){
+     const mixed=readRecord(record(c));
+     mixed.measures[i].layers={2:[{...tone(30,8),id:'n-'+crypto.randomUUID()}]};
+     const m=xml(mixed);
+     const result=projectVoices(indexMusic(m)).music;
+     check(result.attributes[i].layers?.[2]?.[0]?.p===30&&!result.attributes[i].layers[2][0].wedge,'T11 partial second voice must survive an unrelated hairpin');
+   }
  }
  for(const words of ['Fine molto','D.C.','To　Coda','D.S. al Coda','𝄎 2拍反復','𝄋','Coda']){
    const c=create(score(doc(measure(1,attrs()+note(192)))));
@@ -501,6 +637,13 @@ async function exercise(){
    const {studioWarnings}=await import('/exchange-ui.mjs');
    const warnings=studioWarnings(c,indexMusic(written));
    check(warnings.includes('編集譜 1小節目')&&warnings.includes('原文のパート1 1小節目'),'T02 identify risky bars in both editions');
+   const {studioCopy}=await import('/studio-copy.mjs');
+   const temp=studioCopy(written);
+   check(temp.moved>0&&!temp.text.includes('other-notation')&&written===xml(c),'T02 Studio detached copy and untouched original');
+   const carry=projectVoices(indexMusic(temp.text)).music.bars[0][0];
+   check(carry.tupletStyles[3][3]===2.5,'T02 relocated width');
+   const altered=written.replace('kanade/tuplet-width','unknown/width');
+   check(studioCopy(altered).unknown===1&&studioCopy(altered).text===altered,'T02 unknown notation stays intact');
    check(copy[0].chord[0].tie&&String(total(copy))==='4,1','T02 deep chord and tie');
    check(JSON.stringify(copy.map(levels))===JSON.stringify(bar.map(levels)),'T02 printed hierarchy');
    check(JSON.stringify(copy[0].tupletStyles)===JSON.stringify(bar[0].tupletStyles),'T02 style roundtrip');
@@ -610,9 +753,173 @@ async function exercise(){
    for(const [a,z] of [[0,6],[0,3],[1,3],[3,5],[2,7]])setSlur(c.bars,b[a],b[z]);
    const written=xml(c),copy=projectVoices(indexMusic(written)).music;
    const out=copy.bars[0];
+   const {studioCopy}=await import('/studio-copy.mjs');
+   b[4].mirror=true;
+   const prepared=studioCopy(xml(c)),verify=project(indexMusic(prepared.text)).music;
+   check(prepared.moved===2&&verify.bars[0][3].beam==='none'&&verify.bars[0][4].mirror,'T03 Studio private beam and mirror copy');
    check(out[0].pair==='start'&&out[1].pair==='stop'&&out[1].chord[0].p===38&&out[2].roll,'T01 chord tremolo in triplet');
    check(String(out[0].ratio)==='6,2'&&String(total(out))==='4,1'&&out[3].beam==='none','T03 nested pair length and break');
    check(JSON.stringify(spans(copy.bars))===JSON.stringify(spans(c.bars)),'T04 shared endpoints');
+ }
+ {
+   const {ensemble,ensembleXML,changePart,stepPart,draftPart,restorePart}=await import('/ensemble.mjs');
+   const raw=await (async()=>{
+   const {tone,xml}=await import('/score.mjs');
+   const {createScore}=await import('/document.mjs');
+   const pitch=(step,oct=4)=>'<pitch><step>'+step+'</step><octave>'+oct+'</octave></pitch>';
+   const n=(step,d,voice,staff,other='',chord=false,oct=4)=>'<note>'+(chord?'<chord/>':'')+pitch(step,oct)+'<duration>'+d+'</duration><voice>'+voice+'</voice><type>'+({1:'quarter',2:'half',4:'whole'})[d]+'</type><staff>'+staff+'</staff>'+other+'</note>';
+   const clef='<clef number="1"><sign>G</sign><line>2</line></clef>';
+   const attributes=(piano=false)=>'<attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time>'+(piano?'<staves>2</staves>'+clef+'<clef number="2"><sign>F</sign><line>4</line></clef>':clef+'<transpose><diatonic>-1</diatonic><chromatic>-2</chromatic></transpose>')+'</attributes>';
+   const backup='<backup><duration>4</duration></backup>';
+   const measure=(j,s)=>'<measure number="'+j+'">'+s+'</measure>';
+   const other='<notations><other-notation type="single">unknown &amp; unchanged</other-notation></notations>';
+   const keyboard=measure(1,attributes(true)+n('C',1,1,1)+n('E',1,1,1,other,true)+n('D',1,1,1)+n('F',2,1,1)+backup+n('G',2,5,2,'',false,2)+n('B',2,5,2,'',false,2))+measure(2,n('A',4,1,1)+backup+n('D',4,5,2,'',false,3));
+   const winds=measure(1,attributes()+n('E',2,1,1)+n('B',2,1,1))+measure(2,n('D',4,1,1));
+   return '<score-partwise version="4.0"><part-list><score-part id="P1"><part-name>Piano</part-name></score-part><score-part id="P2"><part-name>Clarinet</part-name></score-part></part-list><part id="P1">'+keyboard+'</part><part id="P2">'+winds+'</part></score-partwise>';
+  })();
+   const session=ensemble(raw);
+   check(session.sheets.length===3&&session.sheets[1].clefs[0]&&!session.sheets[2].clefs[0]&&session.records.size===11,'T12 grand staff and independent part');
+   check(ensembleXML(session)===raw,'T12 source unchanged');
+   const dd=doc(measure(1,attrs()+note(96).repeat(2)).replaceAll('<step>G','<step>D'));
+   const natural=ensemble(dd);
+   changePart(natural,0,29,1);
+   const dxml=ensembleXML(natural);
+   const after=ensemble(dxml);
+   check(after.records.get(1).t.a===0&&after.records.get(1).el.querySelector('accidental')?.textContent==='natural'&&
+     !natural.records.get(1).el.querySelector('accidental'),'T12 ensemble accidental cancellation and immutable original');
+   stepPart(natural);
+   check(ensembleXML(natural)===dd,'T12 ensemble undo accidental cancellation');
+   const {studioCopy}=await import('/studio-copy.mjs');
+   check(studioCopy(raw).unknown===1&&studioCopy(raw).text===raw,'T12 raw unknown notation protected');
+   const {ensembleGraphic}=await import('/ensemble-view.mjs');
+   const {ensemblePlan}=await import('/ensemble-play.mjs');
+   {
+   const {changeStaff,editable}=await import('/ensemble.mjs');
+   const grandAttrs=attrs().replace('<clef>','<staves>2</staves><clef number="1">')
+     .replace('</attributes>','<clef number="2"><sign>F</sign><line>4</line></clef></attributes>');
+   const backup='<backup><duration>192</duration></backup>';
+   const run=Array.from({length:8},(_,k)=>note(24,'<voice>1</voice><type>eighth</type><staff>'+(k%2?2:1)+
+     '</staff><beam number="1">'+(k===0?'begin':k===7?'end':'continue')+'</beam>').replace('<step>G','<step>'+(k%2?'C':'E'))).join('');
+   const hand=doc(measure(1,grandAttrs+run+backup+note(192,'<voice>5</voice><type>whole</type><staff>2</staff>').replace('<octave>4','<octave>2')));
+   const bimanual=ensemble(hand),before=ensemblePlan(bimanual,0,0);
+   const drawing=ensembleGraphic(bimanual,0,1);
+   const toSvg=text=>new DOMParser().parseFromString(text,'image/svg+xml');
+   const cy=svg=>+toSvg(svg).querySelector('[data-pick="1"]').getAttribute('cy');
+   check(!/NaN|undefined|未入力/.test(drawing)&&toSvg(drawing).querySelector('[data-cross]')&&before.sounds.length===9,'T12 beam over two staves');
+   changeStaff(bimanual,1,'1');
+   check(cy(ensembleGraphic(bimanual,0,1))<cy(drawing),'T12 cross-staff hit follows note');
+   const shifted=ensembleXML(bimanual);
+   const samePart=ensemble(shifted);
+   check(samePart.records.get(1).display==='1'&&JSON.stringify(ensemblePlan(samePart,0,0))===JSON.stringify(before),'T12 staff moves do not transfer voice ownership');
+   stepPart(bimanual);
+   check(ensembleXML(bimanual)===hand,'T12 undo staff change');
+   const changed=restorePart(hand,draftPart(bimanual));
+   stepPart(changed,true);
+   check(ensembleXML(changed)===shifted,'T12 restore staff change');
+   const {default:paths}=await import('/glyphs.mjs');
+   const accidentalTrial=ensemble(hand);
+   changePart(accidentalTrial,1,29,1);
+   changePart(accidentalTrial,2,29,0);
+   changeStaff(accidentalTrial,2,'2');
+   const view=ensembleGraphic(accidentalTrial,0,2);
+   check(view.includes(paths.sharp)&&view.includes(paths.natural),'T12 accidental state follows the displayed staff');
+   const unrelated=(note(24).replace('</step>','</step><alter>1</alter>')+
+     '<attributes><clef><sign>F</sign><line>4</line></clef></attributes>'+note(24)+note(144)).replaceAll('<step>G','<step>D');
+   const orchestra=hand.replace('</part-list>','<score-part id="P2"><part-name>Extra</part-name></score-part></part-list>')
+     .replace('</score-partwise>','<part id="P2">'+measure(1,attrs()+unrelated)+'</part></score-partwise>');
+   const otherView=ensembleGraphic(ensemble(orchestra),0,1);
+   check(otherView.includes(paths.natural),'T12 unrelated inline clef preserves cancellation during cross-staff beaming');
+   const second=note(192,'<voice>2</voice>');
+   const sparse=ensemble(doc(measure(1,attrs()+second)+measure(2,note(192,'<voice>1</voice>')+backup+second)));
+   check(sparse.sheets[0].measures[0].events[0].slot&&ensemblePlan(sparse,0,1).sounds.length===3,'T12 voice 1 enters after voice 2');
+   for(const mark of ['hammer-on','pull-off','harmonic']){
+     const el=new DOMParser().parseFromString('<note><pitch/><notations><technical><'+mark+'/></technical></notations></note>','application/xml').documentElement;
+     check(!editable({...session.records.get(0),el}),'T12 linked '+mark+' protected');
+   }
+   }
+   const svg=new DOMParser().parseFromString(ensembleGraphic(session,0,4),'image/svg+xml');
+   check(!svg.querySelector('parsererror')&&svg.querySelectorAll('[data-brace]').length===1,'T12 paired staves');
+   const cx=i=>svg.querySelector('[data-pick="'+i+'"]').getAttribute('cx');
+   check(cx(0)===cx(4)&&cx(4)===cx(8)&&cx(2)!==cx(4),'T12 exact attack columns');
+   const audio=ensemblePlan(session,0,1,session.sheets,60);
+   check(audio.seconds===8&&audio.starts[1]===4&&audio.sounds.length===11&&audio.sounds.filter(v=>v[0]===0).length===4,'T12 ensemble clock');
+   check(audio.sounds.some(v=>v[0]===0&&Math.abs(v[1]-293.66477)<.0001),'T12 transposed clarinet');
+   const left=ensemblePlan(session,0,0,[session.sheets[1]],60);
+   check(left.sounds.length===2&&Math.abs(left.sounds[0][1]-97.99886)<.0001,'T12 solo bass clef');
+   changePart(session,1,31,1);changePart(session,4,19,-1);
+   const copy=ensemble(ensembleXML(session));
+   check(copy.records.get(1).t.p===31&&copy.records.get(1).t.a===1&&copy.records.get(4).t.p===19&&copy.records.get(4).t.a===-1,'T12 selected chord member and staff 2');
+   check(copy.index.parts[1].isEqualNode(session.index.parts[1])&&copy.index.doc.querySelector('other-notation').textContent==='unknown & unchanged','T12 unchanged other part and unknown mark');
+   // Generate an independent archive, including an unknown binary member
+   // after the score to exercise central-directory offset changes.
+   const {musicText,editedMxl}=await import('/mxl.mjs');
+   const zip=async method=>{
+     const encoder=new TextEncoder(),locals=[],central=[];
+     let offset=0;
+     const items=[['META-INF/container.xml','<container><rootfiles><rootfile full-path="score.xml"/></rootfiles></container>'],
+       ['score.xml',raw],['extra.bin',new Uint8Array([15,231,2,0,1])]];
+     for(const [file,body] of items){
+       const path=encoder.encode(file),data=typeof body==='string'?encoder.encode(body):body;
+       const packed=method?new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()):data;
+       let crc=-1;
+       for(const v of data){
+         crc^=v;
+         for(let i=0;i<8;i++)crc=(crc>>>1)^(crc&1?0xedb88320:0);
+       }
+       const header=new DataView(new ArrayBuffer(30)),entry=new DataView(new ArrayBuffer(46));
+       header.setUint32(0,0x04034b50,true);header.setUint16(4,20,true);header.setUint16(8,method,true);
+       header.setUint32(14,~crc,true);header.setUint32(18,packed.length,true);header.setUint32(22,data.length,true);
+       header.setUint16(26,path.length,true);
+       entry.setUint32(0,0x02014b50,true);entry.setUint16(4,20,true);
+       new Uint8Array(entry.buffer).set(new Uint8Array(header.buffer,4),6);entry.setUint32(42,offset,true);
+       locals.push(header,path,packed);central.push(entry,path);offset+=30+path.length+packed.length;
+     }
+     const end=new DataView(new ArrayBuffer(22));
+     end.setUint32(0,0x06054b50,true);end.setUint16(8,3,true);end.setUint16(10,3,true);
+     end.setUint32(12,new Blob(central).size,true);end.setUint32(16,offset,true);
+     return new Blob([...locals,...central,end]);
+   };
+   for(const method of [0,8]){
+     const file=await zip(method),changed=await editedMxl(file,ensembleXML(session));
+     check(await musicText(file)===raw&&await musicText(changed)===ensembleXML(session),'T12 retained archive and edited copy');
+     const extra=async file=>{
+       const d=new DataView(await file.arrayBuffer());
+       const start=d.getUint32(d.byteLength-6,true);
+       const entry=d.byteLength-22-46-9;
+       const offset=d.getUint32(entry+42,true);
+       check(d.getUint32(offset,true)===0x04034b50,'T12 extra entry location');
+       return String(new Uint8Array(d.buffer,offset,start-offset));
+     };
+     check(await extra(file)===await extra(changed),'T12 MXL extra member unchanged');
+   }
+   stepPart(session);
+   const reopened=restorePart(raw,draftPart(session));
+   check(reopened.changes.size===1&&reopened.records.get(4).t.a===0,'T12 restore undo');
+   stepPart(reopened,true);
+   check(ensembleXML(reopened)===ensembleXML(copy),'T12 restore redo');
+   const {ensembleUI,saveEnsemble}=await import('/ensemble-ui.mjs');
+   const storage=await import('/storage.mjs');
+   const db=await storage.openLibrary(),io=fn=>storage.io(db,fn);
+   const c={id:'Piano',title:'Piano',measures:[{xmlLink:{hash:'abc'}}]};
+   const dlg=document.createElement('dialog'),box=document.createElement('div');
+   document.body.append(dlg);dlg.append(box);dlg.showModal();
+   const setup=()=>ensembleUI({box,file:new Blob([raw]),raw,c,io});
+   const press=async op=>{
+     box.querySelector('[data-ensemble="'+op+'"]').click();
+     while(box.inert)await new Promise(done=>setTimeout(done,5));
+   };
+   await setup();
+   const menu=box.querySelector('[name=note]');
+   menu.value=4;menu.dispatchEvent(new Event('change',{bubbles:true}));
+   box.querySelector('[name=alter]').value=-1;
+   await press('change');
+   check(box.querySelector('[name=status]').textContent.includes('変更 1音'),'T12 alter lower staff in dialog');
+   await press('undo');await setup();await press('redo');
+   check(box.querySelector('[name=note]').value==='4'&&box.querySelector('[name=alter]').value==='-1','T12 redo after IndexedDB reopen');
+   let conflict=false;
+   try{await saveEnsemble(io,['ensemble',c.id,'abc'],null,session)}catch{conflict=true}
+   check(conflict,'T12 stale tab cannot overwrite ensemble edits');
+   dlg.close();dlg.remove();db.close();
  }
 }
 try{await exercise();document.body.textContent='MusicXML OK'}

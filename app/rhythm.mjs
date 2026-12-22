@@ -195,7 +195,7 @@ export function setPair(bar,index,marks=3){
  if(!Number.isInteger(marks)||marks<1||marks>4||!a||!b)throw Error('2音間のトレモロは隣接する2音を選択してください');
  const clear=a.pair==='start'&&b.pair==='stop';
  if(!clear&&(a.d!==b.d||!kinds[a.d*2]||outgoingTie(work[start-1])||work[start-1]?.glide||
-    [a,b].some(n=>n.r||n.pair||n.grace||n.glide||n.cue||n.drum!=null||n.roll||n.ornament||n.tremolo||
+    [a,b].some(n=>n.r||n.pair||n.grace||n.graces||n.glide||n.cue||n.drum!=null||n.roll||n.ornament||n.tremolo||
       n.beam&&n.beam!=='none'||outgoingTie(n)||n.ratio&&!groupAt(work,work.indexOf(n)))||
     levels(a).some(r=>r[3])||levels(b).some(r=>r[2])||String(a.ratio)!==String(b.ratio)))
    throw Error('同じ組の同じ音価で、タイ・連桁・トレモロのない2音を選択してください');
@@ -228,6 +228,8 @@ export function splitGroup(bar,index,actual,normal,style=defaultStyle){
  const work=expanded(bar,index),n=work[index];
  if([n.art,...n.extraArts??[]].some(mark=>['caesura','breath-mark','fermata'].includes(mark)))
    throw Error('休止記号を解除してから分割してください');
+ if(n.inline||n.delivery||n.overtone||n.subFinger)throw Error('奏法を解除してから分割してください');
+ if(n.graces||n.grace)throw Error('装飾音を解除してから分割してください');
  if(n.curve)throw Error('速度変化の区間を保つため、先に速度変化を解除してください');
  if(n.slot||outgoingTie(n)||n.slur||n.glide||n.pair||outgoingTie(work[index-1])||work[index-1]?.glide||!kinds[n.d/normal]||
     n.ratio&&!groupAt(work,index))throw Error('比率と分割する音価、接続線を確認してください');
@@ -255,6 +257,7 @@ export function collapseGroup(bar,index){
  if(!group)throw Error('連符を選択してください');
  const {a,z,ratio,depth}=group;
  const events=bar.slice(a,z+1);
+ if(events.slice(1).some(n=>n.inline))throw Error('途中の譜表変更を先に移動してください');
  const d=events.reduce((s,n)=>s+n.d,0)*ratio[1]/ratio[0];
  if(!kinds[d]||events.some(e=>levels(e).length!==depth+1)||!noLink(bar,a,z))
    throw Error('接続線のない連符を内側から解除してください');
@@ -320,6 +323,7 @@ export function undisplaced(bars,at,j,d,rest,allowRemoval){
    const value=withLevels({...work[j],d},levels(work[j]).map(([p,q,start],i)=>[p,q,start,last[i][3]]));
    const replacement=insertWithin(value,[value,...rest(-diff,n.p,0)]);
    const removed=bar.slice(j+1,k);
+   if(removed.some(e=>e.inline))throw Error("途中の譜表変更を先に移動してください");
    if(removed.some(e=>!e.r||e.manual||e.u!=null||e.art||e.dyn||e.extraDynamics?.length||e.words||e.tempo||
       e.metric||e.pedal||e.wedge||e.beam||e.motif||e.beatPattern||e.lyric||e.systemText||e.staffLine||e.harmony||e.figures)){
      if(!allowRemoval)throw Error('連符内の後続音を変更するには「音価・連符」で確認してください');
@@ -335,6 +339,8 @@ export function undisplaced(bars,at,j,d,rest,allowRemoval){
  }
  const extra=rest(-diff,n.p,2*end[0]/end[1]);
  const removed=new Set(bar.slice(j+1,k)),all=bars.flat();
+ if([...removed].some(e=>e.inline||e.curve||e.wedge||e.metric||e.tempo||e.words||e.pedal||e.graces||e.delivery||e.mute||e.partial||e.subFinger||e.slidePosition))
+   throw Error('後続の演奏指示を保つため、先に指示の位置を調整してください');
  const starts=new Map();
  for(const [i,item] of all.entries()){
    if(removed.has(all[i+1])||item===n&&extra.length){

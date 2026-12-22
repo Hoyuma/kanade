@@ -83,5 +83,20 @@ export function sound(ac,voices,when,hz,len,amp,tone,expression={}){
    g.gain.linearRampToValueAtTime(amp*expression.levelRatio,end-Math.min(.04,(end-peak)*.25));
  else if(tone&&!tone.decay)g.gain.linearRampToValueAtTime(amp*.74,end-Math.min(.07,(end-peak)*.4));
  g.gain.exponentialRampToValueAtTime(.0001,end);
- g.connect(ac.destination);track(o);
+ let out=g;
+ const cutoff=({on:2200,cup:1700,straight:3400,bucket:1100,harmon:2600,stop:1300})[expression.mute];
+ if(cutoff||expression.contact||expression.delivery==='ghost'){
+   const filter=ac.createBiquadFilter();
+   filter.type=expression.contact==='sul pont.'&&!cutoff?'highshelf':'lowpass';
+   filter.frequency.value=cutoff??(expression.delivery==='ghost'?700:1500);
+   filter.gain.value=5;filter.Q.value=expression.mute==='harmon'?4:.7;
+   out=out.connect(filter);
+ }
+ if(expression.delivery==='flutter'){
+   const mod=ac.createOscillator(),depth=ac.createGain(),gate=ac.createGain();
+   gate.gain.value=.58;mod.frequency.value=25;depth.gain.value=.4;
+   mod.connect(depth).connect(gate.gain);track(mod);
+   out=out.connect(gate);
+ }
+ out.connect(ac.destination);track(o);
 }

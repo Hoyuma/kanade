@@ -1,4 +1,4 @@
-import {setHairpin,hairpinSteps,exitLevel} from './ramps.mjs';
+import {setHairpin,hairpinSteps,exitLevel,setCurve,curveSteps} from './ramps.mjs';
 import {pressures} from './expression.mjs';
 import {baseLine,setClef} from './clefs.mjs';
 import {dots,printed,outgoingTie} from './rhythm.mjs';
@@ -222,6 +222,7 @@ async function activate(x){
  }
 }
 const n=()=>c.bars[at][j];
+const activeFifths=()=>c.bars[at].slice(0,j+1).findLast(e=>e.inline?.fifths!=null)?.inline.fifths??c.measures[at].fifths??0;
  const focusedEvent=()=>{
    if(!(u.lane>1))return n();
    const events=c.measures[at].layers?.[u.lane]??[];
@@ -418,6 +419,10 @@ function enterPitch(p,forward){
  n().r=false;n().p=p;if(forward)stepBy(1)
  })
 }
+import {playingDialog,techniqueKeys} from './techniques.mjs';
+import {audition} from './harmony.mjs';
+import {inlineDialog,inlineClicks,freeTime} from './inline.mjs';
+import {parseGraceText,graceText,putGraces} from './graces.mjs';
 import {removeSlur} from './connections.mjs';
 function slur(){
  if(u.from){u.from=null;render();return}
@@ -634,7 +639,7 @@ function stop(){
  playing=false;seq++;for(const o of voices)try{o.stop()}catch{}voices=new Set();
  const b=page.querySelector('.play');if(b)b.textContent='▶ 再生'
 }
-import {scheduleNote,playCost,sustainPlan,playingStyles,cutSilences} from './performance.mjs';
+import {scheduleNote,playCost,sustainPlan,playingStyles,cutSilences,releaseTails} from './performance.mjs';
 async function play(preview,offset){
  if(playing){
    const m=playback?.times.findLast(t=>t.start<=ac.currentTime)?.measure;
@@ -659,14 +664,14 @@ async function play(preview,offset){
    return costs.get(m);
  };
  playback=!preview&&(u.workspace==='practice'||u.rehearse?.id)?{bars:shown,times:[]}:null;
- const ramps=hairpinSteps(c.measures,time);
+ const ramps=hairpinSteps(c.measures,time),curves=curveSteps(c.measures,time);
  let route,positionInRoute,end;
  function fill(){
    const originOffset=positionInRoute;
    const slice=playbackSlice(route,originOffset,range,cost,end);
    positionInRoute=slice.next;end=slice.end;
    const visits=slice.visits,order=visits.map(v=>v.measure);
-   const timing=tempoMap(slice.clock,slice.start,visits.length,bpm,u.rate,ramps);
+   const timing=tempoMap(slice.clock,slice.start,visits.length,bpm,u.rate,ramps,curves);
    beat=timing.beats[0];
    if(playback&&!shown.length){
      // Record the practice range, independently of the audio buffer.
@@ -675,6 +680,7 @@ async function play(preview,offset){
        if(chosen?chosen.has(m.id):route.next(bar=>bar===m,originOffset)>=0)shown.push(m);
      }
    }
+   if(lead&&order[0].free)lead=false;
    if(lead){
      const meter=order[0].meter;
      for(const k of clickPositions(meter))sound(t+k*beat,k?980:1440,.08,.08);
@@ -683,8 +689,9 @@ async function play(preview,offset){
    const sustain=sustainPlan(visits,timing);
    const expression=playingStyles(slice.clock,slice.start);
    let cursor=0;
-   const levels=pressures,rests=[];
+   const levels=pressures,rests=[],edges=[];
    for(const [visit,measure] of order.entries()){
+     if(visit&&visits[visit-1].index+1!==visits[visit].index)edges.push(t);
      const {styles,soundName}=expression[visit];
      activeTone=soundName?instruments.find(a=>a.name===soundName)??u.tone:u.tone;
      playback?.times.push({start:t,measure});
@@ -703,28 +710,30 @@ async function play(preview,offset){
        let offset=0,level=entryLevels[number-1]??volume;
        for(let k=0;k<lane.length;k++){
          const voice=timbres.findLast(([q])=>q<=offset)?.[1]??activeTone;
-         const e=lane[k],idx=k,start=seconds(offset);offset+=time(e)/2;
-         const len=seconds(offset)-start;
+         const e=lane[k],idx=k,pos=offset,start=seconds(offset);offset+=time(e)/2;
+         const len=seconds(offset)-start-timing.silences[visit](offset);
          if(e.dyn)level=levels[e.dyn]??level;
-         scheduleNote(sound,lane,idx,t+start,len,timing.beats[cursor],level*.72,voice,chromatic,styles.get(e)??e,sustain[visit][number][idx],ramps.get(e));
+         scheduleNote(sound,lane,idx,t+start,len,timing.beatAt[visit](pos),level*.72,voice,chromatic,styles.get(e)??e,sustain[visit][number][idx],level?exitLevel(level,ramps.get(e))/level:1,seconds,pos);
          level=exitLevel(level,ramps.get(e));
 
        }
      }
-     if(tick)for(const k of clickPositions(meter))if(!pickup||k<pickup/12)sound(t+seconds(k),k?980:1440,.08,.08);
+     if(tick)for(const [k,accent] of inlineClicks(measure))sound(t+seconds(k),accent?1440:980,.08,.08);
      for(const [index,e] of events.entries()){
      beat=timing.beats[cursor];activeTone=timbres[index][1];
      markers.push({t,i:visits[visit].index,k:index,offset:originOffset+visit});
      const len=timing.lengths[cursor];
      if(e.dyn)volume=levels[e.dyn];
      cursor++;
-     scheduleNote(sound,events,index,t,len,beat,volume,activeTone,chromatic,styles.get(e)??e,sustain[visit][1][index],ramps.get(e));
+     const sounding=len-timing.silences[visit](timbres[index][0]+time(e)/2);
+     scheduleNote(sound,events,index,t,sounding,beat,volume,activeTone,chromatic,styles.get(e)??e,sustain[visit][1][index],volume?exitLevel(volume,ramps.get(e))/volume:1,seconds,timbres[index][0]);
      volume=exitLevel(volume,ramps.get(e));
      t+=len;
      }
    }
    sounds.sort((a,b)=>a[0]-b[0]);
    cutSilences(sounds,rests);
+   releaseTails(sounds,edges,t,{route,next:positionInRoute,end,visits,bpm,rate:u.rate,ramps,curves});
  }
  try{
    const direct=preview?playOrder(c,preview).map(measure=>({measure,index:c.measures.indexOf(measure),pass:1,count:1})):null;
@@ -811,6 +820,12 @@ async function act(key){
  }
  if(c&&u.lane>1&&['clearLane','undo','redo','workspace'].includes(op))u.laneSlur=null;
  if(c&&['workspace','lane','clearLane','mode','tool','prev','next'].includes(op))u.rangeId=null;
+ if(c&&op==='detail'&&v==='curve'&&u.lane===1){
+   const range=selection(c.bars,u.rangeId,n());
+   if(view==='source')view='both';
+   return edit(()=>setCurve(range.length?range:[n()],i));
+ }
+ if(c&&['grace','appoggiatura','afterGrace'].includes(op)&&focusedEvent()?.graces)return act('graceRun');
  if(c&&op==='wedge'){
    const current=focusedEvent();
    if(!current)return notice('声部に音符を入力してください');
@@ -990,6 +1005,20 @@ async function act(key){
  const r=list.find(r=>(r.i-at)*+v>0)||list[0];return act('review:'+r.i+':'+r.j)
  }
  case 'review':goto(+v,+i);u.mode='select';u.workspace='correct';u.palette=true;u.layout='reflow';if(ready)view='overlay';break;
+ case 'hearHarmony':{
+   const e=focusedEvent(),m=c.measures[at];
+   if(!e||e.r||e.drum!=null||e.cue)return notice('発音する主音を選択してください');
+   const groups=audition(e,m.chromatic??0,p=>keyAlter(activeFifths(),p));
+   if(!groups.length)return notice('コードまたは数字付き低音を入力してください');
+   stop();ac??=new AudioContext();
+   const token=++seq;
+   ac.resume().then(()=>{
+     if(token!==seq)return;
+     const t=ac.currentTime+.03;
+     groups.forEach((group,i)=>group.forEach(p=>synth(ac,voices,t+i*1.1,440*2**((p-69)/12),.95,.18/Math.sqrt(group.length),instruments.find(x=>x.name==='ピアノ'))));
+   }).catch(()=>notice('音源を開始できませんでした'));
+   return notice(groups.length>1?'コード、続いて低音と指定した音程を鳴らします。':'指定した和声を鳴らします。');
+ }
  case 'hear':{
    const first=Math.max(0,at-1),last=Math.min(c.measures.length,at+2);
    const ids=c.measures.slice(first,last).map(m=>m.id);
@@ -1086,10 +1115,15 @@ async function act(key){
  case 'unit':u.unit=v;persist();break;
  case 'yui':return yuiDialog();
  case 'travel':return travel();
- case 'dur':if(u.mode==='input'){u.duration=+v;break}return edit(()=>changeLength(c.bars,at,j,+v,c.meters[at]));
+ case 'dur':if(c.measures[at].free&&u.mode!=='input')return edit(()=>{
+   if(n().tri||n().ratio||n().pair||!Object.hasOwn(types,v))throw Error('通常音の音価を指定してください');
+   n().d=Number(v);
+ });
+ if(u.mode==='input'){u.duration=+v;break}return edit(()=>changeLength(c.bars,at,j,+v,c.meters[at]));
  case 'triplet':{
  if(!n().tri)return edit(()=>addTriplet(c.bars[at],j));
  const first=j-n().tri+1;
+ if(c.bars[at].slice(first+1,first+3).some(e=>e.inline))return notice('途中の譜表変更を先に移動してください');
  if(c.bars[at].slice(first,first+3).some(e=>outgoingTie(e)||e.slur))
    return notice('先にタイとスラーを解除してください');
  if(!confirm('3音を先頭の音または休符にまとめますか？'))return;
@@ -1102,7 +1136,12 @@ async function act(key){
    if(!meterLength(value))return notice('分母は1・2・4・8・16・32、分子は8組まで、長さは八分音符64個以内です');
    return act('meter:'+value);
  }
- case 'meter':return edit(()=>{changeMeter(c,at,v);j=Math.min(j,c.bars[at].length-1)});
+ case 'meter':return edit(()=>{
+   const m=c.measures[at],symbol=['common','cut'].includes(v);
+   changeMeter(c,at,symbol?v==='common'?'4/4':'2/2':v);
+   if(symbol)m.timeSymbol=v;else delete m.timeSymbol;
+   j=Math.min(j,c.bars[at].length-1)
+ });
  case 'expand':u.expand=!u.expand;notice(u.expand?'楽譜の反復を展開します。':'反復展開を解除しました');break;
  case 'repeat':return edit(()=>{const m=c.measures[at];m.routeEdited=true;if(v==='start')m.repeatStart=!m.repeatStart;else m.repeatEnd=m.repeatEnd?0:2});
  case 'rehearsal':{
@@ -1149,7 +1188,7 @@ async function act(key){
      const step='CDEFGAB'.indexOf(matched[1].toUpperCase());
      const p=matched[3]?7*Number(matched[3])+step:selected.p+(step-selected.p%7+10)%7-3;
      if(p<7||p>56){error.textContent='C1〜C8の範囲を指定してください';return}
-     const a=matched[2]?({'#':1,'♯':1,'♭':-1,b:-1,B:-1,'♮':0})[matched[2]]:keyAlter(c.measures[at].fifths??0,p);
+     const a=matched[2]?({'#':1,'♯':1,'♭':-1,b:-1,B:-1,'♮':0})[matched[2]]:keyAlter(activeFifths(),p);
      dlg.close();edit(()=>{selected.p=p;selected.a=a;selected.r=false});
    };
    return;
@@ -1213,7 +1252,7 @@ async function act(key){
    if(u.lane>1&&['curve','systemText','systemLine'].includes(v))return notice('段全体の指定は声部1で行います');
    const key=op==='effect'?'effect':op==='afterGrace'?'afterGrace':v;
    if(!detailKeys.includes(key))return;
-   const label={harmony:'コード（例 C、F#m7、Bbmaj7）',figures:'低音上の音程（例 6 4）',staffLine:'譜表の指示',systemLine:'段の指示',systemText:'段テキスト'}[key];
+   const label={harmony:'コード（例 C/E、F#m7、Bbmaj7、Dm7b5）',figures:'低音上の音程（例 6 4、#6 n4）',staffLine:'譜表の指示',systemLine:'段の指示',systemText:'段テキスト'}[key];
    const value=op==='annotation'?prompt(label+'（空欄で解除）',t[key]??''):op==='effect'?v:key==='octave'?Number(i):i??true;
    if(value===null)return;
    const range=key==='octave'&&u.lane===1?selection(c.bars,u.rangeId,n()).filter(e=>!e.r):[];
@@ -1250,6 +1289,29 @@ async function act(key){
    if(focusedEvent().r)throw Error('音符を選択してください');
    if(focusedEvent().tech===v)delete focusedEvent().tech;else focusedEvent().tech=v;
  });
+ case 'freeTime':return edit(()=>freeTime(c.measures[at]));
+ case 'inline':
+   if(u.lane>1)return notice('第1声部の音を選択してください');
+   return inlineDialog({m:c.measures[at],j,dlg,dialog,edit});
+ case 'playingTech':return playingDialog({e:focusedEvent(),events:selectedVoice()[at],dlg,dialog,edit});
+ case 'graceRun':{
+   const e=focusedEvent();
+   if(!e||e.r||e.drum!=null||e.pair)return notice('装飾する主音を選択してください');
+   dialog('前打音・後打音','<form id="graces"><p>演奏する順に音名と音価を入力します。例　D4/16 C#4/8長　（長を付けると長前打音）</p><p>8・16・32分、♯・♭・重変化記号、同音を指定できます。前後合わせて8音まで。空欄で解除します。</p>'+
+     [false,true].map(after=>'<label class="field">'+(after?'後打音':'前打音')+'<input name="'+(after?'tail':'lead')+'" value="'+esc(graceText(e,after))+'" maxlength="112"></label>').join('')+
+     '<p role="alert"></p><button class="prime">適用</button></form>');
+   const form=$('graces');
+   form.onsubmit=ev=>{
+     ev.preventDefault();
+     try{
+       const notes=[...parseGraceText(form.elements.lead.value,false),...parseGraceText(form.elements.tail.value,true)];
+       putGraces({...e},notes);
+       if(e!==focusedEvent())throw Error('主音を選び直してください');
+       dlg.close();edit(()=>putGraces(e,notes));
+     }catch(error){form.querySelector('[role=alert]').textContent=error.message}
+   };
+   return;
+ }
  case 'appoggiatura':return edit(()=>{
    if(focusedEvent().r)throw Error('主音を選択してください');
    delete focusedEvent().afterGrace;focusedEvent().grace=focusedEvent().grace||(focusedEvent().p===56?-1:1);focusedEvent().graceType=v;focusedEvent().longGrace=i==='long';
@@ -1291,7 +1353,7 @@ async function act(key){
    if(!root.chord)root.chord=[];
    const index=root.chord.findIndex(t=>t.p===p);
    if(index>=0)root.chord.splice(index,1);
-   else root.chord.push({p,a:keyAlter(c.measures[at].fifths??0,p)});
+   else root.chord.push({p,a:keyAlter(activeFifths(),p)});
    if(!root.chord.length)delete root.chord;
  });
  case 'clearChord':return edit(()=>{delete focusedEvent().chord});
@@ -1371,13 +1433,13 @@ async function act(key){
  case 'redo':return swap(redo,undo);
  case 'pitch':return edit(()=>{if(!(u.lane>1))prepareRest();const note=focusedEvent();note.p=Math.max(7,fit(note.p+Number(v),56));note.r=false});
  case 'alt':return edit(()=>{if(!(u.lane>1))prepareRest();const note=focusedEvent();note.r=false;note.a=+v});
- case 'rest':return edit(()=>{prepareRest();n().r=!n().r;n().finger=n().art=n().bow='';n().grace=n().a=0;delete n().courtesy;delete n().tremolo;delete n().roll;delete n().chord;delete n().extraArts;for(const key of [...detailKeys,'stem','tech','arpeggio','parenthesized','graceType','longGrace','fermataShape','head','string','fret','drum','cue','beam'])delete n()[key]});
+ case 'rest':return edit(()=>{prepareRest();n().r=!n().r;n().finger=n().art=n().bow='';n().grace=n().a=0;delete n().courtesy;delete n().tremolo;delete n().roll;delete n().graces;delete n().chord;delete n().extraArts;for(const key of [...techniqueKeys,...detailKeys.filter(k=>!['curve','curvePhase'].includes(k)),'stem','tech','arpeggio','parenthesized','graceType','longGrace','fermataShape','head','string','fret','drum','cue','beam'])delete n()[key]});
  case 'append':if(c.bars.length<512)return edit(()=>{
    reset(c.bars.length);
    const meter=c.meters.at(-1),v=meterLength(meter),p=c.clefs.at(-1)?20:32;
    insertMeasure(c,at,compound(meter)?restFill(v,p,meter):Array.from({length:Math.ceil(v/2)},(_,k)=>tone(p,Math.min(2,v-2*k),true)));
  });throw Error('512小節が上限です');
- case 'parts':return partDialog({c,io,originals,dialog});
+ case 'parts':return partDialog({c,io,originals,dialog,at,stop});
  case 'export':return exportMusic(c,io,originals);
  case 'muse':return musicDialog({c,at,io,originals,dialog,edit});
  case 'open':if(x===c&&!opening){tab='desk';break}return activate(x);

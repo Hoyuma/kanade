@@ -124,6 +124,10 @@ export function commands(q,cat){
  ].filter(([name,alias])=>[name,alias].some(s=>norm(s).includes(query)))
   .map(([name,,op])=>'<button data-do="'+op+'"><span>'+name+'</span> <small>演奏順</small></button>').join(''):'';
  const extra=query&&!cat?[
+   ['無拍子','カデンツァ senza misura','freeTime'],
+   ['小節途中の音部・調・拍子','音部記号 調号 拍子変更','inline'],
+   ['奏法・倍音と指替え','自然倍音 人工倍音 弱音器 ミュート プリング スライド ハンマリング スラップ ポップ ゴースト フラッター ポジション','playingTech'],
+   ['前打音・後打音の列','連続装飾音 同音 grace notes','graceRun'],
    ['調弦とTAB','開放弦 フレット ギター ベース tuning','tuning'],
    ['非音高打楽器','ドラム 一線譜 drum','drum'],
    ['編集譜の印刷用 PDF','A4 印刷 print','travel']

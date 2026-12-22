@@ -37,10 +37,14 @@ export function rangeLabel(bars){
  }
  return low?name(low)+' 〜 '+name(high):'音符がありません';
 }
+import {graceNotes,putGraces} from './graces.mjs';
 export function shiftPitch(notes,delta){
  if(!Number.isInteger(delta)||Math.abs(delta)>48||!delta)throw Error('移調幅を半音数で入力してください（±1〜48）');
- const changes=[];
- for(const n of notes)if(!n.r)for(const t of [n,...n.chord??[]]){
+ const changes=[],ornaments=new Map();
+ for(const n of notes)if(!n.r){
+   const graces=graceNotes(n).map(g=>({...g}));
+   if(graces.length)ornaments.set(n,graces);
+   for(const t of [n,...n.chord??[],...graces]){
    const goal=midi(t)+delta,options=[];
    for(let p=7;p<=56;p++){
      const a=goal-midi({p,a:0});
@@ -49,21 +53,29 @@ export function shiftPitch(notes,delta){
    const next=options.sort((a,b)=>Math.abs(a.a)-Math.abs(b.a)||delta*(b.a-a.a))[0];
    if(!next)throw Error('移調後の音が対応音域を越えます');
    changes.push([t,next]);
+   }
  }
  if(!changes.length)throw Error('音符を選択してください');
+ const targets=new Map(changes);
+ for(const [n,graces] of ornaments){
+   for(const g of graces)Object.assign(g,targets.get(g));
+   putGraces({...n,...targets.get(n)},graces);
+ }
  for(const [t,next] of changes)Object.assign(t,next);
+ for(const [n,graces] of ornaments)putGraces(n,graces);
 }
+import {transposeChord} from './harmony.mjs';
 export function concertSheet(c){
  const measures=c.measures.map(m=>{
    if(!m.chromatic)return m;
    const copy=structuredClone(m);
    for(const events of [copy.events,...Object.values(copy.layers??{})]){
      if(events.some(n=>!n.r))shiftPitch(events,m.chromatic);
+     for(const e of events)if(e.harmony)e.harmony=transposeChord(e.harmony,m.chromatic,m.diatonic);
    }
-   if(!m.atonal){
-     const fifths=(m.fifths??0)+7*m.chromatic;
-     copy.fifths=((fifths+6)%12+12)%12-6;
-   }
+   const transposeKey=f=>((f+7*m.chromatic+6)%12+12)%12-6;
+   if(!m.atonal)copy.fifths=transposeKey(m.fifths??0);
+   for(const e of copy.events)if(e.inline?.fifths!=null)e.inline.fifths=transposeKey(e.inline.fifths);
    return copy;
  });
  return {measures,bars:measures.map(m=>m.events),clefs:c.clefs,meters:c.meters};

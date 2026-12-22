@@ -1,4 +1,6 @@
 import {pressures,validExpression,barlines} from './expression.mjs';
+import {validInline} from './inline.mjs';
+import {validTechniques} from './techniques.mjs';
 import {validTab} from './tab.mjs';
 import {validDrums} from './drums.mjs';
 import {slurs,writeSlurs} from './connections.mjs';
@@ -52,7 +54,7 @@ export function neighbor(bars,i,j,dir=1){
 export const members=n=>n?[n,...n.chord??[]]:[];
 export const matchesTone=(a,b)=>a.p===b.p&&a.a===b.a&&a.drum===b.drum;
 export function tieOK(a,b,t=a){
- return !!a&&!!b&&!a.r&&!b.r&&(a.octave??0)===(b.octave??0)&&
+ return !!a&&!!b&&!a.r&&!b.r&&a.overtone===b.overtone&&a.partial===b.partial&&(a.octave??0)===(b.octave??0)&&
    [a,b].every(event=>members(event).filter(other=>matchesTone(t,other)).length===1);
 }
 export function addTriplet(b,i){
@@ -107,6 +109,7 @@ export function restFill(d,p=30,meter,offset=0){
 export function changeMeter(c,i,m){
  if(!meterLength(m))throw Error('未対応の拍子です');
  const old=c.measures?.[i];
+ if(old?.free)throw Error("無拍子を解除してから拍子を変更してください");
  if(old?.pickup&&meterLength(m)*6>old.pickup){old.meter=m;return}
  const size=meterLength(m),diff=size-(old?.pickup?old.pickup/6:meterLength(c.meters[i]));
  // Prepare all voices before mutating any, including newly required rest IDs.
@@ -115,7 +118,7 @@ export function changeMeter(c,i,m){
    let keep=b.length,left=-diff;
    while(left>0){
      const n=b[keep-1];
-     if(!n?.r||n.tri||n.ratio||n.dyn||n.words||n.tempo||n.metric||n.art||n.lyric||n.wedge||n.extraDynamics?.length)
+     if(!n?.r||n.inline||n.tri||n.ratio||n.dyn||n.words||n.tempo||n.metric||n.curve||n.art||n.lyric||n.wedge||n.extraDynamics?.length)
        throw Error('小節末尾の休符が足りません。音符は削除しません。');
      left-=n.d;keep--;
    }
@@ -132,6 +135,7 @@ export function layerBars(measures,voice){
 }
 export function checkLayer(measures,voice){
  const rows=layerBars(measures,voice);
+ if(rows.some(row=>row.some(e=>e.inline)))return false;
  for(let i=0;i<rows.length;){
    if(!rows[i].length){i++;continue}
    let end=i+1;
@@ -181,11 +185,16 @@ export function setSlur(bars,a,b){
 export const alterations=[-2,-1.5,-1,-.5,0,.5,1,1.5,2];
 export const arts=['','staccato','tenuto','accent','trill','fermata','staccatissimo','strong-accent','turn','mordent','inverted-turn','inverted-mordent','breath-mark','caesura','detached-legato','stress','unstress'];
 export const dynamics=['',...Object.keys(pressures)];
+function unmetered(b,m){
+ const [a,d]=total(b);
+ return a>0&&a<=32*d&&m.free===true&&m.pickup==null&&!m.implicit&&!m.restSpan&&!m.pattern&&
+  !Object.keys(m.layers??{}).length&&!b.some(n=>n.motif||n.beatPattern||n.slot||n.inline);
+}
 function exactBar(b,ticks){
  const [a,d]=total(b);
  return a*12===ticks*d;
 }
-import {validHairpins} from './ramps.mjs';
+import {validHairpins,validCurves} from './ramps.mjs';
 export function check(bars,ms=[],attributes=[]){
  try{
  if(!Array.isArray(bars)||!bars.length||bars.length>512)return false;
@@ -193,6 +202,8 @@ export function check(bars,ms=[],attributes=[]){
  const {pickup,fifths=0,chromatic=0}=attributes[i]??{},total=meterLength(ms[i]??'4/4')*6;
  if(!Number.isInteger(fifths)||Math.abs(fifths)>7||!Number.isInteger(chromatic)||Math.abs(chromatic)>48)return false;
  if(pickup!=null&&(!Number.isInteger(pickup*4)||pickup<=0||pickup>=total))return false;
+ const symbol=attributes[i]?.timeSymbol;
+ if(symbol!=null&&(attributes[i]?.free||!(symbol==='common'&&ms[i]==='4/4'||symbol==='cut'&&ms[i]==='2/2')))return false;
  const {rehearsal='',repeatStart=false,repeatEnd=0}=attributes[i]??{};
  const {endingStart,endingStop,endingType,implicit,endDynamics=[],diatonic}=attributes[i]??{};
  if(attributes[i]?.cLine!=null&&(![3,4].includes(attributes[i].cLine)||attributes[i].clef))return false;
@@ -206,8 +217,8 @@ export function check(bars,ms=[],attributes=[]){
  if(!Array.isArray(endDynamics)||endDynamics.length>16||endDynamics.some(d=>!d||!dynamics.includes(d)))return false;
  if(diatonic!=null&&(!Number.isInteger(diatonic)||Math.abs(diatonic)>35))return false;
  if(typeof rehearsal!=='string'||rehearsal.length>80||/[\x00-\x1f]/.test(rehearsal)||typeof repeatStart!=='boolean'||repeatEnd!==0&&!validCount(repeatEnd)||!validSigns(attributes[i]?.signs))return false;
- if(!Array.isArray(b)||!b.length||b.length>4096||!meterLength(ms[i]??'4/4')||!exactBar(b,pickup??total)||!nestedValid(b)&&!legacyGrouping(b))return false;
- if(!validTab(attributes[i],b)||!validDrums(attributes[i],b))return false;
+ if(!Array.isArray(b)||!b.length||b.length>4096||!meterLength(ms[i]??'4/4')||!(attributes[i]?.free!=null?unmetered(b,attributes[i]):exactBar(b,pickup??total))||!nestedValid(b)&&!legacyGrouping(b))return false;
+ if(!validInline(b,attributes[i])||!validTechniques(b)||!validTab(attributes[i],b)||!validDrums(attributes[i],b))return false;
  for(const [k,n] of b.entries()){
  if(!Number.isInteger(n.p)||n.p<7||n.p>56||typeof n.r!=='boolean'||!alterations.includes(n.a)||typeof n.d!=='number'||(!typeOf(n.d)&&!n.slot&&!fullRest(n,b,ms[i]))||!arts.includes(n.art)||!dynamics.includes(n.dyn)||typeof n.finger!=='string'||!/^[0-7]?$/.test(n.finger))return false;
  if(n.extraArts!=null&&(!Array.isArray(n.extraArts)||n.extraArts.length>10||n.extraArts.some(mark=>!mark||!arts.includes(mark))))return false;
@@ -233,6 +244,6 @@ export function check(bars,ms=[],attributes=[]){
  }
  if(n.tri&&(![1,2,3].includes(n.tri)||!typeOf(n.d*2)||![1,2,3].every(t=>b[k-n.tri+t]?.tri===t&&b[k-n.tri+t]?.d===n.d)))return false;
  }}
- spans(bars);return validHairpins(bars)
+ spans(bars);return validHairpins(bars)&&validCurves(bars)
  }catch{return false}
 }

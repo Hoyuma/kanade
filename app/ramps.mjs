@@ -66,3 +66,48 @@ export function hairpinSteps(measures,time){
  return steps;
 }
 export const exitLevel=(initial,ratio)=>ratio?Math.max(.02,Math.min(.35,initial*ratio)):initial;
+
+export function setCurve(events,kind){
+ const clear=events.every((n,i)=>n.curve===kind&&n.curvePhase===(events.length>1?phase(i,events.length):undefined));
+ if(!events.length||events.some((n,i)=>n.slot||n.curvePhase&&(events.length===1||n.curvePhase!==phase(i,events.length))))
+   throw Error('速度変化の始点と終点を含めて選択してください');
+ if(!clear&&events.some(n=>n.staffLine||n.systemLine||n.line))
+   throw Error('別の指示線と重なるため速度変化を付けられません');
+ events.forEach((n,i)=>{
+   if(clear)delete n.curve;else n.curve=kind;
+   if(clear||events.length===1)delete n.curvePhase;
+   else n.curvePhase=phase(i,events.length);
+ });
+}
+export function validCurves(rows){
+ let active;
+ for(const row of rows)for(const n of row){
+   if(!active&&n.curvePhase==null)continue;
+   if(!n.curve||n.slot||n.staffLine||n.systemLine||n.line)return false;
+   if(!active&&n.curvePhase==='start')active=n.curve;
+   else if(active===n.curve&&n.curvePhase==='stop')active=null;
+   else if(active!==n.curve||n.curvePhase!=='continue')return false;
+ }
+ return !active;
+}
+// Ratios of successive points on a linear BPM ramp. Telescoping preserves
+// the intended final tempo regardless of the number or duration of notes.
+export function curveSteps(measures,time){
+ const steps=new Map();
+ let group=[],total=0;
+ for(const {events} of measures)for(const n of events){
+   if(!n.curve)continue;
+   if(!n.curvePhase||n.curvePhase==='start'){group=[];total=0}
+   group.push(n);total+=time(n);
+   if(!n.curvePhase||n.curvePhase==='stop'){
+     const factor=n.curve==='rit'?.8:1.25;
+     let q=0,prior=1;
+     for(const e of group){
+       q+=time(e);
+       const next=1+(factor-1)*q/total;
+       steps.set(e,next/prior);prior=next;
+     }
+   }
+ }
+ return steps;
+}

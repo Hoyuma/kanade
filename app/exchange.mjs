@@ -324,9 +324,11 @@ export async function preserve(c,file){
        parent.insertBefore(direction,next);
      }
    }
+   let activeKey=m.fifths??0;
    const signs=new Map(),originalSigns=new Map();
    for(const [j,n] of m.events.entries()){
      const incoming=music.bars[i][j],old=source.returned?returnedEvent(n,incoming):incoming,el=notes[index++].el;
+     if(n.inline?.fifths!=null){activeKey=n.inline.fifths;signs.clear();originalSigns.clear()}
      if(!eq(symbols(old),symbols(n)))throw Error('音価・記号の変更は原文と別の編集用コピーで保存してください');
      if(n.r)continue;
      const changed=!samePitch(n,old);
@@ -337,13 +339,13 @@ export async function preserve(c,file){
      if(changed&&!eq(pitches(old.chord??[]),pitches(n.chord??[])))throw Error('和音の追加音を原文に安全に反映できません');
      // A tie across a barline does not set an accidental for the new bar.
      if(!j&&!changed&&!n.courtesy&&c.measures[i-1]?.events.at(-1)?.tie)continue;
-     const wasNeeded=(originalSigns.get(old.p)??keyAlter(m.fifths??0,old.p))!==old.a;
+     const wasNeeded=(originalSigns.get(old.p)??keyAlter(activeKey,old.p))!==old.a;
      for(const tone of [old,...old.chord??[]])originalSigns.set(tone.p,tone.a);
      if(!changed&&n.chord?.length&&(n.p!==old.p||n.a!==old.a)){
        for(const tone of [old,...old.chord])signs.set(tone.p,tone.a);
        continue;
      }
-     const needed=(signs.get(n.p)??keyAlter(m.fifths??0,n.p))!==n.a;
+     const needed=(signs.get(n.p)??keyAlter(activeKey,n.p))!==n.a;
      for(const tone of [n,...n.chord??[]])signs.set(tone.p,tone.a);
      if(!changed&&(wasNeeded||!needed||el.querySelector(':scope > accidental')))continue;
      if(changed){

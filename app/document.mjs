@@ -58,7 +58,7 @@ export function validate(c) {
       requireValid(i>=until&&Number.isInteger(m.restSpan)&&m.restSpan>=2&&i+m.restSpan<=c.measures.length);
       until=i+m.restSpan;
     }
-    if(i<until&&(Object.keys(m.layers??{}).length||!m.events.every(n=>n.r&&!n.grace)||m.events.reduce((s,n)=>s+ticks(n),0)!==meterLength(m.meter)*6))
+    if(i<until&&(Object.keys(m.layers??{}).length||m.free||!m.events.every(n=>n.r&&!n.grace&&!n.inline)||m.events.reduce((s,n)=>s+ticks(n),0)!==meterLength(m.meter)*6))
       throw Error('長休符は休みの小節だけをまとめられます。先に「長休符」でまとめを解除してください。');
   }
   const used=new Set(), targets=new Map();
@@ -146,7 +146,8 @@ export function validate(c) {
 export const notationVersion=3;
 import {validFormat} from './engraving.mjs';
 import {detailKeys} from './expression.mjs';
-const extendedNote=n=>n.wedgePhase||n.moreSlurs||n.roll||n.slurNumber||detailKeys.some(k=>n[k]!=null)||n.parenthesized||n.arpeggio||!Number.isInteger(n.a)||n.chord?.some(t=>t.tie||t.string||t.fret!=null||t.drum!=null||!Number.isInteger(t.a))||n.drum!=null||n.ratio||n.motif||n.beatPattern||n.slot||n.cue||n.head||n.fret!=null||n.string||n.words!=null||n.lyric!=null||
+import {techniqueKeys} from './techniques.mjs';
+const extendedNote=n=>n.inline||techniqueKeys.some(k=>n[k]!=null)||n.graces||n.wedgePhase||n.moreSlurs||n.roll||n.slurNumber||detailKeys.some(k=>n[k]!=null)||n.parenthesized||n.arpeggio||!Number.isInteger(n.a)||n.chord?.some(t=>t.tie||t.string||t.fret!=null||t.drum!=null||!Number.isInteger(t.a))||n.drum!=null||n.ratio||n.motif||n.beatPattern||n.slot||n.cue||n.head||n.fret!=null||n.string||n.words!=null||n.lyric!=null||
  n.stem||n.tempo||n.metric||n.beam||n.tech||n.fermataShape||n.pair||n.longGrace||n.graceType||n.tremolo>3||
  ![.125,.25,.5,.75,1,1.5,2,3,4,6,8].includes(n.d)||
  [n.art,...n.extraArts??[]].some(k=>!['','staccato','tenuto','accent','trill','fermata','staccatissimo','strong-accent','turn','mordent'].includes(k))||
@@ -160,7 +161,7 @@ function memberDestination(measures){
   return false;
 }
 export const storageVersion=c=>memberDestination(c.measures)||c.measures.some(m=>m.voicesEdited||m.routeEdited||m.layers||m.signs||m.pattern||
- m.format||m.staffKind||m.staffLines||m.tuning||m.atonal||m.cLine||m.clefShift||m.breakBefore||m.barline||m.endingStart||m.endingStop||m.repeatEnd>2||
+ m.format||m.timeSymbol||m.free||m.staffKind||m.staffLines||m.tuning||m.atonal||m.cLine||m.clefShift||m.breakBefore||m.barline||m.endingStart||m.endingStop||m.repeatEnd>2||
  !['2/4','3/4','4/4','5/4','6/4','3/8','4/8','5/8','6/8','7/8','9/8','12/8','2/2','3/2'].includes(m.meter)||m.events.some(extendedNote))?notationVersion:schemaVersion;
 
 export function record(c) {
@@ -201,6 +202,7 @@ export function insertMeasure(c,index,events) {
   requireValid(Number.isInteger(index) && index>=0 && index<=c.measures.length && c.measures.length<512);
   const prev=c.measures[Math.max(0,index-1)];
   const m=newMeasure(events.map(n=>({...n,id:uid('n')})),c.measures.length+1,prev.meter,prev.clef);
+  if(prev.timeSymbol)m.timeSymbol=prev.timeSymbol;
   if(prev.cLine)m.cLine=prev.cLine;
   if(prev.staffKind)m.staffKind=prev.staffKind;
   if(prev.staffLines)m.staffLines=prev.staffLines;
@@ -266,7 +268,7 @@ export function finishEdit(c,before,manual=true) {
   for (const m of c.measures) {
     const ids=new Set(),old=oldMeasures.get(m.id);
     if(manual&&old&&['rehearsal','fifths','clef','meter','cLine','clefShift','chromatic','diatonic','barline',
-      'staffKind','staffLines','atonal','breakBefore','restSpan','repeatStart','repeatEnd','endingStart','endingStop','endingType','jumpMode','pattern']
+      'staffKind','staffLines','atonal','free','timeSymbol','breakBefore','restSpan','repeatStart','repeatEnd','endingStart','endingStop','endingType','jumpMode','pattern']
       .some(k=>old[k]!==m[k])||manual&&old&&['format','tuning'].some(k=>JSON.stringify(old[k])!==JSON.stringify(m[k])))m.routeEdited=true;
     if(manual&&old)for(const [v,events] of Object.entries(m.layers??{})){
       const prior=new Map(old.layers?.[v]?.map(n=>[n.id,n]));

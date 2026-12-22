@@ -31,6 +31,22 @@
 <button id="sim" aria-pressed="false">simile</button>
 <output id="figureResult" aria-live="polite"></output>
 <p>反復先の先頭で再操作すると印だけを外します。simile は直前の奏法を次の音に引き継ぎます。</p></article>
+<article><h2>合奏・大譜表</h2>
+<p>原文から別の編集譜を開きました。合奏の履歴はこの端末に保存します。</p>
+<label>対象音 <select id="ensembleExample"><option>ピアノ　右手　第2音</option><option>フルート　第1音</option></select></label>
+<button id="crossExample">下段へ移動</button>
+<output id="crossStatus" aria-live="polite">ピアノ　右手　レ4　上段</output>
+<script>
+{
+ const target=document.getElementById('ensembleExample'),move=document.getElementById('crossExample'),status=document.getElementById('crossStatus');
+ let lower=false;
+ function update(){
+   move.disabled=!!target.selectedIndex;move.textContent=lower?'上段に戻す':'下段へ移動';
+   status.textContent=target.selectedIndex?'フルート　レ5　単一譜表':'ピアノ　右手　レ4　'+(lower?'下段':'上段');
+ }
+ target.onchange=update;move.onclick=()=>{lower=!lower;update()};
+}
+</script></article>
 <article><h2>MuseScore で編集</h2>
 <p>編集用の版　生成時の演奏順を照合済み（10小節分）</p>
 <p>未照合の版や外部で編集した版では、再生して戻り先を確認します。</p></article>
@@ -55,6 +71,11 @@ document.getElementById('run').onclick=()=>{
 <button data-example="2小節の松葉。反復で戻ると入口の強弱に戻ります。">範囲の松葉</button>
 <button data-example="2拍ずつ連桁をまとめ、二音間は4本で交互に発音します。">トレモロ・連桁</button>
 <button data-example="5対4の中に3対2。外側は比を上に、内側は数字を下に表示。">連符の括弧</button>
+<button data-example="前打音 D4・C♯4、主音、後打音 E♭4の順。主音の中に収めます。">前打音・後打音</button>
+<button data-example="A4の開放弦で3倍音を選択。触点は弦長の1/3、発音は1320 Hzです。">奏法・倍音</button>
+<button data-example="第2音からヘ音、♭2つ、3/8。次の小節頭で元の指定に戻ります。">途中の音部・調・拍子</button>
+<button data-example="記譜された長さで進みます。拍の補充やクリックはありません。">無拍子</button>
+<button data-example="C/Eを鳴らした後、低音と6・♯4・♮3を試聴します。">和声を試聴</button>
 <button data-example="ギターの第2弦5フレットと五線のミが連動します。">調弦とTAB</button>
 <button data-example="一線譜の小太鼓。表示位置を保って楽器を指定できます。">打楽器</button></p>
 <output id="lanePreview" aria-live="polite">声部を選んで操作します。</output></article>
