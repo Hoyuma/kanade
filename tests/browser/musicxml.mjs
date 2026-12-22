@@ -870,6 +870,14 @@ async function exercise(){
    }
    const kept=flags(doc(measure(1,attrs()+say('dolce','<sound tempo="90"/>')+note(96)+say('arco')+note(96)+'<note><chord/><pitch><step>B</step><octave>4</octave></pitch><duration>96</duration></note>')+measure(2,note(192))));
    check(!Object.keys(kept).length,'kept instructions need no warning');
+   const back='<barline location="right"><repeat direction="backward" times="3"/></barline>';
+   for(const body of [
+     ...['×3','x3','3x','3回'].map(t=>note(192)+tone('B',4)+say(t)+back),
+     note(192)+tone('B',4)+say('\u{1D10C}'),
+     note(192,'<notations><arpeggiate default-x="-12"/></notations>')+tone('B',4,'<notations><arpeggiate default-x="-10"/></notations>'),
+     note(192,'<notations><articulations><staccato/></articulations></notations>')+tone('B',4,'<notations><articulations><staccato placement="above"/></articulations></notations>'),
+     note(192)+tone('B',4,'<stem>up</stem>'),
+   ])check(!Object.keys(flags(doc(measure(1,attrs()+body)+measure(2,note(192))))).length,'no false alarm: '+body.slice(-150));
    // Drive partial adoption with the recognized chord and its own coverage.
    const before=create(score(doc(measure(1,attrs()+note(192))+measure(2,note(192))+measure(3,note(192))))),after=structuredClone(before);
    const mixed=doc(measure(1,attrs()+note(192)+tone('B',4))+measure(2,note(192)+other)+measure(3,note(192)));

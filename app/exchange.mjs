@@ -117,19 +117,23 @@ export function extractPart(index,p){
  return copy;
 }
 
+// Engraving positions never change what a mark means.
+const markKey=e=>e.tagName+' '+[...e.attributes].filter(a=>!/^((default|relative)-[xy]|placement|font-.*|color|id)$/.test(a.name))
+ .map(a=>a.name+'='+a.value).sort().join()+' '+[...e.children].map(markKey).join()+' '+(e.children.length?'':e.textContent.trim());
+
 // Marks on an added chord tone that the edition cannot hold. Only an identical
 // mark on the leading note covers the whole chord; a fingering is per tone.
 function memberMarks(el,root){
  const expand=e=>[...e.querySelectorAll(':scope > notations > *')].flatMap(e=>
    ['technical','articulations','ornaments'].includes(e.tagName)?[...e.children]:[e]);
- const held=expand(root);
+ const held=new Set(expand(root).map(markKey));
  const marks=expand(el).filter(e=>!['tied','slur','tuplet','string','fret'].includes(e.tagName)&&
-   (e.tagName==='fingering'||!held.some(r=>r.isEqualNode(e)))).map(e=>e.tagName);
+   (e.tagName==='fingering'||!held.has(markKey(e)))).map(e=>e.tagName);
  const head=e=>(value(e,'notehead')||'normal')+(e.querySelector(':scope > notehead[parentheses="yes"]')?'()':'');
  if(head(el)!==head(root))marks.push('notehead');
  if(el.querySelector(':scope > accidental[parentheses="yes"]'))marks.push('accidental');
  const stem=value(el,'stem');
- if(stem&&stem!==value(root,'stem'))marks.push('stem');
+ if(stem&&value(root,'stem')&&stem!==value(root,'stem'))marks.push('stem');
  for(const k of ['lyric','play'])if(el.querySelector(':scope > '+k))marks.push(k);
  return marks;
 }
@@ -137,15 +141,15 @@ function memberMarks(el,root){
 // A note holds one instruction and one tempo. An extra one, or one with no
 // following note in this voice, does not reach the edition.
 function looseDirections(m,selected,staff,voice){
- const lost=[];
+ const lost=[],{printed}=readRepeat(m);
  let words=0,tempo=0;
  const flush=()=>{if(words)lost.push('文字指示');if(tempo)lost.push('速度');words=tempo=0};
  for(const el of m.children){
    if(selected.has(el)){words=tempo=0;continue}
-   if(el.tagName!=='direction'||el.querySelector('other-play')||
+   if(el.tagName!=='direction'||printed.has(el)||el.querySelector('other-play')||
       (value(el,'voice')||voice)!==voice||(value(el,'staff')||staff)!==staff)continue;
    const texts=[...el.querySelectorAll('direction-type > words')].map(e=>e.textContent.trim())
-     .filter(t=>t&&!/^(D\.[SC]\.|Fine|To Coda|Coda|Segno|\uE047|\uE048|×\d)/.test(t));
+     .filter(t=>t&&!/^(D\.[SC]\.|Fine|To Coda|Coda|Segno|\uE047|\uE048|\u{1D10B}|\u{1D10C})/u.test(t));
    if(texts.length&&(texts.length>1||words))lost.push('文字指示');
    if(texts.length)words=1;
    if(el.querySelector('metronome,sound[tempo]')){if(tempo)lost.push('速度');tempo=1}
