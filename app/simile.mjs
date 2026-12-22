@@ -386,3 +386,64 @@ function spanningFigure(bars,selected,current,v,allowRests){
  for(const {i} of updates)Object.assign(bars[i],next[i]);
  return target;
 }
+
+// Apply one time range to every voice that sounds in it. Work on a copy so a
+// voice with different boundaries leaves all voices, IDs and marks unchanged.
+export function repeatVoices(bars,at,voice,current,selected,allowRests){
+ const next=structuredClone(bars),onset=(row,k)=>total(row.slice(0,k));
+ const place=n=>{
+   for(const [i,m] of bars.entries()){
+     const k=lane(m,voice)?.indexOf(n)??-1;
+     if(k>=0)return {i,k,row:lane(m,voice)};
+   }
+   throw Error('反復元の音型を選択してください');
+ };
+ const numbers=[1,2,3,4];
+ if(current?.motif){
+   const {i,k,row}=place(current),start=onset(row,k),span=figureWindow(bars,i,k,voice,current.motif);
+   for(const v of numbers){
+     const events=lane(next[i],v);
+     const n=events?.find((e,j)=>e.motif&&!compareLength(onset(events,j),start));
+     if(!n)continue;
+     const other=figureWindow(bars,i,events.indexOf(n),v,n.motif);
+     if(other.start===span.start&&other.end===span.end)delete n.motif;
+   }
+   next[i].routeEdited=true;
+   Object.assign(bars[i],next[i]);
+   return [i,k];
+ }
+ if(!selected?.length)throw Error('範囲選択で反復元の音型を選んでください');
+ const a=place(selected[0]),b=place(selected.at(-1));
+ const start=onset(a.row,a.k),stop=onset(b.row,b.k+1);
+ let result,count=0;
+ for(const v of numbers){
+   const range=[];
+   let present=false;
+   for(let i=a.i;i<=b.i;i++){
+     const row=lane(next[i],v);
+     if(!row?.length||row.every(n=>n.slot))continue;
+     present=true;
+     for(const [k,n] of row.entries()){
+       const from=onset(row,k),to=onset(row,k+1);
+       if(i===a.i&&compareLength(to,start)<=0||i===b.i&&compareLength(from,stop)>=0)continue;
+       if(i===a.i&&compareLength(from,start)<0||i===b.i&&compareLength(to,stop)>0)
+         throw Error('声部'+v+'の音が選択範囲の端をまたいでいます。全声部で区切れる範囲を選んでください');
+       range.push(n);
+     }
+   }
+   if(!present)continue;
+   if(range.every(n=>n.r)){
+     if(v===voice)throw Error('音のある声部で範囲を選択してください');
+     continue;
+   }
+   if(!lane(next[b.i],v)?.includes(range.at(-1)))throw Error('声部'+v+'が選択範囲の途中で終わっています');
+   const to=repeatFigure(next,b.i,lane(next[b.i],v).indexOf(range.at(-1)),range,
+     (i,rests)=>allowRests?allowRests(i,rests,v):!(v!==1&&bars[i].voicesEdited)&&rests.every(plainRest),v);
+   if(v===voice)result=to;
+   count++;
+ }
+ if(!result||!count)throw Error('反復元の音型を選択してください');
+ checkPattern(next);
+ for(const [i,m] of next.entries())if(content(m)!==content(bars[i])||JSON.stringify(m)!==JSON.stringify(bars[i]))Object.assign(bars[i],m);
+ return result;
+}

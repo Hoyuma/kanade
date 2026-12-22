@@ -110,3 +110,15 @@ export function playingDialog({e,events,following,dlg,dialog,edit}){
    edit(()=>{for(const k of [...techniqueKeys,'tech','glide'])delete e[k];Object.assign(e,candidate)});
  };
 }
+
+// A portamento is played as a continuous slide and printed with its usual
+// abbreviation. Keep the text separate so removing it never deletes other words.
+export function portamento(rows,at,n){
+ if(!n||n.r||n.slot)throw Error('音符を選択してください');
+ if(n.delivery==='slide'&&n.words==='port.'){delete n.delivery;delete n.words;return}
+ const row=rows[at],target=row[row.indexOf(n)+1]??rows[at+1]?.[0];
+ if(n.delivery&&n.delivery!=='slide'||n.glide)throw Error('ほかの奏法・グリッサンドを先に解除してください');
+ if(n.words&&n.words!=='port.')throw Error('この音の演奏指示を移してからポルタメントを付けてください');
+ if(!target||target.r||n.chord?.length||target.chord?.length||n.tie)throw Error('ポルタメントは次の単音へつなぎます');
+ n.delivery='slide';n.words='port.';
+}

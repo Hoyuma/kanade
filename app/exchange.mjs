@@ -1,3 +1,4 @@
+import {graceNotes} from './graces.mjs';
 import {codaChains} from './route.mjs';
 import {musicText} from './mxl.mjs';
 import {roleChanges,orderedLanes,staffRoles} from './staff-roles.mjs';
@@ -418,13 +419,65 @@ async function patchMembers(c,source,raw,edition){
  return project(indexMusic(ensembleXML(session)),source.lane,null,c.measures.some(m=>Object.keys(m.layers??{}).length));
 }
 
+const intervals=m=>[m.chromatic??0,m.diatonic??diatonicSteps(m.chromatic??0)];
+// Restore missing transpositions on a verified single staff in a copy. Never
+// replace explicit instrument data, even when it looks like a zero shift.
+function addInstrumentRanges(c,source,edition,shared){
+ const {music,doc,parts,lanes}=edition;
+ if(music.attributes.length!==c.measures.length)return edition;
+ const changed=c.measures.filter((m,i)=>!eq(intervals(m),intervals(music.attributes[i])));
+ if(!changed.length)return edition;
+ const {p,staff}=lanes.get(source.lane),part=parts[p];
+ const unsafe=()=>{throw Error('楽器の移調指定を原文と照合できません。編集譜を別に書き出してください')};
+ const sourceEvents=edition.events.filter(e=>e.lane===source.lane);
+ const projected=music.bars.flat();
+ if(sourceEvents.filter(e=>e.chord).length!==projected.reduce((n,e)=>n+(e.chord?.length??0),0)||
+    sourceEvents.filter(e=>e.grace).length!==projected.reduce((n,e)=>n+graceNotes(e).length,0))unsafe();
+ const labels=[...part.querySelectorAll('note > instrument')];
+ const instruments=new Set(labels.map(node=>node.getAttribute('id')));
+ const id=part.getAttribute('id');
+ const declared=[...doc.querySelectorAll('score-part')].find(e=>e.getAttribute('id')===id);
+ if(!declared||!labels.length&&declared.querySelectorAll('score-instrument').length>1||part.querySelector('sound > midi-instrument'))unsafe();
+ if(source.returned||changed.some(m=>!m.routeEdited||m.staffKind==='percussion'||m.staffKind==='TAB')||staff!=='1'||
+    doc.querySelector('defaults > concert-score')||instruments.size>1||labels.some(node=>!node.getAttribute('id'))||
+    (labels.length&&[...part.querySelectorAll('note')].some(n=>!n.querySelector(':scope > instrument,:scope > rest')))||
+    [...part.querySelectorAll('clef > sign')].some(sign=>['percussion','TAB'].includes(sign.textContent.trim()))||
+    part.querySelector('transpose,for-part,part-transpose,instrument-change,staff-tuning,unpitched')||
+    [...part.querySelectorAll('staves,staff')].some(e=>e.textContent.trim()!=='1')||
+    [...lanes].some(([key,row])=>row.p===p&&key!==source.lane))unsafe();
+ const bars=[...part.children].filter(e=>e.localName==='measure');
+ if(bars.length!==c.measures.length)unsafe();
+ let last=[0,0];
+ for(const [i,m] of c.measures.entries()){
+   const step=intervals(m);
+   if(eq(step,last))continue;
+   const bar=bars[i],create=name=>doc.createElementNS(bar.namespaceURI,name);
+   let attr;
+   for(const e of bar.children){
+     if(e.localName==='attributes'){attr=e;continue}
+     if(['print','bookmark','link'].includes(e.localName)||e.localName==='barline'&&e.getAttribute('location')==='left')continue;
+     if(!attr)attr=bar.insertBefore(create('attributes'),e);
+     break;
+   }
+   if(!attr)unsafe();
+   const tr=create('transpose'),d=create('diatonic'),s=create('chromatic');
+   d.textContent=String(step[1]);s.textContent=String(step[0]);tr.append(d,s);
+   attr.insertBefore(tr,attr.querySelector(':scope > directive,:scope > measure-style'));
+   last=step;
+ }
+ const revised=project(indexMusic(new XMLSerializer().serializeToString(doc)),source.lane,null,shared);
+ if(c.measures.some((m,i)=>!eq(intervals(m),intervals(revised.music.attributes[i]))))unsafe();
+ return revised;
+}
+
 export async function preserve(c,file){
  const link=c.measures[0].xmlLink,source=structuredClone(link);
  if(!file||!source||await digest(file)!==source.hash)throw Error('対応する XML 原文をこの端末で取得してください');
  if(c.measures.some(m=>m.voicesEdited||m.events.some(n=>n.slot)))throw Error('声部の変更を原文に反映できません。編集譜を別に書き出してください');
  const raw=await musicText(file);
  const shared=c.measures.some(m=>Object.keys(m.layers??{}).length);
- const edition=await patchMembers(c,source,raw,project(indexMusic(raw),source.lane,null,shared));
+ const patched=await patchMembers(c,source,raw,project(indexMusic(raw),source.lane,null,shared));
+ const edition=addInstrumentRanges(c,source,patched,shared);
  if(link!==c.measures[0].xmlLink||!eq(link,source))throw Error('原文との対応が変更されました');
  const {music,doc,notes}=edition;
  const {p,staff}=edition.lanes.get(source.lane);
@@ -514,6 +567,7 @@ export async function preserve(c,file){
    declaration=>declaration.replace(/\bencoding\s*=\s*(['"])utf-16(?:le|be)?\1/i,'encoding="UTF-8"'));
  const reread=project(indexMusic(result),source.lane,null,shared).music;
  for(const [i,m] of c.measures.entries()){
+   if(!eq(intervals(m),intervals(reread.attributes[i])))throw Error('書き出した移調量が一致しません');
    if(!eq(m.endDynamics??[],reread.attributes[i].endDynamics??[]))throw Error('書き出した小節末の強弱が一致しません');
    for(const [j,n] of m.events.entries()){
      const r=source.returned?returnedEvent(n,reread.bars[i][j]):reread.bars[i][j];

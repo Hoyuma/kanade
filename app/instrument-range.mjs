@@ -28,7 +28,7 @@ export function planInstrument(c,first,last,choice){
  for(const i of [first-1,last])if(i>0&&i<c.measures.length&&rows(c.measures[i-1]).some(row=>
    outgoingTie(row.at(-1))||slides(row.at(-1))))throw Error('タイ・滑奏の両端を含む範囲にしてください');
  for(const m of bars){
-   if(m.tuning||m.staffKind==='TAB'||m.clef==='percussion')throw Error('TABや打楽器はここで変更できません');
+   if(m.tuning||m.staffKind==='TAB'||m.staffKind==='percussion'||m.clef==='percussion')throw Error('TABや打楽器はここで変更できません');
    for(const row of rows(m))for(const n of row){
      if(n.r)continue;
      const shift=chromatic+12*(n.octave??0)+(n.effect==='harmonics'?12:0);

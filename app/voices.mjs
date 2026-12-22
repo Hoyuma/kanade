@@ -106,7 +106,7 @@ export function voicePanel(m,v,j){
   (n?.chord?.length&&!n.cue?'<div class="row"><small>追加音のキュー</small>'+n.chord.map((t,i)=>b('memberCue:'+(i+1),esc(name(t)),!!t.cue)).join('')+'</div>':'')+
   (n&&!n.r?'<div class="row">'+b('memberSlur','構成音のスラー',hasSlur(n))+'</div>':'')+
   (['start','single'].includes(n?.trillPhase)?'<div class="row">'+b('trillPitch','トリルの補助音',n.trillAlter!=null)+'</div>':'')+
-  '<div class="row">'+b('rhythm','音価・連符')+(n?.harmony||n?.figures?b('hearHarmony','和声を試聴'):'')+b('freeTime','無拍子',!!m.free)+b('inline','途中の音部・調・拍子',!!inlineTarget(m,v,j)?.inline)+b('playingTech','奏法・倍音',!!(n?.partial||n?.delivery||n?.mute||n?.subFinger||n?.slidePosition))+b('graceRun','前打音・後打音',!!(n?.grace||n?.graces))+b('strokes','トレモロ・連桁',!!(n?.roll||n?.tremolo||n?.beam))+b('tuning','調弦・TAB',!!m.tuning)+b('drum','打楽器',m.staffKind==='percussion')+b('clearLane','この声部を削除')+'</div></div>';
+  '<div class="row">'+b('rhythm','音価・連符')+(n?.harmony||n?.figures?b('hearHarmony','和声を試聴'):'')+b('freeTime','無拍子',!!m.free)+b('inline','途中の音部・調・拍子',!!inlineTarget(m,v,j)?.inline)+b('playingTech','奏法・倍音',!!(n?.partial||n?.delivery||n?.mute||n?.subFinger||n?.slidePosition))+b('portamento','ポルタメント',n?.delivery==='slide'&&n?.words==='port.')+b('graceRun','前打音・後打音',!!(n?.grace||n?.graces))+b('strokes','トレモロ・連桁',!!(n?.roll||n?.tremolo||n?.beam))+b('tuning','調弦・TAB',!!m.tuning)+b('drum','打楽器',m.staffKind==='percussion')+b('clearLane','この声部を削除')+'</div></div>';
 }
 const choices=(name,label,options)=>'<label class="field">'+label+'<select name="'+name+'">'+
  Object.entries(options).map(([value,title])=>'<option value="'+value+'">'+title+'</option>').join('')+'</select></label>';

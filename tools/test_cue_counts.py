@@ -68,7 +68,7 @@ window.cueGrace=async()=>{
 """
 
 
-def cue_mxl():
+def cue_mxl(guides=False):
     out = io.BytesIO()
     with zipfile.ZipFile(io.BytesIO(sample())) as source, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as target:
         for key in source.namelist():
@@ -78,6 +78,8 @@ def cue_mxl():
                 piano, flute = score.findall("part")
                 upper = piano.find("measure")
                 for measure, num, role in [(upper, "2", "ossia"), (flute.find("measure"), "1", "cue")]:
+                    if guides and role == "ossia":
+                        continue
                     staff = ET.SubElement(measure.find("attributes"), "staff-details", number=num)
                     ET.SubElement(staff, "staff-type").text = role
                 root = upper.find("note")
@@ -92,7 +94,7 @@ def cue_mxl():
     return out.getvalue()
 
 
-def check(browser, origin, width, height):
+def check(browser, origin, width, height, guides=False):
     touch = width < 1440
     context = browser.new_context(viewport=dict(width=width, height=height), has_touch=touch,
                                   service_workers="block")
@@ -124,7 +126,7 @@ def check(browser, origin, width, height):
         click("new")
         page.locator("#meta [name=title]").fill("I05")
         page.locator("#meta [name=xml]").set_input_files(
-            dict(name="I05.mxl", mimeType="application/vnd.recordare.musicxml", buffer=cue_mxl()))
+            dict(name="I05.mxl", mimeType="application/vnd.recordare.musicxml", buffer=cue_mxl(guides)))
         expect(page.locator("#xmlRange")).to_contain_text("2 パート")
         act(page.locator("#meta button.prime"))
         expect(page.locator(".song strong")).to_have_text("I05")
@@ -135,6 +137,19 @@ def check(browser, origin, width, height):
         expect(page.locator("#xmlLimit")).not_to_contain_text("is not defined")
         act(page.locator("#xmlInfo summary"))
         expect(page.locator("#xmlInfo pre")).not_to_be_empty()
+        expect(page.locator("#studioWarning")).to_contain_text("合図譜の指定")
+        save = page.get_by_role("button", name="合図譜の発音確認用 MusicXML を保存")
+        if guides:
+            with page.expect_download() as pending:
+                act(save)
+            download = pending.value
+            assert download.suggested_filename.endswith("-cue-check.musicxml")
+            piano, flute = ET.parse(download.path()).getroot().findall("part")
+            assert len(flute.findall(".//note/cue")) == 2 and len(piano.findall(".//note/cue")) == 1
+            assert flute.findtext(".//staff-type") == "cue" and not errors
+            print(width, "cue listening copy downloaded and parsed", flush=True)
+            return
+        expect(save).to_have_count(0)
         click("close")
         parts()
         original = page.locator("#scoreCounts summary")
@@ -190,7 +205,8 @@ if __name__ == "__main__":
             with sync_playwright() as client:
                 browser = client.chromium.launch(channel="chrome", headless=True)
                 for width, height in [(1440, 960), (1180, 820), (820, 1180), (390, 844), (320, 700)]:
-                    check(browser, "http://127.0.0.1:"+str(server.server_port), width, height)
+                    for guides in (False, True):
+                        check(browser, "http://127.0.0.1:"+str(server.server_port), width, height, guides)
                 browser.close()
         finally:
             server.shutdown()

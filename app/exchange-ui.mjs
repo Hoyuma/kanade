@@ -8,7 +8,7 @@ import {download} from './transfer.mjs';
 import {countRule,countLabel,writtenCounts,originalCounts} from './ensemble-counts.mjs';
 import {isMusic} from './asset.mjs';
 import {ensembleUI} from './ensemble-ui.mjs';
-import {studioCopy,studioNavigation,playbackCopy,isPlayback} from './studio-copy.mjs';
+import {studioCopy,studioNavigation,playbackCopy,isPlayback,cueStaffCopy} from './studio-copy.mjs';
 import {nestedXML,nestedMeasures} from './tuplet-studio.mjs';
 import {orderedLanes} from './staff-roles.mjs';
 import {partList,extractPart,indexMusic,project,projectVoices,linkSource,preserve,compareReturn,sourceFile,matchingLane} from './exchange.mjs';
@@ -140,7 +140,7 @@ async function original(c,io,originals){
  if(!link?.returned)return originals.xmlFile(c);
  return io((s,f)=>f.get(key(c.id,link.hash)));
 }
-async function output(c,io,originals){
+export async function outputMusic(c,io,originals){
  if(!c.measures[0].xmlLink){
    if(await originals.xmlFile(c))throw Error('この編集譜は XML 原文との対応を復元できません。');
    return xml(c);
@@ -249,7 +249,7 @@ export async function partDialog({c,io,originals,dialog,at=0,stop}){
  }catch(e){showCounts(link.returned?'戻り譜':'受領原本');status.textContent=e.message}
 }
 export async function exportMusic(c,io,originals){
- try{download(sourceFile(await output(c,io,originals)),c.title+'.musicxml')}
+ try{download(sourceFile(await outputMusic(c,io,originals)),c.title+'.musicxml')}
  catch(e){
    if(confirm(e.message+'\n選択した声部だけの編集用コピーを保存しますか？ 他の声部・未知の記号・組版は含みません。'))
      download(sourceFile(xml(c)),c.title+'-melody.musicxml');
@@ -381,6 +381,18 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
    $('xmlLimit').textContent=e.message+'　選択声部版では他の声部・未知の記号・組版が省かれます。';
  }
  if(!present())return;
+ if(full&&sourceIndex?.roles.some(r=>r[3]==='cue')&&sourceIndex.roles.every(r=>['regular','cue'].includes(r[3]))){
+   notice.hidden=false;
+   notice.textContent+=' 合図譜の役割は Studio で失われます。';
+   try{
+     const checked=cueStaffCopy(full);
+     notice.textContent+='発音確認用の別ファイルでは合図譜の各音にもキューを付けます。編集には原文を使用してください。';
+     action(actions,'合図譜の発音確認用 MusicXML を保存',()=>{
+       if(!stillCurrent())throw Error('編集譜が変わりました。開き直してください');
+       download(sourceFile(checked),c.title+'-cue-check.musicxml');
+     });
+   }catch(e){notice.textContent+=e.message+'。'}
+ }
  const risks=studioRisks(full??copy);
  if(risks.length){
    notice.hidden=false;

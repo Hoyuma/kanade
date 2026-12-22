@@ -1,3 +1,4 @@
+import {studioRisks} from './studio-risks.mjs';
 import {indexMusic} from './exchange.mjs';
 import {privateNotation,xml,midi} from './score.mjs';
 import {indexedRoute} from './route.mjs';
@@ -348,4 +349,42 @@ export function studioCopy(raw){
  if(!indexMusic(text).doc.documentElement.isEqualNode(doc.documentElement))
    throw Error('Studio用コピーの注記を照合できません');
  return {text,moved:tags.length};
+}
+
+// Keep the original staff roles for other readers. Studio 4.7.8 loses them,
+// so this separate listening copy also marks each silent note explicitly.
+export function cueStaffCopy(raw){
+ const {doc,parts,roles}=indexMusic(raw);
+ if(!roles.some(r=>r[3]==='cue')||roles.some(r=>!['regular','cue'].includes(r[3])))
+   throw Error('合図譜と通常譜だけの構成で確認してください');
+ const edits=[];
+ for(const part of parts){
+   const active=new Set();
+   for(const bar of part.children){
+     if(bar.localName!=='measure')continue;
+     for(const el of bar.querySelectorAll(':scope > attributes > staff-details > staff-type')){
+       const staff=Number(el.parentElement.getAttribute('number')??1);
+       if(el.textContent.trim()==='cue')active.add(staff);else active.delete(staff);
+     }
+     for(const note of bar.querySelectorAll(':scope > note')){
+       if(!active.has(Number(note.querySelector(':scope > staff')?.textContent??1))||note.querySelector(':scope > rest'))continue;
+       if(note.querySelector('tie,tied,listen,play,grace[steal-time-previous]'))
+         throw Error('合図譜のタイ・演奏指定・後打音を原文で確認してください');
+       if(note.querySelector(':scope > cue'))continue;
+       const cue=doc.createElementNS(note.namespaceURI,'cue');
+       const first=note.firstElementChild;
+       note.insertBefore(cue,first?.localName==='grace'?first.nextElementSibling:first);
+       edits.push(cue);
+     }
+   }
+ }
+ const text=new XMLSerializer().serializeToString(doc).replace(/^<\?xml\s+[^?]*\?>/i,'');
+ const result=indexMusic(text);
+ if(!result.doc.documentElement.isEqualNode(doc.documentElement))throw Error('合図譜のコピーを確認できません');
+ // Marking the cues cannot repair other playback losses in the same score.
+ const risks=studioRisks(text,{playback:true,cueMarked:true});
+ if(risks.length)throw Error(risks.join(' ')+' 合図譜の発音確認用コピーは作成できません');
+ for(const el of edits)el.remove();
+ if(!doc.documentElement.isEqualNode(indexMusic(raw).doc.documentElement))throw Error('原文との対応を確認できません');
+ return text;
 }

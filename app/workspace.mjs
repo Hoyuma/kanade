@@ -120,6 +120,7 @@ export function commands(q,cat){
    ['1拍反復','拍反復 1拍 beat repeat','beatPattern:1'],
    ['2拍反復','拍反復 2拍 beat repeat','beatPattern:2'],
    ['選択音型を直後に反復','音型反復 figure repeat','figureRepeat'],
+   ['全声部の音型を直後に反復','音型反復 複声部 figure repeat voices','figureRepeat:all'],
    ['simile','シミーレ 奏法を継続 sim.','words:simile']
  ].filter(([name,alias])=>[name,alias].some(s=>norm(s).includes(query)))
   .map(([name,,op])=>'<button data-do="'+op+'"><span>'+name+'</span> <small>演奏順</small></button>').join(''):'';
@@ -127,6 +128,8 @@ export function commands(q,cat){
    ['無拍子','カデンツァ senza misura','freeTime'],
    ['小節途中の音部・調・拍子','音部記号 調号 拍子変更','inline'],
    ['奏法・倍音と指替え','自然倍音 人工倍音 弱音器 ミュート プリング スライド ハンマリング スラップ ポップ ゴースト フラッター ポジション','playingTech'],
+   ['ポルタメント','portamento port. 滑らせる','portamento'],
+   ['代替譜（ossia）を追加','オッシア ossia 別の譜','ossia'],
    ['前打音・後打音の列','連続装飾音 同音 grace notes','graceRun'],
    ['調弦とTAB','開放弦 フレット ギター ベース tuning','tuning'],
    ['非音高打楽器','ドラム 一線譜 drum','drum'],

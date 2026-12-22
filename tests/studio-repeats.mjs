@@ -147,7 +147,11 @@ test('T04 T12 guard the exact edited Studio copy without rejecting XML archival'
  assert.match(studioRisks(opaque).join(''),/CDATA/);
  assert.ok(studioRisks(doc(part(note+other.replace('2','&#50;')+mark))).length);
  assert.deepEqual(studioRisks(doc(part(note+slur)),{playback:true}),[]);
- for(const data of [mark+note+other,note+slur,after+other]){
+ const cueStaff='<attributes><staff-details><staff-type>cue</staff-type></staff-details></attributes>';
+ const cueAfter=after.replace('<voice>','<cue/><voice>');
+ for(const xml of [doc(part(cueStaff+note)),doc(part(cueAfter))])
+   assert.equal(studioRisks(xml,{playback:true}).length,1);
+ for(const data of [mark+note+other,note+slur,after+other,cueStaff+note,cueAfter]){
    const xml=doc(part(note)+part(data));
    const req={song:'test',xml};
    assert.equal(studioRisks(xml).length,1);

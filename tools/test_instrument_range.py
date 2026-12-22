@@ -17,8 +17,10 @@ DIST = Path(os.environ.get("KANADE_DIST", "dist"))
 SETUP = """
 window.useMeter=async text=>{
  stop();const {indexMusic,projectVoices}=await import('/exchange.mjs');
- const music=projectVoices(indexMusic(text)).music;
+ const source=projectVoices(indexMusic(text)),music=source.music;
  const x=createScore({...music,title:'I05',part:'Test',genre:'',concert:''});
+ const {linkSource}=await import('/exchange.mjs');
+ await linkSource(x,new Blob([text]),source);
  x.bars[0][0].manual=true;
  await io(s=>s.put(record(x),x.id));items=[x];await activate(x);
  start=at=j=0;tick=loop=false;bpm=240;
@@ -29,6 +31,7 @@ window.instruments=()=>act('ambitus');
 window.changeAgain=key=>act(key);
 window.meterState=()=>[c.measures.map(m=>m.chromatic||0),c.bars[0][0].manual,undo.length];
 window.meterXML=()=>record(c).musicxml;
+window.meterSource=async text=>(await import('/exchange.mjs')).preserve(c,new Blob([text]));
 window.meterRecorded=async()=>{const x=await io(s=>s.get(c.id));return x?.musicxml===meterXML()};
 window.meterStart=()=>{window.turnAudio=[]};
 window.meterStop=()=>stop();
@@ -86,6 +89,9 @@ def check(browser, origin, width, height, xml, reference):
         page.reload()
         page.wait_for_selector('[data-do="commands"]')
         assert page.evaluate('meterXML()') == result
+        linked = page.evaluate("text=>meterSource(text)", xml)
+        restored = compare(observations(reference,transposed=True), observations(linked,transposed=True))
+        assert len(restored)==28 and all(r[-1]=='correct' for r in restored), restored[:3]
         if width==1440:
             page.evaluate('meterStart();true')
             click('.play')

@@ -24,6 +24,88 @@ const create=part=>createScore({...part.music,title:'Synthetic',genre:'Test',con
 const triplet=note(12,'<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>');
 async function exercise(){
  {
+   const {addOssia}=await import('./ossia.mjs');
+   const {ensemble:open,changePart:move,ensembleXML:save}=await import('./ensemble.mjs');
+   const {ensemblePlan}=await import('./ensemble-play.mjs');
+   const {replacementTargets}=await import('./staff-roles.mjs');
+   const raw=doc(measure(1,attrs()+note(192))+measure(2,note(96,'<notations><slur type="start"/></notations>')+note(96,'<notations><slur type="stop"/></notations>'))+measure(3,note(192)));
+   const {text,staff}=addOssia(raw,0,'1',1,1),s=open(text),[main,extra]=s.sheets;
+   check(staff===2&&s.sheets.length===2&&extra.roles.every(r=>r==='ossia')&&extra.measures[0].events[0].r&&extra.measures[2].events[0].r&&
+     extra.measures[1].events.length===2&&extra.measures[1].events.every(n=>!n.r)&&!raw.includes('ossia'),'X02 create an ossia for the chosen bar only');
+   const rec=s.byBar[1].find(r=>r.sheet===extra);
+   move(s,rec.serial,rec.t.p+2,0);
+   const plain=ensemblePlan(s,0,2,[main],60),swapped=ensemblePlan(s,0,2,[main],60,{replacements:[[extra,replacementTargets(s.sheets,extra)[0]]]});
+   check(plain.sounds.length===4&&swapped.sounds.length===4&&plain.sounds[1][1]!==swapped.sounds[1][1]&&plain.sounds[2][1]===swapped.sounds[2][1],
+     'X02 the new ossia replaces only its own bar');
+   const again=addOssia(save(s),0,'1',2,2);
+   check(again.staff===3&&open(again.text).sheets.length===3,'X02 add another ossia without moving the first');
+   for(const [bad,a,b] of [[raw,1,5],[raw,2,1],[raw.replace('<slur type="stop"/>',''),1,1],
+     [raw.replaceAll('<pitch><step>','<rest/><x><step>').replaceAll('</pitch>','</x>'),1,1]]){
+     let refused=false;try{addOssia(bad,0,'1',a,b)}catch{refused=true}
+     check(refused,'X02 refuse an unsafe ossia range');
+   }
+ }
+ {
+   const raw=doc(measure(1,attrs()+note(192))+measure(2,'<print new-system="yes"/>'+note(192))+measure(3,note(192)))
+     .replace('</part-list>','<score-part id="P2"><part-name>Test</part-name></score-part></part-list>')
+     .replace('</score-partwise>','<part id="P2">'+measure(1,attrs()+note(192))+'</part></score-partwise>');
+   const make=async text=>{
+     const file=new Blob([text]),part=score(text),c=create(part);
+     await linkSource(c,file,part);
+     Object.assign(c.measures[1],{chromatic:-2,diatonic:-1,routeEdited:true});
+     return [readRecord(record(c)),file];
+   };
+   const [c,file]=await make(raw),out=await preserve(c,file),again=score(out);
+   check(again.music.attributes.map(m=>m.chromatic).join()==='0,-2,0'&&
+     again.parts[0].querySelector('print')?.getAttribute('new-system')==='yes'&&
+     again.parts.length===2&&!again.parts[1].querySelector('transpose')&&await file.text()===raw,
+     'I05 correct missing instrument over a range without changing the next bar, original, layout or other parts');
+   const styled=raw.replace('<print new-system="yes"/>','<attributes><directive>D</directive><measure-style><slash type="start"/></measure-style></attributes>');
+   const [ordered,orderedFile]=await make(styled);
+   const kinds=[...indexMusic(await preserve(ordered,orderedFile)).parts[0].children[1].querySelector('attributes').children].map(e=>e.localName);
+   check(kinds.join()==='transpose,directive,measure-style','I05 schema order of a restored transposition');
+   for(const key of ['explicit','hidden','unconfirmed','returned','concert','switch','omitted','staves','TAB','percussion','declared','midi']){
+     const [x,f]=await make(key==='explicit'?raw.replace('</attributes>','<transpose><chromatic>0</chromatic></transpose></attributes>'):
+       key==='staves'?raw.replace('<clef>','<staves>2</staves><clef>'):
+       key==='TAB'||key==='percussion'?raw.replace('<sign>G</sign>','<sign>'+key+'</sign>'):
+       key==='declared'?raw.replace('</part-name>','</part-name><score-instrument id="I1"><instrument-name>A</instrument-name></score-instrument><score-instrument id="I2"><instrument-name>B</instrument-name></score-instrument>'):
+       key==='midi'?raw.replace('</measure>','<sound><midi-instrument id="I2"><midi-program>2</midi-program></midi-instrument></sound></measure>'):
+       key==='omitted'?raw.replace('</measure>','<note><chord/><pitch><step>C</step><octave>0</octave></pitch><duration>192</duration></note></measure>'):
+       key==='concert'?raw.replace('<part-list>','<defaults><concert-score/></defaults><part-list>'):
+       key==='switch'?raw.replaceAll('</pitch>','</pitch><instrument id="I1"/>').replace('id="I1"','id="I2"'):
+       key==='hidden'?raw.replace('</measure>','<backup><duration>192</duration></backup>'+note(192,'<voice>2</voice>')+'</measure>'):raw);
+     if(key==='unconfirmed')delete x.measures[1].routeEdited;
+     if(key==='returned')x.measures[0].xmlLink.returned=true;
+     let refused=false;try{await preserve(x,f)}catch{refused=true}
+     check(refused,'I05 refusal '+key);
+   }
+ }
+ {
+   const {cueStaffCopy}=await import('./studio-copy.mjs');
+   const {studioRisks}=await import('./studio-risks.mjs');
+   const role=k=>'<attributes><staff-details><staff-type>'+k+'</staff-type></staff-details></attributes>';
+   const chord=note(192).replace('<note>','<note><chord/>').replace('<step>G','<step>B');
+   const grace='<note><grace/><pitch><step>A</step><octave>4</octave></pitch></note>';
+   const graceChord=grace.replace('<grace/>','<grace/><chord/>').replace('<step>A','<step>C');
+   const raw=doc(measure(1,attrs()+role('cue')+grace+graceChord+note(192)+chord)+measure(2,role('regular')+note(192))+measure(3,role('cue')+note(192)));
+   const lead=n=>[...n.children].map(e=>e.localName).filter(k=>['grace','cue','chord'].includes(k)).join();
+   const marks=text=>[...indexMusic(text).doc.querySelectorAll('note')].map(lead).join('|');
+   const copy=cueStaffCopy(raw);
+   check(marks(copy)==='grace,cue|grace,cue,chord|cue|cue,chord||cue'&&cueStaffCopy(copy)===copy,'X02 cue copy order, return to regular and repeatability');
+   const spaced=raw.replace('<score-partwise','<score-partwise xmlns="urn:test"');
+   check([...indexMusic(cueStaffCopy(spaced)).doc.querySelectorAll('cue')].every(e=>e.namespaceURI==='urn:test'),'X02 cue copy namespace');
+   const late='<note><grace steal-time-previous="20"/><cue/><pitch><step>A</step><octave>4</octave></pitch></note>';
+   const two=body=>raw.replace('</part-list>','<score-part id="P2"><part-name>Test</part-name></score-part></part-list>')
+     .replace('</score-partwise>','<part id="P2">'+body+'</part></score-partwise>');
+   const plain=measure(1,attrs()+note(192))+measure(2,note(192))+measure(3,note(192));
+   check(studioRisks(cueStaffCopy(two(plain)),{playback:true,cueMarked:true}).length===0,'X02 cue copy beside a regular part');
+   for(const bad of [two(plain.replace('</measure>',late+'</measure>')),
+     raw.replace(note(192),note(192,'<tie type="start"/>')),raw.replace('>cue<','>ossia<')]){
+     let refused=false;try{cueStaffCopy(bad)}catch{refused=true}
+     check(refused,'X02 cue copy refuses unresolved playback');
+   }
+ }
+ {
    const printed=s=>'<direction><direction-type><words>'+s+'</words></direction-type></direction>';
    const end=(times='',after='')=>'<barline location="right"><repeat direction="backward"'+times+after+'/></barline>';
    const sample=(label,ending)=>doc(measure(1,attrs()+note(192))+measure(2,label+note(192)+ending));

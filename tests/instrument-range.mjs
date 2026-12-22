@@ -48,3 +48,12 @@ test('I05 checks harmonic partials and octave effects before applying an instrum
    assert.ok(c.measures.every(m=>!m.chromatic));
  }
 });
+
+test('I05 percussion clefs remain protected even when all events are rests',()=>{
+ for(const r of [false,true]){
+   const c=sample();
+   c.measures[0].staffKind='percussion';
+   c.bars[0][0].r=r;
+   assert.throws(()=>planInstrument(c,1,2,1),/打楽器/);
+ }
+});

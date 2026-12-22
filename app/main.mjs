@@ -24,7 +24,8 @@ import {shelfTools} from './shelf.mjs';
 import {selection,applyRange} from './selection.mjs';
 import {tempoMap} from './tempo.mjs';
 import {beatUnits} from './expression.mjs';
-import {beatPattern,pattern,repeatFigure} from './simile.mjs';
+import {beatPattern,pattern,repeatFigure,repeatVoices} from './simile.mjs';
+import {addOssia} from './ossia.mjs';
 import {annotation,createScore,finishEdit,insertMeasure,playOrder,record,resolveMark,digest,hydrate} from './document.mjs';
 import {io as transact,openLibrary,loadLibrary} from './storage.mjs';
 import {region,notePoint} from './alignment.mjs';
@@ -44,7 +45,7 @@ import {time,meterLength,keyAlter,clickPositions,expandRepeats,spans,setSlur,cha
 import {attachSource,annotatedSvg,portable,unpack,download,local} from './transfer.mjs';
 import {tone,study,resize,changeLength,xml,esc,midi,types} from './score.mjs';
 import {indexMusic,project,projectVoices,linkSource} from './exchange.mjs';
-import {partDialog,prepareImport,musicDialog,exportMusic} from './exchange-ui.mjs';
+import {partDialog,prepareImport,musicDialog,exportMusic,outputMusic} from './exchange-ui.mjs';
 import {staff} from './staff.mjs';
 import {detailKeys,validDetails} from './expression.mjs';
 import {rangeLabel,shiftPitch,setFormat,insertBefore,duplicateSelection,concertSheet} from './engraving.mjs';
@@ -441,7 +442,7 @@ function enterPitch(p,forward){
  n().r=false;n().p=p;if(forward)stepBy(1)
  })
 }
-import {playingDialog,techniqueKeys} from './techniques.mjs';
+import {playingDialog,techniqueKeys,portamento} from './techniques.mjs';
 import {audition} from './harmony.mjs';
 import {inlineDialog,inlineClicks,freeTime,inlineFifths} from './inline.mjs';
 import {parseGraceText,graceText,putGraces} from './graces.mjs';
@@ -542,6 +543,42 @@ function settings(fresh,target=c){
  }else{Object.assign(target,info);dlg.close();filters=['','',''];render()}
  save(target)
  }catch(e){$('warn').textContent=e.message}
+ };
+}
+// The alternative staff belongs to a new song. The open edition, its received
+// original and its handwriting stay exactly as they are.
+function ossiaDialog(){
+ const song=c;
+ dialog('代替譜（ossia）を追加','<form id="ossia"><p>選んだ小節を小さい別の五線に写し、新しい曲として開きます。今の編集譜と原譜は変わりません。</p>'+
+   '<div class="fields"><label class="field">最初の小節<input name="first" type="number" min="1" max="'+c.measures.length+'" value="'+(at+1)+'" required></label>'+
+   '<label class="field">最後の小節<input name="last" type="number" min="1" max="'+c.measures.length+'" value="'+(at+1)+'" required></label></div>'+
+   '<p class="hint">作成後は「パート譜」→「合奏・大譜表を開く」で代替譜の音高を変え、練習で差し替える五線を選べます。</p>'+
+   '<p role="alert"></p><button class="prime">新しい曲として作成</button></form>');
+ const form=$('ossia'),button=form.querySelector('.prime');
+ form.onsubmit=async e=>{
+   e.preventDefault();button.disabled=true;
+   try{
+     let base,place={p:0,staff:'1'};
+     const link=song.measures[0].xmlLink;
+     try{
+       base=await outputMusic(song,io,originals);
+       if(link&&!link.returned)place=indexMusic(base).lanes.get(link.lane)??place;
+     }catch(error){
+       if(!confirm(error.message+'\n今の五線の編集譜だけを使って代替譜を作りますか？ 他の声部・未知の記号・組版は含みません。'))return;
+       base=xml(song);
+     }
+     const {text}=addOssia(base,place.p,place.staff,+form.elements.first.value-1,+form.elements.last.value-1);
+     const file=new File([text],'ossia.musicxml',{type:'application/vnd.recordare.musicxml+xml'});
+     if(file.size>4194304)throw Error('XML は4 MiB以内です');
+     const edition=projectVoices(indexMusic(text)),r=edition.music;
+     const next=createScore({title:(song.title+'（代替譜付き）').slice(0,80),part:song.part,concert:song.concert,genre:song.genre,
+       bars:r.bars,bass:r.bass,meters:r.meters,clefs:r.clefs,measureIds:r.measureIds,numbers:r.numbers,attributes:r.attributes});
+     await linkSource(next,file,edition);await originals.store(next,file,null,true);
+     if(!form.isConnected||c!==song)throw Error('曲が切り替わりました。棚から開いてください');
+     items.unshift(next);dlg.close();await activate(next);
+     notice('代替譜付きの新しい曲を作成しました。「パート譜」から合奏・大譜表を開いてください');
+   }catch(error){const box=form.querySelector('[role=alert]');if(box)box.textContent=error.message}
+   finally{button.disabled=false}
  };
 }
 function map(i){
@@ -920,11 +957,14 @@ async function act(key){
  case 'figureRepeat':{
    return edit(()=>{
      const row=selectedVoice(),current=focusedEvent();
-     const [i,k]=repeatFigure(c.measures,at,row[at].indexOf(current),selection(row,u.rangeId,current),(to,rests)=>{
+     if(!current)throw Error('声部に音符を入力してください');
+     const chosen=selection(row,u.rangeId,current),permit=(to,rests,v=u.lane)=>{
        if(c.notes.some(mark=>rests.some(n=>n.id===mark.noteId)))throw Error('反復先にメモのある休符があります');
-       return !(rests.some(n=>n.manual)||u.lane>1&&c.measures[to].voicesEdited)||
-         confirm('第'+(to+1)+'小節の声部'+u.lane+'に編集履歴があります。休符'+rests.length+'個を選択音型に置き換えますか？');
-     },u.lane);
+       return !(rests.some(n=>n.manual)||v>1&&c.measures[to].voicesEdited)||
+         confirm('第'+(to+1)+'小節の声部'+v+'に編集履歴があります。休符'+rests.length+'個を選択音型に置き換えますか？');
+     };
+     const [i,k]=v==='all'?repeatVoices(c.measures,at,u.lane,current,chosen,permit):
+       repeatFigure(c.measures,at,row[at].indexOf(current),chosen,permit,u.lane);
      u.rangeId=null;u.route=false;
      if(u.lane===1)goto(i,k);
      else{u.laneIndex=k;goto(i,i===at?j:0)}
@@ -1354,6 +1394,8 @@ async function act(key){
  case 'freeTime':return edit(()=>freeTime(c.measures[at]));
  case 'inline':
    return inlineDialog({m:c.measures[at],v:u.lane||1,j:u.lane>1?u.laneIndex||0:j,dlg,dialog,edit});
+ case 'portamento':return edit(()=>portamento(selectedVoice(),at,focusedEvent()));
+ case 'ossia':return ossiaDialog();
  case 'playingTech':return playingDialog({e:focusedEvent(),events:selectedVoice()[at],following:selectedVoice()[at+1]?.[0],dlg,dialog,edit});
  case 'graceRun':{
    const e=focusedEvent();

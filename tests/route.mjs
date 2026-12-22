@@ -618,3 +618,55 @@ test('R01 editions with both literal navigation and legacy plain counts remain v
    assert.ok(!matchesXml(c,legacy.replace('8 times','3 times'),v));
  }
 });
+
+test('T08 one time range repeats every sounding voice atomically',async()=>{
+ const {repeatVoices}=await import('../app/simile.mjs');
+ const row=notes=>notes.map(n=>({...n,id:'n-'+crypto.randomUUID()}));
+ const make=()=>{
+   const c=createScore({title:'T08',genre:'',part:'vn',concert:'',bass:false,
+     bars:[[tone(30),tone(31),tone(30,4,true)],[tone(30,8,true)]]});
+   c.measures[0].layers={2:row([tone(21,4),tone(21,4,true)]),3:row([tone(20,4,true),tone(20,4,true)])};
+   return c;
+ };
+ const c=make(),old=structuredClone(c),first=c.bars[0][0];
+ const at=repeatVoices(c.measures,0,1,first,c.bars[0].slice(0,2));
+ assert.deepEqual(at,[0,2]);
+ finishEdit(c,old);
+ const m=c.measures[0];
+ assert.deepEqual(m.events.map(n=>[n.p,n.d,!!n.r,n.motif]),[[30,2,false,undefined],[31,2,false,undefined],[30,2,false,2],[31,2,false,undefined]]);
+ assert.deepEqual(m.layers[2].map(n=>[n.p,n.r,n.motif]),[[21,false,undefined],[21,false,1]]);
+ assert.equal(m.layers[3].some(n=>n.motif),false);
+ const reread=readRecord(record(c)).measures[0];
+ assert.equal(reread.layers[2][1].motif,1);assert.equal(reread.events[2].motif,2);
+ repeatVoices(c.measures,0,1,m.events[2],[]);
+ assert.equal([c.measures[0].events,...Object.values(c.measures[0].layers)].flat().some(n=>n.motif),false);
+ // Different boundaries, an occupied target and a refusal keep every voice.
+ for(const [change,message] of [
+   [x=>x.measures[0].layers[2]=row([tone(21,6),tone(21,2,true)]),/またい/],
+   [x=>Object.assign(x.measures[0].layers[2][1],{p:22,r:false}),/未編集/],
+   [x=>x.measures[0].layers[2][0].tie=true,/接続/]]){
+   const x=make();change(x);
+   const before=structuredClone(x.measures);
+   assert.throws(()=>repeatVoices(x.measures,0,1,x.bars[0][0],x.bars[0].slice(0,2)),message);
+   assert.deepEqual(x.measures,before);
+ }
+});
+
+test('X01 portamento slides to the next note, prints port. and restores exactly',async()=>{
+ const {portamento}=await import('../app/techniques.mjs');
+ const {xml}=await import('../app/score.mjs');
+ const c=createScore({title:'X01',genre:'',part:'vn',concert:'',bass:false,bars:[[tone(30,4),tone(32,4)],[tone(33,8)]]});
+ const original=structuredClone(c.measures);
+ for(const [i,j] of [[0,0],[0,1]]){
+   const before=structuredClone(c);
+   portamento(c.bars,i,c.bars[i][j]);finishEdit(c,before);
+   const again=readRecord(record(c));
+   assert.equal(again.bars[i][j].delivery,'slide');assert.equal(again.bars[i][j].words,'port.');
+   assert.match(xml(c),/<words[^>]*>port\.<\/words>/);assert.match(xml(c),/<slide type="start"/);
+   portamento(c.bars,i,c.bars[i][j]);
+   assert.deepEqual(c.bars.map(row=>row.map(({manual,...n})=>n)),original.map(m=>m.events));
+ }
+ c.bars[0][0].words='dolce';
+ assert.throws(()=>portamento(c.bars,0,c.bars[0][0]),/演奏指示/);
+ assert.throws(()=>portamento(c.bars,1,c.bars[1][0]),/次の単音/);
+});

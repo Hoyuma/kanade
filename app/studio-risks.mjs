@@ -1,7 +1,7 @@
 // Inspect generated partwise XML on both sides of the desktop bridge.
 // Source-preserving exports can include other parts than the current editor.
-export function studioRisks(raw,{playback=false}={}){
- if(!/octave-shift|slur|steal-time-previous/.test(raw))return [];
+export function studioRisks(raw,{playback=false,cueMarked=false}={}){
+ if(!/octave-shift|slur|steal-time-previous|staff-type/.test(raw))return [];
  if(raw.includes('<!['))return ['CDATA を含む MusicXML の声部指定を確認してください。'];
  const warnings=new Set(),staffs=new Map();
  const xml=raw.replace(/<!--[\s\S]*?-->|<\?[\s\S]*?\?>/g,'');
@@ -9,10 +9,15 @@ export function studioRisks(raw,{playback=false}={}){
  let item;
  for(const hit of xml.matchAll(tags)){
    const [,end,name,attrs]=hit;
+   if(!end&&name==='staff-type'){
+     const start=hit.index+hit[0].length,role=xml.slice(start,xml.indexOf('<',start)).trim();
+     if(role==='cue'&&!cueMarked||role.includes('&')||!role)warnings.add('Studio 4.7.8 で合図譜の指定が失われ、不要な音が鳴ることがあります。');
+   }
    if(name==='part'){staffs.clear();item=null;continue}
    if(name==='note'||name==='direction'){
      if(!end){item={staff:1,voice:'1'};continue}
      if(!item)continue;
+     if(item.cue&&item.after)warnings.add('Studio 4.7.8 でキューの後打音が次の通常音の前打音に移ることがあります。');
      if(!playback&&item.chord&&item.slur)
        warnings.add('Studio 4.7.8 では和音の構成音に付けたスラーが先頭音に移ることがあります。');
      const row=staffs.get(item.staff)??{voices:new Set()};
@@ -25,7 +30,7 @@ export function studioRisks(raw,{playback=false}={}){
      }
      item=null;
    }else if(!end&&item){
-     if(name==='slur'||name==='chord')item[name]=true;
+     if(name==='slur'||name==='chord'||name==='cue')item[name]=true;
      if(name==='grace'&&/\ssteal-time-previous\s*=/.test(attrs))item.after=true;
      if(name==='octave-shift')item.shift=true;
      if(name==='staff'||name==='voice'){
