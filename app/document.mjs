@@ -2,7 +2,7 @@ import {checkPattern,checkPatternEdit} from './simile.mjs';
 import {syncFrets} from './tab.mjs';
 import {checkGroupEdits,divisions} from './rhythm.mjs';
 import {check, valid, xml} from './score.mjs';
-import {meterLength,ticks,checkLayer} from './model.mjs';
+import {meterLength,ticks,checkLayer,alterations} from './model.mjs';
 import {region, rowPoint, splitStroke} from './alignment.mjs';
 
 export const schemaVersion=2;
@@ -38,7 +38,27 @@ function validRegion(r,i) {
     r.staffTop>=r.y && r.staffTop+4*r.staffSpace<=r.y+r.h+1e-8;
 }
 
+// Shared by the browser and the Worker. Only patches are transported.
+// Replaying them against the verified original requires a DOM on the reader.
+export function validEnsemble(value){
+ const keys=(v,expected)=>v&&typeof v==='object'&&!Array.isArray(v)&&
+   Object.keys(v).length===expected.length&&expected.every(k=>Object.hasOwn(v,k));
+ if(!keys(value,['hash','draft'])||typeof value.hash!=='string'||!/^[a-f0-9]{64}$/.test(value.hash))return false;
+ const d=value.draft;
+ const pitch=t=>Array.isArray(t)&&t.length===2&&Number.isInteger(t[0])&&t[0]>=7&&t[0]<=56&&alterations.includes(t[1]);
+ const staff=v=>typeof v==='string'&&/^[1-9][0-9]{0,3}$/.test(v);
+ const patch=p=>Number.isSafeInteger(p?.serial)&&p.serial>=0&&
+   (p.kind==='staff'?keys(p,['serial','from','to','kind'])&&staff(p.from)&&staff(p.to):
+      keys(p,['serial','from','to'])&&pitch(p.from)&&pitch(p.to));
+ return keys(d,['version','undo','redo'])&&d.version===1&&Array.isArray(d.undo)&&Array.isArray(d.redo)&&
+   d.undo.length+d.redo.length<=4096&&d.undo.every(patch)&&d.redo.every(patch);
+}
+
 export function validate(c) {
+  if(c.ensemble!=null){
+    const link=c.measures?.[0]?.xmlLink;
+    requireValid(validEnsemble(c.ensemble)&&(!link||link.returned||link.hash===c.ensemble.hash));
+  }
   requireValid(c.schemaVersion===schemaVersion && identifier(c.id) && c.localOnly===true &&
     [c.title,c.part,c.genre,c.concert].every(short) && bool(c.bass) &&
     Array.isArray(c.measures) && c.measures.length<=512 && Array.isArray(c.notes) &&
@@ -160,7 +180,7 @@ function memberDestination(measures){
   }
   return false;
 }
-export const storageVersion=c=>memberDestination(c.measures)||c.measures.some(m=>m.voicesEdited||m.routeEdited||m.layers||m.signs||m.pattern||
+export const storageVersion=c=>c.ensemble!=null||memberDestination(c.measures)||c.measures.some(m=>m.voicesEdited||m.routeEdited||m.layers||m.signs||m.pattern||
  m.format||m.endClef||m.timeSymbol||m.free||m.staffKind||m.staffLines||m.tuning||m.atonal||m.cLine||m.clefShift||m.breakBefore||m.barline||m.endingStart||m.endingStop||m.repeatEnd>2||
  !['2/4','3/4','4/4','5/4','6/4','3/8','4/8','5/8','6/8','7/8','9/8','12/8','2/2','3/2'].includes(m.meter)||m.events.some(extendedNote))?notationVersion:schemaVersion;
 
@@ -171,6 +191,7 @@ export function record(c) {
 
 export function readRecord(value) {
   const {musicxml,...data}=value;
+  if(data.ensemble!=null)requireValid(data.schemaVersion===notationVersion);
   if(data.schemaVersion===notationVersion)data.schemaVersion=schemaVersion;
   else if(data.schemaVersion!==schemaVersion)throw Error('新しい保存形式です。奏を更新してから開いてください');
   // musicxml is an exported copy for tools outside 奏. The measures are the
@@ -299,7 +320,10 @@ export function finishEdit(c,before,manual=true) {
 
 export async function migrate(value,file) {
   if (value.schemaVersion===notationVersion) return readRecord(structuredClone(value));
-  if (value.schemaVersion===schemaVersion) return validate(hydrate(structuredClone(value)));
+  if (value.schemaVersion===schemaVersion) {
+    requireValid(value.ensemble==null);
+    return validate(hydrate(structuredClone(value)));
+  }
   requireValid(value.schemaVersion===undefined && identifier(value.id) && Array.isArray(value.notes) &&
     value.boxes && !Array.isArray(value.boxes) && typeof value.boxes==='object' &&
     check(value.bars,value.meters) && (!value.meters || value.bars.length===value.meters.length) &&

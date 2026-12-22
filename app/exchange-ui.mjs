@@ -145,12 +145,39 @@ export async function partDialog({c,io,originals,dialog,at,stop}){
  $('saveStaff').before(notice);
  const save=fn=>{try{fn();status.textContent='MusicXMLの保存を開始しました'}catch(e){status.textContent=e.message}};
  $('saveStaff').onclick=()=>save(()=>download(sourceFile(xml(c)),c.title+'-edited.musicxml'));
- if(!c.measures[0].xmlLink){status.textContent='原文からのパート抽出はMusicXMLを読み込んだ曲で使えます';return}
+ const link=c.measures[0].xmlLink;
+ function offerBand(file,raw,sourceHash,label){
+   const ensemble=document.createElement('button'),box=document.createElement('section');
+   ensemble.type='button';ensemble.textContent=label;
+   ensemble.onclick=async()=>{
+     ensemble.disabled=true;
+     try{
+       await ensembleUI({box,file,raw,c,io,at,stop,originals,sourceHash});
+       ensemble.hidden=true;
+       box.scrollIntoView({block:'start'});
+     }catch(e){ensemble.disabled=false;status.textContent=e.message}
+   };
+   target.prepend(ensemble,box);
+ }
+ // Replacing the first measure or returning a Studio edit may remove or
+ // change its link. The ensemble continues to use the immutable receipt.
+ if(c.ensemble&&(!link||link.returned)){
+   try{
+     const expected=c.ensemble,file=await originals.xmlFile(c);
+     const verifiedHash=file&&await digest(file);
+     if(!file||verifiedHash!==expected.hash)throw Error('合奏譜の受領原本をこの端末に取得してください');
+     const text=await musicText(file);
+     if(!target.isConnected||c.ensemble!==expected||c.measures[0].xmlLink!==link)return;
+     offerBand(file,text,verifiedHash,'受領原本の合奏・大譜表を開く');
+   }catch(e){status.textContent=e.message}
+   if(!link)return;
+ }
+ if(!link){status.textContent='原文からのパート抽出はMusicXMLを読み込んだ曲で使えます';return}
  try{
    const file=await original(c,io,originals);
-   if(!file||await digest(file)!==c.measures[0].xmlLink.hash)throw Error('元のMusicXMLをこの端末で確認してください');
+   if(!file||await digest(file)!==link.hash||c.measures[0].xmlLink!==link)throw Error('元のMusicXMLをこの端末で確認してください');
    const raw=await musicText(file),index=indexMusic(raw),parts=partList(index);
-   if(!target.isConnected)return;
+   if(!target.isConnected||c.measures[0].xmlLink!==link)return;
    notice.textContent=studioWarnings(c,index);notice.hidden=!notice.textContent;
    const label=document.createElement('label'),choice=document.createElement('select'),button=document.createElement('button');
    label.className='field';label.textContent='原文から抽出（全五線・全声部を含み、奏の編集は含みません）';
@@ -159,17 +186,7 @@ export async function partDialog({c,io,originals,dialog,at,stop}){
    label.append(choice);button.textContent='原文のパート譜を書き出す';
    button.onclick=()=>save(()=>download(sourceFile(extractPart(index,+choice.value)),c.title+'-part-'+(+choice.value+1)+'.musicxml'));
    target.append(label,button);
-   const ensemble=document.createElement('button'),box=document.createElement('section');
-   ensemble.type='button';ensemble.textContent='合奏・大譜表を開く';
-   ensemble.onclick=async()=>{
-     ensemble.disabled=true;
-     try{
-       await ensembleUI({box,file,raw,c,io,at,stop});
-       ensemble.hidden=true;
-       box.scrollIntoView({block:'start'});
-     }catch(e){ensemble.disabled=false;status.textContent=e.message}
-   };
-   target.prepend(ensemble,box);
+   offerBand(file,raw,link.returned?undefined:link.hash,link.returned?'戻り譜の合奏・大譜表を開く':'合奏・大譜表を開く');
  }catch(e){status.textContent=e.message}
 }
 export async function exportMusic(c,io,originals){

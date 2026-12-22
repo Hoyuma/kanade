@@ -80,6 +80,12 @@ export async function mirror(m,permit=async()=>{}){
 }
 // An XML-only branch can be adopted on the attached PDF. Never transplant
 // page coordinates between different images, or strip an existing attachment.
+// Restoring a pre-ensemble edition must also remove the previous
+// optional field from the in-memory object retained by the reader.
+export function applyEdition(target,score){
+ if(!Object.hasOwn(score,'ensemble'))delete target.ensemble;
+ return Object.assign(target,score);
+}
 export function boundScore(m,x,e){
  if(m.song!==e.song)throw mismatch();
  const c=readRecord(e.score);
@@ -140,10 +146,21 @@ export function journal(db,notice,refreshed=()=>{}){
  const state=async m=>(await io(db(),(s,f,t)=>t.get(draftKey(m))))||blank();
  // Compare the revision counters in the same transaction as the score write.
  // Never hold a transaction across a network request.
- async function update(m,fn,expected){
+ function guardEnsemble(t,snapshot,fail){
+   if(!snapshot)return;
+   const req=t.get(snapshot.key);
+   req.onsuccess=()=>{
+     if((req.result?.revision??null)!==snapshot.revision){
+       fail(Error('別の画面で端末版の合奏譜が変更されました。開き直してください'));
+       t.transaction.abort();
+     }
+   };
+ }
+ async function update(m,fn,expected,snapshot){
    let result,error;
    await io(db(),(s,f,t)=>{
      guard(s,m.song,expected,e=>error=e);
+     guardEnsemble(t,snapshot,e=>error=e);
      const request=t.get(draftKey(m));
      request.onsuccess=()=>{
        try{
@@ -189,18 +206,19 @@ export function journal(db,notice,refreshed=()=>{}){
    await update(m,now=>now.serial===d.serial?{...now,pc:row,backupFailed:false}:now);
    return revision;
  }
- function write(m,x,replacing=x){
+ function write(m,x,replacing=x,snapshot){
    const score=structuredClone(record(x));
    // Compare with the last successful write. One failed transaction must not
    // invalidate the next queued edit, nor allow a concurrent tab to be lost.
    const save=async()=>{
      const expected=observed.get(replacing.id);
      try{
-       if(m)await update(m,(d,s)=>{s.put(score,x.id);return changed(d)},expected);
+       if(m)await update(m,(d,s)=>{s.put(score,x.id);return changed(d)},expected,snapshot);
        else{
          let error;
-         await io(db(),s=>{
+         await io(db(),(s,f,t)=>{
            guard(s,x.id,expected,e=>error=e);
+           guardEnsemble(t,snapshot,e=>error=e);
            s.put(score,x.id);
          }).catch(e=>{throw error||e});
        }
@@ -252,7 +270,7 @@ export function journal(db,notice,refreshed=()=>{}){
      return {...now,base:localCopy?(e.parents[0]??null):e.id,dirty:!!localCopy,serial:now.serial+1,saved,conflict:false,deleted:false,
        received:!localCopy,pc:localCopy};
    },prior);
-   Object.assign(x,score);remember(x);
+   applyEdition(x,score);remember(x);
  }
  async function publish(m,pending){
    const {revision}=pending;

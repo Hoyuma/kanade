@@ -1,7 +1,7 @@
 // Optional local integration test using an already installed Miniflare.
 import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
-import {readFileSync,realpathSync} from 'node:fs';
+import {readFileSync,realpathSync,readdirSync} from 'node:fs';
 import {createHash,generateKeyPairSync,sign,randomBytes} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
@@ -28,9 +28,10 @@ const [a,b,pc,other]=Array.from({length:4},()=>randomBytes(32).toString('hex'));
 let keyOutage=true;
 const fixture=()=>new Miniflare(convertV4MiniflareOptions({cf:false,
  host:'127.0.0.1',workers:[{name:'kanade',compatibilityDate:'2026-05-01',
- modules:['cloud/worker.mjs','cloud/removal.mjs','cloud/registry.mjs','cloud/auth.mjs','app/mxl.mjs','cloud/editions.mjs','app/asset.mjs','cloud/jobs.mjs','app/jobs.mjs','app/edition.mjs','app/document.mjs','app/score.mjs','app/model.mjs','app/alignment.mjs',
-   'app/simile.mjs','app/clefs.mjs','app/engraving.mjs','app/expression.mjs','app/rhythm.mjs','app/route.mjs',
-   'app/compound-route.mjs'].map(path=>({path,type:'ESModule',contents:readFileSync(path,'utf8')})),
+ // Keep the entry first. The browser and Worker share the complete score
+ // validator, whose transitive imports change as notation is extended.
+ modules:['cloud/worker.mjs','cloud/removal.mjs','cloud/registry.mjs','cloud/auth.mjs','cloud/editions.mjs','cloud/jobs.mjs',
+   ...readdirSync('app').filter(name=>name.endsWith('.mjs')).map(name=>'app/'+name)].map(path=>({path,type:'ESModule',contents:readFileSync(path,'utf8')})),
  bindings:{FIREBASE_PROJECT_ID:'fixture',FIREBASE_WEB_API_KEY:'fixture',OWNER_UID:'fixture',
    DEVICES:JSON.stringify({[hash(a)]:'mobile',[hash(b)]:'mobile',[hash(pc)]:'pc'})},
  durableObjects:{LIBRARY:{className:'Library',useSQLite:true}},r2Buckets:['ORIGINALS'],

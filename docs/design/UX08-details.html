@@ -32,7 +32,20 @@
 <output id="figureResult" aria-live="polite"></output>
 <p>反復先の先頭で再操作すると印だけを外します。simile は直前の奏法を次の音に引き継ぎます。</p></article>
 <article><h2>合奏・大譜表</h2>
-<p>原文から別の編集譜を開きました。合奏の履歴はこの端末に保存します。</p>
+<p>原文から別の編集譜を開きました。端末版の合奏履歴はこの端末に保存します。</p>
+<button id="copyBand">履歴を編集版にコピーして開く</button>
+<output id="bandMessage" aria-live="polite">端末版　変更 2 件</output>
+<script>
+{
+ const copy=document.getElementById('copyBand'),info=document.getElementById('bandMessage');
+ let shared=false;
+ copy.onclick=()=>{
+   shared=!shared;
+   copy.textContent=shared?'端末版を開く':'編集版の合奏譜を開く';
+   info.textContent=shared?'編集版　変更 2 件。「保存と同期」で通常の編集譜と一緒に扱います。':'端末版　変更 2 件。編集版の変更は含みません。';
+ };
+}
+</script>
 <label>対象音 <select id="ensembleExample"><option>ピアノ　右手　第2音</option><option>フルート　第1音</option></select></label>
 <button id="crossExample">下段へ移動</button>
 <output id="crossStatus" aria-live="polite">ピアノ　右手　レ4　上段</output>

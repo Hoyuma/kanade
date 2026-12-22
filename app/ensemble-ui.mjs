@@ -28,11 +28,39 @@ const option=(v,label,selected)=>'<option value="'+esc(v)+'"'+(v===selected?' se
 const button=(op,text,disabled=false)=>'<button type="button" data-ensemble="'+op+'"'+(disabled?' disabled':'')+'>'+text+'</button>';
 const staffLabel=s=>'P'+(s.p+1)+' '+s.name+' 五線'+s.staff+(s.alternative?'（代替譜）':'');
 
-export async function ensembleUI({box,file,raw,c,io,at=0,stop}){
- const key=['ensemble',c.id,c.measures[0].xmlLink.hash];
+export async function ensembleUI({box,file,raw,c,io,at=0,stop,originals,sourceHash}){
+ const link=c.measures[0].xmlLink,hash=sourceHash??link.hash;
+ const key=['ensemble',c.id,hash];
  const current=await io((_s,_f,state)=>state.get(key));
  if(!box.isConnected)return;
- let revision=current?.revision??null,session=restorePart(raw,current?.draft);
+ const portable=!!originals&&sourceHash===hash;
+ let expected=c.ensemble;
+ let linked=portable&&c.ensemble?.hash===hash;
+ let revision=current?.revision??null,local=current?.draft,session,warning='';
+ // A damaged imported patch must not lock out a separate local score.
+ try{session=restorePart(raw,linked?c.ensemble.draft:local)}
+ catch(error){
+   if(!linked)throw error;
+   linked=false;warning='編集版の合奏履歴を復元できません。端末版を表示します。'+error.message;
+   session=restorePart(raw,local);
+ }
+ async function saveLinked(){
+   if(!portable||c.measures[0].xmlLink!==link||c.ensemble!==expected||
+      (linked?c.ensemble?.hash!==hash:c.ensemble!=null))throw Error('原文か編集版が変わりました。開き直してください');
+   const draft=draftPart(session);
+   if(draft.undo.length+draft.redo.length>4096)throw Error('合奏の履歴が4096件を超えます。全パートを保存し、新しい曲として開いてください');
+   await originals.current(c);
+   if(!box.isConnected||c.ensemble!==expected||c.measures[0].xmlLink!==link)throw Error('合奏譜を開き直してください');
+   const before=c.ensemble;
+   const next={hash,draft};
+   c.ensemble=next;
+   try{await originals.write(c,linked?undefined:{key,revision})}
+   catch(error){
+     if(c.ensemble===next){if(before)c.ensemble=before;else delete c.ensemble}
+     throw error;
+   }
+   expected=next;linked=true;
+ }
  const compressed=await isMxl(file);
  const count=session.sizes.length;
  let i=Math.max(0,Math.min(at,count-1)),last=count-1,selected,ac,timer,generation=0,busy=false;
@@ -53,7 +81,11 @@ export async function ensembleUI({box,file,raw,c,io,at=0,stop}){
    const moveStaff=choices.length>1&&validCrossing(session,session.byBar[i].filter(n=>n.group===rec.group));
    const options=session.byBar[i].map(r=>option(r.serial,staffLabel(r.sheet)+' 声部'+r.voice+' '+(r.j+1)+'音目 '+
       (r.member?'和音'+(r.member+1)+' ':'')+name(r.t)+(r.display===r.sheet.staff?'':' → 五線'+r.display),selected));
-   box.innerHTML='<h3>合奏・大譜表</h3><p>受け取った原文から作った別の編集譜です。通常の五線での変更は含みません。変更と履歴をこの端末だけに保存します。</p>'+
+   box.innerHTML='<h3>合奏・大譜表</h3><p>受け取った原文から作った別の編集譜です。通常の五線での変更は含みません。</p>'+
+     (linked?'<p>編集版の合奏譜です。変更と履歴は「保存と同期」で通常の編集譜と一緒に扱います。端末版には反映しません。</p>'+button('local','端末版を開く'):
+       '<p>端末版です。変更と履歴をこの端末だけに保存します。</p>'+
+       (portable&&!c.ensemble?button('attach','履歴を編集版にコピーして開く'):
+        portable&&c.ensemble?.hash===hash?button('linked','編集版の合奏譜を開く'):'<p>履歴の引継ぎには同じ受領原本のMusicXML・MXLが必要です。</p>'))+
      '<div class="row">'+button('prev','前の小節',!i)+
      '<label>小節 <input name="at" type="number" min="1" max="'+count+'" value="'+(i+1)+'"> / '+count+'</label>'+
      button('next','次の小節',i===count-1)+'</div>'+
@@ -155,6 +187,16 @@ export async function ensembleUI({box,file,raw,c,io,at=0,stop}){
      if(action==='play'){await play();return}
      if(action==='stop'){status('停止しました');return}
      busy=true;box.inert=true;
+     if(action==='attach'){
+       await saveLinked();
+       render('端末版を残して編集版にコピーしました。同期状況は「保存と同期」で確認できます');return;
+     }
+     if(action==='local'||action==='linked'){
+       const useLinked=action==='linked';
+       session=restorePart(raw,useLinked?c.ensemble.draft:local);
+       linked=useLinked;
+       select();render();return;
+     }
      if(action==='xml'||action==='mxl'){
        const text=ensembleXML(session);
        const blob=action==='xml'?sourceFile(text):session.changes.size?await editedMxl(file,text):file;
@@ -167,11 +209,12 @@ export async function ensembleUI({box,file,raw,c,io,at=0,stop}){
        if(action==='change')changePart(session,selected,+find('pitch').value,+find('alter').value);
        else if(action==='staff')changeStaff(session,selected,find('display').value);
        else{selected=stepPart(session,action==='redo');i=session.records.get(selected).i;last=Math.max(last,i)}
-       revision=await saveEnsemble(io,key,revision,session);
+       if(linked)await saveLinked();
+       else{revision=await saveEnsemble(io,key,revision,session);local=draftPart(session)}
      }catch(error){session=restorePart(raw,before);throw error}
-     render('端末に保存済み　原文からの変更 '+session.changes.size+'音');
+     render((linked?'編集版を端末に保存済み':'端末に保存済み')+'　原文からの変更 '+session.changes.size+'音');
    }catch(e){end();render(e.message)}
    finally{busy=false;box.inert=false}
  };
- render();
+ render(warning);
 }

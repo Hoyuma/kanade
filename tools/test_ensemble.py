@@ -53,9 +53,10 @@ def sample():
 
 def exercise(browser, origin, width, height):
     touch = width < 1400
-    page = browser.new_page(service_workers='block', has_touch=touch, viewport={'width': width, 'height': height})
+    context = browser.new_context(service_workers='block', has_touch=touch, viewport={'width': width, 'height': height})
+    page = context.new_page()
     page.set_default_timeout(8000)
-    page.route('**/*', lambda r: r.continue_() if r.request.url.startswith((origin + '/', 'blob:', 'data:')) else r.abort())
+    context.route('**/*', lambda r: r.continue_() if r.request.url.startswith((origin + '/', 'blob:', 'data:')) else r.abort())
     errors = []
     page.on('pageerror', lambda error: errors.append(str(error)))
     # Observe scheduled oscillator attacks and actual status changes while
@@ -133,6 +134,42 @@ def exercise(browser, origin, width, height):
     expect(page.locator('[data-cross]')).to_have_count(1)
     click('[data-pick="1"]')
     expect(page.locator('#partSource [name=pitch]')).to_have_value('30')
+    if not touch:
+        # A second window touches the local revision after this panel opened.
+        other = page.context.new_page()
+        other.goto(origin)
+        expect(other.locator('.song strong')).to_have_text('Ensemble T12')
+        other.evaluate("""async()=>{
+            const {openLibrary,io,loadLibrary}=await import('/storage.mjs');
+            const db=await openLibrary(),x=(await loadLibrary(db)).find(c=>c.title==='Ensemble T12');
+            const key=['ensemble',x.id,x.measures[0].xmlLink.hash];
+            const current=await io(db,(s,f,t)=>t.get(key));
+            await io(db,(s,f,t)=>t.put({...current,revision:crypto.randomUUID()},key));db.close();
+        }""")
+        other.close()
+        action('attach')
+        expect(status).to_contain_text('別の画面で端末版')
+        click('dialog [data-do=close]')
+        page.reload()
+        expect(page.locator('.song strong')).to_have_text('Ensemble T12')
+        open_ensemble()
+    action('attach')
+    expect(status).to_contain_text('編集版にコピー')
+    action('undo')
+    expect(page.locator('#partSource [name=pitch]')).to_have_value('29')
+    action('local')
+    click('[data-pick="1"]')
+    expect(page.locator('#partSource [name=pitch]')).to_have_value('30')
+    action('linked')
+    click('[data-pick="1"]')
+    expect(page.locator('#partSource [name=pitch]')).to_have_value('29')
+    click('dialog [data-do=close]')
+    page.reload()
+    expect(page.locator('.song strong')).to_have_text('Ensemble T12')
+    open_ensemble()
+    action('redo')
+    expect(page.locator('#partSource [name=pitch]')).to_have_value('30')
+    expect(status).to_contain_text('編集版を端末に保存済み')
     with page.expect_download() as download:
         action('mxl')
     with zipfile.ZipFile(download.value.path()) as f:
