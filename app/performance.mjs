@@ -38,7 +38,8 @@ export function sustainPlan(visits,timing){
        const reattack=e.tremolo||e.roll||e.effect==='tremolo'||e.ornament==='picking'||e.trillPhase;
        const last=e.cue||reattack?null:active.get(voice),next=new Map(),durations=[];
        for(const [i,n] of [e,...e.chord??[]].entries()){
-         if(strings&&!e.r&&!e.cue&&n.string)strings.push([start,end-gap,n.string,voice]);
+         if(e.cue||n.cue){durations.push(0);continue}
+         if(strings&&!e.r&&n.string)strings.push([start,end-gap,n.string,voice]);
          const key=n.p+':'+n.a;
          const prior=last?.get(key);
          durations.push(prior?0:length);
@@ -76,7 +77,8 @@ function trillSteps(measure,events,prior){
      const p=n.p+1,a=n.trillAlter??previous.get(p)??keyAlter(fifths,p);
      steps.set(n,midi({p,a})-midi(n));
    }
-   if(!n.r)for(const t of members(n)){
+   if(!n.r&&!n.cue)for(const t of members(n)){
+     if(t.cue)continue;
      if(!t.courtesy&&members(prior).some(p=>p.tie&&matchesTone(p,t)))continue;
      previous.set(t.p,t.a);
    }
@@ -195,12 +197,16 @@ export function scheduleNote(sound,events,index,t,total,beat,volume,instrument,c
    const other=events[index+(e.pair==='start'?1:-1)];
    const swap=e.pair==='stop'&&strikes%2===0;
    const note=e.pair&&other&&(r%2===1)!==swap?other:e;
-   const group=[note,...note.chord??[]];
+   if(note.cue)continue;
+   const group=[note,...note.chord??[]],audible=group.filter(t=>!t.cue).length;
+   let position=-1;
    for(const [member,tone] of group.entries()){
+     if(tone.cue)continue;
+     position++;
      if(sustain?.[member]===0)continue;
      const exact=metered&&!(sustain?.[member]>total+1e-7);
      const span=exact?point(r+1)-point(r):sustain?.[member]==null?duration:(sustain[member]-delay)/strikes;
-     const lag=e.arpeggio?member*Math.min(.045,span*.5/group.length):0;
+     const lag=e.arpeggio?position*Math.min(.045,span*.5/audible):0;
      const pitch=midi(tone)+shift+(pattern?.[r]??(trill&&r%2?trillStep:0));
      const target=slides(e)&&events[index+1];
      const glideTo=target?hz(midi(target)+chromatic+12*(target.octave??0)):e[arrival];
@@ -211,7 +217,7 @@ export function scheduleNote(sound,events,index,t,total,beat,volume,instrument,c
      const soft=['hammer','pull'].includes(events[index-1]?.delivery);
      const touch=e.delivery==='ghost'?.23:e.delivery==='slap'?1.35:e.delivery==='pop'?1.22:soft?.7:1;
      sound(t+lead+(exact?point(r):r*span)+lag,hz(pitch)*(e.partial??1),(span-lag)*length,
-       (marks.includes('strong-accent')?volume*1.5:marks.includes('accent')?volume*1.35:marks.includes('stress')?volume*1.18:marks.includes('unstress')?volume*.82:volume)*touch*ratio**(r/strikes)/Math.sqrt(group.length),tone.drum!=null?drumSound(tone.drum):instrument,
+       (marks.includes('strong-accent')?volume*1.5:marks.includes('accent')?volume*1.35:marks.includes('stress')?volume*1.18:marks.includes('unstress')?volume*.82:volume)*touch*ratio**(r/strikes)/Math.sqrt(audible),tone.drum!=null?drumSound(tone.drum):instrument,
        {glideTo,vibrato:e.vibrato,effect:e.effect,mute:e.mute,contact:e.contact,delivery:e.delivery,levelRatio:ratio**(1/strikes)});
    }
  }

@@ -58,7 +58,8 @@ export const members=n=>n?[n,...n.chord??[]]:[];
 export const matchesTone=(a,b)=>a.p===b.p&&a.a===b.a&&a.drum===b.drum;
 export function tieOK(a,b,t=a){
  return !!a&&!!b&&!a.r&&!b.r&&a.overtone===b.overtone&&a.partial===b.partial&&(a.octave??0)===(b.octave??0)&&
-   [a,b].every(event=>members(event).filter(other=>matchesTone(t,other)).length===1);
+   [a,b].every(event=>members(event).filter(other=>matchesTone(t,other)).length===1&&
+     !event.chord?.some(other=>other.cue&&matchesTone(t,other)));
 }
 export function addTriplet(b,i){
  const n=b[i];
@@ -267,6 +268,7 @@ export function check(bars,ms=[],attributes=[]){
    for(const member of n.chord){
      if(slides(member)||member.octave!=null||member.octavePhase!=null||member.octaveNumber!=null||
         member.fan!=null||member.trillPhase!=null||member.trillNumber!=null||member.trillAlter!=null)return false;
+     if(member.cue!=null&&(member.cue!==true||n.cue||member.tie))return false;
      if(member.tie!=null&&typeof member.tie!=='boolean')return false;
      if(!['','start','stop'].includes(member.slur??''))return false;
      if(!Number.isInteger(member.p)||member.p<7||member.p>56||!alterations.includes(member.a))return false;

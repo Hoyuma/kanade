@@ -4,7 +4,7 @@ import {setOctave} from './octaves.mjs';
 import {pressures} from './expression.mjs';
 import {baseLine,setClef} from './clefs.mjs';
 import {dots,printed,outgoingTie} from './rhythm.mjs';
-import {laneAction,wholeRest} from './voices.mjs';
+import {laneAction,wholeRest,toggleCues} from './voices.mjs';
 import {indexedRoute,playbackSlice} from './route.mjs';
 import {routePanel,editRoute,wireRoute} from './route-ui.mjs';
 import {preferences,songTools} from './preferences.mjs';
@@ -48,6 +48,7 @@ import {partDialog,prepareImport,musicDialog,exportMusic} from './exchange-ui.mj
 import {staff} from './staff.mjs';
 import {detailKeys,validDetails} from './expression.mjs';
 import {rangeLabel,shiftPitch,setFormat,insertBefore,duplicateSelection,concertSheet} from './engraving.mjs';
+import {instrumentRange} from './instrument-range.mjs';
 import {instruments,instrument,toneOptions,sound as synth} from './orchestra.mjs';
 import * as paper from './paper.mjs';
 const $=id=>document.getElementById(id),page=$('screen'),dlg=$('modal'),copy=x=>structuredClone(x);
@@ -251,11 +252,11 @@ let copied;
 const snap=()=>({...copy({bass:c.bass,measures:c.measures,notes:c.notes}),at,j,start,rangeId:u.rangeId,lane:u.lane,laneIndex:u.laneIndex});
 function restore(r){u.rangeId=r.rangeId;u.lane=r.lane??1;u.laneIndex=r.laneIndex??0;c.bass=r.bass;c.measures=r.measures;c.notes=r.notes;start=r.start;at=r.at;j=r.j;if(at<start||at>=start+count)start=at}
 const selectedVoice=()=>u.lane===1?c.bars:c.measures.map(m=>m.layers?.[u.lane]??[]);
-function edit(change,manual=true){
+function edit(change,manual=true,markVoice=true){
  stop();const before=snap();
  try{
  change();
- if(manual&&u.lane>1&&c.measures[at]?.layers?.[u.lane]){
+ if(markVoice&&manual&&u.lane>1&&c.measures[at]?.layers?.[u.lane]){
    const bar=c.measures[at].layers[u.lane];
    for(const e of bar)for(const t of e.chord??[])t.id??='n-'+crypto.randomUUID();
    c.measures[at].voicesEdited=true;
@@ -903,7 +904,7 @@ async function act(key){
      return edit(()=>{const id=n().id;applyRange(c,selected,op,arg,transpose);j=c.bars[at].findIndex(t=>t.id===id)});
    }
  }
- if(c&&(u.lane>1&&['step','scale','dot','triplet','tie','slur'].includes(op)||['pair','tremolo','strokes','memberTie','memberSlur','memberPitch','drum','tuning','lane','laneAdd','laneRest','laneShift','laneSelect','clearLane','rhythm'].includes(op)||
+ if(c&&(u.lane>1&&['step','scale','dot','triplet','tie','slur'].includes(op)||['pair','tremolo','strokes','memberTie','memberCue','memberSlur','memberPitch','drum','tuning','lane','laneAdd','laneRest','laneShift','laneSelect','clearLane','rhythm'].includes(op)||
     ((u.lane>1||n()?.slot)&&['dur','rest','semi'].includes(op)))){
    return laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset:goto,render,transpose});
  }
@@ -1276,7 +1277,7 @@ async function act(key){
    if(!u.concert)concertSheet(c);
    u.concert=!u.concert;view='edit';u.layout='reflow';
    notice(u.concert?'実音表示 ・ 入力は記譜音で行います':'記譜音表示');break;
- case 'ambitus':return dialog('音域（記譜音）','<p>'+esc(rangeLabel(c.measures.flatMap(m=>[m.events,...Object.values(m.layers??{})])))+'</p>');
+ case 'ambitus':return instrumentRange({c,at,dialog,dlg,edit:fn=>edit(fn,true,false),current:()=>c});
  case 'transposition':{
    const value=prompt('選択音または選択範囲を移調（半音数、±1〜48）','2');
    if(value===null)return;
@@ -1386,7 +1387,10 @@ async function act(key){
    const degree=prompt('追加する音程（2〜8度）','3');
    if(degree&&/^[2-8]$/.test(degree))return act('chord:'+degree);return;
  }
- case 'cue':return edit(()=>{if(focusedEvent().r||outgoingTie(focusedEvent()))throw Error('通常の音を選択してください');focusedEvent().cue=!focusedEvent().cue});
+ case 'cue':return edit(()=>{
+   const rows=selectedVoice(),e=focusedEvent();
+   toggleCues(rows,u.rangeId?selection(rows,u.rangeId,e):[e]);
+ });
  case 'head':case 'string':return edit(()=>{if(focusedEvent().r)throw Error('音符を選択してください');const value=op==='string'?+v:v;if(focusedEvent()[op]===value)delete focusedEvent()[op];else focusedEvent()[op]=value});
  case 'words':case 'lyric':case 'tempoMark':case 'fret':{
    const field=op==='tempoMark'?'tempo':op;

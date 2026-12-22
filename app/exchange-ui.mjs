@@ -5,6 +5,8 @@ import {xml,esc} from './score.mjs';
 import {digest} from './document.mjs';
 import {desktop,post} from './sync.mjs';
 import {download} from './transfer.mjs';
+import {countRule,countLabel,writtenCounts,originalCounts} from './ensemble-counts.mjs';
+import {isMusic} from './asset.mjs';
 import {ensembleUI} from './ensemble-ui.mjs';
 import {studioCopy,studioNavigation,playbackCopy,isPlayback} from './studio-copy.mjs';
 import {nestedXML,nestedMeasures} from './tuplet-studio.mjs';
@@ -145,9 +147,46 @@ async function output(c,io,originals){
  }
  return preserve(c,await original(c,io,originals));
 }
-export async function partDialog({c,io,originals,dialog,at,stop}){
+function scoreCounts(target,c,at){
+ const panel=document.createElement('section'),size=c.measures.length;
+ const voices=[1,2,3,4].filter(v=>v===1||c.measures.some(m=>m.layers?.[v]?.length));
+ const number=(name,n)=>'<input type="number" name="'+name+'" value="'+n+'" min="1" max="'+size+'">';
+ panel.id='scoreCounts';
+ panel.innerHTML='<h3>音数</h3><p>編集譜・全曲　'+countLabel(writtenCounts(c.measures))+'</p>'+
+   '<div class="row"><label>開始小節 '+number('countFrom',at+1)+'</label><label>終了小節 '+number('countTo',at+1)+'</label>'+
+   '<label>声部 <select name="countVoice"><option value="">すべて</option>'+
+   voices.map(v=>'<option>'+v+'</option>').join('')+'</select></label></div>'+
+   '<p name="countRange" aria-live="polite"></p><p class="hint">'+countRule+'</p>';
+ const field=name=>panel.querySelector('[name="'+name+'"]');
+ function update(){
+   const left=+field('countFrom').value,right=+field('countTo').value,voice=+field('countVoice').value||undefined;
+   try{
+     const count=writtenCounts(c.measures,left-1,right-1,voice);
+     field('countRange').textContent='編集譜 '+left+'〜'+right+'小節　'+countLabel(count);
+   }catch(e){field('countRange').textContent=e.message}
+ }
+ update();panel.oninput=update;
+ target.after(panel);
+ return (title,index)=>{
+   const item=document.createElement('details'),summary=document.createElement('summary');
+   if(!index){summary.textContent=title+'の音数は未評価です'}
+   else{
+     const {total,parts}=originalCounts(index);
+     summary.textContent=title+'・全パート　'+countLabel(total,true);
+     for(const {p,name} of partList(index)){
+       const line=document.createElement('p');
+       line.textContent='P'+(p+1)+' '+name+'　'+countLabel(parts[p],true);
+       item.append(line);
+     }
+   }
+   item.prepend(summary);panel.append(item);
+ };
+}
+
+export async function partDialog({c,io,originals,dialog,at=0,stop}){
  dialog('パート譜','<section id="partCopies"><p>編集中の五線をMusicXMLで保存します。入力した声部を含み、原文だけにある記号・他の五線は含みません。</p><button class="prime" id="saveStaff">編集した五線を書き出す</button><div id="partSource"></div><p role="status" id="partMessage"></p></section>');
  const status=$('partMessage'),target=$('partSource');
+ const showCounts=scoreCounts(target,c,at);
  const notice=document.createElement('p');
  notice.textContent=studioWarnings(c);notice.hidden=!notice.textContent;
  $('saveStaff').before(notice);
@@ -166,6 +205,17 @@ export async function partDialog({c,io,originals,dialog,at,stop}){
      }catch(e){ensemble.disabled=false;status.textContent=e.message}
    };
    target.prepend(ensemble,box);
+ }
+ // The receipt may differ from the current Studio return. Verify its
+ // bytes independently before showing the original denominator.
+ if(!link||link.returned){
+   try{
+     const receipt=originals.list?.(c).find(m=>isMusic(m.kind));
+     const file=receipt&&await originals.xmlFile(c);
+     const index=file&&receipt.hash===await digest(file)?indexMusic(await musicText(file)):null;
+     if(!target.isConnected||c.measures[0].xmlLink!==link)return;
+     showCounts('受領原本',index);
+   }catch{showCounts('受領原本')}
  }
  // Replacing the first measure or returning a Studio edit may remove or
  // change its link. The ensemble continues to use the immutable receipt.
@@ -186,6 +236,7 @@ export async function partDialog({c,io,originals,dialog,at,stop}){
    if(!file||await digest(file)!==link.hash||c.measures[0].xmlLink!==link)throw Error('元のMusicXMLをこの端末で確認してください');
    const raw=await musicText(file),index=indexMusic(raw),parts=partList(index);
    if(!target.isConnected||c.measures[0].xmlLink!==link)return;
+   showCounts(link.returned?'戻り譜':'受領原本',index);
    notice.textContent=studioWarnings(c,index);notice.hidden=!notice.textContent;
    const label=document.createElement('label'),choice=document.createElement('select'),button=document.createElement('button');
    label.className='field';label.textContent='原文から抽出（全五線・全声部を含み、奏の編集は含みません）';
@@ -195,7 +246,7 @@ export async function partDialog({c,io,originals,dialog,at,stop}){
    button.onclick=()=>save(()=>download(sourceFile(extractPart(index,+choice.value)),c.title+'-part-'+(+choice.value+1)+'.musicxml'));
    target.append(label,button);
    offerBand(file,raw,link.returned?undefined:link.hash,link.returned?'戻り譜の合奏・大譜表を開く':'合奏・大譜表を開く');
- }catch(e){status.textContent=e.message}
+ }catch(e){showCounts(link.returned?'戻り譜':'受領原本');status.textContent=e.message}
 }
 export async function exportMusic(c,io,originals){
  try{download(sourceFile(await output(c,io,originals)),c.title+'.musicxml')}

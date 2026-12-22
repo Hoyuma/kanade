@@ -1,6 +1,6 @@
 import {codaChains} from './route.mjs';
 import {musicText} from './mxl.mjs';
-import {roleChanges,orderedLanes} from './staff-roles.mjs';
+import {roleChanges,orderedLanes,staffRoles} from './staff-roles.mjs';
 import {validTab,midi} from './tab.mjs';
 import {validSlides} from './slides.mjs';
 import {readSlurs} from './connections.mjs';
@@ -179,7 +179,8 @@ export function project(index,lane=orderedLanes(index)[0]?.lane,fill=null,shared
  // of a leading note can be a secondary note of the following chord.
  const hasTie=(e,type)=>e.ties.includes(type)||!!e.el.querySelector('tied[type="'+type+'"]');
  copy.querySelectorAll('tie,tied,slur').forEach(node=>node.remove());
- const music=parse(new XMLSerializer().serializeToString(copy));
+ const roles=staffRoles(index.roles.filter(([part])=>p===part),staff,copy.querySelectorAll('part > measure').length);
+ const music=parse(new XMLSerializer().serializeToString(copy),{roles});
  for(const [i,signs] of navigation.entries())Object.assign(music.attributes[i],signs);
  if(index.roles?.length)music.staffRoles=index.roles;
  for(const i of slots){
@@ -208,6 +209,9 @@ export function project(index,lane=orderedLanes(index)[0]?.lane,fill=null,shared
    }
    if(!e.chord){
      const n=roots[++posInPart];
+     const previous=roots[posInPart-1];
+     if(!!n.cue!==!!previous?.cue&&members(previous).some(t=>t.tie))
+       throw Error('キューと通常音のタイを原文で確認してください');
      readSlurs(e.el,n);
      n.tie=hasTie(e,'start');
      if(hasTie(e,'stop')!==members(roots[posInPart-1]).some(p=>p.tie&&matchesTone(n,p)))
@@ -225,6 +229,12 @@ export function project(index,lane=orderedLanes(index)[0]?.lane,fill=null,shared
      throw Error('和音のタイの両端を確認してください');
    const string=e.el.querySelector('technical > string'),fret=e.el.querySelector('technical > fret');
    const tone={p,a:e.alter,...drum,...(tie?{tie:true}:{}),...(string?{string:+string.textContent}:{}),...(fret?{fret:+fret.textContent}:{})};
+   const cue=roles[e.i]==='cue'||!!e.el.querySelector(':scope > cue');
+   if(base.cue&&!cue)throw Error('和音の先頭がキューです。通常音との対応を原文で確認してください');
+   if(!base.cue&&cue){
+     if(tie||stop)throw Error('キューの構成音にタイがあります。原文で確認してください');
+     tone.cue=true;
+   }
    const id=e.el.getAttribute('id');
    if(id&&id!=='P1'&&/^[a-zA-Z_][a-zA-Z0-9_-]{0,127}$/.test(id)&&occurrences.get(id)===1)tone.id=id;
    readSlurs(e.el,tone);
@@ -578,6 +588,10 @@ export function compareReturn(c,p,sourceIndex){
            blocked.push(title+' の和音の構成音を一意に対応付けられません');
            return out;
          }
+         if(!n.cue){
+           if(match[0].cue&&tone===prev)blocked.push(title+' のキューが和音の先頭に移りました');
+           else if(match[0].cue)out.cue=true;else delete out.cue;
+         }else if(tone!==prev)delete out.cue;
          for(const key of ['tie','string','fret','drum','slur','slurNumber','moreSlurs']){
            if(match[0][key]!=null)out[key]=match[0][key];else delete out[key];
          }

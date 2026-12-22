@@ -7,7 +7,7 @@ import {readTuning,tuningLabel,syncFrets} from './tab.mjs';
 import {setClef} from './clefs.mjs';
 import {inlineTarget,staffTimes} from './inline.mjs';
 import {drumNames,drumPosition} from './drums.mjs';
-import {alterations,members,addTriplet,meterLength,restFill,setSlur,spans,time} from './model.mjs';
+import {alterations,members,matchesTone,addTriplet,meterLength,restFill,setSlur,spans,time} from './model.mjs';
 import {changeLength,tone,esc,name} from './score.mjs';
 import {kinds,collapseGroup,splitGroup,groupAt,regroup,styleGroup,defaultStyle,printed,dots,base} from './rhythm.mjs';
 
@@ -29,6 +29,30 @@ function otherSlurs(measures,voice,left,right){
 }
 const size=m=>m.pickup?m.pickup/6:meterLength(m.meter);
 const stamp=b=>b.forEach(n=>{n.id??=id();for(const t of n.chord??[])t.id??=id()});
+// The existing cue flag covers a complete event. A separate member flag
+// only silences that added pitch, never the rest of the chord.
+export function toggleCues(rows,selection,member=0){
+ const notes=new Set(selection.filter(n=>n&&!n.r));
+ if(!notes.size)throw Error('キューにする音符を選択してください');
+ const items=[],all=rows.flat();
+ for(const [j,n] of all.entries())if(notes.has(n)){
+   const t=members(n)[member];
+   if(!t)throw Error('和音構成音を選択してください');
+   if(member?n.cue:n.chord?.some(t=>t.cue))throw Error('先に和音全体または構成音のキューを解除してください');
+   items.push({n,t,previous:all[j-1]});
+ }
+ if(items.length!==notes.size)throw Error('同じ声部内を選択してください');
+ const enable=items.some(({t})=>!t.cue);
+ if(enable)for(const {n,t,previous} of items){
+   if(n.pair||n.trillPhase||n.glide||previous?.glide||n.delivery==='slide'||previous?.delivery==='slide')
+     throw Error('先にトレモロ・トリル・滑奏線を解除してください');
+   for(const target of member?[t]:members(n)){
+     if(target.tie||members(previous).some(x=>x.tie&&matchesTone(x,target)))
+       throw Error('先に該当するタイを解除してください');
+   }
+ }
+ for(const {t} of items)if(enable)t.cue=true;else delete t.cue;
+}
 export function wholeRest(c,i,v,k){
  const m=c.measures[i],bar=row(m,v);
  if(!bar.length||bar[0].slot){
@@ -79,6 +103,7 @@ export function voicePanel(m,v,j){
   (v===1&&!empty?'':'<div class="row">'+b('laneAdd','＋ 音符')+b('laneRest','休符')+
   (empty?'':b('laneShift:-1','↓ 半音')+b('laneShift:1','↑ 半音'))+'</div>')+
   (!n?.chord?.length?'':'<div class="row">'+(m.staffKind==='percussion'?'':b('memberPitch','構成音の音高'))+'<small>タイ</small>'+[n,...n.chord].map((t,i)=>b('memberTie:'+i,esc(name(t)),!!t.tie)).join('')+'</div>')+
+  (n?.chord?.length&&!n.cue?'<div class="row"><small>追加音のキュー</small>'+n.chord.map((t,i)=>b('memberCue:'+(i+1),esc(name(t)),!!t.cue)).join('')+'</div>':'')+
   (n&&!n.r?'<div class="row">'+b('memberSlur','構成音のスラー',hasSlur(n))+'</div>':'')+
   (['start','single'].includes(n?.trillPhase)?'<div class="row">'+b('trillPitch','トリルの補助音',n.trillAlter!=null)+'</div>':'')+
   '<div class="row">'+b('rhythm','音価・連符')+(n?.harmony||n?.figures?b('hearHarmony','和声を試聴'):'')+b('freeTime','無拍子',!!m.free)+b('inline','途中の音部・調・拍子',!!inlineTarget(m,v,j)?.inline)+b('playingTech','奏法・倍音',!!(n?.partial||n?.delivery||n?.mute||n?.subFinger||n?.slidePosition))+b('graceRun','前打音・後打音',!!(n?.grace||n?.graces))+b('strokes','トレモロ・連桁',!!(n?.roll||n?.tremolo||n?.beam))+b('tuning','調弦・TAB',!!m.tuning)+b('drum','打楽器',m.staffKind==='percussion')+b('clearLane','この声部を削除')+'</div></div>';
@@ -108,6 +133,7 @@ export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose
  });
  if(op==='pair')commit(()=>{if(!cur)throw Error('音符を選択してください');setPair(bar,k)});
  else if(op==='tremolo')commit(()=>setStrokes(bar,k,+v));
+ else if(op==='memberCue')commit(()=>toggleCues(rows,[cur],+v));
  else if(op==='memberSlur'){
    const selected=cur&&u.rangeId?selection(rows,u.rangeId,cur):[];
    if(selected.length<2)throw Error('同じ声部で、スラーの始点と終点を範囲選択してください');

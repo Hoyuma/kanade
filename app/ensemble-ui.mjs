@@ -4,6 +4,7 @@ import {restorePart,draftPart,stepPart,changePart,changeStaff,editable,ensembleX
 import {staffChoices,validCrossing} from './ensemble-beams.mjs';
 import {regular,alternative,roleNames,replacementTargets} from './staff-roles.mjs';
 import {ensembleGraphic} from './ensemble-view.mjs';
+import {countRule,countLabel,ensembleCounts,originalCounts} from './ensemble-counts.mjs';
 import {ensemblePlan} from './ensemble-play.mjs';
 import {sound} from './orchestra.mjs';
 import {isMxl,editedMxl} from './mxl.mjs';
@@ -72,6 +73,17 @@ export async function ensembleUI({box,file,raw,c,io,at=0,stop,originals,sourceHa
  const active=new Set(session.sheets.map((s,k)=>regular(s)?k:-1).filter(k=>k>=0));
  const replacements=new Map();
  const hasRoles=session.index.roles.length>0;
+ const rawLabel=(portable?'受領原本':'戻り譜')+'・全パート　'+countLabel(originalCounts(session.index).total,true);
+ const requested=()=>session.sheets.filter((_s,k)=>active.has(k));
+ const swaps=()=>[...replacements].map(([s,t])=>[session.sheets[s],session.sheets[t]]);
+ let playingLabel;
+ function selectionLabel(){
+   if(playingLabel)return playingLabel;
+   if(!active.size)return '再生する通常譜を選択してください';
+   try{
+     return '選択譜表 '+(i+1)+'〜'+(last+1)+'小節　'+countLabel(ensembleCounts(session,i,last,requested(),swaps()));
+   }catch(e){return e.message}
+ }
  function choicesForPlayback(){
    const sheets=session.sheets;
    const controls=sheets.map((s,k)=>regular(s)?
@@ -88,7 +100,7 @@ export async function ensembleUI({box,file,raw,c,io,at=0,stop,originals,sourceHa
      'Studioでは譜表の種類が失われ、同時に鳴ることがあります。</p>'+swaps);
  }
  const end=()=>{
-   generation++;clearTimeout(timer);
+   generation++;clearTimeout(timer);playingLabel=undefined;
    if(ac){ac.close().catch(()=>{});ac=null}
  };
  box.closest('dialog')?.addEventListener('close',end,{once:true});
@@ -121,6 +133,7 @@ export async function ensembleUI({box,file,raw,c,io,at=0,stop,originals,sourceHa
      button('xml','全パートを MusicXML で保存')+(compressed?button('mxl','全パートを MXL で保存'):'')+'</div>'+
      '<h3>合奏練習</h3><p>表示中の小節から、共通の演奏順と速度で合成音を再生します。</p>'+
      choicesForPlayback()+
+     '<details><summary name="countSelected"></summary><p>'+rawLabel+'</p><p>'+countRule+'</p></details>'+
      '<div class="row"><label>終了小節 <input name="last" type="number" min="'+(i+1)+'" max="'+count+'" value="'+(last+1)+'"></label>'+
      '<label>開始小節の通過回 <input name="occurrence" type="number" min="1" value="'+rehearsal.occurrence+'"></label>'+
      '<label>速度 % <input name="rate" type="number" min="25" max="200" value="'+rehearsal.rate+'"></label></div>'+
@@ -128,6 +141,7 @@ export async function ensembleUI({box,file,raw,c,io,at=0,stop,originals,sourceHa
      '<label><input name="afterJump" type="checkbox"'+(rehearsal.afterJump?' checked':'')+'>ジャンプ後も反復</label></div>'+
      '<div class="row">'+button('play','選択した譜表を再生')+button('stop','停止')+'</div>'+
      '<p role="status" name="status"></p>';
+   find('countSelected').textContent=selectionLabel();
    find('status').textContent=message||('原文からの変更 '+session.changes.size+'音');
  }
  const status=message=>{find('status').textContent=message};
@@ -161,11 +175,11 @@ export async function ensembleUI({box,file,raw,c,io,at=0,stop,originals,sourceHa
        if(el.value==='')replacements.delete(source);
        else replacements.set(source,+el.value);
      }
+     find('countSelected').textContent=selectionLabel();
    }catch(e){render(e.message)}
  };
  async function play(){
-   const plan=ensemblePlan(session,i,last,session.sheets.filter((_s,k)=>active.has(k)),80,{...rehearsal,
-     replacements:[...replacements].map(([s,t])=>[session.sheets[s],session.sheets[t]])});
+   const plan=ensemblePlan(session,i,last,requested(),80,{...rehearsal,replacements:swaps()});
    if(!plan.sounds.length&&!plan.more)throw Error('再生する音がありません');
    stop?.();
    const id=generation;
@@ -174,7 +188,8 @@ export async function ensembleUI({box,file,raw,c,io,at=0,stop,originals,sourceHa
    if(id!==generation||!box.isConnected)return;
    const origin=context.currentTime+.07,voices=new Set();
    const queue=[];
-   let finish=0,more;
+   playingLabel=selectionLabel();
+   let finish=0,more,scheduled=0,missed=0;
    const append=block=>{
      queue.push({block,start:finish,cursor:0});
      finish+=block.seconds;
@@ -187,13 +202,22 @@ export async function ensembleUI({box,file,raw,c,io,at=0,stop,originals,sourceHa
      try{
      const elapsed=context.currentTime-origin;
      if(more&&finish<elapsed+1.5)append(more());
-     while(queue.length>1&&queue[1].start<=elapsed)queue.shift();
-     if(!more&&elapsed>=finish+.15){end();status('再生を終了しました');return}
+     while(queue.length>1&&queue[1].start<=elapsed){
+       const old=queue.shift();missed+=old.block.sounds.length-old.cursor;
+     }
+     if(!more&&elapsed>=finish+.15){
+       const label=playingLabel;
+       missed+=queue[0].block.sounds.length-queue[0].cursor;
+       end();find('countSelected').textContent=selectionLabel();
+       status('再生を終了しました。発音指示 '+scheduled+'件'+(missed?'・遅延で未送信 '+missed+'件':'')+'。'+label);return
+     }
      for(const entry of queue){
        const sounds=entry.block.sounds;
        while(entry.cursor<sounds.length&&entry.start+sounds[entry.cursor][0]<elapsed+1.5){
          const [when,...args]=sounds[entry.cursor++];
-         if(entry.start+when+args[1]>elapsed)sound(context,voices,origin+entry.start+when,...args);
+         if(entry.start+when+args[1]>elapsed){
+           sound(context,voices,origin+entry.start+when,...args);scheduled++;
+         }else missed++;
        }
      }
      const {block,start}=queue[0];
@@ -216,7 +240,7 @@ export async function ensembleUI({box,file,raw,c,io,at=0,stop,originals,sourceHa
    try{
      if(action==='next'||action==='prev')return move(i+(action==='next'?1:-1));
      if(action==='play'){await play();return}
-     if(action==='stop'){status('停止しました');return}
+     if(action==='stop'){find('countSelected').textContent=selectionLabel();status('停止しました');return}
      busy=true;box.inert=true;
      if(action==='attach'){
        await saveLinked();

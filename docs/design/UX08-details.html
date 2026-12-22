@@ -138,9 +138,26 @@ document.getElementById('run').onclick=()=>{
 <article><h2>MuseScore と往復</h2>
 <p>第1声部は8va、第2声部は8vb。Studioで声部の指定が失われるため、編集用 .mscz の生成を保留します。</p>
 <p>MusicXML を保存できます。演奏専用コピーではオクターブ線を音高に反映します。編集譜には戻せません。</p></article>
+<article><h2>音域（記譜音）　移調指定の修正</h2>
+<p>第1〜8小節　全声部　記譜音 C4</p>
+<p>奏者 5音 ／ 記譜 10音（キュー・合図譜 3、参照譜 2）</p>
+<label>楽器 <select id="i05kind"><option>実音譜</option><option>B♭管</option><option>F管</option></select></label>
+<output id="i05preview">現在の実音 C4</output>
+<label><input id="i05check" type="checkbox" disabled>範囲と変更内容を確認しました</label>
+<button id="i05apply" disabled>移調指定を変更</button></article>
 <a href="UX08.html">承認済みの画面案08に戻る</a></main>
 <script>
 const el=id=>document.getElementById(id);
+{
+ const kind=el('i05kind'),check=el('i05check'),apply=el('i05apply'),preview=el('i05preview'),tones=['C4','B♭3','F3'];
+ let saved=0;
+ kind.onchange=()=>{
+   check.checked=false;apply.disabled=true;check.disabled=saved===kind.selectedIndex;
+   preview.textContent='実音 '+tones[saved]+' → '+tones[kind.selectedIndex]+'　記譜音は保持';
+ };
+ check.onchange=()=>apply.disabled=!check.checked;
+ apply.onclick=()=>{saved=kind.selectedIndex;kind.onchange();preview.textContent='変更後の実音 '+tones[saved]+'　記譜音 C4'};
+}
 const connected=new Set(),pair=()=>el('fromMember').value+' → '+el('toMember').value;
 function memberPreview(){
  el('memberPreview').textContent=[...connected].join('、')||'接続なし';

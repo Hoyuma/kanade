@@ -264,7 +264,9 @@ function note(pos,line,prev,active,beam,tab=0){
    prev.set(t.p,t.a);
    for(let a=10;a<=level;a+=2)s+=path('M'+(cx-10)+' '+(line-a*5)+'h20');
    for(let a=-2;a>=level;a-=2)s+=path('M'+(cx-10)+' '+(line-a*5)+'h20');
+   if(t.cue||n.cue)s+='<g data-cue="member" transform="translate('+cx+' '+cy+') scale(.68) translate('+(-cx)+' '+(-cy)+')"><title>キュー</title>';
    s+=crossHead(t.drum)?path('M'+(cx-5)+' '+(cy-5)+'l10 10m0 -10l-10 10',2):head(cx,cy,n.d>=4);
+   if(t.cue||n.cue)s+='</g>';
    if(n.d<8)s+=path('M'+tx+' '+cy+'V'+ty,1.3);
  }
  if(n.d<8)s+=path('M'+tx+' '+y+'V'+ty,1.3);
@@ -518,7 +520,7 @@ function drawFrets(point,m,g,active){
  return [n,...n.chord??[]].map(t=>{
    if(!t.string||t.string>count||t.fret==null)return '';
    const y=only?g.line-(count===1?20:(count-t.string)*10):g.tabTop+(t.string-1)*12;
-   return text(x,y+4,12,t.fret,'data-string="'+t.string+'" stroke="white" stroke-width="3" paint-order="stroke"'+
+   return text(x,y+4,t.cue||n.cue?9:12,t.cue||n.cue?'('+t.fret+')':t.fret,'data-string="'+t.string+'" stroke="white" stroke-width="3" paint-order="stroke"'+
      (active?' fill="#4a3cc0" font-weight="bold"':''));
  }).join('');
 }

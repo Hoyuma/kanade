@@ -43,6 +43,7 @@ const pitch=(p,a=0)=>'<pitch><step>'+'CDEFGAB'[p%7]+'</step><alter>'+a+'</alter>
 import {techniqueXML,readTechniques} from './techniques.mjs';
 import {readSlideEnds} from './slides.mjs';
 import {octaveXML,readOctaves} from './octaves.mjs';
+import {roleChanges,staffRoles} from './staff-roles.mjs';
 import {putGraces,graceNotes} from './graces.mjs';
 import {readTrills,trillXML} from './trills.mjs';
 import {validDetails} from './expression.mjs';
@@ -86,7 +87,11 @@ const dir=s=>'<direction><direction-type>'+s+'</direction-type></direction>';
 // Reproduce those exact bytes only when verifying an old immutable edition.
 export function matchesXml(c,text,version){
  const match=(printCount,allArpeggios=true,oldCounts=false)=>{
-   const exact=(legacy,oldNumbering,oldTies,wedge=true)=>xml(c,legacy,oldNumbering,oldTies,printCount,wedge,allArpeggios,oldCounts)===text;
+   const exact=(legacy,oldNumbering,oldTies,wedge=true)=>{
+     const args=[c,legacy,oldNumbering,oldTies,printCount,wedge,allArpeggios,oldCounts];
+     // Previous editions wrote a single cue on the leading note only.
+     return xml(...args)===text||text.includes('<cue/>')&&xml(...args,true)===text;
+   };
    return exact(false,false,false)||printCount===true&&text.includes('<wedge ')&&exact(false,false,false,false)||
      text.includes('<tie type="stop"')&&exact(false,false,true)||exact(false,true,true)||exact(true,true,true);
  };
@@ -100,7 +105,7 @@ export function matchesXml(c,text,version){
 }
 export const diatonicSteps=chromatic=>Math.sign(chromatic)*Math.round(Math.abs(chromatic)*7/12);
 import {readHairpins} from './ramps.mjs';
-export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering,printCount=true,voiceWedges=true,allArpeggios=true,oldCounts=false){
+export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering,printCount=true,voiceWedges=true,allArpeggios=true,oldCounts=false,oldCue=false){
  if(c.measures&&![2,3,4].every(v=>checkLayer(c.measures,v)))throw Error('声部と小節長を確認してください');
  if(!check(c.bars,c.meters,c.measures))throw Error('記譜内容を確認してください');
  const divs=divisions([...c.bars,...(c.measures??[]).flatMap(m=>Object.values(m.layers??{}))]);
@@ -225,14 +230,14 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering,print
  if(n.octave)s+=octaveDirection(false);
  if(n.pedal)s+=dir('<pedal type="start" line="'+(n.pedal==='line'?'yes':'no')+'"/>');
  const graceNote=after=>graceNotes(n).filter(g=>g.after===after).map(g=>
-   '<note><grace '+(after?'steal-time-previous="18" ':'')+'slash="'+(g.long?'no':'yes')+'"/>'+pitch(g.p+shift,g.a)+part+'<type>'+g.type+'</type></note>').join('');
+   '<note><grace '+(after?'steal-time-previous="18" ':'')+'slash="'+(g.long?'no':'yes')+'"/>'+(n.cue&&!oldCue?'<cue/>':'')+pitch(g.p+shift,g.a)+part+'<type>'+g.type+'</type></note>').join('');
  if(n.grace||n.graces)s+=graceNote(false);
  const previousChord=members(prev);
  const rootStop=previousChord.some(p=>p.tie&&matchesTone(p,n));
  const ties=tag=>(rootStop?'<'+tag+' type="stop"/>':'')+(n.tie?'<'+tag+' type="start"/>':'');
  const whole=!legacy&&fullRest(n,events,m);
  const type=whole?'':'<type>'+types[n.d]+'</type>'+'<dot/>'.repeat(dots(n.d));
- s+='<note'+(n.id?' id="'+esc(n.id)+'"':'')+'>'+(n.cue?'<cue/>':'')+(whole?'<rest measure="yes"/>':n.r?'<rest/>':n.drum!=null?unpitched(n):pitch(n.p+shift,n.a))+'<duration>'+duration(n,divs)+'</duration>'+ties('tie')+drums.reference(n)+part+type+sign(n,rootStop);
+ s+='<note'+(n.id?' id="'+esc(n.id)+'"':'')+'>'+(n.cue?'<cue/>':'')+(whole?'<rest measure="yes"/>':n.r?'<rest/>':n.drum!=null?unpitched(n):pitch(n.p+shift,n.a))+'<duration>'+duration(n,divs)+'</duration>'+(n.cue&&!oldCue?'':ties('tie'))+drums.reference(n)+part+type+sign(n,rootStop);
  if(n.ratio)s+='<time-modification><actual-notes>'+n.ratio[0]+'</actual-notes><normal-notes>'+n.ratio[1]+'</normal-notes></time-modification>';
  if(n.tri)s+='<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>';
  if(n.stem)s+='<stem>'+n.stem+'</stem>';
@@ -272,7 +277,7 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering,print
  for(const t of n.chord??[]){
    const stop=previousChord.some(p=>p.tie&&matchesTone(p,t));
    const link=tag=>(stop?'<'+tag+' type="stop"/>':'')+(t.tie?'<'+tag+' type="start"/>':'');
-   s+='<note'+(t.id?' id="'+esc(t.id)+'"':'')+'><chord/>'+(t.drum!=null?unpitched(t):pitch(t.p+shift,t.a))+'<duration>'+duration(n,divs)+'</duration>'+link('tie')+drums.reference(t)+part+type+sign(t,stop);
+   s+='<note'+(t.id?' id="'+esc(t.id)+'"':'')+'>'+(t.cue||n.cue&&!oldCue?'<cue/>':'')+'<chord/>'+(t.drum!=null?unpitched(t):pitch(t.p+shift,t.a))+'<duration>'+duration(n,divs)+'</duration>'+(t.cue||n.cue&&!oldCue?'':link('tie'))+drums.reference(t)+part+type+sign(t,stop);
    if(n.ratio)s+='<time-modification><actual-notes>'+n.ratio[0]+'</actual-notes><normal-notes>'+n.ratio[1]+'</normal-notes></time-modification>';
    if(n.tri)s+='<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>';
    const fretting=fretXML(t);
@@ -358,7 +363,7 @@ function readTuplets(x,n,stack,beginnings,stops,ratio,bar){
  }
  stack.length=stopAt;
 }
-export function parse(text){
+export function parse(text,{roles}={}){
  if(/<!ENTITY|<!\[|\0/i.test(text))throw Error('特殊な XML は扱えません');
  const doc=new DOMParser().parseFromString(text,'application/xml');
  const v=(e,k)=>e.querySelector(k)?.textContent.trim(),bad=doc.querySelector('parsererror,chord,backup,forward');
@@ -375,6 +380,8 @@ export function parse(text){
  ids.add(id);return id
  };
  const measures=doc.querySelectorAll('part > measure');
+ if(!roles&&doc.querySelector('staff-type'))roles=staffRoles(roleChanges([doc.querySelector('part')]),1,measures.length);
+ let graceCue;
  if(measures.length>512)throw Error('編集できるのは 512 小節までです。原文だけ退避できます。');
  // Only accept a grouping over actual, complete silent measures. Never
  // synthesize time or shift the indices of recognition boxes and manual edits.
@@ -513,11 +520,16 @@ export function parse(text){
    const g=x.querySelector('grace'),after=g.hasAttribute('steal-time-previous');
    if(r||drum||grace.length>=8)throw Error('装飾音の位置を確認してください');
    const item={p,a:alter,type:v(x,'type')||'eighth',long:g.getAttribute('slash')!=='yes',after};
+   const cue=roles?.[i]==='cue'||!!x.querySelector(':scope > cue');
    if(after){
      const n=b.at(-1);
      if(!n||n.r||grace.length||(n.octave??0)!==octaves.shift)throw Error('後打音の対応を確認してください');
+     if(!!n.cue!==cue)throw Error('後打音と主音のキューを原文で確認してください');
      putGraces(n,[...graceNotes(n),item]);
-   }else grace.push(item);
+   }else{
+     if(grace.length&&graceCue!==cue)throw Error('前打音に通常音とキューが混在しています');
+     grace.push(item);graceCue=cue;
+   }
    continue;
  }
  let d=2*Number(v(x,'duration'))/div;
@@ -550,7 +562,8 @@ export function parse(text){
  if(tech)n.tech=tech.tagName;
  readTechniques(x,n,b.at(-1)??(preceding?.delivery==='slide'?preceding:undefined));
  if(v(x,'technical > other-technical')==='left-pizzicato')n.tech='left-pizzicato';
- if(x.querySelector('cue'))n.cue=true;
+ if(x.querySelector(':scope > cue')||!n.r&&roles?.[i]==='cue')n.cue=true;
+ if(grace.length&&graceCue!==!!n.cue)throw Error('前打音と主音のキューを原文で確認してください');
  if(v(x,'lyric > text'))n.lyric=v(x,'lyric > text');
  if(v(x,'technical > string'))n.string=+v(x,'technical > string');
  if(v(x,'technical > fret'))n.fret=+v(x,'technical > fret');
@@ -602,6 +615,8 @@ export function parse(text){
  if(marks.length)n.extraArts=marks;
  n.bow=x.querySelector('up-bow,down-bow')?.tagName||'';
  n.tie=!!x.querySelector('tie[type="start"],tied[type="start"]');
+ const lastTone=b.at(-1)??preceding;
+ if(lastTone?.tie&&!!n.cue!==!!lastTone.cue)throw Error('キューと通常音のタイを原文で確認してください');
  n.slur='';readSlurs(x,n);
  if(pendingInline){n.inline=pendingInline;pendingInline=undefined}
  n.finger=v(x,'fingering')||'';b.push(n);

@@ -1,4 +1,5 @@
-import {sum} from './model.mjs';
+import {sum,members} from './model.mjs';
+import {graceNotes} from './graces.mjs';
 import {midi} from './score.mjs';
 export const limitSeconds=120;
 
@@ -80,8 +81,27 @@ export function timeline(bars,bpm,attacks,rate=100){
  let t=0,first;
  for(const m of bars){
    points.push({id:m.id,ms:Math.round(t)});
-   const index=m.events.findIndex(n=>!n.r);
-   if(!first&&index>=0)first={ms:Math.round(t+sum(m.events.slice(0,index))*unit),pitch:midi(m.events[index])+(m.chromatic??0)+12*(m.events[index].octave??0)};
+   if(!first){
+     let earliest=Infinity;
+     const pitches=new Set();
+     for(const row of [m.events,...Object.values(m.layers??{})]){
+       const index=row.findIndex(n=>!n.r&&!n.cue&&!n.slot);
+       if(index<0)continue;
+       const at=sum(row.slice(0,index));
+       if(at>earliest+1e-9)continue;
+       if(at<earliest-1e-9){earliest=at;pitches.clear()}
+       const n=row[index],grace=graceNotes(n).find(g=>!g.after);
+       const shift=(m.chromatic??0)+12*(n.octave??0)+(n.effect==='harmonics'?12:0);
+       for(const note of grace?[grace]:members(n)){
+         if(note.cue)continue;
+         const pitch=note.drum==null&&!n.partial?midi(note)+shift:null;
+         pitches.add(Number.isSafeInteger(pitch)?pitch:null);
+       }
+     }
+     // Multiple simultaneous pitches have a common attack, but no unique
+     // reference for the single-pitch recording comparison.
+     if(earliest!==Infinity)first={ms:Math.round(t+earliest*unit),pitch:pitches.size===1?[...pitches][0]:null};
+   }
    t+=sum(m.events)*unit;
  }
  const offset=first&&attacks.length?attacks[0].ms-first.ms:0;

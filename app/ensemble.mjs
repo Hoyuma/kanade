@@ -133,7 +133,7 @@ export function ensemble(raw){
  return session;
 }
 export function editable(r){
- return !!r&&!r.n.r&&!r.n.cue&&!r.n.grace&&!r.n.graces&&!r.n.octave&&r.t.drum==null&&!r.t.string&&r.t.fret==null&&
+ return !!r&&!r.n.r&&!r.n.cue&&!r.t.cue&&!r.n.grace&&!r.n.graces&&!r.n.octave&&r.t.drum==null&&!r.t.string&&r.t.fret==null&&
    !r.el.querySelector('tie,tied,accidental-text,glissando,slide,bend,hammer-on,pull-off,harmonic')&&
    r.el.querySelectorAll(':scope > accidental').length<=1&&!r.el.querySelector(':scope > accidental > *, :scope > pitch > * > *')&&
    r.el.querySelectorAll(':scope > pitch').length===1;
