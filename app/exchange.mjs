@@ -117,6 +117,74 @@ export function extractPart(index,p){
  return copy;
 }
 
+// Engraving positions never change what a mark means.
+const markKey=e=>e.tagName+' '+[...e.attributes].filter(a=>!/^((default|relative)-[xy]|placement|font-.*|color|id)$/.test(a.name))
+ .map(a=>a.name+'='+a.value).sort().join()+' '+[...e.children].map(markKey).join()+' '+(e.children.length?'':e.textContent.trim());
+
+// Marks on an added chord tone that the edition cannot hold. Only an identical
+// mark on the leading note covers the whole chord; a fingering is per tone.
+function memberMarks(el,root){
+ const expand=e=>[...e.querySelectorAll(':scope > notations > *')].flatMap(e=>
+   ['technical','articulations','ornaments'].includes(e.tagName)?[...e.children]:[e]);
+ const held=new Set(expand(root).map(markKey));
+ const marks=expand(el).filter(e=>!['tied','slur','tuplet','string','fret'].includes(e.tagName)&&
+   (e.tagName==='fingering'||!held.has(markKey(e)))).map(e=>e.tagName);
+ const head=e=>(value(e,'notehead')||'normal')+(e.querySelector(':scope > notehead[parentheses="yes"]')?'()':'');
+ if(head(el)!==head(root))marks.push('notehead');
+ if(el.querySelector(':scope > accidental[parentheses="yes"]'))marks.push('accidental');
+ const stem=value(el,'stem');
+ if(stem&&value(root,'stem')&&stem!==value(root,'stem'))marks.push('stem');
+ for(const k of ['lyric','play'])if(el.querySelector(':scope > '+k))marks.push(k);
+ return marks;
+}
+
+// A note holds one instruction and one tempo. An extra one, or one with no
+// following note in this voice, does not reach the edition.
+function looseDirections(m,selected,staff,voice){
+ const lost=[],{printed}=readRepeat(m);
+ let words=0,tempo=0;
+ const flush=()=>{if(words)lost.push('文字指示');if(tempo)lost.push('速度');words=tempo=0};
+ for(const el of m.children){
+   if(selected.has(el)){words=tempo=0;continue}
+   if(el.tagName!=='direction'||printed.has(el)||el.querySelector('other-play')||
+      (value(el,'voice')||voice)!==voice||(value(el,'staff')||staff)!==staff)continue;
+   const texts=[...el.querySelectorAll('direction-type > words')].map(e=>e.textContent.trim())
+     .filter(t=>t&&!/^(D\.[SC]\.|Fine|To Coda|Coda|Segno|\uE047|\uE048|\u{1D10B}|\u{1D10C})/u.test(t));
+   if(texts.length&&(texts.length>1||words))lost.push('文字指示');
+   if(texts.length)words=1;
+   if(el.querySelector('metronome,sound[tempo]')){if(tempo)lost.push('速度');tempo=1}
+ }
+ flush();
+ return lost;
+}
+
+// Exactly what this projection leaves behind, by measure. A chord whose tones
+// all reached the edition is not a loss.
+function projectionLoss(index,p,staff,voice,lane,omitted){
+ const lost=new Map(),mixed=new Set(),selected=new Set();
+ const add=(i,text)=>{if(!lost.has(i))lost.set(i,new Set());lost.get(i).add(text)};
+ let root;
+ for(const e of index.events){
+   if(e.p!==p)continue;
+   if(e.lane!==lane){mixed.add(e.i);add(e.i,(e.staff===staff?'':'五線 '+e.staff+' ・ ')+'声部 '+e.voice);continue}
+   if(!e.chord){root=e.el;if(!e.grace)selected.add(e.el);continue}
+   if(e.grace)add(e.i,'装飾音の和音');
+   else if(omitted.has(e))add(e.i,'和音の構成音');
+   else for(const mark of memberMarks(e.el,root))add(e.i,'和音の追加音の '+mark);
+ }
+ for(const [i,m] of [...index.parts[p].querySelectorAll(':scope > measure')].entries()){
+   // Time moved without another voice carries an offset or a gap that a
+   // continuous line of notes cannot express.
+   if(!mixed.has(i)&&m.querySelector(':scope > backup,:scope > forward'))add(i,'拍の位置の移動');
+   for(const text of looseDirections(m,selected,staff,voice))add(i,text);
+   for(const d of m.querySelectorAll(':scope > direction')){
+     const v=value(d,'voice')||voice,s=value(d,'staff')||staff;
+     if(v!==voice||s!==staff)add(i,(s===staff?'':'五線 '+s+' ・ ')+'声部 '+v);
+   }
+ }
+ return lost;
+}
+
 // Select a continuous staff and voice. Reject gaps instead of moving notes in time.
 export function project(index,lane=orderedLanes(index)[0]?.lane,fill=null,shared=false){
  const {doc,parts,events,lanes}=index;
@@ -202,6 +270,7 @@ export function project(index,lane=orderedLanes(index)[0]?.lane,fill=null,shared
  }
  const drums=drumIndex(copy.querySelector('part-list > score-part'));
  let posInPart=-1;
+ const omitted=new Set();
  for(const e of events){
    if(e.lane!==lane)continue;
    if(e.grace){
@@ -221,7 +290,7 @@ export function project(index,lane=orderedLanes(index)[0]?.lane,fill=null,shared
    }
    const base=roots[posInPart],step='CDEFGAB'.indexOf(value(e.el,'pitch > step'));
    const drum=readDrum(e.el,drums);
-   const omit=()=>{if(e.el.querySelector('slur'))throw Error('スラーの構成音を原文で確認してください')};
+   const omit=()=>{omitted.add(e);if(e.el.querySelector('slur'))throw Error('スラーの構成音を原文で確認してください')};
    if(!base||base.r||step<0&&!drum||!eq(e.duration,notes[posInPart].duration)){omit();continue}
    const p=drum?.p??(7*(Number(value(e.el,'pitch > octave'))-(base.octave??0))+step);
    if(!Number.isInteger(p)||p<7||p>56||!alterations.includes(e.alter)||base.chord?.length>=11){omit();continue}
@@ -252,7 +321,7 @@ export function project(index,lane=orderedLanes(index)[0]?.lane,fill=null,shared
  const skipped=events.filter(e=>e.lane===lane&&e.chord).length-roots.reduce((a,n)=>a+(n.chord?.length??0),0);
  const summary=label+'　'+parts.length+' パート、'+lanes.size+' 声部、和音の追加音 '+events.filter(e=>e.chord).length+' 音'+
    (skipped?'。選択声部で表示できない追加音 '+skipped+' 音は原文で確認してください。':'');
- return {music,notes,lane,label,summary,...index};
+ return {music,notes,lane,label,summary,lost:projectionLoss(index,p,staff,voice,lane,omitted),...index};
 }
 
 // A synced original need not begin with the edited part. The synchronized

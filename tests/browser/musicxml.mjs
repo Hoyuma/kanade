@@ -815,6 +815,77 @@ async function exercise(){
  const harmonic=silent.replace('</pitch>','</pitch><notations><technical><harmonic/></technical></notations>');
  const audit=recognitionCoverage({holds:[],boxes:{},report:[]},reviewRows(harmonic));
  check([...audit.local.get(2)].some(t=>t.includes('harmonic')),'harmonic loss shown at correct position');
+ {
+   // Only a measure that really loses something may ask for attention.
+   const {confirmedOnly}=await import('/partial-review.mjs');
+   const tone=(step,octave,other='',voice=1)=>'<note><chord/><pitch><step>'+step+'</step><octave>'+octave+'</octave></pitch><duration>192</duration><voice>'+voice+'</voice>'+other+'</note>';
+   const other='<backup><duration>192</duration></backup>'+note(192,'<voice>2</voice>');
+   const flags=raw=>{
+     const c=recognitionCoverage({holds:[],boxes:{},report:[]},reviewRows(raw));
+     return Object.fromEntries([...c.local].map(([i,t])=>[i,[...t].join()]));
+   };
+   const plain=doc(measure(1,attrs()+note(192)+tone('B',4)+tone('D',5))+measure(2,note(192)+tone('B',4))+measure(3,note(192)));
+   const held=score(plain);
+   check(!held.lost.size&&held.music.bars[0][0].chord.length===2&&held.music.bars[1][0].chord.length===1,'every chord tone reaches the edition');
+   check(!Object.keys(flags(plain)).length,'a fully kept chord needs no warning');
+   check(recognitionDraft(plain).summary==='','no conversion loss to report for chords');
+   const twoVoices=flags(doc(measure(1,attrs()+note(192)+tone('B',4))+measure(2,note(192)+other)+measure(3,note(192))));
+   check(Object.keys(twoVoices).join()==='1'&&twoVoices[1].includes('声部 2'),'only the measure with a dropped voice is flagged');
+   check(recognitionDraft(doc(measure(1,attrs()+note(192)+other))).summary!=='','a dropped voice remains reported');
+   const high=flags(doc(measure(1,attrs()+note(192)+tone('B',9))+measure(2,note(192)+tone('B',4))));
+   check(Object.keys(high).join()==='0'&&high[0].includes('和音の構成音'),'a dropped chord tone is flagged');
+   const mark='<notations><articulations><accent/></articulations></notations>';
+   const own=flags(doc(measure(1,attrs()+note(192)+tone('B',4,mark))+measure(2,note(192,mark)+tone('B',4,mark))));
+   check(Object.keys(own).join()==='0'&&own[0].includes('accent'),'a mark held only by an added tone is flagged');
+   const words='<direction><direction-type><words>dolce</words></direction-type><voice>2</voice></direction>';
+   check(Object.keys(flags(doc(measure(1,attrs()+note(192)+tone('B',4))+measure(2,words+note(192))))).join()==='1','an instruction of another voice is flagged');
+   const unreadable=flags(doc(measure(1,attrs()+note(192)+tone('B',4,'<notations><slide type="start"/></notations>'))+measure(2,note(192)+tone('B',4))));
+   check(unreadable[0].includes('声部・和音')&&unreadable[1].includes('声部・和音'),'unreadable chords stay flagged');
+   const same=(type,n=1)=>'<attributes><measure-style><measure-repeat type="'+type+'">'+n+'</measure-repeat></measure-style></attributes>';
+   const cycle=(first,mark)=>doc(measure(1,attrs()+first)+measure(2,mark+first)+measure(3,same('stop','')+note(192)));
+   for(const first of [note(192),note(192)+tone('B',4)]){
+     const raw=cycle(first,same('start'));
+     check(score(raw).music.attributes[1].pattern===1&&!Object.keys(flags(raw)).length,'a kept measure repeat needs no warning');
+     check(flags(cycle(first,same('start',3)))[1].includes('measure-repeat'),'an unreadable measure repeat stays flagged');
+   }
+   const gr=(step,chord='')=>'<note><grace/>'+chord+'<pitch><step>'+step+'</step><octave>4</octave></pitch><type>eighth</type></note>';
+   const finger=n=>'<notations><technical><fingering>'+n+'</fingering></technical></notations>';
+   const say=(text,more='')=>'<direction><direction-type><words>'+text+'</words></direction-type>'+more+'</direction>';
+   const move=(tag,d)=>'<'+tag+'><duration>'+d+'</duration></'+tag+'>';
+   for(const [body,reason] of [
+     [gr('A')+gr('B','<chord/>')+note(192),'装飾音の和音'],
+     [note(192,finger(1))+tone('B',4,finger(3)),'fingering'],
+     [note(192)+tone('B',4,'<notehead parentheses="yes">normal</notehead>'),'notehead'],
+     [note(192,'<notehead>x</notehead>')+tone('B',4),'notehead'],
+     [note(192)+tone('B',4,'<accidental parentheses="yes">natural</accidental>'),'accidental'],
+     [note(192)+move('backup',96)+say('dolce')+move('forward',96),'拍の位置の移動'],
+     [note(192)+move('backup',192)+say('x','<sound tempo="90"/>')+move('forward',192),'拍の位置の移動'],
+     [note(96)+move('forward',96),'拍の位置の移動'],
+     [note(192)+tone('B',4)+say('dolce'),'文字指示'],
+     [say('dolce')+say('arco')+note(192)+tone('B',4),'文字指示'],
+     [note(192)+tone('B',4)+'<direction><direction-type><words/></direction-type><sound tempo="90"/></direction>','速度'],
+   ]){
+     const raw=doc(measure(1,attrs()+body)+measure(2,note(192))),seen=flags(raw);
+     check(Object.keys(seen).join()==='0'&&seen[0].includes(reason)&&recognitionDraft(raw).summary!=='','a loss stays reported: '+reason);
+   }
+   const kept=flags(doc(measure(1,attrs()+say('dolce','<sound tempo="90"/>')+note(96)+say('arco')+note(96)+'<note><chord/><pitch><step>B</step><octave>4</octave></pitch><duration>96</duration></note>')+measure(2,note(192))));
+   check(!Object.keys(kept).length,'kept instructions need no warning');
+   const back='<barline location="right"><repeat direction="backward" times="3"/></barline>';
+   for(const body of [
+     ...['×3','x3','3x','3回'].map(t=>note(192)+tone('B',4)+say(t)+back),
+     note(192)+tone('B',4)+say('\u{1D10C}'),
+     note(192,'<notations><arpeggiate default-x="-12"/></notations>')+tone('B',4,'<notations><arpeggiate default-x="-10"/></notations>'),
+     note(192,'<notations><articulations><staccato/></articulations></notations>')+tone('B',4,'<notations><articulations><staccato placement="above"/></articulations></notations>'),
+     note(192)+tone('B',4,'<stem>up</stem>'),
+   ])check(!Object.keys(flags(doc(measure(1,attrs()+body)+measure(2,note(192))))).length,'no false alarm: '+body.slice(-150));
+   // Drive partial adoption with the recognized chord and its own coverage.
+   const before=create(score(doc(measure(1,attrs()+note(192))+measure(2,note(192))+measure(3,note(192))))),after=structuredClone(before);
+   const mixed=doc(measure(1,attrs()+note(192)+tone('B',4))+measure(2,note(192)+other)+measure(3,note(192)));
+   const heard=create(score(mixed));
+   after.measures[0].events[0].chord=heard.measures[0].events[0].chord;
+   const some=confirmedOnly(before,after,{global:[],local:recognitionCoverage({holds:[],boxes:{},report:[]},reviewRows(mixed)).local});
+   check(some.adopted.join()==='1,3'&&some.next.measures[0].events[0].chord.length===1,'confirmed chord measures can be adopted alone');
+ }
  const mismatch=doc(grouped+measure(2,note(192))+measure(3,note(192)));
  const draft=recognitionDraft(mismatch);
  const blocked=d=>{try{readyScore(d);return false}catch{return true}};

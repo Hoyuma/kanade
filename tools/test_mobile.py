@@ -228,6 +228,15 @@ def review(browser,url):
                 if(path.startsWith('https://identitytoolkit.'))return Response.json({idToken:'fixture'});
                 if(path.startsWith('/api/joblist/'))return Response.json([{spec,state:'done',attempt:1}]);
                 if(path.startsWith('/api/editions/'))return Response.json(mode==='stale'?[]:[{...version,head:true,id:spec.revision}]);
+                if(path.startsWith('/api/jobresult/')&&(mode==='chord'||mode==='voice')){
+                  const plain=attrs.replace(/<measure-style>.*<[/]measure-style>/,'');
+                  const add=note.replace('<note>','<note><chord/>').replace('<step>C','<step>E');
+                  const other=mode==='voice'?'<backup><duration>4</duration></backup>'+note.replace('</note>','<voice>2</voice></note>'):'';
+                  const box={page:1,x:0,y:0,w:.8,h:.6};
+                  return Response.json({xml:'<score-partwise><part id="P1"><measure number="1">'+plain+note+add+'</measure><measure number="2">'+note+add+other+'</measure><measure number="3">'+note+end,
+                    report:[],holds:[],boxes:{0:box,1:box,2:box},assessment:{version:2,revision:'r0',mapped:true,uncertainFrom:null,
+                    intervals:[[0,1,'checked'],[1,1,'checked'],[2,1,'checked']],reasons:[],findings:[]}});
+                }
                 if(path.startsWith('/api/jobresult/')&&mode==='v2')return Response.json({
                   xml:start+note+end,report:[],holds:[0,1,2],boxes:{},assessment:{version:2,revision:'r0',mapped:true,
                   uncertainFrom:1,intervals:[[0,2,'checked'],[2,1,'failed']],reasons:['休みを照合','原譜が判読不能'],
@@ -239,7 +248,7 @@ def review(browser,url):
               };
               await login('test@example.invalid','fixture');
               await jobDialog({x,index:0,source:true,db,originals:{list:()=>[version],current:async()=>{}},redraw(){},notice(){},
-                dialog(title,body){modal.innerHTML=body;modal.showModal()},adopt(next){window.receipt=next.measures[0].recognition;modal.dataset.adopted=next.measures.length}});
+                dialog(title,body){modal.innerHTML=body;modal.showModal()},adopt(next){window.adopted=next;window.receipt=next.measures[0].recognition;modal.dataset.adopted=next.measures.length}});
             }""")
             show=page.get_by_text('結果を確認',exact=True)
             show.tap()
@@ -331,7 +340,24 @@ def review(browser,url):
             page.get_by_text('未確認を残して採用',exact=True).tap()
             page.locator('#modal[data-adopted="3"]').wait_for()
             assert page.evaluate("receipt.audit.groups.some(g=>g.reason==='休みを照合'&&g.ids.length===2)")
-            print(width,'remote result, source, rhythm mismatch, stale, legacy and v2 adoption OK')
+            # A chord kept in full needs neither a warning nor consent.
+            page.evaluate("delete document.querySelector('#modal').dataset.adopted; window.mode='chord'")
+            show.tap()
+            page.locator('.result-review summary').filter(has_text='比較成立 3 / 3').wait_for()
+            assert '要確認' not in page.inner_text('.result-review')
+            assert '省略される可能性' not in page.inner_text('.job-result')
+            page.get_by_text('全小節を採用',exact=True).tap()
+            page.locator('#modal[data-adopted="3"]').wait_for()
+            assert not page.locator('.coverage-confirm').count()
+            assert page.evaluate("!receipt.audit.unverified && adopted.measures[0].events[0].chord.length===1")
+            # A voice left in the original is still reported for its own bar.
+            page.evaluate("delete document.querySelector('#modal').dataset.adopted; window.mode='voice'")
+            show.tap()
+            page.get_by_text('全小節を採用',exact=True).tap()
+            text=page.locator('.coverage-confirm').inner_text()
+            assert '第 2 小節' in text and '声部 2' in text and '第 1' not in text
+            page.locator('.coverage-confirm button').first.tap()
+            print(width,'remote result, source, rhythm mismatch, stale, legacy, v2, chord and second voice adoption OK')
         finally:
             ctx.close()
 

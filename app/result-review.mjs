@@ -1,8 +1,9 @@
 import {reviewCoverage,groupedReasons,ranges} from './jobs.mjs';
 import {crop,pages} from './paper.mjs';
-import {tone,name} from './score.mjs';
+import {tone,name,parse} from './score.mjs';
 import {staff} from './staff.mjs';
 import {typeOf} from './model.mjs';
+import {firstReadable,indexMusic} from './exchange.mjs';
 
 const read=(node,key)=>node.querySelector(key)?.textContent.trim()||'';
 function add(parent,tag,text,cls){
@@ -83,11 +84,28 @@ function notes(panel,row){
  }
 }
 
+// Use the same reading as adoption. A readable measure repeat is always kept.
+// If nothing can be read, every combined or repeated measure stays flagged
+// because its outcome is unknown.
+function combinedLoss(rows){
+ const combined=({m})=>!!m.querySelector('backup,forward,chord'),repeated=({m})=>!!m.querySelector('measure-repeat');
+ const chords=rows.some(combined);
+ if(!chords&&!rows.some(repeated))return ()=>[];
+ try{
+   if(rows.at(-1).p)throw Error('multiple parts');
+   const raw=new XMLSerializer().serializeToString(rows[0].m.ownerDocument);
+   if(!chords){parse(raw);return ()=>[]}
+   const {lost}=firstReadable(indexMusic(raw));
+   return ({i})=>lost.get(i)??[];
+ }catch{return row=>[...(repeated(row)?['measure-repeat']:[]),...(combined(row)?['声部・和音']:[])]}
+}
+
 export function recognitionCoverage(result,rows){
- const coverage=reviewCoverage(result,rows.length);
- for(const [i,{m}] of rows.entries()){
-   const marks=[...new Set([...m.querySelectorAll('harmonic,glissando,slide,lyric,pedal,octave-shift,measure-repeat,unpitched,cue,technical > *:not(up-bow,down-bow,fingering)')].map(e=>e.tagName))];
-   if(m.querySelector('backup,forward,chord'))marks.push('声部・和音');
+ const coverage=reviewCoverage(result,rows.length),loss=combinedLoss(rows);
+ for(const [i,row] of rows.entries()){
+   const {m}=row;
+   const marks=[...new Set([...m.querySelectorAll('harmonic,glissando,slide,lyric,pedal,octave-shift,unpitched,cue,technical > *:not(up-bow,down-bow,fingering)')].map(e=>e.tagName))];
+   for(const text of loss(row))if(!marks.includes(text))marks.push(text);
    if(marks.length){
      if(!coverage.local.has(i))coverage.local.set(i,new Set());
      coverage.local.get(i).add('編集用コピーで省略される可能性があります（原文に保存）　'+marks.join('、'));

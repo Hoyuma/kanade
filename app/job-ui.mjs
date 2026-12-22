@@ -389,8 +389,11 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
              if(!full)throw error;
              const projected=firstReadable(indexMusic(result.xml));
              ensure(projected.parts.length===1);
-             view.append('採用対象は最初に読める単旋律です。'+projected.summary+'。他声部と未対応記号は認識原文に残ります。');
-             projection=projected.summary||'最初に読める声部のみ';
+             // A chord held in full is not a conversion loss.
+             if(projected.lost.size){
+               view.append('採用対象は最初に読める声部です。'+projected.summary+'。他声部と未対応記号は認識原文に残ります。');
+               projection=projected.summary;
+             }
              parsed=projected.music;
            }
          }catch(e){
