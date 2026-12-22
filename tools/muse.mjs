@@ -8,6 +8,8 @@ import {itinerary,validSigns,labels,codaChains} from '../app/route.mjs';
 
 const hash=data=>createHash('sha256').update(data).digest('hex');
 const limit=4*1024**2;
+const playbackXML=xml=>xml.includes('<movement-title>【奏・演奏専用】')||
+  /<measure\b[^>]*\bid=["']kanade-playback-/.test(xml);
 const binary=()=>{
  const path=process.env.KANADE_MUSESCORE||join(process.env.ProgramFiles||'C:\\Program Files','MuseScore 4','bin','MuseScore4.exe');
  if(!isAbsolute(path))throw Error('MuseScore の絶対パスが必要です');
@@ -42,10 +44,15 @@ async function fromStudio(file,dest){
 export function nativeNavigation(text,bars){
  if(!Array.isArray(bars)||!bars.length||bars.length>512||
     !/<museScore version="4\.[0-9]+">/.test(text)||/<(?:Jump|Marker)\b/.test(text))return;
- const seen=new Set(),plan=[],chains=codaChains(bars);
+ const seen=new Set(),plan=[];
+ // Repeat barlines can coexist with explicit local jump pairs. Never
+ // infer a destination across a first/second ending. Studio must also
+ // produce exactly the intended sequence of visits before publication.
+ const chains=codaChains(bars.map(b=>({signs:b?.signs,jumpMode:b?.jumpMode})));
  let mode;
  for(const bar of bars){
-   if(!bar||bar.signs?.dacapo&&bar.signs.dacapo!=='yes'||bar.signs?.fine&&bar.signs.fine!=='yes'||!validSigns(bar.signs)||bar.repeatStart||bar.repeatEnd||bar.endingStart!=null)return;
+   if(!bar||bar.signs?.dacapo&&bar.signs.dacapo!=='yes'||bar.signs?.fine&&bar.signs.fine!=='yes'||!validSigns(bar.signs)||
+      bar.endingStart!=null||bar.endingStop!=null)return;
    const keys=Object.keys(bar.signs??{});
    if(keys.length>1)return;
    const k=keys[0];
@@ -79,7 +86,10 @@ export function nativeNavigation(text,bars){
      (mode==='coda'?'tocoda'+suffix:mode==='fine'?'fine':'end')+'</playUntil><continueAt>'+
      (mode==='coda'?'codab'+suffix:'')+'</continueAt></Jump>':
      '<Marker><markerType>'+id+'</markerType>'+title+'<label>'+id+suffix+'</label></Marker>';
-   measures[i+1]=block.replace('<StaffText>'+hits[0]+'</StaffText>','').replace('</Measure>',native+'</Measure>');
+   // After the last voice Studio associates a marker with the wrong
+   // track on polyphonic staves and silently ignores it on playback.
+   const anchor=block.slice(0,end).includes('<voice>')?'<voice>':'</Measure>';
+   measures[i+1]=block.replace('<StaffText>'+hits[0]+'</StaffText>','').replace(anchor,native+anchor);
  }
  return measures.join('');
 }
@@ -94,19 +104,22 @@ async function studioScore(path,out,dir,bars){
  };
  try{
    const source=join(work,'source.mscx'),edited=join(work,'routed.mscx');
-   await convert(path,source);
-   const original=await read(source),native=nativeNavigation(original,bars);
+   let native;
+   if(bars.some(b=>b.signs?.dacapo||b.signs?.dalsegno)){
+     await convert(path,source);
+     native=nativeNavigation(await read(source),bars);
+   }
    if(native)await writeFile(edited,native,{flag:'wx',mode:0o600});
    await convert(native?edited:path,out);
    const pos=join(work,'positions.mpos');
    await convert(out,pos);
    const events=[...(await read(pos)).matchAll(/<event elid="(\d+)" position="(\d+)">/g)];
    if(events.length!==expected.length||events.some((event,i)=>+event[1]!==expected[i]||i&&+event[2]<=+events[i-1][2]))
-     throw Object.assign(Error('MuseScore の演奏順が譜面と一致しません。MusicXML と移動標識を確認してください'),{routeMismatch:true});
+     throw Object.assign(Error('MuseScore の演奏位置と譜面の順序が一致しません。反復・標識・長休符を確認してください'),{routeMismatch:true});
    return expected.length;
  }finally{await rm(work,{recursive:true,force:true,maxRetries:3})}
 }
-export async function muse(home,{song,mode,xml,edition,navigation}){
+export async function muse(home,{song,mode,xml,edition,navigation,playback}){
  if(typeof song!=='string'||!/^[a-zA-Z0-9_-]{1,128}$/.test(song))throw Error('曲 ID が不正です');
  const folder=join(home,'MuseScore',hash(song));
  if(mode==='status'){
@@ -124,6 +137,19 @@ export async function muse(home,{song,mode,xml,edition,navigation}){
  }
  if(mode==='save'||mode==='make'){
    valid(xml);
+   if(mode==='make'&&Array.isArray(navigation)){
+     const i=navigation.findIndex(m=>m?.tieArrival);
+     if(i>=0)throw Object.assign(Error('第'+(i+1)+'小節へ戻った時にタイの終点が再発音されません。演奏専用版で確認してください'),
+       {museStatus:422,routeMismatch:true});
+   }
+   if(mode==='make'&&playback==null&&playbackXML(xml))throw Error('演奏専用コピーを編集譜として生成できません');
+   if(playback!=null){
+     if(mode!=='make'||!Array.isArray(playback)||!playback.length||playback.length>512||
+        playback.some(n=>!Number.isSafeInteger(n)||n<1||n>512)||
+        !xml.includes('<movement-title>【奏・演奏専用】')||navigation!=null)
+       throw Error('演奏専用コピーの小節対応を確認してください');
+     navigation=playback.map(()=>({}));
+   }
    await mkdir(folder,{recursive:true,mode:0o700});
    const dir=await mkdtemp(join(folder,Date.now()+'-'));
    const path=join(dir,'score.musicxml');
@@ -145,15 +171,17 @@ export async function muse(home,{song,mode,xml,edition,navigation}){
      if(!(await stat(out)).size)throw Error('変換失敗');
      baseline=hash(await fromStudio(out,join(dir,'baseline.musicxml')));
    }
-   const item={song,hash:digest,edition:dir.slice(folder.length+1),mscz:mode==='make',baseline,...(visits?{visits}:{})};
+   const item={song,hash:digest,edition:dir.slice(folder.length+1),mscz:mode==='make',baseline,...(visits?{visits}:{}),
+     ...(playback?{playback}:{})};
    await writeFile(join(dir,'version.json'),JSON.stringify(item,null,2),{flag:'wx',mode:0o600});
    return item;
  }
  if(typeof edition!=='string'||!/^\d{13}-[a-zA-Z0-9]{6}$/.test(edition))throw Error('版 ID を確認してください');
  const dir=join(folder,edition),file=join(dir,'score.mscz');
  const item=JSON.parse(await readFile(join(dir,'version.json'),'utf8'));
+ const source=await readFile(join(dir,'score.musicxml'));
  if(item.song!==song||item.edition!==edition||!item.mscz||
-    hash(await readFile(join(dir,'score.musicxml')))!==item.hash||!(await stat(file)).size)throw Error('生成元を確認できません');
+    hash(source)!==item.hash||!(await stat(file)).size)throw Error('生成元を確認できません');
  if(mode==='open'){
    await new Promise((ok,fail)=>{
      const proc=spawn(binary(),[file],{detached:true,stdio:'ignore'});
@@ -162,6 +190,7 @@ export async function muse(home,{song,mode,xml,edition,navigation}){
    return {opened:true};
  }
  if(mode==='read'){
+   if(item.playback||playbackXML(source.toString('utf8')))throw Error('演奏専用コピーは編集譜へ戻せません');
    const baseline=item.baseline&&await readFile(join(dir,'baseline.musicxml'),'utf8');
    if(item.baseline&&hash(baseline)!==item.baseline)throw Error('生成時の XML と一致しません');
    const temp=await mkdtemp(join(dir,'return-'));

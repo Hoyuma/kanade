@@ -1,0 +1,110 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createScore,record} from '../app/document.mjs';
+import {tone} from '../app/score.mjs';
+import {playbackCopy,studioNavigation} from '../app/studio-copy.mjs';
+import {nativeNavigation,muse} from '../tools/muse.mjs';
+import {setTrill} from '../app/trills.mjs';
+
+const sample=()=>createScore({title:'Test',genre:'',part:'Piano',concert:'',bass:false,
+ bars:Array.from({length:4},()=>[tone(28,8)]),attributes:[{},{repeatStart:true},{repeatEnd:2},{}]});
+async function scratch(t){
+ const dir=await mkdtemp(join(tmpdir(),'kanade-audition-'));
+ t.after(()=>rm(dir,{recursive:true,force:true}));
+ return dir;
+}
+test('T07 send every ordinary and mixed repeat. Native markers must precede the first voice',()=>{
+ const c=sample();
+ assert.equal(studioNavigation(c.measures)[2].repeatEnd,2);
+ c.measures[1].signs={segno:'A'};
+ Object.assign(c.measures[3],{signs:{dalsegno:'A'},jumpMode:'plain'});
+ const native='<museScore version="4.70">'+['','<sym>segno</sym>','','D.S. (最後まで)'].map(t=>
+   '<Measure><voice>'+(t?'<StaffText><eid>id</eid><text>'+t+'</text></StaffText>':'')+
+   '<Chord/></voice><voice><Rest/></voice></Measure>').join('')+'</museScore>';
+ const bars=studioNavigation(c.measures);
+ const out=nativeNavigation(native,bars);
+ assert.match(out,/<Marker>.*<\/Marker><voice>/);
+ assert.match(out,/<Jump>.*<\/Jump><voice>/);
+ assert.equal((out.match(/<Rest\/>/g)??[]).length,4);
+ bars[2].endingStart=bars[2].endingStop='1';
+ assert.equal(nativeNavigation(native,bars),undefined);
+});
+test('T07 repeated chord ties connect only physically adjacent visits, original IDs and history are untouched',async t=>{
+ const c=sample();
+ for(const [i,m] of c.measures.entries()){
+   m.layers={2:[{...tone(21,8),id:'secondary-'+i}]};
+   const tie=i===0||i===2;
+   m.events[0].chord=[{p:31,a:0,id:'chord-'+i,tie}];
+   m.layers[2][0].tie=tie;
+ }
+ c.measures[1].events[0].manual=true;
+ const before=structuredClone(record(c));
+ const {xml,playback}=playbackCopy(c);
+ assert.deepEqual(playback,[1,2,3,2,3,4]);
+ assert.match(xml,/【奏・演奏専用】/);
+ assert.doesNotMatch(xml,/<repeat|chord-0|secondary-0/);
+ assert.equal((xml.match(/<tie type="start"/g)??[]).length,4);
+ assert.equal((xml.match(/<tie type="stop"/g)??[]).length,4);
+ assert.deepEqual(structuredClone(record(c)),before);
+ const dir=await scratch(t);
+ await assert.rejects(muse(dir, {song:'test',mode:'make',xml}),/演奏専用/);
+ await assert.rejects(muse(dir, {song:'test',mode:'make',xml,playback:[0]}),/演奏専用/);
+});
+test('T08 independent copy resets known speed, dynamics and playing technique, holds unknown initial speed',()=>{
+ const c=sample();
+ Object.assign(c.bars[2][0],{words:'pizz.',dyn:'pp',tempo:120});
+ assert.throws(()=>playbackCopy(c),/速度/);
+ c.bars[0][0].tempo=60;
+ const copy=playbackCopy(c).xml.split('<measure number=')[4];
+ assert.match(copy,/<words>arco<\/words>/);
+ assert.match(copy,/<dynamics><mf\/>/);
+ assert.match(copy,/<sound tempo="60"/);
+ assert.equal(c.bars[1][0].words,undefined);
+ assert.equal(c.bars[1][0].dyn,'');
+});
+test('T08 protect crossing slurs and check expansion cost before serializing',()=>{
+ const c=sample();
+ c.bars[0][0].slur='start';c.bars[1][0].slur='stop';
+ assert.throws(()=>playbackCopy(c),/接続線/);
+ c.measures[2].repeatEnd=10000;
+ assert.throws(()=>playbackCopy(c),/512/);
+ c.measures[2].repeatEnd=200;
+ c.measures[2].events=Array.from({length:32},()=>({...tone(30,.25),chord:[{p:31,a:0}]}));
+ assert.throws(()=>playbackCopy(c),/8,192/);
+});
+test('T08 removing a tie on re-entry cannot change the following trill neighbour',()=>{
+ const c=sample();
+ c.measures[0].events=[{...tone(31,8),tie:true,a:1}];
+ const trill=tone(30);
+ c.measures[1].events=[{...tone(31),a:1},trill,tone(28,4)];
+ setTrill([trill]);
+ assert.throws(()=>playbackCopy(c),/補助音/);
+});
+test('T08 an audition holds pedal tails reaching a jump, including a tied attack in another voice',()=>{
+ const c=sample();
+ c.bars[2][0].pedal='line';
+ assert.throws(()=>playbackCopy(c),/第3小節.*ペダル/);
+ c.measures[2].events=[{...tone(28,2),pedal:'line'},tone(30,6)];
+ assert.match(playbackCopy(c).xml,/<pedal type="stop"/);
+ c.measures[1].layers={2:[{...tone(21,8),tie:true,pedal:'sign'}]};
+ c.measures[2].layers={2:[tone(21,8)]};
+ assert.throws(()=>playbackCopy(c),/ペダル/);
+});
+test('T07 deny a normal Studio edition only on a non-adjacent arrival at an incoming tie',async t=>{
+ const c=sample();
+ const secondary=p=>({2:[{...tone(21,8),chord:[{p:23,a:0,tie:p}]}]});
+ c.measures[1].layers=secondary(true);
+ c.measures[2].layers=secondary(false);
+ assert.ok(studioNavigation(c.measures).every(m=>!m.tieArrival));
+ c.measures[0].layers=secondary(true);
+ const navigation=studioNavigation(c.measures);
+ assert.deepEqual(navigation.map(m=>!!m.tieArrival),[false,true,false,false]);
+ const dir=await scratch(t);
+ await assert.rejects(muse(dir,{song:'test',mode:'make',xml:'<score-partwise/>',navigation}),/XML/);
+ await assert.rejects(muse(dir,{song:'test',mode:'make',xml:'<score-partwise></score-partwise>',navigation}),/第2小節.*タイ/);
+ const fromSource=studioNavigation(sample().measures,{events:[{onset:[0,1],ties:['stop'],i:1}]});
+ assert.equal(fromSource[1].tieArrival,true);
+});

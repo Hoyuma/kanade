@@ -4,7 +4,7 @@ import {digest} from './document.mjs';
 import {desktop,post} from './sync.mjs';
 import {download} from './transfer.mjs';
 import {ensembleUI} from './ensemble-ui.mjs';
-import {studioCopy} from './studio-copy.mjs';
+import {studioCopy,studioNavigation,playbackCopy,isPlayback} from './studio-copy.mjs';
 import {orderedLanes} from './staff-roles.mjs';
 import {partList,extractPart,indexMusic,project,projectVoices,linkSource,preserve,compareReturn,sourceFile,matchingLane} from './exchange.mjs';
 
@@ -40,6 +40,9 @@ export function studioWarnings(c,index){
  const locations=edited.length?['編集譜 '+ranges(edited)]:[];
  for(const [p,measures] of source)locations.push('原文のパート'+(p+1)+' '+ranges(measures));
  const messages=[];
+ if(c.measures.some(m=>m.repeatStart||m.repeatEnd||m.signs?.dacapo||m.signs?.dalsegno)){
+   messages.push('Studio 4.7.8 では入れ子や共通の番括弧、移動先のタイで演奏順や発音が変わることがあります。長休符は複数小節をまとめて表示するため位置を照合できない場合があります。');
+ }
  if(index?.roles?.length||c.measures[0]?.xmlLink?.staffRoles?.length)messages.push('原文に代替譜・校訂案・別表記・合図譜の指定があります。Studio 4.7.8 で指定が失われ、複数の譜表が同時に鳴ることがあります。');
  if(index?.doc.querySelector('other-notation'))messages.push('原文に独自注記があります。MuseScore Studio 4.7.8 では変換が停止することがあります。原文は別に保存してください。');
  if(locations.length)messages.push('入れ子連符（'+locations.join(' ／ ')+'）は MuseScore Studio 4.7.8 で余分な休符が入るか、変換に失敗することがあります。変換後の音価と拍数を原譜と照合してください。');
@@ -240,6 +243,7 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
    if(!file)return;
    if(file.size>limit)throw Error('4 MiB を超えています。原文を別途保管してください');
    const index=indexMusic(await musicText(file));
+   if(isPlayback(index))throw Error('演奏専用コピーは編集譜へ戻せません。反復を展開していない編集版を選んでください');
    const target=matchingLane(index,expected,sourceIndex);
    const reference=baseline&&indexMusic(baseline);
    if(!stillCurrent()||token!==revision)return;
@@ -323,9 +327,17 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
    $('xmlLimit').textContent=e.message+'　選択声部版では他の声部・未知の記号・組版が省かれます。';
  }
  if(!desktop()||!present())return;
- const navigation=c.measures.some(m=>m.signs?.dacapo||m.signs?.dalsegno)&&
-   !c.measures.some(m=>m.repeatEnd||m.repeatStart||m.endingStart!=null)?
-   c.measures.map(({signs,jumpMode})=>({signs,jumpMode})):undefined;
+ let navigation,hold;
+ const warn=text=>{notice.hidden=false;notice.textContent+=' '+text};
+ const tieMessage=bars=>{
+   const at=bars?.findIndex(b=>b.tieArrival)??-1;
+   if(at>=0)return '第'+(at+1)+'小節に戻ると、Studio 4.7.8でタイの終点が再発音されないため編集用 .mscz の生成を保留します。MusicXMLまたは演奏専用版を選んでください。';
+ };
+ try{
+   navigation=studioNavigation(c.measures,full?sourceIndex:null);
+   hold=tieMessage(navigation);
+ }catch(error){hold=error.message}
+ if(hold)warn(hold);
  const compatible=(text,label)=>{
    const result=studioCopy(text);
    if(result.moved||result.unknown){
@@ -338,7 +350,7 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
  };
  const prepared=compatible(full??copy,'編集版');
  const current=prepared.text,hash=await digest(sourceFile(current));
- let layout,layoutHash;
+ let layout,layoutHash,layoutNavigation;
  const first=c.measures[0];
  if(first.returnIds){
    try{
@@ -351,6 +363,9 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
      if(sourceIndex&&[...sourceIndex.lanes.keys()].some(lane=>!matchingLane(index,lane,sourceIndex)))
        throw Error('戻りのパート・声部構成が異なります。');
      const result=project(index,first.returnLane),snapshot={measures:[{...first},...c.measures.slice(1)]};
+     layoutNavigation=studioNavigation(c.measures,index);
+     const held=tieMessage(layoutNavigation);
+     if(held)throw Error(held);
      await linkSource(snapshot,file,result,true);
      const prepared=compatible(await preserve(snapshot,file),'戻りの組版');
      if(!prepared.unknown){
@@ -368,9 +383,15 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
    editions.replaceChildren();
    for(const item of items){
      const row=document.createElement('section');row.className='panel';
-     const match=item.hash===hash||!!layoutHash&&item.hash===layoutHash;
-     row.textContent=(match?'生成元が一致':'古い版・再生成してください')+'　'+new Date(+item.edition.split('-')[0]).toLocaleString('ja-JP')+
-       (item.visits?'　生成時の演奏順を照合済み（'+item.visits+'小節分）':c.measures.some(m=>m.signs)?'　演奏順未照合':'');
+     const match=!item.playback&&(item.hash===hash||!!layoutHash&&item.hash===layoutHash);
+     row.textContent=(item.playback?'演奏専用・編集譜への戻し不可':match?'生成元が一致':'古い版・再生成してください')+'　'+new Date(+item.edition.split('-')[0]).toLocaleString('ja-JP')+
+       (item.visits?'　生成時の小節位置を照合済み（'+item.visits+'小節分・発音未照合）':navigation?'　演奏順未照合':'');
+     if(item.playback){
+       const map=document.createElement('details'),title=document.createElement('summary');
+       title.textContent='演奏時の小節と元の小節位置';
+       map.append(title,item.playback.map((m,k)=>(k+1)+'→'+m).join('、'));
+       row.append(map);
+     }
      const ref={edition:item.edition};
      action(row,'MuseScore で開く',()=>api('open',ref));
      if(match)action(row,'保存済み .mscz から戻す',async()=>{
@@ -385,10 +406,18 @@ export async function musicDialog({c,at,io,originals,dialog,edit}){
    await api('save',{xml:full});status.textContent='PC 保管庫の MuseScore に MusicXML を保存しました。';
  });
  if(layout)action(actions,'戻りの組版で .mscz を再生成',async()=>{
-   await api('make',{xml:layout,navigation});await list();
+   await api('make',{xml:layout,navigation:layoutNavigation});await list();
  },true);
- if(!prepared.unknown)action(actions,(full?'':'選択声部版の ')+'.mscz を生成・再生成'+(layout?'（組版をリセット）':''),async()=>{
+ if(!prepared.unknown&&!hold)action(actions,(full?'':'選択声部版の ')+'.mscz を生成・再生成'+(layout?'（組版をリセット）':''),async()=>{
    await api('make',{xml:current,navigation});await list();
  },!layout);
+ if(navigation){
+   notice.hidden=false;
+   notice.textContent+=' 演奏専用コピーは選択した五線の声部だけを演奏順に展開します。原文の他パートや組版は含みません。編集譜には戻せません。展開後512小節・8,192音までです。';
+   action(actions,'反復を展開した演奏専用 .mscz を別に作成',async()=>{
+     if(!stillCurrent())throw Error('編集譜が変わりました。開き直してください');
+     await api('make',playbackCopy(c));await list();
+   });
+ }
  try{await list()}catch{status.textContent='PC 保管庫の一覧を取得できませんでした。'}
 }
