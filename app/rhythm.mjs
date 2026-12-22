@@ -33,19 +33,62 @@ export function duration(n,div){
 }
 export function splitGroup(bar,index,actual,normal){
  const n=bar[index];
- if(![actual,normal].every(x=>Number.isInteger(x)&&x>=1&&x<=512)||actual<2||n.tri||n.ratio||n.tie||n.slur||n.pair||bar[index-1]?.tie||!kinds[n.d/normal])
+ if(![actual,normal].every(x=>Number.isInteger(x)&&x>=1&&x<=512)||actual<2||n.tri||n.innerRatio||n.tie||n.slur||n.pair||bar[index-1]?.tie||!kinds[n.d/normal])
    throw Error('比率と分割する音価、接続線を確認してください');
+ const outer=n.ratio;
+ if(outer&&(!bar.slice(0,index+1).some(e=>e.groupStart)||!bar.slice(index).some(e=>e.groupStop)||
+     outer[0]*actual>4096||outer[1]*normal>4096))throw Error('外側の連符の比率を確認してください');
  const group=Array.from({length:actual},(_,i)=>{
-   const copy={...n,d:n.d/normal,ratio:[actual,normal]};
-   if(!i)copy.groupStart=true;
-   else{
-     delete copy.id;delete copy.u;delete copy.extraDynamics;copy.dyn='';
+   const copy={...n,d:n.d/normal,ratio:outer?[actual*outer[0],normal*outer[1]]:[actual,normal]};
+   if(outer){
+     copy.innerRatio=[actual,normal];
+     if(!i)copy.innerStart=true;
+     if(i)delete copy.groupStart;
+     if(i<actual-1)delete copy.groupStop;
+     if(i===actual-1)copy.innerStop=true;
+   }else if(!i)copy.groupStart=true;
+   if(i){
+     delete copy.id;delete copy.u;delete copy.tempo;delete copy.unit;delete copy.dottedBeat;delete copy.lyric;delete copy.words;delete copy.extraDynamics;copy.dyn='';
      if(copy.chord)copy.chord=copy.chord.map(({p,a})=>({p,a}));
    }
-   if(i===actual-1)copy.groupStop=true;
+   if(!outer&&i===actual-1)copy.groupStop=true;
    return copy;
  });
  bar.splice(index,1,...group);
+}
+export function outerRatio(n){
+ return n.innerRatio?n.ratio.map((x,i)=>x/n.innerRatio[i]):n.ratio;
+}
+export function nestedValid(bar){
+ let active=null,inner=null;
+ for(const n of bar){
+   if(n.groupStart){if(active||!n.ratio)return false;active=outerRatio(n)}
+   if(n.innerStart){if(inner||!active||!n.innerRatio)return false;inner=n.innerRatio}
+   if(n.innerRatio!=null){
+     if(!inner||!Array.isArray(n.innerRatio)||n.innerRatio.length!==2||
+        !n.innerRatio.every((x,i)=>Number.isSafeInteger(x)&&x>0&&x===inner[i]&&n.ratio[i]===x*active[i]&&Number.isSafeInteger(active[i])))return false;
+   }else if(inner)return false;
+   if(n.innerStop){if(!inner)return false;inner=null}
+   if(n.groupStop){if(inner)return false;active=null}
+ }
+ return !inner;
+}
+export function collapseGroup(bar,index){
+ const inner=!!bar[index]?.innerRatio;
+ const start=inner?'innerStart':'groupStart',stop=inner?'innerStop':'groupStop';
+ let a=index,z=index;
+ while(a>0&&!bar[a][start])a--;
+ while(z<bar.length-1&&!bar[z][stop])z++;
+ const first=bar[a],last=bar[z],group=bar.slice(a,z+1),ratio=inner?first.innerRatio:first.ratio;
+ if(!first[start]||!last[stop]||!ratio||group.length!==ratio[0]||!kinds[first.d*ratio[1]]||
+    group.some(e=>e.tie||e.slur||e.pair||e.d!==first.d||!inner&&e.innerRatio||String(e.ratio)!==String(first.ratio))||
+    bar[a-1]?.tie)throw Error('同じ音価の連符を内側から解除してください');
+ const value={...first,d:first.d*ratio[1]};
+ if(inner){
+   value.ratio=outerRatio(first);delete value.innerRatio;delete value.innerStart;delete value.innerStop;
+   if(last.groupStop)value.groupStop=true;
+ }else{delete value.ratio;delete value.groupStart;delete value.groupStop}
+ return {a,z,value};
 }
 export function undisplaced(bars,at,j,d,rest){
  const bar=bars[at],n=bar[j];

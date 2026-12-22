@@ -52,3 +52,21 @@ test('T09 keep unknown repeat and handwritten bar, adopt five, preserve original
  assert.equal(confirmedOnly(c,candidate,{...coverage,global:['page']}),null);
  candidate.measures[0].id='unmatched';assert.equal(confirmedOnly(c,candidate,coverage),null);
 });
+import {pattern,checkPattern} from '../app/simile.mjs';
+import {tone,xml} from '../app/score.mjs';
+test('T08 copy one, two and four measures with independent IDs, keep physical count and detect drift',()=>{
+ for(const count of [1,2,4]){
+  const bars=Array.from({length:count*2+1},(_,i)=>[tone(30+i,8,i>=count)]);
+  const c=createScore({title:'test',part:'test',genre:'',concert:'',bass:false,bars});
+  const m=c.measures;
+  pattern(m,count,count);checkPattern(m);
+  assert.equal(itinerary(m).length,count*2+1);
+  assert.match(xml(c),/<measure-repeat type="stop">/);
+  for(let i=0;i<count;i++){
+    assert.equal(m[i].events[0].p,m[count+i].events[0].p);
+    assert.notEqual(m[i].events[0].id,m[count+i].events[0].id);
+  }
+  m[0].events[0].p++;assert.throws(()=>checkPattern(m),/反復元/);
+  pattern(m,count,count);checkPattern(m);assert.ok(!xml(c).includes('measure-repeat'));
+ }
+});

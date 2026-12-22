@@ -21,6 +21,7 @@ export function confirmedOnly(before,candidate,coverage,selection=null){
      for(const k of ['segno','coda'])if(m.signs?.[k])targets.set(k+m.signs[k],i);
      if(m.repeatStart)stack.push(i);
      if(m.repeatEnd)links.push([stack.pop()??0,i]);
+     if(m.pattern)links.push([i-m.pattern,i]);
      if(m.restSpan)links.push([i,i+m.restSpan-1]);
    }
    for(const [i,m] of measures.entries()){

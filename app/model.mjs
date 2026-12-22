@@ -4,7 +4,7 @@ export const meters={'11/8':11,'13/8':13,'3+2+3/8':8,'8/4':16,'16/4':32,'2/4':4,
  '3/8':3,'4/8':4,'5/8':5,'6/8':6,'7/8':7,'9/8':9,'12/8':12,'2/2':8,'3/2':12};
 export const metronomeStep=m=>['6/8','9/8','12/8'].includes(m)?1.5:4/Number(m.split('/')[1]);
 export const expandRepeats=order=>itinerary(order).map(v=>v.measure);
-import {kinds,dots,printed,length,total,fraction} from './rhythm.mjs';
+import {nestedValid,kinds,dots,printed,length,total,fraction} from './rhythm.mjs';
 export {kinds};
 export const dotted=d=>dots(d)>0;
 export const baseDuration=d=>printed(d)??d;
@@ -119,7 +119,7 @@ export function check(bars,ms=[],attributes=[]){
  if(!Array.isArray(endDynamics)||endDynamics.length>16||endDynamics.some(d=>!d||!dynamics.includes(d)))return false;
  if(diatonic!=null&&(!Number.isInteger(diatonic)||Math.abs(diatonic)>35))return false;
  if(typeof rehearsal!=='string'||rehearsal.length>80||/[\x00-\x1f]/.test(rehearsal)||typeof repeatStart!=='boolean'||repeatEnd!==0&&!validCount(repeatEnd)||!validSigns(attributes[i]?.signs))return false;
- if(!Array.isArray(b)||!b.length||b.length>4096||!Object.hasOwn(meters,ms[i]??'4/4')||!exactBar(b,pickup??total))return false;
+ if(!Array.isArray(b)||!b.length||b.length>4096||!Object.hasOwn(meters,ms[i]??'4/4')||!exactBar(b,pickup??total)||!nestedValid(b))return false;
  for(const [k,n] of b.entries()){
  if(!Number.isInteger(n.p)||n.p<7||n.p>56||typeof n.r!=='boolean'||![-2,-1,0,1,2].includes(n.a)||typeof n.d!=='number'||(!typeOf(n.d)&&!n.slot&&!fullRest(n,b,ms[i]))||!arts.includes(n.art)||!dynamics.includes(n.dyn)||typeof n.finger!=='string'||!/^[0-7]?$/.test(n.finger))return false;
  if(n.extraArts!=null&&(!Array.isArray(n.extraArts)||n.extraArts.length>10||n.extraArts.some(mark=>!mark||!arts.includes(mark))))return false;

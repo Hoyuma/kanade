@@ -2,6 +2,8 @@ import {indexMusic,project,linkSource,preserve,compareReturn} from '/exchange.mj
 import {createScore,record,readRecord} from '/document.mjs';
 import {expandRepeats} from '/model.mjs';
 import {recognitionDraft,inspect,adjust,readyScore} from '/recognition-draft.mjs';
+import {splitGroup,collapseGroup,total} from '/rhythm.mjs';
+import {pattern} from '/simile.mjs';
 import {xml,parse} from '/score.mjs';
 
 const check=(ok,message)=>{if(!ok)throw Error(message)};
@@ -13,6 +15,27 @@ const score=raw=>project(indexMusic(raw));
 const create=part=>createScore({...part.music,title:'Synthetic',genre:'Test',concert:'Test'});
 const triplet=note(12,'<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>');
 async function exercise(){
+ const nested=create(score(doc(measure(1,attrs()+note(192)))));
+ const group=nested.measures[0].events;
+ splitGroup(group,0,5,4);
+ splitGroup(group,0,3,2);
+ group[1].r=true;
+ const read=parse(xml(nested)).bars[0];
+ check(read[0].innerStart&&read[2].innerStop&&read[0].groupStart&&read[6].groupStop,'T02 nested endpoints');
+ check(String(read[1].innerRatio)==='3,2'&&read[1].r&&String(total(read))==='4,1','T02 nested time');
+ const undo=collapseGroup(read,1);
+ check(read.length===7&&undo.z===2&&undo.a===0,'T02 no deletion before confirmation');
+ read.splice(undo.a,undo.z+1,undo.value);
+ check(String(total(read))==='4,1'&&String(read[0].ratio)==='5,4','T02 outer survives');
+ const shaped=create(score(doc(measure(1,attrs()+note(192))+measure(2,'<note><rest/><duration>192</duration></note>')+measure(3,note(192)))));
+ const target=shaped.measures[0].events[0];
+ Object.assign(target,{tempo:60,unit:'eighth',dottedBeat:true,grace:1,graceType:'16th',longGrace:false,tech:'harmonic',art:'fermata',fermataShape:'square',extraArts:['accent','staccato'],words:'sul G',lyric:'歌',string:3,fret:5,head:'diamond'});
+ pattern(shaped.measures,1,1);
+ const written=xml(shaped),again=parse(written);
+ check(written.includes('<per-minute>80</per-minute>')&&again.attributes[1].pattern===1&&!again.attributes[2].pattern,'T08 written and sounding repeat');
+ for(const field of ['tempo','unit','dottedBeat','grace','graceType','longGrace','tech','art','fermataShape','extraArts','words','lyric','string','fret','head']){
+   check(JSON.stringify(again.bars[1][0][field])===JSON.stringify(target[field]),'T11/T12 '+field);
+ }
  const first=attrs()+'<barline location="left"><repeat direction="forward"/></barline>'+
    note(36,'<notations><articulations><accent/><staccato/></articulations></notations><lyric><text>keep</text></lyric>')+
    '<note><chord/><pitch><step>G</step><alter>-1</alter><octave>4</octave></pitch><duration>36</duration></note>'+

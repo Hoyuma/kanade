@@ -15,6 +15,8 @@ import {plans,position,practiceDialog,practicePanel,selectPlan} from './practice
 import {pcPanel,startPC} from './pc.mjs';
 import {desktop,onLogin,mobileProfile,signedIn} from './sync.mjs';
 import {shelfTools} from './shelf.mjs';
+import {beatUnits} from './expression.mjs';
+import {pattern} from './simile.mjs';
 import {annotation,createScore,finishEdit,insertMeasure,playOrder,record,resolveMark,digest,hydrate} from './document.mjs';
 import {io as transact,openLibrary,loadLibrary} from './storage.mjs';
 import {region,notePoint} from './alignment.mjs';
@@ -660,13 +662,15 @@ async function play(preview,offset){
    const tones=[e,...e.chord??[]];
    const marks=marksOf(e);
    const strikes=marks.includes('trill')?Math.max(2,Math.min(64,Math.round(len*12))):e.tremolo?Math.max(1,Math.min(64,Math.round(len/beat*2**e.tremolo))):1;
-   const duration=total/strikes;
+   const delay=e.grace?Math.min(total*(e.longGrace?.45:.18),beat*({eighth:.5,'16th':.25,'32nd':.125}[e.graceType]??.125)):0;
+     if(delay)sound(t,440*2**((midi({p:e.p+e.grace,a:0})+chromatic-69)/12),delay*.95,volume*.75,u.tone);
+     const duration=(total-delay)/strikes;
    for(let r=0;r<strikes;r++){
      const other=events[index+(e.pair==='start'?1:-1)];
      const group=e.pair&&other&&(r%2===1)!==(e.pair==='stop')?[other,...other.chord??[]]:tones;
      for(const tone of group){
        const pitch=midi(tone)+chromatic+(marks.includes('trill')&&r%2?2:0);
-       sound(t+r*duration,440*2**((pitch-69)/12),duration*(marks.includes('staccatissimo')?.22:marks.includes('staccato')?.4:.98),
+       sound(t+delay+r*duration,440*2**((pitch-69)/12),duration*(marks.includes('staccatissimo')?.22:marks.includes('staccato')?.4:.98),
          (marks.includes('accent')?volume*1.35:volume)/Math.sqrt(group.length),u.tone);
      }
    }
@@ -739,7 +743,7 @@ async function act(key){
     ((u.lane>1||n()?.slot)&&['dur','rest','semi'].includes(op)))){
    return laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset:goto,render,transpose});
  }
- if(c&&u.lane>1&&['respell','pitch','tie','slur','triplet','grace','dyn','finger','art','bow','alt','chord','clearChord','tremolo','wedge','courtesy','mode','meter','scale','head','cue','words','lyric','tempoMark','string','pair','fret'].includes(op))
+ if(c&&u.lane>1&&['respell','pitch','tie','slur','triplet','grace','dyn','finger','art','bow','alt','chord','clearChord','tremolo','wedge','courtesy','mode','meter','scale','head','cue','words','lyric','tempoMark','string','pair','fret','fermata','tech','pulse','appoggiatura','hand','pressure','positionText'].includes(op))
    return notice('この操作は声部1で使用できます');
  if(op==='bpm')return tempo(bpm+Number(v));
  if(op==='tempo')return tempo(+v);
@@ -748,6 +752,7 @@ async function act(key){
  if(!['select','slur','next','prev','view'].includes(op))u.from=null;
  switch(op){
  case 'route':u.route=!u.route;break;
+ case 'pattern':return edit(()=>{pattern(c.measures,at,+v);j=0});
  case 'routeEdit':return editRoute({c,at,dialog,edit,dlg});
  case 'jumpRepeat':u.afterJump=!u.afterJump;break;
  case 'playSettings':return playbackOptions();
@@ -975,6 +980,37 @@ async function act(key){
  }
  case 'courtesy':return edit(()=>{if(n().r)throw Error('音符を選択してください');n().courtesy=!n().courtesy});
  case 'scale':return act('dur:'+n().d*Number(v));
+ case 'pressure':{
+   const value=prompt('強弱記号 '+Object.keys(pressures).join(' '),n().dyn||'mf');
+   if(value===null)return;
+   if(!Object.hasOwn(pressures,value))return notice('一覧から強弱記号を指定してください');
+   return act('dyn:'+value);
+ }
+ case 'hand':return act('words:'+(n().words==='m.d.'?'m.s.':'m.d.'));
+ case 'positionText':{
+   const value=prompt('ポジション（空欄で解除）',n().words?.replace(/^Pos\. /,'')??'1');
+   if(value!=null)return edit(()=>{if(value)n().words='Pos. '+value;else delete n().words});
+   return;
+ }
+ case 'pulse':return edit(()=>{
+   const e=n();e.tempo=80*beatUnits[v]*(+i?1.5:1);
+   if(v==='quarter'&&!+i){delete e.unit;delete e.dottedBeat}
+   else{e.unit=v;e.dottedBeat=!!+i}
+ });
+ case 'tech':return edit(()=>{
+   if(n().r)throw Error('音符を選択してください');
+   if(n().tech===v)delete n().tech;else n().tech=v;
+ });
+ case 'appoggiatura':return edit(()=>{
+   if(n().r)throw Error('主音を選択してください');
+   n().grace=n().grace||(n().p===56?-1:1);n().graceType=v;n().longGrace=i==='long';
+ });
+ case 'fermata':return edit(()=>{
+   const e=n();if(!marksOf(e).includes('fermata')){
+     if(!e.art)e.art='fermata';else (e.extraArts??=[]).push('fermata');
+   }
+   e.fermataShape=v;
+ });
  case 'addInterval':{
    const degree=prompt('追加する音程（2〜8度）','3');
    if(degree&&/^[2-8]$/.test(degree))return act('chord:'+degree);return;
@@ -986,6 +1022,7 @@ async function act(key){
    const value=v??prompt(({words:'譜表テキスト',lyric:'歌詞',tempo:'四分音符の速度 20〜360',fret:'フレット 0〜36'})[field],n()[field]??'');
    if(value==null)return;
    return edit(()=>{
+     if(field==='tempo'){delete n().unit;delete n().dottedBeat}
      if(!value||n()[field]===value)delete n()[field];
      else n()[field]=['fret','tempo'].includes(field)?Number(value):value;
    });
@@ -1066,11 +1103,14 @@ async function act(key){
  if(n().r&&op!=='dyn'&&op!=='wedge')throw Error('音符を選択してください');
  if(op==='art'){
    const marks=marksOf(n());
-   const next=marks.includes(v)?marks.filter(mark=>mark!==v):[...marks,v];
+   const add=v.split(',');
+   const next=add.every(mark=>marks.includes(mark))?marks.filter(mark=>!add.includes(mark)):[...new Set([...marks,...add])];
+   if(!next.includes('fermata'))delete n().fermataShape;
    n().art=next.shift()||'';
    if(next.length)n().extraArts=next;else delete n().extraArts;
    return
  }
+ if(op==='grace'){delete n().longGrace;delete n().graceType}
  const value=op==='grace'?+v:v;n()[op]=n()[op]===value?(op==='grace'?0:''):value
  });
  case 'metadata':return settings(false,x);

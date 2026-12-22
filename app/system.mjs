@@ -1,3 +1,5 @@
+import {outerRatio} from './rhythm.mjs';
+import {playingMarks,beatLabel} from './expression.mjs';
 import {notePoint,inRow,storedU} from './alignment.mjs';
 import {labels} from './route.mjs';
 import {dots} from './rhythm.mjs';
@@ -84,7 +86,7 @@ function note(pos,line,prev,active,beam){
  for(let a=-2;a>=l;a-=2)s+=path('M'+(x-10)+' '+(line-a*5)+'h20');
  if(n.grace){
  const gx=x-(n.a?26:16),gy=y-5*n.grace;
- s+='<g transform="translate('+gx+' '+gy+') scale(.63)">'+head(0,0)+path('M5 0v-30q14 7 7 18M-3 -8l17 -16',1.8)+'</g>';
+ s+='<g transform="translate('+gx+' '+gy+') scale(.63)">'+head(0,0)+path('M5 0v-30q14 7 7 18'+(n.longGrace?'':'M-3 -8l17 -16')+(n.graceType==='16th'||n.graceType==='32nd'?'M5 -23q14 7 7 18':'')+(n.graceType==='32nd'?'M5 -16q14 7 7 18':''),1.8)+'</g>';
  }
  if(n.head==='diamond')s+=path('M'+(x-6)+' '+y+'l6 -5 6 5-6 5Z',1.5);
  else if(n.head==='cross')s+=path('M'+(x-5)+' '+(y-5)+'l10 10m0 -10l-10 10',2);
@@ -110,8 +112,10 @@ function note(pos,line,prev,active,beam){
  else s+=text(x,t,17,({'breath-mark':'，',caesura:'//',stress:'∪',unstress:'∩','detached-legato':'–·','inverted-turn':'∾','inverted-mordent':'ϟ',trill:'tr',tenuto:'–',accent:'>',turn:'∽',staccatissimo:'▾','strong-accent':'∧'})[art],'font-weight="bold" font-style="italic"');
  t-=14;
  }
+ if(n.tech){s+=text(x,t,15,playingMarks[n.tech]);t-=15}
+ if(n.fermataShape){s+=text(x,t,11,n.fermataShape==='angled'?'短':'長');t-=13}
  if(n.words||n.tempo||n.string||n.fret!=null||n.cue){
-   s+=text(x,t,12,[n.cue?'cue':'',n.tempo?'♩='+n.tempo:'',n.words,n.string?n.string+'弦':'',n.fret!=null?n.fret+'F':''].filter(Boolean).join(' '));t-=15;
+   s+=text(x,t,12,[n.cue?'cue':'',n.tempo?beatLabel(n):'',n.words,n.string?n.string+'弦':'',n.fret!=null?n.fret+'F':''].filter(Boolean).join(' '));t-=15;
  }
  if(n.lyric)s+=text(x,line+48,12,n.lyric,'text-anchor="middle"');
  if(n.finger){s+=text(x,t,13,n.finger);t-=15}
@@ -168,6 +172,7 @@ export function system(c,g,at,j,source=false){
  if(m?.repeatStart)s+=path('M'+(b.left-12)+' '+top+'v40',3)+dot(b.left-6,top+15,2)+dot(b.left-6,top+25,2);
  // A backward repeat on the last real bar belongs at the right edge of the H.
  const last=b.restSpan?c.measures[i+b.restSpan-1]:m;
+ if(m?.pattern)s+=text(x+15,33,13,'𝄎 '+m.pattern+'小節前と同じ');
  if(m?.signs)s+=text(x+34,33,12,Object.keys(m.signs).map(k=>labels[k]).join(' '));
  if(last?.repeatEnd>2)s+=text(x+w-6,16,14,'× '+last.repeatEnd,'text-anchor="end" font-weight="bold"');
  if(last?.repeatEnd)s+=path('M'+(x+w)+' '+top+'v40',3)+dot(x+w-7,top+15,2)+dot(x+w-7,top+25,2);
@@ -207,7 +212,11 @@ export function system(c,g,at,j,source=false){
  s+=note(p,line,prev,!source&&at===p.i&&j===p.j,beam.groups.get(p.k));
  if(p.n.groupStart&&p.n.ratio){
    const q=notes.slice(k).find(v=>v.i===p.i&&v.n.groupStop)??p;
-   s+=path('M'+p.x+' '+(top-7)+'v-5H'+q.x+'v5')+text((p.x+q.x)/2,top-15,14,p.n.ratio.join(':'));
+   s+=path('M'+p.x+' '+(top-7)+'v-5H'+q.x+'v5')+text((p.x+q.x)/2,top-15,14,outerRatio(p.n).join(':'));
+ }
+ if(p.n.innerStart){
+   const q=notes.slice(k).find(v=>v.i===p.i&&v.n.innerStop)??p;
+   s+=path('M'+p.x+' '+(top+3)+'v-5H'+q.x+'v5')+text((p.x+q.x)/2,top-3,12,p.n.innerRatio.join(':'));
  }
  if(p.n.tri===1){
  const t=Math.min(top-11,...notes.slice(k,k+3).map(v=>Math.min(v.y-16,v.level<4?v.y-39:v.y))),x=p.x,x2=notes[k+2].x;

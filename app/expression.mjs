@@ -4,17 +4,35 @@ export const tempoNames=['Grave','Largo','Lento','Larghetto','Adagio','Andante',
 export const symbols={diamond:'菱形',cross:'十字',slash:'スラッシュ',normal:'通常'};
 export const barlines=['regular','light-light','light-heavy','dashed','dotted','short','heavy','heavy-heavy'];
 export const pressures={pppp:.03,ppp:.045,pp:.065,p:.09,mp:.12,mf:.16,f:.2,ff:.24,fff:.28,ffff:.32,sfz:.25,fp:.2,pf:.12,sf:.24,sff:.28,sffz:.32,sfp:.2,rf:.23,rfz:.26,fz:.26};
+export const beatUnits={half:2,quarter:1,eighth:.5};
+export const beatLabel=n=>({half:'𝅗𝅥',quarter:'♩',eighth:'♪'})[n.unit??'quarter']+(n.dottedBeat?'·':'')+'='+n.tempo/(beatUnits[n.unit??'quarter']*(n.dottedBeat?1.5:1));
+export const playingMarks={'open-string':'○',stopped:'＋',harmonic:'◇','snap-pizzicato':'⦶','left-pizzicato':'＋'};
 export const validText=s=>typeof s==='string'&&s.length<=128&&!/[\x00-\x1f]/.test(s);
 export function validExpression(n){
  return ['words','lyric'].every(k=>n[k]==null||validText(n[k]))&&
  (n.head==null||Object.hasOwn(symbols,n.head))&&(n.cue==null||typeof n.cue==='boolean')&&
  (n.string==null||Number.isInteger(n.string)&&n.string>=1&&n.string<=12)&&
  (n.fret==null||Number.isInteger(n.fret)&&n.fret>=0&&n.fret<=36)&&
+ (n.unit==null||n.tempo!=null&&Object.hasOwn(beatUnits,n.unit))&&
+ (n.dottedBeat==null||n.unit!=null&&typeof n.dottedBeat==='boolean')&&
+ (n.graceType==null||!!n.grace&&['eighth','16th','32nd'].includes(n.graceType))&&
+ (n.longGrace==null||!!n.grace&&typeof n.longGrace==='boolean')&&
+ (n.fermataShape==null||['angled','square'].includes(n.fermataShape))&&
+ (n.tech==null||!n.r&&Object.hasOwn(playingMarks,n.tech))&&
  (n.tempo==null||Number.isInteger(n.tempo)&&n.tempo>=20&&n.tempo<=360)&&
  (n.beam==null||['begin','continue','end','none'].includes(n.beam));
 }
 export function catalogOp(x){
  const name=x.name;
+ const tempo=name.match(/^メトロノーム記号 (付点 )?([248]) 分音符 = 80$/);
+ if(tempo)return 'pulse:'+({2:'half',4:'quarter',8:'eighth'})[tempo[2]]+':'+Number(!!tempo[1]);
+ const art={'アクセント＋スタッカート':'accent,staccato','マルカート＋スタッカート':'strong-accent,staccato','マルカート＋テヌート':'strong-accent,tenuto','テヌート＋アクセント':'tenuto,accent','スタッカーティッシモ':'staccatissimo'}[name];
+ if(art)return 'art:'+art;
+ const tech={'開放':'open-string','ミュート（ストップ）':'stopped','ハーモニクス':'harmonic','スナップ・ピチカート':'snap-pizzicato','左手ピチカート':'left-pizzicato'}[name];
+ if(tech)return 'tech:'+tech;
+ const extra={'短いフェルマータ':'fermata:angled','長いフェルマータ':'fermata:square','短前打音（アッチャカトゥーラ）':'appoggiatura:eighth','長前打音（アッポジャトゥーラ）':'appoggiatura:eighth:long','16 分の前打音':'appoggiatura:16th','32 分の前打音':'appoggiatura:32nd','臨時記号なし':'alt:0','強弱記号を入力':'pressure','右手 / 左手（m.d. / m.s.）':'hand','ポジション（Pos.）':'positionText','ミキサー・音源':'playSettings','ページ設定・スタイル':'pagination','通常の符頭':'head:normal','normal（ord.）':'words:ord.','cresc.（線）':'wedge:crescendo','dim.（線）':'wedge:diminuendo'}[name];
+ if(extra)return extra;
+ if(/^[124] 小節の反復$/.test(name))return 'pattern:'+name[0];
  if(x.cat==='繰り返しとジャンプ'&&!/小節の反復/.test(name))return 'routeEdit';
  if(x.cat==='テンポ'&&tempoNames.includes(name)||techniques.includes(name))return 'words:'+name;
  if(/^声部 [1-4]$/.test(name))return 'lane:'+name.at(-1);

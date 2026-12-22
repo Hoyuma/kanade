@@ -1,3 +1,4 @@
+import {checkPattern} from './simile.mjs';
 import {divisions} from './rhythm.mjs';
 import {check, valid, xml} from './score.mjs';
 import {meters,ticks} from './model.mjs';
@@ -41,6 +42,7 @@ export function validate(c) {
     [c.title,c.part,c.genre,c.concert].every(short) && bool(c.bass) &&
     Array.isArray(c.measures) && c.measures.length<=512 && Array.isArray(c.notes) &&
     (!c.ref || (check(c.ref) && c.ref.length<=8)));
+  checkPattern(c.measures);
   requireValid(c.sourceId===null || identifier(c.sourceId));
   requireValid(c.sourceHash===null || (c.sourceId && typeof c.sourceHash==='string' && /^[a-f0-9]{64}$/.test(c.sourceHash)));
   requireValid(!c.file || (c.sourceHash && short(c.file.name) && Number.isSafeInteger(c.file.size) &&
