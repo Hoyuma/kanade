@@ -32,6 +32,11 @@ OscillatorNode.prototype.start=function(when){
  if(window.turnAudio)turnAudio.push([when,freqs.get(this.frequency)]);
  return r;
 };
+window.memberState=async()=>{
+ const {record,readRecord}=await import('/document.mjs'),{indexMusic,projectVoices}=await import('/exchange.mjs');
+ const saved=record(c),actual=readRecord(saved).measures,returned=projectVoices(indexMusic(saved.musicxml)).music.attributes;
+ return [actual,returned].flatMap(ms=>ms.slice(0,2).map(m=>m.layers[2][0].chord[0].a));
+};
 window.fanFixture=()=>{
  stop();c=demo(0);items=[c];start=at=j=0;undo=[];redo=[];bpm=120;tick=loop=false;
  Object.assign(u,{workspace:'correct',layout:'reflow',mode:'select',lane:1,laneIndex:0,route:false,rangeId:null,palette:true,rehearse:null,rate:100});
@@ -149,6 +154,20 @@ def check(browser, origin, width, height):
         assert not page.evaluate("notationStatus()[0]")
         click('[data-do="redo"]:visible')
         assert page.evaluate("notationStatus()[0]")
+        click('.voice-strip [data-do="memberPitch"]')
+        page.select_option('#memberPitch [name=member]', '1')
+        page.select_option('#memberPitch [name=alter]', '5')
+        click('#memberPitch .prime')
+        assert page.locator('#memberPitch').is_visible()
+        click('#memberPitch [name=chain]')
+        click('#memberPitch .prime')
+        def members():
+            return page.evaluate("memberState()")
+        assert members()==[.5]*4, (errors,page.inner_text('#notice'))
+        click('[data-do="undo"]:visible')
+        assert members()==[0]*4
+        click('[data-do="redo"]:visible')
+        assert members()==[.5]*4
         click('.palette [data-do="route"]')
         seek = page.locator(".route-seek")
         seek.get_by_label("検索小節").fill("4")

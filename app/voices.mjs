@@ -1,3 +1,4 @@
+import {memberChain,changeMember} from './member-pitch.mjs';
 import {selection,applyRange} from './selection.mjs';
 import {removeSlur} from './connections.mjs';
 import {defaultGroups,applyBeams,setFan} from './beaming.mjs';
@@ -5,7 +6,7 @@ import {setPair,setStrokes} from './rhythm.mjs';
 import {readTuning,tuningLabel,syncFrets} from './tab.mjs';
 import {setClef} from './clefs.mjs';
 import {drumNames,drumPosition} from './drums.mjs';
-import {addTriplet,meterLength,restFill,spans,time} from './model.mjs';
+import {alterations,members,addTriplet,meterLength,restFill,spans,time} from './model.mjs';
 import {changeLength,tone,esc,name} from './score.mjs';
 import {kinds,collapseGroup,splitGroup,groupAt,regroup,styleGroup,defaultStyle,printed,dots,base} from './rhythm.mjs';
 
@@ -60,7 +61,7 @@ export function voicePanel(m,v,j){
   (empty?'<small>未入力</small>':v===1?'':'<div class="lane-notes">'+events.map((t,k)=>b('laneSelect:'+k,esc(name(t))+' '+(8/printed(t.d))+'分',k===j)).join('')+'</div>')+
   (v===1&&!empty?'':'<div class="row">'+b('laneAdd','＋ 音符')+b('laneRest','休符')+
   (empty?'':b('laneShift:-1','↓ 半音')+b('laneShift:1','↑ 半音'))+'</div>')+
-  (!n?.chord?.length?'':'<div class="row"><small>タイ</small>'+[n,...n.chord].map((t,i)=>b('memberTie:'+i,esc(name(t)),!!t.tie)).join('')+'</div>')+
+  (!n?.chord?.length?'':'<div class="row">'+(m.staffKind==='percussion'?'':b('memberPitch','構成音の音高'))+'<small>タイ</small>'+[n,...n.chord].map((t,i)=>b('memberTie:'+i,esc(name(t)),!!t.tie)).join('')+'</div>')+
   (['start','single'].includes(n?.trillPhase)?'<div class="row">'+b('trillPitch','トリルの補助音',n.trillAlter!=null)+'</div>':'')+
   '<div class="row">'+b('rhythm','音価・連符')+(n?.harmony||n?.figures?b('hearHarmony','和声を試聴'):'')+b('freeTime','無拍子',!!m.free)+b('inline','途中の音部・調・拍子',!!n?.inline)+b('playingTech','奏法・倍音',!!(n?.partial||n?.delivery||n?.mute||n?.subFinger||n?.slidePosition))+b('graceRun','前打音・後打音',!!(n?.grace||n?.graces))+b('strokes','トレモロ・連桁',!!(n?.roll||n?.tremolo||n?.beam))+b('tuning','調弦・TAB',!!m.tuning)+b('drum','打楽器',m.staffKind==='percussion')+b('clearLane','この声部を削除')+'</div></div>';
 }
@@ -89,7 +90,30 @@ export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose
  });
  if(op==='pair')commit(()=>{if(!cur)throw Error('音符を選択してください');setPair(bar,k)});
  else if(op==='tremolo')commit(()=>setStrokes(bar,k,+v));
- else if(op==='strokes'){
+ else if(op==='memberPitch'){
+   if(!cur?.chord?.length||m.staffKind==='percussion')throw Error('和音を選択してください');
+   const tones=members(cur);
+   dialog('声部'+voice+'　和音の構成音','<form id="memberPitch">'+
+     choices('member','対象音',tones.map((t,i)=>(i+1)+'　'+esc(name(t))))+
+     choices('pitch','記譜音',Array.from({length:50},(_,i)=>esc(name({p:i+7,a:0}))))+
+     choices('alter','臨時記号',['𝄫','−150¢','♭','−50¢','♮','+50¢','♯','+150¢','𝄪'])+
+     '<label hidden><input type="checkbox" name="chain"><span></span></label>'+
+     '<button class="prime" type="submit">音高を変更</button></form>');
+   const form=dlg.querySelector('#memberPitch'),f=form.elements;
+   f.member.onchange=()=>{
+     const i=+f.member.value,t=tones[i],count=memberChain(rows,cur,i).length;
+     f.pitch.value=String(t.p-7);f.alter.value=String(alterations.indexOf(t.a));
+     f.chain.checked=false;f.chain.required=count>1;f.chain.parentElement.hidden=count<2;
+     f.chain.nextElementSibling.textContent='タイでつないだ'+count+'音をまとめて変更';
+   };
+   f.member.onchange();
+   form.onsubmit=e=>{
+     e.preventDefault();
+     const i=+f.member.value,p=+f.pitch.value+7,a=alterations[+f.alter.value];
+     dlg.close();
+     if(tones[i].p!==p||tones[i].a!==a)commit(()=>changeMember(rows,cur,i,p,a,f.chain.checked));
+   };
+ }else if(op==='strokes'){
    if(!cur||cur.slot)throw Error('音符を入力してください');
    const range=u.rangeId?selection(rows,u.rangeId,cur):[];
    dialog('第'+(at+1)+'小節　声部'+voice,'<form id="strokes">'+
