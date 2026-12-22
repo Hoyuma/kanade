@@ -284,6 +284,7 @@ export function system(c,g,at,j,source=false){
  if(last?.repeatEnd)s+=path('M'+(x+w)+' '+top+'v40',3)+dot(x+w-7,top+15,2)+dot(x+w-7,top+25,2);
  if(!source)s+='<g class="bar-number" data-do="select:'+i+':0"><rect x="'+x+'" y="1" width="28" height="22" rx="5" fill="'+(i===at?'#ebe8fb':'transparent')+'"/>'+text(x+14,17,12,i+1,'font-family="Yu Gothic UI,system-ui,sans-serif" fill="'+(i===at?'#4a3cc0':'#a39d92')+'"'+(i===at?' font-weight="700"':''))+'</g>';
  }
+ const layerPoints=new Map();
  if(!source)for(const bar of bars){
    const m=c.measures?.[bar.i];
    for(const [voice,events] of Object.entries(m?.layers??{})){
@@ -300,11 +301,22 @@ export function system(c,g,at,j,source=false){
      }
      const layerBeams=beams(points);s+=layerBeams.s;
      for(const p of points)s+=note(p,line,prev,false,layerBeams.groups.get(p.k));
-     for(const [from,to,kind] of spans([events])){
-       const a=points[from],b=points[to],y=Math.max(a.y,b.y)+9;
-       s+=path('M'+a.x+' '+y+'q'+(b.x-a.x)/2+' '+(kind==='tie'?10:16)+' '+(b.x-a.x)+' 0',1.5);
-     }
+     for(const p of points)layerPoints.set(p.n,p);
      s+='</g>';
+   }
+ }
+ if(!source&&layerPoints.size)for(const voice of [2,3,4]){
+   const lanes=c.measures.map(m=>m.layers?.[voice]??[]),all=lanes.flat();
+   const color=['','','#007d70','#bd5a22','#8353aa'][voice];
+   for(const [from,to,kind,member] of spans(lanes)){
+     const a=layerPoints.get(all[from]),b=layerPoints.get(all[to]);
+     if(!a&&!b)continue;
+     const x=a?a.x+4:bars[0].left-4,z=b?b.x-4:end-1;
+     const pitch=member==null?all[from].p:all[from].chord[member].p;
+     const anchor=t=>!t?0:t.y-(kind==='tie'?(pitch-t.n.p)*5:0);
+     const y=Math.max(anchor(a),anchor(b))+9;
+     s+='<g color="'+color+'" data-link="'+voice+'-'+kind+'">'+
+       path('M'+x+' '+y+'q'+(z-x)/2+' '+(kind==='tie'?10:16)+' '+(z-x)+' 0',1.5)+'</g>';
    }
  }
  const beam=beams(notes);s+=beam.s;let prev;
@@ -340,10 +352,12 @@ export function system(c,g,at,j,source=false){
  }
  }
  const eventList=c.bars.flat();
- for(const [a,b,type] of spans(c.bars)){
+ for(const [a,b,type,member] of spans(c.bars)){
  if(b<notes[0].k||a>notes.at(-1).k)continue;
  const p=notes.find(n=>n.k===a),q=notes.find(n=>n.k===b),x=p?p.x+4:bars[0].left-5,z=q?q.x-4:end-1;
- const y=type==='tie'?Math.max(p?.y??0,q?.y??0)+8:Math.max(line+7,...notes.filter(n=>n.k>=a&&n.k<=b).map(n=>n.y+12));
+ const pitch=member==null?(type==='tie'?eventList[a].p:null):eventList[a].chord[member].p;
+ const anchor=t=>!t?0:t.y-(pitch==null?0:(pitch-t.n.p)*5);
+ const y=type==='tie'?Math.max(anchor(p),anchor(q))+8:Math.max(line+7,...notes.filter(n=>n.k>=a&&n.k<=b).map(n=>n.y+12));
  const lift=type==='tie'?8:13+6*((eventList[a].slurNumber??1)-1);
  s+='<path d="M'+x+' '+y+'q'+(z-x)/2+' '+lift+' '+(z-x)+' 0q'+(x-z)/2+' '+(lift+3.6)+' '+(x-z)+' 0"/>'
  }

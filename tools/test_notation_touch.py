@@ -1,0 +1,89 @@
+"""Chrome touch / mouse regression for a long route and a cross-bar chord.
+Run after npm run build. Only an isolated browser receives this fixture.
+"""
+import functools
+import http.server
+import threading
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+FIXTURE = """
+window.notationFixture=()=>{
+ stop();c=demo(0);items=[c];ready=false;tab='desk';view='edit';start=at=j=0;undo=[];redo=[];
+ Object.assign(u,{workspace:'correct',layout:'reflow',mode:'select',lane:1,laneIndex:0,
+     route:false,expand:true,afterJump:false,palette:true,rehearse:null,rate:100});
+ for(const m of c.measures.slice(0,2)){
+   const e={...tone(30,8),id:'n-'+crypto.randomUUID(),chord:[{p:34,a:0,id:'n-'+crypto.randomUUID()}]};
+   m.layers={2:[e]};
+ }
+ c.measures[0].repeatStart=true;c.measures[5].repeatEnd=10000;
+ c.measures[3].signs={segno:'A'};c.measures[6].signs={dalsegno:'A'};
+ render();
+};
+window.notationStatus=()=>[!!c.measures[0].layers[2][0].chord[0].tie,
+ !!c.measures[0].layers[2][0].tie,currentVisit?.offset];
+"""
+
+
+class Static(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+def check(browser, origin, width, height):
+    touch = width < 1440
+    ctx = browser.new_context(viewport={"width": width, "height": height}, has_touch=touch, service_workers="block")
+    try:
+        errors = []
+        page = ctx.new_page()
+        page.set_default_timeout(6000)
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.route("**/*", lambda r: r.continue_() if r.request.url.startswith(origin+"/") else r.abort())
+        page.route(origin+"/main.mjs", lambda r: r.fulfill(content_type="text/javascript",
+                   body=Path("dist/main.mjs").read_text(encoding="utf8")+FIXTURE))
+        page.goto(origin)
+        page.wait_for_selector('[data-do="commands"]')
+        page.evaluate("notationFixture()")
+
+        def click(selector):
+            item = page.locator(selector).first
+            item.tap() if touch else item.click()
+
+        click('.voice-strip [data-do="lane:2"]')
+        click('.voice-strip [data-do="memberTie:1"]')
+        assert page.evaluate("notationStatus().slice(0,2)") == [True, False], (page.inner_text("#notice"), errors, page.evaluate("notationStatus()"))
+        click('[data-do="undo"]:visible')
+        assert not page.evaluate("notationStatus()[0]")
+        click('[data-do="redo"]:visible')
+        assert page.evaluate("notationStatus()[0]")
+        click('.palette [data-do="route"]')
+        seek = page.locator(".route-seek")
+        seek.get_by_label("検索小節").fill("4")
+        seek.get_by_label("通過回数").fill("10002")
+        click(".route-seek button")
+        assert "ありません" in seek.locator("output").inner_text(), (seek.inner_text(), seek.locator("input").evaluate_all("items=>items.map(i=>i.value)"), errors)
+        seek.get_by_label("通過回数").fill("9999")
+        click(".route-seek button")
+        assert page.evaluate("document.activeElement.closest('.visit').dataset.offset") == "59991"
+        click(".visit:focus-within button")
+        page.locator(".route-now", has_text="9999/10000").first.wait_for(state="attached")
+        assert page.evaluate("notationStatus()[2]") == 59991
+        assert not errors, errors
+        click(".play")
+        print(width, "member tie, undo/redo, seek 9999, play and stop OK", flush=True)
+    finally:
+        ctx.close()
+
+
+if __name__ == "__main__":
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Static, directory="dist")) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with sync_playwright() as client:
+                browser = client.chromium.launch(channel="chrome", headless=True)
+                for width, height in [(1440, 960), (1180, 820), (820, 1180), (390, 844), (320, 700)]:
+                    check(browser, "http://127.0.0.1:"+str(server.server_port), width, height)
+                browser.close()
+        finally:
+            server.shutdown()

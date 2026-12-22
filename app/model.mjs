@@ -46,10 +46,15 @@ export function neighbor(bars,i,j,dir=1){
  if(!bars[i+dir])return null;
  return [i+dir,dir===1?0:bars[i-1].length-1];
 }
-export function tieOK(a,b){return a&&b&&!a.r&&!b.r&&a.p===b.p&&a.a===b.a&&(a.octave??0)===(b.octave??0)}
+export const members=n=>n?[n,...n.chord??[]]:[];
+export const matchesTone=(a,b)=>a.p===b.p&&a.a===b.a;
+export function tieOK(a,b,t=a){
+ return !!a&&!!b&&!a.r&&!b.r&&(a.octave??0)===(b.octave??0)&&
+   [a,b].every(event=>members(event).filter(other=>matchesTone(t,other)).length===1);
+}
 export function addTriplet(b,i){
  const n=b[i];
- if(n.tri||!typeOf(n.d/2)||n.tie||n.slur==='stop')throw Error('分割できる音符か休符を選択してください');
+ if(n.tri||!typeOf(n.d/2)||n.tie||n.chord?.some(t=>t.tie)||n.slur==='stop')throw Error('分割できる音符か休符を選択してください');
  const part={...n,d:n.d/2};
  b.splice(i,1,{...part,tri:1},...[2,3].map(tri=>({p:n.p,a:n.a,r:n.r,art:'',finger:'',dyn:'',d:part.d,tri})));
 }
@@ -117,11 +122,31 @@ export function changeMeter(c,i,m){
  if(old&&actions.length>1&&diff)old.voicesEdited=true;
  if(old){old.meter=m;delete old.pickup;delete old.implicit}else c.meters[i]=m
 }
+export function layerBars(measures,voice){
+ return measures.map(m=>m.layers?.[voice]??[]);
+}
+export function checkLayer(measures,voice){
+ const rows=layerBars(measures,voice);
+ for(let i=0;i<rows.length;){
+   if(!rows[i].length){i++;continue}
+   let end=i+1;
+   while(rows[end]?.length)end++;
+   const run=measures.slice(i,end);
+   if(!check(rows.slice(i,end),run.map(m=>m.meter),run.map(m=>({pickup:m.pickup}))))return false;
+   i=end;
+ }
+ return true;
+}
 export function spans(bars){
  const pairs=[],list=bars.flat();
  const open=new Map();
  list.forEach((n,k)=>{
  if(n.tie){if(!tieOK(n,list[k+1]))throw Error('タイには隣り合う同じ高さの音が必要です');pairs.push([k,k+1,'tie'])}
+ for(const [member,t] of (n.chord??[]).entries())if(t.tie){
+   if(!tieOK(n,list[k+1],t))
+     throw Error('タイの両端に同じ高さの和音構成音が必要です');
+   pairs.push([k,k+1,'tie',member]);
+ }
  const id=n.slurNumber??1;
  if(n.slurNumber!=null&&(!n.slur||!Number.isInteger(id)||id<1||id>16))throw Error('スラー番号は1〜16です');
  if(n.slur==='start'){if(open.has(id)||n.r)throw Error('同じ番号のスラーが重なっています');open.set(id,k)}
@@ -175,6 +200,7 @@ export function check(bars,ms=[],attributes=[]){
  if(n.chord!=null){
    if(n.r||!Array.isArray(n.chord)||n.chord.length>11)return false;
    for(const member of n.chord){
+     if(member.tie!=null&&typeof member.tie!=='boolean')return false;
      if(!Number.isInteger(member.p)||member.p<7||member.p>56||!alterations.includes(member.a))return false;
    }
  }

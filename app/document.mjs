@@ -1,7 +1,7 @@
 import {checkPattern} from './simile.mjs';
 import {divisions} from './rhythm.mjs';
 import {check, valid, xml} from './score.mjs';
-import {meterLength,ticks} from './model.mjs';
+import {meterLength,ticks,checkLayer} from './model.mjs';
 import {region, rowPoint, splitStroke} from './alignment.mjs';
 
 export const schemaVersion=2;
@@ -105,7 +105,7 @@ export function validate(c) {
     if(m.layers!=null){
       requireValid(typeof m.layers==='object'&&!Array.isArray(m.layers));
       for(const [key,bar] of Object.entries(m.layers)){
-        requireValid(['2','3','4'].includes(key)&&check([bar],[m.meter],[{pickup:m.pickup}])&&!m.restSpan);
+        requireValid(['2','3','4'].includes(key)&&Array.isArray(bar)&&bar.length>0&&!m.restSpan);
         for(const n of bar){unique(n.id);for(const t of n.chord??[])unique(t.id)}
       }
     }
@@ -121,6 +121,7 @@ export function validate(c) {
     }
   }
   requireValid(check(c.bars,c.meters,c.measures));
+  for(const v of [2,3,4])requireValid(checkLayer(c.measures,v));
   divisions([...c.bars,...c.measures.flatMap(m=>Object.values(m.layers??{}))]);
   for (const a of c.notes) {
     unique(a.id);
@@ -141,15 +142,23 @@ export function validate(c) {
 
 // A v2 reader ignores some unknown note fields. Mark records that need the
 // notation reader so those clients skip them instead of editing a projection.
-const notationVersion=3;
+export const notationVersion=3;
 import {validFormat} from './engraving.mjs';
 import {detailKeys} from './expression.mjs';
-const extendedNote=n=>n.slurNumber||detailKeys.some(k=>n[k]!=null)||n.parenthesized||n.arpeggio||!Number.isInteger(n.a)||n.chord?.some(t=>!Number.isInteger(t.a))||n.ratio||n.beatPattern||n.slot||n.cue||n.head||n.fret!=null||n.string||n.words!=null||n.lyric!=null||
+const extendedNote=n=>n.slurNumber||detailKeys.some(k=>n[k]!=null)||n.parenthesized||n.arpeggio||!Number.isInteger(n.a)||n.chord?.some(t=>t.tie||!Number.isInteger(t.a))||n.ratio||n.beatPattern||n.slot||n.cue||n.head||n.fret!=null||n.string||n.words!=null||n.lyric!=null||
  n.stem||n.tempo||n.metric||n.beam||n.tech||n.fermataShape||n.graceType||n.tremolo>3||
  ![.125,.25,.5,.75,1,1.5,2,3,4,6,8].includes(n.d)||
  [n.art,...n.extraArts??[]].some(k=>!['','staccato','tenuto','accent','trill','fermata','staccatissimo','strong-accent','turn','mordent'].includes(k))||
  [n.dyn,...n.extraDynamics??[]].some(k=>!['','ppp','pp','p','mp','mf','f','ff','fff','sfz','fp'].includes(k));
-export const storageVersion=c=>c.measures.some(m=>m.voicesEdited||m.routeEdited||m.layers||m.signs||m.pattern||
+function memberDestination(measures){
+  let prior;
+  for(const m of measures)for(const n of m.events){
+    if(prior?.tie&&(prior.p!==n.p||prior.a!==n.a))return true;
+    prior=n;
+  }
+  return false;
+}
+export const storageVersion=c=>memberDestination(c.measures)||c.measures.some(m=>m.voicesEdited||m.routeEdited||m.layers||m.signs||m.pattern||
  m.format||m.staffKind||m.atonal||m.cLine||m.clefShift||m.breakBefore||m.barline||m.endingStart||m.endingStop||m.repeatEnd>2||
  !['2/4','3/4','4/4','5/4','6/4','3/8','4/8','5/8','6/8','7/8','9/8','12/8','2/2','3/2'].includes(m.meter)||m.events.some(extendedNote))?notationVersion:schemaVersion;
 

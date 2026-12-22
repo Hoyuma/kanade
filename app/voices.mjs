@@ -15,15 +15,16 @@ export function wholeRest(c,i,v,k){
    stamp(events);
    if(v===1)m.events=events;else(m.layers??={})[v]=events;
  }else{
-   const bars=v===1?c.bars:[bar],n=bar[k];
+   const bars=v===1?c.bars:c.measures.map(m=>row(m,v)),n=bar[k];
    if(!n)throw Error('音符を選択してください');
-   changeLength(bars,v===1?i:0,k,8,m.meter);
+   changeLength(bars,i,k,8,m.meter);
    const all=bars.flat();
    for(const [a,b,type] of spans(bars))if(type==='slur'&&(all[a]===n||all[b]===n)){
      for(const e of [all[a],all[b]]){delete e.slur;delete e.slurNumber}
    }
    const previous=all[all.indexOf(n)-1];
    if(previous?.tie)delete previous.tie;
+   for(const tone of previous?.chord??[])delete tone.tie;
    const rest=tone(n.p,8,true);
    for(const name of ['u','dyn','extraDynamics','words','tempo','metric','unit','dottedBeat','wedge'])if(n[name]!=null)rest[name]=n[name];
    bar[k]=rest;stamp(bar);
@@ -34,8 +35,12 @@ export function clearVoice(c,i,v){
  const m=c.measures[i],bar=row(m,v);
  if(!bar.length||bar[0].slot)throw Error('未入力の声部です');
  const rows=c.measures.map(m=>row(m,v)),all=rows.flat();
- for(const [a,b,type] of spans(rows))if(bar.includes(all[a])||bar.includes(all[b])){
-   delete all[a][type];if(type==='slur'){delete all[b].slur;delete all[a].slurNumber;delete all[b].slurNumber}
+ const start=all.indexOf(bar[0]);
+ for(const [a,b,type,member] of spans(rows))if(bar.includes(all[a])||bar.includes(all[b])||
+   v>1&&type==='slur'&&a<start&&b>=start+bar.length){
+   if(member!=null)delete all[a].chord[member].tie;
+   else delete all[a][type];
+   if(type==='slur'){delete all[b].slur;delete all[a].slurNumber;delete all[b].slurNumber}
  }
  if(v===1)m.events=[{...tone(30,size(m),true),slot:true,id:id()}];
  else delete m.layers[v];
@@ -48,11 +53,12 @@ export function voicePanel(m,v,j){
   (empty?'<small>未入力</small>':v===1?'':'<div class="lane-notes">'+events.map((t,k)=>b('laneSelect:'+k,esc(name(t))+' '+(8/printed(t.d))+'分',k===j)).join('')+'</div>')+
   (v===1&&!empty?'':'<div class="row">'+b('laneAdd','＋ 音符')+b('laneRest','休符')+
   (empty?'':b('laneShift:-1','↓ 半音')+b('laneShift:1','↑ 半音'))+'</div>')+
+  (!n?.chord?.length?'':'<div class="row"><small>タイ</small>'+[n,...n.chord].map((t,i)=>b('memberTie:'+i,esc(name(t)),!!t.tie)).join('')+'</div>')+
   '<div class="row">'+b('rhythm','音価・連符')+b('clearLane','この声部を削除')+'</div></div>';
 }
 export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose}){
  const voice=u.lane||1,m=c.measures[at],bar=row(m,voice),k=voice===1?j:Math.min(u.laneIndex||0,Math.max(0,bar.length-1));
- const cur=bar[k];
+ const cur=bar[k],rows=c.measures.map(m=>row(m,voice)),all=rows.flat();
  const commit=fn=>edit(()=>{
    fn();stamp(row(m,voice));m.voicesEdited=true;
  });
@@ -62,20 +68,25 @@ export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose
    const d=cur?.d??u.duration??2;
    const value=op==='scale'?d*Number(v):printed(d)*(dots(d)?1:1.5);
    if(!kinds[value])throw Error('音価の範囲を確認してください');
-   if(!cur){u.duration=value;render()}else commit(()=>changeLength([bar],0,k,value,m.meter));
+   if(!cur){u.duration=value;render()}else commit(()=>changeLength(rows,at,k,value,m.meter));
  }else if(op==='triplet'){
    commit(()=>{if(!cur||cur.ratio)throw Error('通常音符か休符を選択してください');addTriplet(bar,k)});
- }else if(op==='tie'){
-   commit(()=>{if(!cur)throw Error('音符を選択してください');cur.tie=!cur.tie;spans([bar])});
+ }else if(op==='tie'||op==='memberTie'){
+   commit(()=>{
+     const target=op==='tie'||+v===0?cur:cur?.chord?.[+v-1];
+     if(!target||cur.r)throw Error('音符を選択してください');
+     if(target.tie)delete target.tie;else target.tie=true;
+     spans(rows);
+   });
  }else if(op==='slur'){
    if(!cur||cur.r)throw Error('声部内の音符を選択してください');
    if(cur.slur){
-     const pair=spans([bar]).find(([a,b,type])=>type==='slur'&&(k===a||k===b));
-     commit(()=>{for(const key of pair.slice(0,2)){delete bar[key].slur;delete bar[key].slurNumber}});
-   }else if(u.laneSlur&&u.laneSlur.voice===voice&&u.laneSlur.measure===m.id){
-     const a=bar.findIndex(e=>e.id===u.laneSlur.id);u.laneSlur=null;
-     if(a<0||a===k)throw Error('スラーの両端を選択してください');
-     commit(()=>applyRange({bars:[bar]},bar.slice(Math.min(a,k),Math.max(a,k)+1),'slur'));
+     const pair=spans(rows).find(([a,b,type])=>type==='slur'&&(all[a]===cur||all[b]===cur));
+     commit(()=>{for(const key of pair.slice(0,2)){delete all[key].slur;delete all[key].slurNumber}});
+   }else if(u.laneSlur&&u.laneSlur.voice===voice){
+     const a=all.findIndex(e=>e.id===u.laneSlur.id),z=all.indexOf(cur);
+     if(a<0||a===z)throw Error('スラーの両端を選択してください');
+     commit(()=>{applyRange({bars:rows},all.slice(Math.min(a,z),Math.max(a,z)+1),'slur');u.laneSlur=null});
    }else{u.laneSlur={voice,measure:m.id,id:cur.id};render()}
  }else if(op==='clearLane'){
    if(confirm('第'+(at+1)+'小節の声部'+voice+'を未入力に戻しますか？'))commit(()=>{
@@ -109,7 +120,7 @@ export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose
      }
    });
  }else if(op==='dur'&&!cur||op==='dur'&&cur.slot){u.duration=+v;render()}
- else if(op==='dur')commit(()=>changeLength([bar],0,k,+v,m.meter));
+ else if(op==='dur')commit(()=>changeLength(rows,at,k,+v,m.meter));
  else if(op==='rhythm'){
    const selected=cur&&!cur.slot?cur.d:u.duration;
    const values=base.map((d,i)=>'<option value="'+d+'" '+(printed(selected)===d?'selected':'')+'>'+(['ロンガ','倍全','全音符'][i]??(8/d)+'分')+'</option>').join('');
@@ -142,7 +153,7 @@ export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose
        commit(()=>{bar.splice(a,z-a+1,value);if(voice===1)reset(at,a);else u.laneIndex=a});
      }else if(e.submitter?.value==='group')commit(()=>splitGroup(bar,k,+data.get('a'),+data.get('b')));
      else if(!cur||cur.slot){u.duration=d;render()}
-     else commit(()=>changeLength(voice===1?c.bars:[bar],voice===1?at:0,k,d,m.meter));
+     else commit(()=>changeLength(rows,at,k,d,m.meter));
    };
  }
 }

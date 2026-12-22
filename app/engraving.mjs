@@ -1,3 +1,4 @@
+import {outgoingTie} from './rhythm.mjs';
 import {validText} from './expression.mjs';
 import {restFill,time} from './model.mjs';
 import {midi,name} from './score.mjs';
@@ -70,7 +71,7 @@ export function concertSheet(c){
 // Insertion spends only trailing plain rests. No note or connected endpoint
 // may be pushed across a barline, even if another voice has spare time.
 export function insertBefore(bar,index,events,meter){
- if(bar[index-1]?.tie||bar[index-1]?.glide)throw Error('接続された音の間には挿入できません');
+ if(outgoingTie(bar[index-1])||bar[index-1]?.glide)throw Error('接続された音の間には挿入できません');
  if(index<0||index>bar.length||!events.length||bar.some(n=>n.tri||n.ratio||n.beatPattern||n.pair||n.slot))
    throw Error('通常の音符と休符の小節で挿入してください');
  let needed=events.reduce((a,b)=>a+time(b),0),end=bar.length;
@@ -87,7 +88,7 @@ export function insertBefore(bar,index,events,meter){
 }
 export function duplicateSelection(bar,notes,meter){
  const index=bar.indexOf(notes[0]);
- if(index<0||notes.some((e,i)=>bar[i+index]!==e||e.tie||e.slur||e.beam||e.glide))throw Error('同じ小節で接続線のない範囲を選択してください');
+ if(index<0||notes.some((e,i)=>bar[i+index]!==e||outgoingTie(e)||e.slur||e.beam||e.glide))throw Error('同じ小節で接続線のない範囲を選択してください');
  const copies=structuredClone(notes);
  for(const n of copies)for(const t of [n,...n.chord??[]]){
    for(const key of ['id','review','point','u','anchor','manual','origin','source'])delete t[key];

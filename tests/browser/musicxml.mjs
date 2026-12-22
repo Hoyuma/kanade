@@ -23,6 +23,61 @@ const score=raw=>project(indexMusic(raw));
 const create=part=>createScore({...part.music,title:'Synthetic',genre:'Test',concert:'Test'});
 const triplet=note(12,'<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>');
 async function exercise(){
+ const {openLibrary,io}=await import('/storage.mjs');
+ const {journal}=await import('/editions.mjs');
+ const db=await openLibrary(),edits=journal(()=>db,()=>{});
+ try{
+   const local=create(score(doc(measure(1,attrs()+note(192)))));
+   local.measures[0].repeatEnd=8;
+   const stored=record(local);
+   check(stored.schemaVersion===3,'T10 extended repeat storage');
+   await io(db,s=>s.add(stored,local.id));
+   const opened=readRecord(structuredClone(stored));
+   edits.remember(opened);
+   await edits.current(opened);
+   const stale=async()=>{
+     try{await edits.current(opened);return false}catch(error){return error.message.includes('別タブ')}
+   };
+   for(const other of [{...stored,schemaVersion:4},{...stored,title:'Changed'}]){
+     await io(db,s=>s.put(other,local.id));
+     check(await stale(),'T10 real concurrent changes remain blocked');
+   }
+   for(const times of [3,4]){
+     local.measures[0].repeatEnd=times;
+     const legacy={...record(local),schemaVersion:2};
+     const marker='<direction placement="above"><direction-type><words>×'+times+'</words></direction-type></direction>';
+     check(legacy.musicxml.includes(marker),'T10 printed count in current writer');
+     legacy.musicxml=legacy.musicxml.replace(marker,'');
+     const {verifyEdition}=await import('/edition.mjs');
+     const ref={song:local.id,version:'v',hash:'0'.repeat(64),kind:'musicxml'};
+     const rev={...ref,id:'e-'+crypto.randomUUID(),parents:[],deleted:false,score:legacy};
+     check(verifyEdition(ref,rev).score===legacy,'T10 accept immutable 0.4.10 export');
+     for(const changed of [{...legacy,schemaVersion:3},{...legacy,musicxml:legacy.musicxml.replace('times="'+times+'"','times="2"')}]){
+       let refused=false;
+       try{verifyEdition(ref,{...rev,score:changed})}catch{refused=true}
+       check(refused,'T10 reject wrong count and omitted v3 print');
+     }
+     await io(db,s=>s.put(legacy,local.id));
+     const old=readRecord(structuredClone(legacy));
+     edits.remember(old);await edits.current(old);
+     old.title='Changed after reload';
+     const m={song:old.id,version:'legacy'};
+     await edits.write(m,old);await edits.current(old);
+     const saved=await io(db,s=>s.get(old.id));
+     check(saved.schemaVersion===3&&saved.measures[0].repeatEnd===times,'T10 v2 repeat migrates on save');
+     await io(db,s=>s.put({...saved,title:'Other tab'},old.id));
+     let blocked=false;
+     try{await edits.write(m,old)}catch(e){blocked=e.message.includes('別タブ')}
+     check(blocked&&(await io(db,s=>s.get(old.id))).title==='Other tab','T10 preserve other tab');
+     blocked=false;
+     try{await edits.write(undefined,old)}catch(e){blocked=e.message.includes('別タブ')}
+     check(blocked&&(await io(db,s=>s.get(old.id))).title==='Other tab','T10 local only conflict');
+   }
+   const root=tone(35,4),lower=tone(30,4);
+   root.tie=true;lower.chord=[{p:35,a:0}];
+   const tied=createScore({title:'Synthetic',part:'vn',concert:'',genre:'',bass:false,bars:[[root,lower]]});
+   check(record(tied).schemaVersion===3,'T10 legacy readers cannot match a root to a chord member');
+ }finally{db.close()}
  const page=document.createElement('div'),ui={expand:true};
  const long={measures:Array.from({length:320},(_,i)=>({id:'m'+i,repeatStart:true,repeatEnd:8}))};
  let position;
@@ -92,6 +147,43 @@ async function exercise(){
    const events=voiceCopy.attributes[0].layers?.[v];
    check(events?.[0].tie&&events[0].slur==='start'&&events[2].slur==='stop'&&events[0].words==='voice '+v,'T04 voice ties and slurs '+v);
  }
+ const linked=create(score(doc(measure(1,attrs()+note(192))+measure(2,note(192)))));
+ for(const [i,m] of linked.measures.entries()){
+   m.layers={};
+   m.events[0].chord=[{p:36,a:1,...(!i?{tie:true}:{})}];
+   for(const v of [2,3,4]){
+     const t=tone(20+v,8);
+     Object.assign(t,{slur:i?'stop':'start',tie:!i,chord:[{p:25+v,a:-1,...(!i?{tie:true}:{})}]});
+     m.layers[v]=newMeasure([t],i+1,'4/4',false).events;
+   }
+ }
+ const exported=xml(linked);
+ check(exported.match(/<tie type="stop"/g).length===7,'T04 stop count');
+ const imported=create(projectVoices(indexMusic(exported)));
+ const back=readRecord(record(imported));
+ for(const v of [2,3,4]){
+   const [a,b]=back.measures.map(m=>m.layers?.[v]?.[0]);
+   check(a?.slur==='start'&&b?.slur==='stop'&&a.tie&&a.chord[0].tie,'T04 linked layer '+v);
+   for(const i of [0,1]){
+     const svg=system(back,layout(back,[i],1),i,0);
+     check(svg.includes('data-link="'+v+'-tie"')&&svg.includes('data-link="'+v+'-slur"'),'T04 page edge '+v);
+   }
+ }
+ check(back.bars[0][0].chord[0].tie&&!back.bars[0][0].tie,'T04 independent member');
+ const move=create(score(doc(measure(1,attrs()+note(96)+note(96)))));
+ move.bars[0][0].chord=[{p:35,a:0,id:"member"}];
+ move.bars[0][1].p=35;
+ const incoming=readRecord(record(move));
+ incoming.measures[0].events[0].chord[0].tie=true;
+ const linkedCopy=score(xml(incoming)).music;
+ check(linkedCopy.bars[0][0].chord[0].tie&&!linkedCopy.bars[0][0].tie,'T04 chord to single');
+ const delta=compareReturn(move,linkedCopy);
+ check(!delta.blocked.length&&delta.next[0].events[0].chord[0].tie&&
+   delta.next[0].events[0].chord[0].id==='member','T04 incoming tie keeps pitch id');
+ const reversed=create(score(doc(measure(1,attrs()+note(96)+note(96)))));
+ Object.assign(reversed.bars[0][0],{p:35,tie:true});
+ reversed.bars[0][1].chord=[{p:35,a:0}];
+ check(score(xml(reversed)).music.bars[0][0].tie,'T04 single to chord');
  const micro=create(score(doc(measure(1,attrs()+note(192)))));
  for(const a of [-1.5,-.5,.5,1.5]){
     const root=micro.bars[0][0];

@@ -384,7 +384,7 @@ body.editing:not(.locked) #notice{bottom:calc(84px + env(safe-area-inset-bottom)
 .repair-count small{display:block;margin-top:6px}
 .repair-message{font-size:.89rem;color:var(--accent);overflow-wrap:anywhere}
 @media(max-width:750px){
- #top .state{display:none}
+ #top .actions .state{white-space:normal;overflow-wrap:anywhere;line-height:1.15;font-size:11px;max-width:100px}
  .pref-columns,.repair-body{grid-template-columns:minmax(0,1fr);gap:8px}
  .pref-columns nav{flex-direction:row;flex-wrap:wrap;border:none;padding:0}
  .pref-columns nav button,.pref-row button,.preferences button,.repair button{font-size:13px;padding:7px}
@@ -405,6 +405,10 @@ body.editing:not(.locked) #notice{bottom:calc(84px + env(safe-area-inset-bottom)
 .route-heading .route-place{font-size:13px;font-weight:650;line-height:1.45}
 .route-panel .visit[aria-current]{background:#e7f6f1;box-shadow:inset 3px 0 var(--accent);padding-left:8px}
 .route-panel .visit input{max-width:100%}
+.route-seek{padding:10px 0;border-bottom:1px solid currentColor}
+.route-seek input{width:6em;max-width:100%;min-height:44px}
+.route-seek output{display:block;font-weight:600}
+.route-panel .visit:focus-within{outline:2px solid currentColor;outline-offset:-2px}
 .route-panel .visit{border-top:1px solid #d5d4df;padding:14px 0}
 .route-panel .row{flex-wrap:wrap;gap:6px}
 .route-panel input{width:68px;min-height:38px}

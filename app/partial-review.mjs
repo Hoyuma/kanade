@@ -39,6 +39,11 @@ export function confirmedOnly(before,candidate,coverage,selection=null,pending=n
    const stack=[],targets=new Map();let implicit=0;
    const mapping=measures.flatMap((m,i)=>m.events.map(()=>i));
    for(const [a,b] of spans(measures.map(m=>m.events)))links.push([mapping[a],mapping[b]]);
+   for(const voice of [2,3,4]){
+     const lanes=measures.map(m=>m.layers?.[voice]??[]);
+     const source=lanes.flatMap((bar,i)=>bar.map(()=>i));
+     for(const [a,b] of spans(lanes))links.push([source[a],source[b]]);
+   }
    for(const [i,m] of measures.entries()){
      for(const k of ['segno','coda'])if(m.signs?.[k])targets.set(k+m.signs[k],i);
      if(m.repeatStart)stack.push(i);

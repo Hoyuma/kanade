@@ -1,11 +1,40 @@
-import {marksOf} from './model.mjs';
+import {marksOf,time} from './model.mjs';
 import {midi} from './score.mjs';
 const hz=p=>440*2**((p-69)/12);
 export function playCost(e){
  const strikes=e.tremolo||e.effect==='tremolo'||e.ornament||marksOf(e).includes('trill')?64:1;
  return (e.pair?12:1+(e.chord?.length??0))*strikes+(e.grace?1:0);
 }
-export function scheduleNote(sound,events,index,t,total,beat,volume,instrument,chromatic,e=events[index]){
+// Each physical edge is checked at the actual visit. Starting within a
+// tie or jumping to a different bar must attack the note again.
+export function sustainPlan(visits,timing){
+ const active=new Map();
+ return visits.map(({index,measure},visit)=>{
+   const plan={},clock=timing.bars[visit],prev=visits[visit-1];
+   for(const voice of [1,2,3,4]){
+     const events=voice===1?measure.events:measure.layers?.[voice];
+     if(!events||prev?.index+1!==index||(prev?.measure.chromatic??0)!==(measure.chromatic??0))active.delete(voice);
+     if(!events)continue;
+     let q=0;
+     plan[voice]=events.map(e=>{
+       const start=clock(q);q+=time(e)/2;
+       const length=clock(q)-start;
+       const last=e.cue?null:active.get(voice),next=new Map(),durations=[];
+       for(const [i,n] of [e,...e.chord??[]].entries()){
+         const key=n.p+':'+n.a;
+         const prior=last?.get(key);
+         durations.push(prior?0:length);
+         if(prior)prior.array[prior.i]+=length;
+         if(n.tie&&!e.cue)next.set(key,prior??{array:durations,i});
+       }
+       active.set(voice,next);
+       return durations;
+     });
+   }
+   return plan;
+ });
+}
+export function scheduleNote(sound,events,index,t,total,beat,volume,instrument,chromatic,e=events[index],sustain){
  if(e.r||e.cue)return;
  const marks=marksOf(e),ornament=e.ornament;
  const pattern=({up:[-2,0,2,0],down:[2,0,2,0],prall:[0,2,0]})[ornament];
@@ -22,12 +51,14 @@ export function scheduleNote(sound,events,index,t,total,beat,volume,instrument,c
    const note=e.pair&&other&&(r%2===1)!==(e.pair==='stop')?other:e;
    const group=[note,...note.chord??[]];
    for(const [member,tone] of group.entries()){
-     const lag=e.arpeggio?member*Math.min(.045,duration*.5/group.length):0;
+     if(sustain?.[member]===0)continue;
+     const span=sustain?.[member]==null?duration:(sustain[member]-delay)/strikes;
+     const lag=e.arpeggio?member*Math.min(.045,span*.5/group.length):0;
      const pitch=midi(tone)+shift+(pattern?.[r]??(trill&&r%2?2:0));
      const target=e.glide&&events[index+1];
      const glideTo=target?hz(midi(target)+chromatic+12*(target.octave??0)):undefined;
      const length=e.pedal?1.35:e.short||marks.includes('staccatissimo')?.22:marks.includes('staccato')?.4:.98;
-     sound(t+(e.afterGrace?0:delay)+r*duration+lag,hz(pitch),(duration-lag)*length,
+     sound(t+(e.afterGrace?0:delay)+r*span+lag,hz(pitch),(span-lag)*length,
        (marks.includes('accent')?volume*1.35:volume)/Math.sqrt(group.length),instrument,
        {glideTo,vibrato:e.vibrato,effect:e.effect});
    }

@@ -48,7 +48,10 @@ def tap(page, op):
         page.locator('#top [data-do="preferences"]').tap()
         if op!='sync':
             page.locator('#modal [data-do="sync"]').tap()
-    page.locator('[data-do="'+op+'"]:visible').first.tap()
+    target = page.locator('#modal[open] [data-do="'+op+'"]:visible')
+    if op not in ("sync", "cloud", "vault") and not target.count():
+        target = page.locator('[data-do="'+op+'"]:visible')
+    target.first.tap()
 
 
 def library(page):

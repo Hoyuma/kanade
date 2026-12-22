@@ -56,7 +56,7 @@ def click(p, op):
         if op=='cloud':
             p.locator('#modal [data-do="sync"]').tap()
     scope = p.locator('#modal[open]')
-    (scope if scope.count() else p).locator('[data-do="'+op+'"]:visible').first.tap()
+    (scope if op in ('sync','cloud') or scope.count() else p).locator('[data-do="'+op+'"]:visible').first.tap()
 
 
 def login(p):
@@ -195,7 +195,8 @@ def decisions(p):
     click(p,"play")
     p.reload()
     click(p,"workspace:correct")
-    assert '採用済み' in p.inner_text(".palette")
+    click(p,'select:1:0')  # The submitted target was the second measure.
+    p.locator('.palette').filter(has_text='採用済み').first.wait_for()
     practice(p)
 
 
@@ -377,9 +378,13 @@ def round_trip(pc,mobile,home):
     p.locator(".marks path").first.wait_for()
     p.context.set_offline(False)
     login(p)
-    with p.expect_response(lambda r:"/api/publish/" in r.url and r.status==200):
-        p.click("#editSync")
-    p.locator("#editSync:enabled").wait_for()
+    try:
+        with p.expect_response(lambda r:"/api/publish/" in r.url and r.status==200,timeout=30000):
+            p.click("#editSync")
+        p.locator("#editSync:enabled").wait_for()
+    except Exception:
+        print(p.locator("#editStatus").inner_text(),p.locator("#notice").inner_text(),errors)
+        raise
     click(p,"close")
     click(pc,"close")
     click(pc,"recent")

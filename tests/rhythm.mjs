@@ -86,3 +86,22 @@ test('T04 an empty voice cannot be materialized by a range edit',()=>{
  assert.throws(()=>applyRange(c,b.slice(0,2),'dur',4),/重なり/);
  assert.deepEqual(structuredClone(c),old);
 });
+
+import {insertBefore,duplicateSelection} from '../app/engraving.mjs';
+import {addTriplet} from '../app/model.mjs';
+test('T04 editing may not split a chord member tie or leave an orphan across a removed voice',()=>{
+ const bar=[tone(29,4),tone(32,4)];
+ bar[0].chord=[{p:32,a:0,tie:true}];
+ const before=structuredClone(bar);
+ assert.throws(()=>addTriplet(bar,0));
+ assert.throws(()=>splitGroup(bar,0,3,2));
+ assert.throws(()=>duplicateSelection(bar,[bar[0]],'4/4'));
+ assert.throws(()=>insertBefore(bar,1,[tone(31,2)],'4/4'));
+ assert.deepEqual(bar,before);
+ const c=make();
+ for(const m of c.measures)m.layers={3:[tone(32,8)]};
+ const start=c.measures[0].layers[3][0],end=c.measures[2].layers[3][0];
+ start.slur='start';end.slur='stop';start.slurNumber=end.slurNumber=2;
+ clearVoice(c,1,3);
+ assert.ok(!start.slur&&!start.slurNumber&&!end.slur&&!end.slurNumber);
+});

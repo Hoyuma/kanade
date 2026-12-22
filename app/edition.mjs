@@ -22,7 +22,7 @@ export function verifyEdition(m,e){
    const c=readRecord(score);
    if(c.id!==song||c.ref||c.sourceId!==(isMusic(m.kind)?null:version)||
       c.sourceHash!==(isMusic(m.kind)?null:hash)||c.file?.size!==(isMusic(m.kind)?undefined:m.size)||
-      !matchesXml(c,score.musicxml))throw Error('編集譜と受領原本を確認してください。');
+      !matchesXml(c,score.musicxml,score.schemaVersion))throw Error('編集譜と受領原本を確認してください。');
  }
  return {id,song,version,hash,parents,deleted,score};
 }

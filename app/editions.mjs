@@ -1,7 +1,7 @@
 import {asset,isMusic,same} from './asset.mjs';
 import {cloud,post,desktop,signedIn,retrieve,savePC as saveOriginal,acknowledge,localList} from './sync.mjs';
 import {edition,verifyEdition,combineInk} from './edition.mjs';
-import {digest,record,readRecord} from './document.mjs';
+import {digest,record,readRecord,schemaVersion,notationVersion} from './document.mjs';
 import {io,transferKey,openLibrary} from './storage.mjs';
 
 const json=async response=>(await response).json();
@@ -115,7 +115,11 @@ export function summary(d){
 }
 export function journal(db,notice,refreshed=()=>{}){
  const timers=new Map(),writes=new Map(),observed=new Map(),failures=new Map();
- const contents=x=>packed({...x,musicxml:undefined});
+ // Compare supported versions in the same model as readRecord. An old
+ // v2 three-pass repeat will be written as v3 only on its next save.
+ // Unknown versions remain distinct and cannot pass this guard.
+ const contents=x=>packed({...x,schemaVersion:x.schemaVersion===notationVersion
+   ?schemaVersion:x.schemaVersion,musicxml:undefined});
  const remember=x=>observed.set(x.id,contents(x));
  const stale=()=>Error('別タブの変更または端末への保存失敗があります。今の編集を持ち出してから開き直してください。');
  async function current(x){
@@ -193,7 +197,13 @@ export function journal(db,notice,refreshed=()=>{}){
      const expected=observed.get(replacing.id);
      try{
        if(m)await update(m,(d,s)=>{s.put(score,x.id);return changed(d)},expected);
-       else await io(db(),s=>s.put(score,x.id));
+       else{
+         let error;
+         await io(db(),s=>{
+           guard(s,x.id,expected,e=>error=e);
+           s.put(score,x.id);
+         }).catch(e=>{throw error||e});
+       }
        remember(score);
        failures.delete(x.id);
      }catch(e){

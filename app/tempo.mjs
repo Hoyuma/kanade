@@ -1,17 +1,33 @@
 import {time} from './model.mjs';
-import {metricRatios} from './expression.mjs';
+import {metricRatios,pressures} from './expression.mjs';
 
 // Integrate the conductor voice once. All other layers and clicks query this
 // same piecewise linear map, including notes spanning a change in speed.
 export function tempoMap(visits,first,count,bpm,percent=100){
  if(!Number.isFinite(percent)||percent<25||percent>200)throw Error('練習倍率を25〜200%にしてください');
- let speed=bpm,original,prior,previous=-1;
- const entries=new Map(),bars=[],lengths=[],beats=[];
+ let speed=bpm,original,prior,previous=-1,levels=[.16];
+ const dynamics=[];
+ const entries=new Map(),bars=[],lengths=[],beats=[],exits=[];
+ const save=new Set();
+ for(let v=0;v<first;v++)if(visits[v].restore!=null)save.add(visits[v].restore);
  for(let v=0;v<first+count;v++){
    const {measure,index}=visits[v];
-   if(index<=previous&&entries.has(index))({speed,original,prior}=entries.get(index));
-   if(!entries.has(index))entries.set(index,{speed,original,prior});
+   if(v<first&&visits[v].restore!=null){
+     ({speed,original,prior,levels}=exits[visits[v].restore]);previous=index;
+     if(save.has(v))exits[v]={speed,original,prior,levels};
+     continue;
+   }
+   if(index<=previous&&entries.has(index))({speed,original,prior,levels}=entries.get(index));
+   if(!entries.has(index))entries.set(index,{speed,original,prior,levels});
    previous=index;
+   if(v>=first)dynamics.push(levels);
+   levels=levels.slice();
+   for(const voice of [1,2,3,4]){
+     const events=voice===1?measure.events:measure.layers?.[voice];
+     const last=events?.findLast(e=>e.dyn);
+     if(last)levels[voice-1]=pressures[last.dyn];
+   }
+   if(measure.endDynamics?.length)levels[0]=pressures[measure.endDynamics.at(-1)];
    let start=0,t=0;const segments=[];
    for(const e of measure.events){
      if(e.tempo){prior=speed;speed=e.tempo}
@@ -33,11 +49,12 @@ export function tempoMap(visits,first,count,bpm,percent=100){
      lengths.push(duration);beats.push(beat);
      t+=duration;start+=span;
    }
+   if(save.has(v))exits[v]={speed,original,prior,levels};
    if(v>=first)bars.push(q=>{
      let a=0,b=segments.length;
      while(b-a>1){const i=(a+b)>>1;if(segments[i].start<=q)a=i;else b=i}
      const s=segments[a];return s.t+s.elapsed(q-s.start);
    });
  }
- return {bars,lengths,beats};
+ return {bars,lengths,beats,dynamics};
 }

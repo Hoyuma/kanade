@@ -1,3 +1,4 @@
+import {compoundIndex} from './compound-route.mjs';
 // A visit is independent of printed measure numbers, rehearsal loops and layout.
 export const labels={segno:'Segno',coda:'Coda',tocoda:'To Coda',dalsegno:'D.S.',dacapo:'D.C.',fine:'Fine'};
 export const validCount=n=>Number.isSafeInteger(n)&&n>=2&&n<=10000;
@@ -87,11 +88,34 @@ export function itinerary(bars,{skip=false,afterJump=false,limit=32768,compact=f
    if(s.dalsegno&&dest(i,'segno',s.dalsegno)>=i)fail(i,'D.S. の戻り先を確認してください');
    if(s.tocoda&&dest(i,'coda',s.tocoda)<=i)fail(i,'コーダの進行が循環します');
  }
- // The position of a bar in a plain repeat is arithmetic. Keep the
- // original bounded interpreter for jumps, nested blocks and voltas.
+ // Plain repeats use a flat arithmetic index. Compound routes retain the
+ // repeat tree and address the rows lazily, even when a jump restarts it.
  if(compact&&!skip&&!bars.some(m=>m.signs||m.endingStart)){
    const parts=[...blocks.values()].sort((a,b)=>a.from-b.from);
    if(parts.every((b,i)=>!i||parts[i-1].to<b.from))return simpleIndex(bars,parts);
+ }
+ if(compact&&!skip){
+   const route=compoundIndex(bars,blocks,targets,afterJump,fail);
+   // Coalesce straight runs including passed To Coda signs. For very
+   // long routes retain the virtual list rather than scanning all visits.
+   if(route.rows.length<=2048){
+     const rows=[];
+     for(const r of route.rows.slice(0,route.rows.length)){
+       const p=rows.at(-1);
+       if(p&&p.times===1&&r.times===1&&p.end+1===r.index&&p.pass===r.pass&&p.count===r.count&&p.jumped===r.jumped)
+         p.end=r.end;
+       else rows.push(r);
+     }
+     const grouped=[];
+     for(const r of rows){
+       const p=grouped.at(-1);
+       if(p&&p.index===r.index&&p.end===r.end&&p.jumped===r.jumped&&p.count===r.count&&p.pass+p.times===r.pass)
+         p.times+=r.times;
+       else grouped.push(r);
+     }
+     route.rows=grouped;
+   }
+   return route;
  }
  let budget=limit*3;
  function sequence(once){
@@ -179,7 +203,17 @@ function simpleIndex(bars,blocks){
    const pass=1+Math.floor(delta/width),index=r.index+delta%width;
    return {index,pass,count:r.count,outerFinal:pass===r.count,jumped:false,measure:bars[index]};
  }
- return {rows,length,at,first(id){
+ return {rows,length,at,occurrence(index,n){
+   const r=rows.find(r=>r.index<=index&&index<=r.end);
+   return !r||n>r.count?-1:r.offset+(n-1)*(r.end-r.index+1)+index-r.index;
+ },next(match,start){
+   for(const r of rows){
+     const width=r.end-r.index+1,first=Math.max(start,r.offset);
+     const stop=Math.min(first+width,r.offset+width*r.count);
+     for(let i=first;i<stop;i++)if(match(bars[r.index+(i-r.offset)%width]))return i;
+   }
+   return -1;
+ },first(id){
    const i=bars.findIndex(m=>m.id===id);
    const r=rows.find(r=>r.index<=i&&i<=r.end);
    return r?r.offset+i-r.index:-1;
@@ -193,25 +227,39 @@ export function indexedRoute(bars,options,preview){
  const v=preview??itinerary(bars,{...options,compact:true});
  if(!Array.isArray(v))return v;
  return {rows:sections(v),length:v.length,at:i=>v[i],
-   first:id=>v.findIndex(x=>x.measure.id===id),prefix:i=>v.slice(0,i)};
+   occurrence:(index,n)=>v.findIndex(x=>x.index===index&&!--n),next:(match,start)=>v.findIndex((x,i)=>i>=start&&match(x.measure)),first:id=>v.findIndex(x=>x.measure.id===id),prefix:i=>v.slice(0,i)};
 }
-export function playbackSlice(route,first,range){
+export function playbackEnd(route,first,range){
  if(!Number.isSafeInteger(first)||first<0||first>=route.length)throw Error('開始小節が演奏順にありません');
- const selected=range&&new Set(range),visits=[];
- for(let i=first;i<route.length;i++){
-   const v=route.at(i);
-   if(selected&&!selected.has(v.measure.id))break;
-   if(visits.length>=32768)throw Error('一度に再生できるのは32768小節です。開始回や範囲を指定してください');
+ if(!range)return route.length;
+ const selected=new Set(range);
+ const end=route.next(m=>!selected.has(m.id),first);
+ if(end===first)throw Error('開始小節が演奏範囲にありません。練習範囲を確認してください');
+ if(end<0)return route.length;
+ // A later selected bar must not silently disappear at a jump. Earlier
+ // passes and omitted endings are not part of this request.
+ for(const id of selected)if(route.first(id)>=end)
+   throw Error('指定範囲外への移動があります。演奏順を確認してください');
+ return end;
+}
+// Refill before the audio deadline. Do not break a sustained chord at
+// a buffer boundary, or extend the sound through a physical jump.
+export function playbackSlice(route,first,range,cost=()=>1,end=playbackEnd(route,first,range)){
+ const visits=[];
+ let amount=0;
+ for(let i=first;i<end;i++){
+   const v=route.at(i),last=visits.at(-1);
+   if(last&&(visits.length>=128||amount>=8192)){
+     const m=last.measure;
+     if(last.index+1!==v.index||![m.events,...Object.values(m.layers??{})].some(lane=>{
+       const e=lane?.at(-1);
+       return e?.tie||e?.chord?.some(t=>t.tie);
+     }))break;
+   }
+   amount+=cost(v.measure);
+   if(amount>200000)throw Error('連続する音符が多すぎます。範囲を指定してください');
    visits.push(v);
  }
- if(!visits.length)throw Error('開始小節が演奏範囲にありません。練習範囲を確認してください');
- if(selected){
-   const heard=new Set(visits.map(v=>v.measure.id));
-   // Omitted endings and measures preceding the chosen pass are not
-   // missing. A jump outside the selection before a later target is.
-   for(const id of selected)if(!heard.has(id)&&route.first(id)>=first)
-     throw Error('指定範囲外への移動があります。演奏順を確認してください');
- }
  const prefix=route.prefix(first);
- return {visits,clock:[...prefix,...visits],start:prefix.length};
+ return {visits,clock:[...prefix,...visits],start:prefix.length,next:first+visits.length,end};
 }

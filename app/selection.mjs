@@ -1,3 +1,4 @@
+import {outgoingTie} from './rhythm.mjs';
 import {setSlur,spans,marksOf,tieOK,baseDuration} from './model.mjs';
 import {changeLength} from './score.mjs';
 
@@ -15,7 +16,7 @@ export function applyRange(c,chosen,op,v,transpose){
  if(op==='triplet'){
    const b=bars.find(bar=>bar.includes(first));
    if(chosen.length!==2||!b?.includes(last)||first.d!==last.d||
-      chosen.some(t=>t.tri||t.ratio||t.pair||t.tie||t.slot)||b[b.indexOf(first)-1]?.tie)
+      chosen.some(t=>t.tri||t.ratio||t.pair||outgoingTie(t)||t.slot)||outgoingTie(b[b.indexOf(first)-1]))
      throw Error('同じ小節内でタイのない同じ音価の2音を選択してください');
    first.tri=1;last.tri=2;b.splice(b.indexOf(last)+1,0,{r:true,d:first.d,tri:3,p:last.p,a:0,dyn:'',art:'',finger:''});
    return;

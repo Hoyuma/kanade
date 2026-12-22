@@ -2,7 +2,7 @@ import {musicText} from './mxl.mjs';
 // MusicXML stays intact in the received file. This index is a transient view,
 // never a replacement for other parts, voices, lyrics, layout or unknown data.
 import {parse,name,accidental,diatonicSteps} from './score.mjs';
-import {spans,alterations,meterLength,ticks,keyAlter,implicitBar} from './model.mjs';
+import {members,matchesTone,checkLayer,spans,alterations,meterLength,ticks,keyAlter,implicitBar} from './model.mjs';
 import {newMeasure,digest} from './document.mjs';
 
 import {fraction,add} from './rhythm.mjs';
@@ -129,6 +129,10 @@ export function project(index,lane=[...index.lanes.keys()][0],fill=null){
    duration.textContent=String(d);n.append(copy.createElement('rest'),duration);m.append(n);slots.add(i);
  }
  copy.querySelectorAll('backup,forward').forEach(e=>e.remove());
+ // Validate ties only after restoring every chord member. The target
+ // of a leading note can be a secondary note of the following chord.
+ const hasTie=(e,type)=>e.ties.includes(type)||!!e.el.querySelector('tied[type="'+type+'"]');
+ copy.querySelectorAll('tie,tied').forEach(node=>node.remove());
  const music=parse(new XMLSerializer().serializeToString(copy));
  for(const i of slots)music.bars[i][0].slot=true;
  const notes=selected.filter(e=>!e.grace);
@@ -137,13 +141,23 @@ export function project(index,lane=[...index.lanes.keys()][0],fill=null){
  let posInPart=-1;
  for(const e of events){
    if(e.lane!==lane||e.grace)continue;
-   if(!e.chord){posInPart++;continue}
+   if(!e.chord){
+     const n=roots[++posInPart];
+     n.tie=hasTie(e,'start');
+     if(hasTie(e,'stop')!==members(roots[posInPart-1]).some(p=>p.tie&&matchesTone(n,p)))
+       throw Error('タイの両端を確認してください');
+     continue;
+   }
    const base=roots[posInPart],step='CDEFGAB'.indexOf(value(e.el,'pitch > step'));
    if(!base||base.r||step<0||!eq(e.duration,notes[posInPart].duration))continue;
    const p=7*(Number(value(e.el,'pitch > octave'))-(base.octave??0))+step;
    if(!Number.isInteger(p)||p<7||p>56||!alterations.includes(e.alter)||base.chord?.length>=11)continue;
-   (base.chord??=[]).push({p,a:e.alter});
+   const tie=hasTie(e,'start'),stop=hasTie(e,'stop');
+   if(stop!==members(roots[posInPart-1]).some(t=>t.tie&&t.p===p&&t.a===e.alter))
+     throw Error('和音のタイの両端を確認してください');
+   (base.chord??=[]).push({p,a:e.alter,...(tie?{tie:true}:{})});
  }
+ spans(music.bars);
  const label='パート '+(p+1)+' ・ 五線 '+staff+' ・ 声部 '+voice;
  const skipped=events.filter(e=>e.lane===lane&&e.chord).length-roots.reduce((a,n)=>a+(n.chord?.length??0),0);
  const summary=label+'　'+parts.length+' パート、'+lanes.size+' 声部、和音の追加音 '+events.filter(e=>e.chord).length+' 音'+
@@ -166,8 +180,10 @@ export function projectVoices(index,lane){
        if(bar[0].slot)return null;
        if((layer.attributes[i].pickup??null)!==(music.attributes[i].pickup??null))
          throw Error('声部の拍数・接続線を確認してください');
-       spans([bar]);return newMeasure(bar,i+1,layer.meters[i],layer.clefs[i]).events;
+       return newMeasure(bar,i+1,layer.meters[i],layer.clefs[i]).events;
      });
+     if(!checkLayer(bars.map((bar,i)=>({meter:layer.meters[i],pickup:layer.attributes[i].pickup,
+       layers:{[other.voice]:bar}})),other.voice))throw Error('声部の接続を確認してください');
      bars.forEach((bar,i)=>{if(bar)(music.attributes[i].layers??={})[other.voice]=bar});
      primary.summary+=' ・ 声部'+other.voice+'を表示';
    }catch{primary.summary+=' ・ 声部'+other.voice+'は原文で確認'}
@@ -358,7 +374,20 @@ export function compareReturn(c,p){
      differences.push(title+'　'+changes.join('、'));
      if(prev.manual)blocked.push(title+' は手修正済みです');
      if(marks.has(prev.id))blocked.push(title+' に書き込みがあります');
-     return {...n,id:prev.id,u:prev.u,...(prev.chord?{chord:prev.chord,...(same?{p:prev.p,a:prev.a}:{})}:{})};
+     const updated={...n,id:prev.id,u:prev.u};
+     if(prev.chord&&!chordChanged){
+       // Match by pitch, even when Studio reordered the leading note.
+       const withTie=t=>{
+         const match=members(n).filter(x=>matchesTone(x,t));
+         if(match.length!==1)blocked.push(title+' のタイの音を一意に対応付けられません');
+         const copy={...t};
+         if(match[0]?.tie)copy.tie=true;else delete copy.tie;
+         return copy;
+       };
+       updated.chord=prev.chord.map(withTie);
+       if(same)Object.assign(updated,{p:prev.p,a:prev.a,tie:!!withTie(prev).tie});
+     }
+     return updated;
    });
    const changed=differences.length-before;
    if(changed){

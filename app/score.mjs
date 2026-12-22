@@ -1,4 +1,4 @@
-import {kinds as types,check,restFill,ticks,meterLength,dotted,marksOf,keyAlter,fullRest,implicitBar} from './model.mjs';
+import {kinds as types,check,members,matchesTone,checkLayer,restFill,ticks,meterLength,dotted,marksOf,keyAlter,fullRest,implicitBar} from './model.mjs';
 import {writeClef,sameClef} from './clefs.mjs';
 import {beatUnits,metricRatios} from './expression.mjs';
 import {beatStyles,patternXML,readPattern} from './simile.mjs';
@@ -65,11 +65,16 @@ const orn={'inverted-turn':'inverted-turn','inverted-mordent':'inverted-mordent'
 const dir=s=>'<direction><direction-type>'+s+'</direction-type></direction>';
 // Earlier generations did not emit accidentals or diatonic transposition.
 // Reproduce those exact bytes only when verifying an old immutable edition.
-export const matchesXml=(c,text)=>xml(c)===text||
-  (text.includes('<tie type="stop"')&&xml(c,false,false,true)===text)||
-  xml(c,false,true)===text||xml(c,true,true)===text;
+export function matchesXml(c,text,version){
+ const match=printCount=>xml(c,false,false,false,printCount)===text||
+   (text.includes('<tie type="stop"')&&xml(c,false,false,true,printCount)===text)||
+   xml(c,false,true,true,printCount)===text||xml(c,true,true,true,printCount)===text;
+ return match(true)||version===2&&c.measures.some(m=>m.repeatEnd>2)&&
+   c.measures.every(m=>!m.repeatEnd||m.repeatEnd<=4)&&match(false);
+}
 export const diatonicSteps=chromatic=>Math.sign(chromatic)*Math.round(Math.abs(chromatic)*7/12);
-export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering){
+export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering,printCount=true){
+ if(c.measures&&![2,3,4].every(v=>checkLayer(c.measures,v)))throw Error('声部と小節長を確認してください');
  if(!check(c.bars,c.meters,c.measures))throw Error('記譜内容を確認してください');
  const divs=divisions([...c.bars,...(c.measures??[]).flatMap(m=>Object.values(m.layers??{}))]);
  let s='<?xml version="1.0" encoding="UTF-8"?><score-partwise version="4.0"><movement-title>'+esc(c.title)+'</movement-title><part-list><score-part id="P1"><part-name>'+esc(c.part)+'</part-name></score-part></part-list><part id="P1">',prev,clef,meter;
@@ -116,8 +121,8 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering){
  for(const [laneIndex,[voice,events]] of lanes.entries()){
  if(laneIndex)s+='<backup><duration>'+lanes[laneIndex-1][1].reduce((v,n)=>v+duration(n,divs),0)+'</duration></backup>';
  if(voice!=='1'){
-   if(!['2','3','4'].includes(voice)||!check([events],[m],[{pickup:measure.pickup}]))throw Error('声部と小節長を確認してください');
-   prev=null;
+   if(!['2','3','4'].includes(voice)||!events.length)throw Error('声部と小節長を確認してください');
+   prev=last?.layers?.[voice]?.at(-1);
  }
  const part=layers.length?'<voice>'+voice+'</voice>':'';
  const dir=s=>'<direction><direction-type>'+s+'</direction-type>'+part+'</direction>';
@@ -125,7 +130,7 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering){
  for(const [position,n] of events.entries()){
  s+=styles.get(position)??'';
  // A playback attribute alone does not engrave a repeat count in Studio.
- if(voice==='1'&&measure?.repeatEnd>2&&position===events.length-1)
+ if(printCount&&voice==='1'&&measure?.repeatEnd>2&&position===events.length-1)
    s+='<direction placement="above"><direction-type><words>×'+measure.repeatEnd+'</words></direction-type>'+part+'</direction>';
  if(n.beatPattern===2)s+=dir('<words>𝄎 2拍反復</words>');
  s+=harmonyXML(n);
@@ -146,10 +151,12 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering){
  if(n.pedal)s+=dir('<pedal type="start" line="'+(n.pedal==='line'?'yes':'no')+'"/>');
  const graceNote=after=>'<note><grace '+(after?'steal-time-previous="18" ':'')+'slash="'+(n.longGrace?'no':'yes')+'"/>'+pitch(n.p+n.grace+shift)+part+'<type>'+(n.graceType??'eighth')+'</type></note>';
  if(n.grace&&!n.afterGrace)s+=graceNote(false);
- const ties=tag=>(prev?.tie?'<'+tag+' type="stop"/>':'')+(n.tie?'<'+tag+' type="start"/>':'');
+ const previousChord=members(prev);
+ const rootStop=previousChord.some(p=>p.tie&&matchesTone(p,n));
+ const ties=tag=>(rootStop?'<'+tag+' type="stop"/>':'')+(n.tie?'<'+tag+' type="start"/>':'');
  const whole=!legacy&&fullRest(n,events,m);
  const type=whole?'':'<type>'+types[n.d]+'</type>'+'<dot/>'.repeat(dots(n.d));
- s+='<note'+(n.id?' id="'+esc(n.id)+'"':'')+'>'+(n.cue?'<cue/>':'')+(whole?'<rest measure="yes"/>':n.r?'<rest/>':pitch(n.p+shift,n.a))+'<duration>'+duration(n,divs)+'</duration>'+ties('tie')+part+type+sign(n,prev?.tie);
+ s+='<note'+(n.id?' id="'+esc(n.id)+'"':'')+'>'+(n.cue?'<cue/>':'')+(whole?'<rest measure="yes"/>':n.r?'<rest/>':pitch(n.p+shift,n.a))+'<duration>'+duration(n,divs)+'</duration>'+ties('tie')+part+type+sign(n,rootStop);
  if(n.ratio)s+='<time-modification><actual-notes>'+n.ratio[0]+'</actual-notes><normal-notes>'+n.ratio[1]+'</normal-notes></time-modification>';
  if(n.tri)s+='<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>';
  if(n.stem)s+='<stem>'+n.stem+'</stem>';
@@ -180,9 +187,12 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering){
  marks+=annotations(n);
  s+=(marks?'<notations>'+marks+'</notations>':'')+(n.lyric?'<lyric><text>'+esc(n.lyric)+'</text></lyric>':'')+'</note>';prev=n;
  for(const t of n.chord??[]){
-   s+='<note'+(t.id?' id="'+esc(t.id)+'"':'')+'><chord/>'+pitch(t.p+shift,t.a)+'<duration>'+duration(n,divs)+'</duration>'+part+type+sign(t);
+   const stop=previousChord.some(p=>p.tie&&matchesTone(p,t));
+   const link=tag=>(stop?'<'+tag+' type="stop"/>':'')+(t.tie?'<'+tag+' type="start"/>':'');
+   s+='<note'+(t.id?' id="'+esc(t.id)+'"':'')+'><chord/>'+pitch(t.p+shift,t.a)+'<duration>'+duration(n,divs)+'</duration>'+link('tie')+part+type+sign(t,stop);
    if(n.ratio)s+='<time-modification><actual-notes>'+n.ratio[0]+'</actual-notes><normal-notes>'+n.ratio[1]+'</normal-notes></time-modification>';
    if(n.tri)s+='<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>';
+   if(stop||t.tie)s+='<notations>'+link('tied')+'</notations>';
    s+='</note>';
  }
  if(n.curve||n.staffLine||n.systemLine||n.line)s+=dir('<bracket type="stop" line-end="'+(n.line==='arrow'?'arrow':n.line?'none':'down')+'"/>');

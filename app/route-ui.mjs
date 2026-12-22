@@ -49,8 +49,8 @@ const windowSize=32;
 export function visitRow(rows,offset){
  let lo=0,hi=rows.length;
  while(lo+1<hi){
-   const mid=(lo+hi)>>1;
-   if(rows[mid].offset<=offset)lo=mid;else hi=mid;
+   const mid=Math.floor((lo+hi)/2);
+   if(rows.at(mid).offset<=offset)lo=mid;else hi=mid;
  }
  return lo;
 }
@@ -69,6 +69,29 @@ export function wireRoute(page,c,u,play){
    list.setAttribute('role','alert');list.textContent=e.message;button.disabled=true;return;
  }
  const pageCount=Math.ceil(rows.length/windowSize);
+ if(pageCount>1){
+   const seek=document.createElement('form');
+   seek.className='route-seek';
+   seek.innerHTML='<strong>小節と通過回数で移動</strong><div class="row"><label>第 <input type="number" min="1" max="'+c.measures.length+'" required value="1" aria-label="検索小節"> 小節</label><label><input type="number" min="1" required value="1" aria-label="通過回数"> 回目</label><button>表示</button></div><small>ジャンプ後も含め、曲頭から数えます。</small><output role="status"></output>';
+   list.before(seek);
+   seek.onsubmit=e=>{
+     e.preventDefault();
+     const [bar,n]=[...seek.querySelectorAll('input')].map(i=>Number(i.value));
+     const offset=Number.isSafeInteger(n)?visits.occurrence(bar-1,n):-1;
+     const status=seek.querySelector('output');
+     if(offset<0){status.textContent='指定した通過回はありません';return}
+     pause();
+     const i=visitRow(rows,offset),r=rows.at(i);
+     show(Math.floor(i/windowSize));
+     const row=list.querySelector('[data-offset="'+r.offset+'"]');
+     const [measure,pass]=row.querySelectorAll('input');
+     measure.value=bar;
+     if(pass)pass.value=1+Math.floor((offset-r.offset)/(r.end-r.index+1));
+     status.textContent='第'+bar+'小節の'+n+'回目を選択しました';
+     row.querySelector('button').focus({preventScroll:true});
+     row.scrollIntoView({block:'center',inline:'nearest'});
+   };
+ }
  let group=-1,current=-1,label='';
  const show=g=>{
    group=u.routeGroup=Math.max(0,Math.min(g,pageCount-1));
@@ -99,7 +122,7 @@ export function wireRoute(page,c,u,play){
    panel.querySelector('.route-place').textContent=label;
    const i=visitRow(rows,offset),g=Math.floor(i/windowSize);
    if(!u.routePaused&&g!==group)show(g);
-   const row=list.querySelector('[data-offset="'+rows[i].offset+'"]');
+   const row=list.querySelector('[data-offset="'+rows.at(i).offset+'"]');
    for(const item of list.querySelectorAll('[aria-current]'))item.removeAttribute('aria-current');
    if(!row)return;
    row.setAttribute('aria-current','step');

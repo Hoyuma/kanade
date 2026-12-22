@@ -116,7 +116,10 @@ test('T05/T13 index 5.12 million visits and start at the final pass without expa
  const end=playbackSlice(plan,5119997);
  assert.deepEqual(end.visits.map(v=>[v.index,v.pass]),[[509,10000],[510,10000],[511,10000]]);
  assert.equal(end.clock.length,512);
- assert.throws(()=>playbackSlice(plan,0),/開始回/);
+ const chunk=playbackSlice(plan,0);
+ assert.equal(chunk.next,128);
+ assert.equal(chunk.end,5120000);
+ assert.equal(playbackSlice(plan,chunk.next).visits[0].index,128);
  assert.equal(playbackSlice(plan,0,['m0','m1']).visits.length,2);
 });
 test('T05/T11 indexed routes preserve all visits, offsets and conductor speed across successive repeats',()=>{
@@ -163,4 +166,163 @@ test('T08 count groups across systems and reject rests containing instructions b
  const m={meter:'4/4',events:[tone(30),{...tone(32,2,true),harmony:'Dm7'},tone(29),tone(31)]};
  assert.throws(()=>beatPattern(m,1,1),/未編集/);
  assert.equal(m.events[1].harmony,'Dm7');
+});
+
+import {visitRow} from '../app/route-ui.mjs';
+function compareIndex(bars,options={}){
+ const plan=indexedRoute(bars,options),expected=itinerary(bars,options);
+ assert.equal(plan.length,expected.length);
+ for(const [i,v] of expected.entries()){
+   assert.deepEqual(plan.at(i),v);
+   const row=plan.rows.at(visitRow(plan.rows,i));
+   assert.equal(row.index+(i-row.offset)%(row.end-row.index+1),v.index);
+   assert.equal(plan.first(v.measure.id),expected.findIndex(e=>e.measure.id===v.measure.id));
+   if(i>0&&v.measure.events){
+     const slice=playbackSlice(plan,i);
+     assert.deepEqual(tempoMap(slice.clock,slice.start,slice.visits.length,80).lengths,tempoMap(expected,i,slice.visits.length,80).lengths);
+   }
+ }
+ assert.equal(plan.at(-1),undefined);assert.equal(plan.at(plan.length),undefined);
+}
+test('T06/T07 compound index follows nested rounds, common endings and independent jumps across pages',()=>{
+ for(const afterJump of [false,true]){
+   const a=score(8);
+   for(const m of a)m.events=[{d:2}];
+   a[0].events[0].tempo=102;a[2].events[0].metric='qd';
+   a[0].repeatStart=a[1].repeatStart=true;
+   a[2].repeatEnd=3;a[3].repeatEnd=4;a[2].breakBefore='page';
+   compareIndex(a);
+   a[2].signs={dacapo:'yes'};a[2].jumpMode='plain';
+   compareIndex(a,{afterJump});
+   const b=score(4);
+   b[0].repeatStart=true;
+   Object.assign(b[1],{endingStart:'1,3',endingStop:'1,3',repeatEnd:4});
+   Object.assign(b[2],{endingStart:'2,4',endingStop:'2,4'});
+   compareIndex(b);
+   const c=score(10);
+   for(const [i,k] of ['segno','tocoda','dalsegno','coda'].entries()){
+     c[i].signs={[k]:'A'};c[5+i].signs={[k]:'B'};
+   }
+   c[2].jumpMode=c[7].jumpMode='coda';c[2].breakBefore=c[7].breakBefore='page';
+   assert.deepEqual(ids(c),[1,2,3,1,2,4,5,6,7,8,6,7,9,10]);
+   compareIndex(c,{afterJump});
+ }
+});
+test('T05/T06 access the last inner passes and following jump without allocating hundreds of millions of visits',()=>{
+ const a=score(6);
+ a[0].repeatStart=a[1].repeatStart=true;
+ a[2].repeatEnd=a[3].repeatEnd=10000;
+ a[4].signs={dacapo:'yes'};a[4].jumpMode='plain';
+ const p=indexedRoute(a);
+ assert.equal(p.length,200020007);
+ assert.equal(p.first('m4'),200020000);
+ assert.equal(p.rows.slice(29997,30000).length,3);
+ assert.deepEqual(playbackSlice(p,200019995).visits.map(v=>v.index),[1,2,1,2,3,4,0,1,2,3,4,5]);
+ assert.equal(p.at(200019997).outerFinal,true);
+ assert.equal(p.at(19997).outerFinal,false);
+ assert.equal(p.at(200019995).pass,9999);
+ assert.equal(p.at(200019997).pass,10000);
+ assert.ok(p.prefix(200019997).length<24);
+});
+
+test('T06 repeated common endings keep lookup and tempo history bounded',()=>{
+ const m=score(9),rounds=Array.from({length:256},(_,i)=>i+1).join(',');
+ for(let i=0;i<4;i++){
+   m[i].repeatStart=true;
+   Object.assign(m[i+4],{repeatEnd:256,endingStart:rounds,endingStop:rounds});
+ }
+ const p=indexedRoute(m);
+ assert.equal(p.first('m8'),8623620608);
+ assert.equal(p.occurrence(3,256**4),p.length-6);
+ assert.equal(p.occurrence(3,256**4+1),-1);
+ assert.ok(p.prefix(p.length-1).length<3000);
+ assert.equal(p.at(p.length-1).index,8);
+});
+test('T07 pass through first To Coda and retain the pass selector with a Segno inside a repeat',()=>{
+ const a=score(8);
+ a[0].repeatStart=true;a[5].repeatEnd=8;a[3].signs={segno:'A'};a[6].signs={dalsegno:'A'};
+ const p=indexedRoute(a);
+ assert.equal(p.rows.length,3);assert.equal(p.rows.at(0).times,8);
+ a[5].repeatEnd=10000;
+ const long=indexedRoute(a);
+ assert.equal(long.occurrence(3,9999),9998*6+3);
+ assert.equal(long.occurrence(3,10001),60001);
+ assert.equal(long.occurrence(3,10002),-1);
+ const b=score(8);
+ for(const [i,key] of ['segno','tocoda','dalsegno','coda'].entries())b[4+i].signs={[key]:'B'};
+ assert.deepEqual(indexedRoute(b).rows.map(r=>[r.index,r.end]),[[0,6],[4,5],[7,7]]);
+});
+import {sustainPlan,scheduleNote} from '../app/performance.mjs';
+import {laneAction,clearVoice} from '../app/voices.mjs';
+import {checkLayer} from '../app/model.mjs';
+test('T04/T11 independent member and voice sustains across adjacent bars, reattack after jump or mid-start',()=>{
+ const c=createScore({title:'T04',part:'test',genre:'',concert:'',bass:false,bars:[[tone(32,8)],[tone(32,8)]]});
+ const u={lane:2,laneIndex:0};
+ for(const [i,m] of c.measures.entries()){
+   m.layers={2:[{...tone(30,8),id:'t'+i,chord:[{p:35,a:0,id:'c'+i}]}]};
+   if(!i){m.events[0].dyn='p';m.layers[2][0].dyn='ff'}
+ }
+ const command=(at,op,v)=>laneAction({c,u,at,op,v,edit:f=>f(),render:()=>{}});
+ command(0,'memberTie',1);
+ command(1,'slur');command(0,'slur');
+ assert.ok(checkLayer(c.measures,2));
+ assert.equal(c.measures[1].layers[2][0].slur,'stop');
+ const visits=itinerary(c.measures),clock=tempoMap(visits,0,2,60);
+ const plan=sustainPlan(visits,clock);
+ assert.deepEqual(plan.map(b=>b[2][0]),[[4,8],[4,0]]);
+ const sounds=[];
+ for(const i of [0,1])scheduleNote((...args)=>sounds.push(args),c.measures[i].layers[2],0,i*4,4,1,.2,{},0,undefined,plan[i][2][0]);
+ assert.deepEqual(sounds.map(s=>[s[0],s[2]]),[[0,3.92],[0,7.84],[4,3.92]]);
+ const resumed=tempoMap(visits,1,1,60);
+ assert.deepEqual(resumed.dynamics[0],[.09,.24]);
+ assert.deepEqual(sustainPlan(visits.slice(1),resumed)[0][2][0],[4,4]);
+ assert.deepEqual(sustainPlan([visits[0],visits[0]],clock)[0][2][0],[4,4]);
+ const bar=c.measures[0].layers[2][0];
+ const snap=structuredClone(c.measures);
+ c.measures[1].layers[2][0].chord[0].p++;
+ assert.equal(checkLayer(c.measures,2),false);
+ assert.throws(()=>xml(c),/声部/);
+ c.measures[1].layers[2][0].chord[0].p--;
+ assert.deepEqual(c.measures,snap);
+ clearVoice(c,1,2);
+ assert.ok(!bar.chord[0].tie&&!bar.slur);
+ assert.ok(checkLayer(c.measures,2));
+});
+
+test('T05/T06 streaming respects compound range exits and carries sound across a buffer edge',()=>{
+ const bars=score(135);
+ for(const m of bars)m.events=[{p:30,d:2,a:0}];
+ bars[0].repeatStart=bars[1].repeatStart=true;
+ bars[131].repeatEnd=bars[132].repeatEnd=10000;
+ bars[127].events[0].chord=[{p:35,a:0,tie:true}];
+ bars[128].events[0].chord=[{p:35,a:0}];
+ const route=indexedRoute(bars),ids=bars.slice(0,133).map(m=>m.id);
+ const first=playbackSlice(route,0,ids);
+ assert.equal(first.next,129);
+ assert.equal(first.end,route.length-2);
+ const second=playbackSlice(route,first.next,ids);
+ assert.equal(second.visits[0].index,129);
+ assert.equal(second.visits[3].index,1);
+ assert.equal(second.end,first.end);
+ assert.equal(playbackSlice(route,first.end-2,ids).visits.length,2);
+ assert.equal(playbackSlice(route,0,null,()=>4096).visits.length,2);
+ assert.throws(()=>playbackSlice(route,0,null,()=>200001),/連続/);
+});
+test('T05 bounded buffers give the same clock as a single pass across 33000 visits',()=>{
+ const bars=score(5);
+ for(const m of bars)m.events=[{p:30,d:2,a:0}];
+ bars[0].events[0].tempo=120;bars[1].events[0].metric='qd';
+ bars[2].events[0].curve='rit';bars[3].events[0].dyn='f';
+ bars[1].repeatStart=true;bars[4].repeatEnd=8250;
+ const route=indexedRoute(bars),one=itinerary(bars,{limit:40000});
+ const clock=tempoMap(one,0,one.length,60);
+ let n=0;
+ while(n<route.length){
+   const part=playbackSlice(route,n);
+   const now=tempoMap(part.clock,part.start,part.visits.length,60);
+   assert.deepEqual(now.lengths,clock.lengths.slice(n,part.next));
+   assert.deepEqual(now.dynamics,clock.dynamics.slice(n,part.next));
+   n=part.next;
+ }
+ assert.equal(n,33001);
 });

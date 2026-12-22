@@ -1,4 +1,5 @@
 // Exact quarter-note time. Printed ratios deliberately do not pass through reduce().
+export const outgoingTie=n=>!!(n?.tie||n?.chord?.some(t=>t.tie));
 export function fraction(a,b=1){
  if(!Number.isSafeInteger(a)||!Number.isSafeInteger(b)||b<=0)throw Error('音価の精度を確認してください');
  let m=Math.abs(a),n=b;
@@ -47,7 +48,7 @@ export function duration(n,div){
 }
 export function splitGroup(bar,index,actual,normal){
  const n=bar[index];
- if(![actual,normal].every(x=>Number.isInteger(x)&&x>=1&&x<=512)||actual<2||n.tri||n.innerRatio||n.tie||n.slur||n.pair||bar[index-1]?.tie||!kinds[n.d/normal])
+ if(![actual,normal].every(x=>Number.isInteger(x)&&x>=1&&x<=512)||actual<2||n.tri||n.innerRatio||outgoingTie(n)||n.slur||n.pair||outgoingTie(bar[index-1])||!kinds[n.d/normal])
    throw Error('比率と分割する音価、接続線を確認してください');
  const outer=n.ratio;
  if(outer&&(!bar.slice(0,index+1).some(e=>e.groupStart)||!bar.slice(index).some(e=>e.groupStop)||
@@ -95,8 +96,8 @@ export function collapseGroup(bar,index){
  while(z<bar.length-1&&!bar[z][stop])z++;
  const first=bar[a],last=bar[z],group=bar.slice(a,z+1),ratio=inner?first.innerRatio:first.ratio;
  if(!first[start]||!last[stop]||!ratio||group.length!==ratio[0]||!kinds[first.d*ratio[1]]||
-    group.some(e=>e.tie||e.slur||e.pair||e.d!==first.d||!inner&&e.innerRatio||String(e.ratio)!==String(first.ratio))||
-    bar[a-1]?.tie)throw Error('同じ音価の連符を内側から解除してください');
+    group.some(e=>outgoingTie(e)||e.slur||e.pair||e.d!==first.d||!inner&&e.innerRatio||String(e.ratio)!==String(first.ratio))||
+    outgoingTie(bar[a-1]))throw Error('同じ音価の連符を内側から解除してください');
  const value={...first,d:first.d*ratio[1]};
  if(inner){
    value.ratio=outerRatio(first);delete value.innerRatio;delete value.innerStart;delete value.innerStop;
@@ -120,7 +121,10 @@ export function undisplaced(bars,at,j,d,rest){
  const removed=new Set(bar.slice(j+1,k)),all=bars.flat();
  const starts=new Map();
  for(const [i,item] of all.entries()){
-   if(item.tie&&(removed.has(all[i+1])||item===n&&extra.length))delete item.tie;
+   if(removed.has(all[i+1])||item===n&&extra.length){
+     delete item.tie;
+     for(const tone of item.chord??[])delete tone.tie;
+   }
    if(item.glide&&(removed.has(all[i+1])||item===n&&extra.length))delete item.glide;
    const id=item.slurNumber??1;
    if(item.slur==='start')starts.set(id,item);

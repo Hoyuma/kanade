@@ -1,3 +1,4 @@
+import {outgoingTie} from './rhythm.mjs';
 // The sounding events always exist. The repeat is an optional engraving layer.
 const content=m=>JSON.stringify(m.events,(k,v)=>['id','manual','u','beatPattern'].includes(k)?undefined:v);
 const agrees=(m,s)=>s&&!s.layers&&!m.layers&&!s.restSpan&&!m.restSpan&&s.meter===m.meter&&
@@ -43,7 +44,7 @@ export function pattern(bars,at,count){
  const copies=[];
  for(let i=at;i<at+count;i++){
    const s=bars[i-count],m=bars[i];
-   if(m.pattern||s.events.some(n=>n.tie||n.slur||n.slot)||bars[i-count-1]?.events.at(-1)?.tie)
+   if(m.pattern||s.events.some(n=>outgoingTie(n)||n.slur||n.slot)||outgoingTie(bars[i-count-1]?.events.at(-1)))
      throw Error('前後と接続しない音型を選択してください');
    if(!agrees(m,s)&&!m.events.every(plainRest))
      throw Error('反復先には空の小節か同じ音型を指定してください');
@@ -80,10 +81,10 @@ function beatRange(m,j,count){
  const unit=['6/8','9/8','12/8'].includes(m.meter)?3:8/Number(m.meter.split('/')[1]);
  const span=unit*count;
  let a=j,b=j,left=0,right=0;
- const size=n=>{if(n.tri||n.ratio||n.slot||n.slur||n.tie||n.pair)throw Error('連符・接続線を含まない音型を選択してください');return n.d};
+ const size=n=>{if(n.tri||n.ratio||n.slot||n.slur||outgoingTie(n)||n.pair)throw Error('連符・接続線を含まない音型を選択してください');return n.d};
  while(a>0&&left<span)left+=size(events[--a]);
  while(b<events.length&&right<span)right+=size(events[b++]);
- if(left!==span||right!==span||events[a-1]?.tie||events.slice(0,a).reduce((s,n)=>s+size(n),0)%unit)
+ if(left!==span||right!==span||outgoingTie(events[a-1])||events.slice(0,a).reduce((s,n)=>s+size(n),0)%unit)
    throw Error('反復元と反復先を拍の境界に揃えてください');
  return {a,b};
 }

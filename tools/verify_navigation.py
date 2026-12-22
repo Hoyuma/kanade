@@ -19,8 +19,12 @@ GENERATE = """import {study,xml} from './app/score.mjs';import {createScore} fro
  for(const [i,b] of bars.entries())for(const [j,t] of b.entries()){
    t.a=0;t.dyn='';t.p=31+(i*2+j+1)%6;
  }
+ if(style==='pages')bars.push(...structuredClone(bars));
  const x=createScore({bars,part:'vn',title:'Exercise',bass:false,genre:'',concert:''});
- if(style==='coda'){
+ if(style==='pages'){
+  x.measures[8].breakBefore='page';
+  x.measures[10].repeatStart=true;x.measures[11].repeatEnd=8;
+ }else if(style==='coda'){
   for(const [i,k] of ['segno','tocoda','dalsegno','coda'].entries())x.measures[4+i].signs={[k]:'1'};
   x.measures[6].jumpMode='coda';
  }else{
@@ -68,7 +72,23 @@ def convert(before, after):
                    cwd=d, check=True, timeout=90, stdout=subprocess.DEVNULL,
                    creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
 convert('in.musicxml', 'in.pdf')
-answer = run(dict(spec=dict(op='transcribe', pages='1')), (d/'in.pdf').read_bytes())[-1]
+if sys.argv[2] == "scan":
+    import pypdfium2 as pdf
+    with pdf.PdfDocument(d/'in.pdf') as original, pdf.PdfDocument.new() as scan:
+        page = original[0]
+        w, h = page.get_size()
+        bitmap = page.render(scale=4)
+        flat = scan.new_page(w, h)
+        obj = pdf.PdfImage.new(scan)
+        obj.set_bitmap(bitmap)
+        obj.set_matrix(pdf.PdfMatrix().scale(w, h))
+        flat.insert_obj(obj)
+        flat.gen_content()
+        scan.save(d/'image.pdf')
+    with pdf.PdfDocument(d/'image.pdf') as check:
+        assert check[0].get_textpage().count_chars() == 0
+    (d/'in.pdf').write_bytes((d/'image.pdf').read_bytes())
+answer = run(dict(spec=dict(op='transcribe', pages='1-2' if sys.argv[2]=='pages' else '1')), (d/'in.pdf').read_bytes())[-1]
 if 'result' not in answer:
     raise RuntimeError('Recognition failed')
 data = answer['result']
@@ -89,16 +109,18 @@ def verify(page, kind, python):
         d = Path(temp)
         source = subprocess.check_output(["node", "--input-type=module", "-e", GENERATE, kind], cwd=ROOT)
         (d/"in.musicxml").write_bytes(source)
-        subprocess.run([python, "-c", WORKER, temp], check=True, cwd=ROOT/"tools", timeout=420)
+        subprocess.run([python, "-c", WORKER, temp, kind], check=True, cwd=ROOT/"tools", timeout=420)
         raw = (d/"in.pdf").read_bytes()
         result = page.evaluate(CHECK, {
             "original": source.decode(), "round": (d/"round.musicxml").read_text(encoding="utf8"),
             "data": json.loads((d/"data.json").read_text(encoding="utf8")),
             "hash": hashlib.sha256(raw).hexdigest(), "size": len(raw),
         })
-        expected = [1, 2] + [3, 4]*8 + [5, 6, 7, 8] if kind == "eight" else [1,2,3,4,5,6,7,5,6,8]
+        expected = [1, 2] + [3, 4]*8 + [5, 6, 7, 8] if kind != "coda" else [1,2,3,4,5,6,7,5,6,8]
+        if kind == "pages":
+            expected = list(range(1,9)) + [i+8 for i in expected]
         assert result[0] == ",".join(map(str, expected))
-        assert result[1:3] == [8, 32] and result[3] and all(result[4:])
+        assert result[1:3] == ([16, 64] if kind == 'pages' else [8, 32]) and result[3] and all(result[4:])
         print(kind, len(expected), "visits", result[3], "pending")
 
 
@@ -113,7 +135,7 @@ def main(python):
                 page = browser.new_page(service_workers="block")
                 page.route("**/*", lambda r: r.continue_() if r.request.url.startswith(origin+"/") else r.abort())
                 page.goto(origin)
-                for kind in ("eight", "coda"):
+                for kind in ("pages", "scan", "eight", "coda"):
                     verify(page, kind, python)
                 browser.close()
         finally:
