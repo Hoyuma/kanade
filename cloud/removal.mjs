@@ -36,6 +36,8 @@ export async function erase(lib,song,expected){
        if(hasJobs){
          for(const {digest} of sql.exec('SELECT digest FROM jobs WHERE version=? AND digest IS NOT NULL',version).toArray())
            queue('jobs/'+digest);
+         if(lib.one("SELECT 1 FROM sqlite_master WHERE type='table' AND name='job_drafts'"))
+           sql.exec('DELETE FROM job_drafts WHERE job IN (SELECT id FROM jobs WHERE version=?)',version);
          sql.exec('DELETE FROM jobs WHERE version=?',version);
        }
        sql.exec('DELETE FROM parts WHERE version=?',version);

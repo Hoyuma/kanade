@@ -1,3 +1,4 @@
+import {compactChanges} from './draft-share.mjs';
 import {reviewRows} from './result-review.mjs';
 import {parse,tone,resize,check} from './score.mjs';
 import {meterLength,ticks,restFill,keyAlter} from './model.mjs';
@@ -226,4 +227,32 @@ export function adjust(draft,i,j,op,value){
  if(state.confirmed)delete state.confirmed[i];
  n.manual=true;
  state.changes[i]=bar;
+}
+
+// Editing an earlier duration can move a later syllable to a different
+// index. Derive the text from the final notes, never from old input values.
+export function shareChanges(draft,history){
+ const fields=['lyric','figures','harmony'];
+ const edits=compactChanges(history.filter(h=>!fields.includes(h[2])));
+ const probe={...draft,state:{counts:{},changes:{}}};
+ for(const edit of edits)adjust(probe,...edit);
+ const append=(...change)=>{adjust(probe,...change);edits.push(change)};
+ for(const [key,bar] of Object.entries(draft.state.changes)){
+   const i=Number(key),prior=probe.state.changes[i]??probe.music.bars[i];
+   if(prior.length!==bar.length)throw Error('共有する音符の位置を確認してください。');
+   for(const [j,n] of bar.entries()){
+     for(const field of fields){
+       if((n[field]??'')!==(prior[j][field]??''))append(i,j,field,n[field]??'');
+     }
+     // A cleared syllable may leave only the manual-edit protection.
+     const current=probe.state.changes[i]??probe.music.bars[i];
+     if(n.manual&&!current[j].manual)append(i,j,'lyric',n.lyric??'');
+   }
+   if(draft.state.placed?.[i]&&draft.state.confirmed?.[i]&&!probe.state.confirmed?.[i])append(i,0,'approveGap',0);
+ }
+ if(!edits.length)throw Error('共有する修正がありません。');
+ const canonical=({score,issues})=>JSON.stringify([score,[...issues]],(key,v)=>
+   v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v);
+ if(canonical(inspect(probe))!==canonical(inspect(draft)))throw Error('修正を同じ状態で再現できません。端末の下書きを利用してください。');
+ return edits;
 }

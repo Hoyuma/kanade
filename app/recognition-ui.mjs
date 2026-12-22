@@ -1,4 +1,5 @@
-import {adjust,inspect,readyScore,recognitionDraft} from './recognition-draft.mjs';
+import {sharedDraft} from './draft-share.mjs';
+import {adjust,inspect,readyScore,recognitionDraft,shareChanges} from './recognition-draft.mjs';
 import {staff} from './staff.mjs';
 import {layout,system} from './system.mjs';
 import {esc,midi,name} from './score.mjs';
@@ -10,26 +11,30 @@ import {crop,pages} from './paper.mjs';
 const btn=(op,title,cls='')=>'<button type="button" data-repair="'+op+'" class="'+cls+'">'+title+'</button>';
 const first=issues=>[...issues.keys()].sort((a,b)=>a-b)[0]??0;
 
-// Only local corrections, keyed by immutable result. A different tab cannot
+// Autosave locally, keyed by immutable result. A different tab cannot
 // silently replace the correction history seen by this editor.
-export async function openRecognition(root,{result,song,spec,attempt,db,source,commit,preview}){
+export async function openRecognition(root,{result,song,spec,attempt,db,source,commit,preview,transfer}){
  const draft=recognitionDraft(result.xml);
  const key=['recognition-draft',song,spec.id,attempt,await digest(new Blob([result.xml]))];
  const saved=await io(db,(s,f,t)=>t.get(key));
- let version=saved?.version,history=saved?.history||[],future=[],busy=false;
+ let version=saved?.version,history=saved?.history||[],future=saved?.future||[],busy=false;
  function replay(){
    draft.state={counts:{},changes:{}};
-   for(const change of history)adjust(draft,...change);
+   for(const change of history){
+     if(!Number.isInteger(change[0])||!draft.music.bars[change[0]])throw Error('下書きの小節位置を確認してください。');
+     adjust(draft,...change);
+   }
  }
  replay();
- async function save(){
+ async function save(archive=false){
    const next=uid('draft');
    let ok=false;
    await io(db,(s,f,t)=>{
      const req=t.get(key);
      req.onsuccess=()=>{
        if(req.result?.version!==version)return;
-       t.put({version:next,history,position:i},key);ok=true;
+       if(archive&&req.result)t.put(req.result,[...key,version]);
+       t.put({version:next,history,future,position:i},key);ok=true;
      };
    });
    if(!ok)throw Error('別の画面で更新されました。結果を開き直してください。');
@@ -43,9 +48,57 @@ export async function openRecognition(root,{result,song,spec,attempt,db,source,c
  root.className='repair';
  root.innerHTML='<div class="row between"><strong>校訂用の下書き</strong>'+btn('exit','認識結果に戻る')+'</div>'+
    '<p class="hint">この端末だけに自動保存します。採用まで編集譜は変わりません。認識原文は採用後も残ります。'+esc(draft.summary)+'</p>'+
+   (transfer?'<details class="repair-transfer"><summary>別の端末で校訂を続ける</summary>'+
+     '<p class="hint">「版を送る」で修正の手順と位置を共有します。上書き前の歌詞・コード・数字付き低音を除きます。やり直しはこの端末に残ります。競合する版は別々に残し、読み込む前の下書きも端末に残します。1件の依頼に64版まで。</p>'+
+     '<div class="row">'+btn('share','版を送る')+btn('list','共有版を取得')+btn('local','端末の退避版')+'</div><div class="repair-revisions"></div></details>':'')+
    '<div class="repair-body"><div class="repair-grid" aria-label="全小節"></div><section class="repair-panel"></section></div>'+
    '<p role="status" class="repair-message"></p>';
  const grid=root.querySelector('.repair-grid'),panel=root.querySelector('section'),msg=root.querySelector('[role=status]');
+ const versions=root.querySelector('.repair-revisions');
+ let choices=[];
+ const active=()=>modal.open&&root.isConnected&&!root.hidden;
+ const hashOf=value=>digest(new Blob([JSON.stringify(value)]));
+ async function changeVersion(op,index){
+   if(op==='share'){
+     const data=sharedDraft({format:1,history:shareChanges(draft,history),position:i});
+     if(!confirm('修正の手順（現在の歌詞や記号を含む）と小節位置を、この依頼のクラウドに別の版として保存しますか？'))return;
+     if((await io(db,(s,f,t)=>t.get(key)))?.version!==version)throw Error('下書きを開き直してください。');
+     const {rev}=await transfer('draftput',{draft:data});
+     if(rev!==await hashOf(data))throw Error('送信した版を確認できません。');
+     msg.textContent='共有版 '+rev.slice(0,10)+' を保存しました。';
+     return;
+   }
+   if(op==='list'||op==='local'){
+     const local=op==='local';
+     const rows=local?await io(db,(s,f,t)=>t.getAllKeys(IDBKeyRange.bound([...key,''],[...key,[]]))):
+       await transfer('draftlist');
+     if(!active())return;
+     choices=rows.map(r=>({local,rev:local?r.at(-1):r.rev}));
+     versions.innerHTML=choices.length?'<div class="row">'+choices.map(({rev},k)=>btn('load:'+k,
+       (local?'退避版 ':'共有版 ')+esc(rev.slice(0,local?16:10)))).join('')+'</div>':'保存された版はありません。';
+     return;
+   }
+   const {local,rev}=choices[index];
+   let data;
+   if(local)data=await io(db,(s,f,t)=>t.get([...key,rev]));
+   else{
+     const received=await transfer('draftget',{rev});
+     data=sharedDraft(received.draft);
+     if(received.rev!==rev||await hashOf(data)!==rev)throw Error('共有版の内容が一致しません。');
+   }
+   if(!active())return;
+   const edits=[...new Set(data.history.map(h=>h[0]+1))];
+   if(!confirm('第 '+(data.position+1)+' 小節から再開しますか？ 修正した小節は '+(edits.join('、')||'なし')+'。今の下書きは端末に退避します。'))return;
+   const previous=[history,future,i,j,draft.state];
+   try{
+     if(!draft.music.bars[data.position])throw Error('小節位置を確認してください。');
+     history=data.history;future=data.future||[];i=data.position;j=0;
+     replay();inspect(draft);
+     await save(true);
+   }catch(error){[history,future,i,j,draft.state]=previous;throw error}
+   msg.textContent='下書きに読み込みました。採用前に原譜を確認してください。';
+   draw();
+ }
  function stop(){
    clearTimeout(timer);
    audio?.close().catch(()=>{});audio=null;grid.querySelector('.sounding')?.classList.remove('sounding');
@@ -160,6 +213,7 @@ export async function openRecognition(root,{result,song,spec,attempt,db,source,c
    try{
      if(op==='play')return await play();
      stop();
+     if(transfer&&['share','list','local','load'].includes(op))return await changeVersion(op,+v);
      if(op==='exit'){preview.render(i);root.remove();return}
      if(op==='apply'){
        const score=readyScore(draft);
@@ -181,7 +235,7 @@ export async function openRecognition(root,{result,song,spec,attempt,db,source,c
        if(draft.missing[i]&&!draft.state.changes[i]&&['rest','step','alter','length'].includes(op)&&
          !confirm('第 '+(i+1)+' 小節の仮の休符から入力を始めますか？ 休符の長さだけでは確定しません。'))return;
        if(op==='silence'&&!confirm('第 '+(i+1)+' 小節の下書きを全て休みにしますか？ 認識原文は残ります。'))return;
-       const old=[history.slice(),future.slice()];
+       const old=[history.slice(),future.slice(),i,j];
        try{
          if(op==='undo'){future.push(history.pop());replay();i=future.at(-1)[0];j=0}
          else{
@@ -191,7 +245,7 @@ export async function openRecognition(root,{result,song,spec,attempt,db,source,c
            adjust(draft,...change);history.push(change);i=change[0];j=change[1];
          }
          await save();msg.textContent='この端末に下書きを保存しました。';
-       }catch(e){[history,future]=old;replay();throw e}
+       }catch(e){[history,future,i,j]=old;replay();throw e}
      }
      draw();
    }catch(e){msg.textContent=e.message;msg.scrollIntoView({block:'nearest'})}

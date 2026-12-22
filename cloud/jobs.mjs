@@ -1,4 +1,5 @@
 import {requestSpec,progress,resultData,requiresVersion,maxResult,ensure,checkScore,checkHead} from '../app/jobs.mjs';
+import {draftBytes,sharedDraft} from '../app/draft-share.mjs';
 import {readEdition} from './editions.mjs';
 
 const headers={'cache-control':'no-store','x-content-type-options':'nosniff'};
@@ -12,6 +13,7 @@ export async function jobs({req,pc,device,denied,op,version,sql,bucket,prefix}){
  const args=(query,...params)=>sql.exec(query,...params);
  const one=(...params)=>args(...params).toArray()[0];
  args('CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, version TEXT, spec TEXT, state TEXT, attempt INTEGER, owner TEXT, info TEXT, digest TEXT)');
+ args('CREATE TABLE IF NOT EXISTS job_drafts (job TEXT, rev TEXT, data TEXT, PRIMARY KEY(job,rev))');
  const key=d=>prefix+'jobs/'+d;
  args('CREATE TABLE IF NOT EXISTS job_cleanup (object TEXT PRIMARY KEY, after_ms INTEGER)');
  async function discard(object){
@@ -68,7 +70,7 @@ export async function jobs({req,pc,device,denied,op,version,sql,bucket,prefix}){
      return json(result);
    }catch{return fail(409)}
  }
- const limit=op==='jobdone'?maxResult:65536;
+ const limit=op==='jobdone'?maxResult:op==='jobdraftput'?draftBytes+1024:65536;
  const length=Number(req.headers.get('content-length'));
  if(!length||length>limit)return fail(413);
  try{
@@ -90,8 +92,31 @@ export async function jobs({req,pc,device,denied,op,version,sql,bucket,prefix}){
    }else{
      const row=load();
      ensure(row&&value.attempt===row.attempt);
+     if(['jobdraftput','jobdraftlist','jobdraftget'].includes(op)){
+       const spec=JSON.parse(row.spec);
+       ensure(value.reader===1&&row.state==='done'&&spec.op==='transcribe'&&spec.base===value.base&&
+         row.digest.split('/').at(-1)===value.resultHash);
+       const put=op==='jobdraftput';
+       const data=put?JSON.stringify(sharedDraft(value.draft)):null;
+       const rev=put?await sha(new TextEncoder().encode(data)):value.rev;
+       // Validate the one live music head and recheck the attempt after R2.
+       await current(spec);
+       const latest=load();
+       ensure(!denied()&&latest?.state==='done'&&latest.attempt===row.attempt&&latest.digest===row.digest);
+       if(op==='jobdraftlist')return json(args('SELECT rev FROM job_drafts WHERE job=? ORDER BY rowid DESC',version).toArray());
+       ensure(typeof rev==='string'&&/^[0-9a-f]{64}$/.test(rev));
+       const found=one('SELECT data FROM job_drafts WHERE job=? AND rev=?',version,rev);
+       if(!put){ensure(found);return json({rev,draft:JSON.parse(found.data)})}
+       if(found)ensure(found.data===data);
+       else{
+         if(one('SELECT COUNT(*) AS total FROM job_drafts WHERE job=?',version).total>=64)return fail(413);
+         args('INSERT INTO job_drafts VALUES(?,?,?)',version,rev,data);
+       }
+       return json({rev});
+     }
      if(op==='jobdiscard'){
        ensure(row.state==='done');
+       args('DELETE FROM job_drafts WHERE job=?',version);
        args("UPDATE jobs SET state='removed',digest=NULL WHERE id=?",version);
        if(!one('SELECT 1 FROM jobs WHERE digest=?',row.digest)){
          args('INSERT OR REPLACE INTO job_cleanup VALUES(?,0)',row.digest);

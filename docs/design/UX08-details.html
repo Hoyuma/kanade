@@ -105,6 +105,10 @@ document.getElementById('run').onclick=()=>{
 <p>第2小節のタイが反復先で鳴らないため、編集用の生成を保留しました。</p>
 <button id="playCopy">反復を展開した演奏専用 .mscz を別に作成</button>
 <p id="playStatus" aria-live="polite">選択中の五線だけを使います。編集譜へは戻せません。</p></article>
+<article><h2>別の端末で校訂を続ける</h2>
+<p>合成例　遠隔依頼の第3小節をスマホで修正しました。採用前の下書きです。</p>
+<button id="draftSend">版を送る</button><button id="draftFetch">共有版を取得</button><button id="draftLocal">端末の退避版</button>
+<p id="draftStatus" aria-live="polite">この端末だけに自動保存します。</p></article>
 <a href="UX08.html">承認済みの画面案08に戻る</a></main>
 <script>
 const el=id=>document.getElementById(id);
@@ -113,6 +117,10 @@ for(const button of document.querySelectorAll('[data-example]'))button.onclick=(
  const printing=button.closest('article').contains(el('printPreview'));
  el(printing?'printPreview':'lanePreview').textContent=(printing?'':'声部'+el('sampleLane').value+'　')+button.dataset.example;
 };
+let shared=false;
+el('draftSend').onclick=()=>{shared=true;el('draftStatus').textContent='見本　スマホの修正と位置を別の版として保存しました。'};
+el('draftFetch').onclick=()=>el('draftStatus').textContent=shared?'見本　スマホの版とPCの版を選べます。':'見本　PCで修正した第4小節から再開できます。';
+el('draftLocal').onclick=()=>el('draftStatus').textContent='見本　共有版の読込み前に退避した第3小節の修正を確認できます。';
 let copied=false;
 function demoFigure(){
  const on=id=>el(id).getAttribute('aria-pressed')==='true';

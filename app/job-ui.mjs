@@ -254,7 +254,7 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
      if(['waiting','running'].includes(row.state))button(section,'取り消す',()=>run('cancel'));
      if(row.state==='failed')button(section,'再試行',()=>run('retry'));
      if(remote&&row.state==='done')button(section,'クラウドの結果を削除',async()=>{
-       if(confirm('クラウドの結果 XML・位置・指摘を削除しますか？ 未採用の下書きはこの結果から再開できなくなります。採用時に保存した原文と確認記録は残ります。'))await run('discard');
+       if(confirm('クラウドの結果 XML・位置・指摘と共有した校訂用の下書きを削除しますか？ 未採用の下書きはこの結果から再開できなくなります。採用時に保存した原文と確認記録は残ります。'))await run('discard');
      });
      if(row.state==='done')button(section,row.remote?'クラウドの状態と結果を確認':'結果を確認',async()=>{
        await grant();
@@ -334,7 +334,22 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
            busy=true;repair.disabled=true;
            const root=document.createElement('div');view.append(root);
            try{
-             await openRecognition(root,{result,spec,preview:display,song:x.id,attempt,db,source:source&&x.sourceId===spec.version&&x.sourceHash===spec.hash,
+             const transfer=(remote||row.remote)&&!resume?async(op,data={})=>{
+               await grant(true);
+               ensure(active()&&root.isConnected&&await jobBase(x)===spec.base);
+               const resultHash=await fingerprint(result);
+               await originals.current(x);
+               let sourceState,editState;
+               await io(db,(s,f,t)=>{
+                 sourceState=t.get(transferKey(version));editState=t.get(draftKey(version));
+               });
+               const state=editState.result;
+               if(!sourceState.result?.allowed||!state?.grant||state.pending||state.deleted||state.conflict)
+                 throw Error('編集版の同期を許可し、未送信の変更と競合を確認してください。');
+               ensure(active()&&root.isConnected&&signedIn());
+               return jobApi(true,op,{...data,attempt,reader:1,base:spec.base,resultHash},spec.id);
+             }:null;
+             await openRecognition(root,{result,spec,transfer,preview:display,song:x.id,attempt,db,source:source&&x.sourceId===spec.version&&x.sourceHash===spec.hash,
                commit:async(score,alive,draft,summary)=>{
                  await current();
                  const next=await prepareReview(x,row,score,result);

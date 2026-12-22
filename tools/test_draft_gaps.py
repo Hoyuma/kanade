@@ -20,6 +20,17 @@ SETUP = """async xml=>{
  const preview={coverage:{global:[],local:new Map(),summary:'合成した読取結果'},navigated:()=>false,position:()=>1};
  const result={xml,boxes:{}};
  await openRecognition(panel,{result,db,preview,song:'s',spec:{id:'j'},attempt:1,source:false,
+  transfer:async(op,data)=>{
+    const {digest}=await import('/document.mjs');
+    if(op==='draftput'){
+      const rev=await digest(new Blob([JSON.stringify(data.draft)]));
+      window.sent={rev,draft:structuredClone(data.draft)};
+      return {rev};
+    }
+    if(op==='draftlist')return [{rev:window.sent.rev}];
+    if(op==='draftget'&&data.rev===window.sent.rev)return structuredClone(window.sent);
+    throw Error('unexpected transfer');
+  },
   commit:async(music,alive)=>{
     if(!(await alive())||xml!==result.xml)throw Error('lost source');
     const c=createScore({...music,title:'Gap',genre:'',concert:'',part:'Study',bass:false});
@@ -68,7 +79,7 @@ def exercise(browser, url, width, height):
     open_panel()
     if not touch:
         guarded = page.evaluate("""async xml=>{
-          const {recognitionDraft,adjust,inspect}=await import('/recognition-draft.mjs');
+          const {recognitionDraft,adjust,inspect,shareChanges}=await import('/recognition-draft.mjs');
           const d=recognitionDraft(xml);
           function reject(op){
             const before=JSON.stringify(d.state);
@@ -95,6 +106,15 @@ def exercise(browser, url, width, height):
           d.music.bars[0][2].p=30;
           adjust(d,0,2,'stack',1);
           cases.push(d.state.changes[0][2].chord[0].a===1);
+          const moving=recognitionDraft(xml),changes=[[0,1,'lyric','old'],[0,0,'length',1],[0,2,'lyric','new']];
+          for(const change of changes)adjust(moving,...change);
+          const revised=shareChanges(moving,changes);
+          cases.push(!JSON.stringify(revised).includes('old'),revised.at(-1)[1]===2,revised.at(-1)[3]==='new');
+          changes.push([0,2,'lyric','']);adjust(moving,...changes.at(-1));
+          const cleared=shareChanges(moving,changes);
+          cases.push(cleared.at(-1)[3]==='',!JSON.stringify(cleared).includes('old'),!JSON.stringify(cleared).includes('new'));
+          changes.push([0,4,'silence',0]);adjust(moving,...changes.at(-1));
+          cases.push(JSON.stringify(shareChanges(moving,changes))==='[[0,0,"silence",0]]');
           return cases;
         }""",raw)
         assert guarded and all(guarded),guarded
@@ -122,11 +142,23 @@ def exercise(browser, url, width, height):
     action('pick:3')
     action('alter:0.5')
     assert 'undefined' not in page.locator('.repair-notes').inner_html()
-    for op,text in [('hammer',None),('harmony','C/E'),('figures','6 4'),('lyric','la')]:
+    for op,text in [('hammer',None),('harmony','C/E'),('figures','6 4'),('lyric','previous'),('lyric','la')]:
         page.locator('.repair-panel summary').last.click()
         if text:
             page.locator(f'.repair-panel [name="{op}"]').fill(text)
         action(op)
+    page.locator('.repair-transfer summary').click()
+    action('share')
+    assert 'previous' not in str(page.evaluate("window.sent.draft"))
+    action('undo')
+    page.locator('[data-repair="list"]').click()
+    page.locator('[data-repair="load:0"]').click()
+    expect(page.locator('.repair-message')).to_contain_text('読み込みました')
+    expect(page.locator('[name=lyric]')).to_have_value('la')
+    page.locator('[data-repair="local"]').click()
+    page.locator('.repair-revisions button').filter(has_text='退避版').first.click()
+    expect(page.locator('[name=lyric]')).to_have_value('previous')
+    action('redo')
     open_panel()
     expect(apply).to_be_enabled()
     action('apply')

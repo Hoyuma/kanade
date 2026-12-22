@@ -579,6 +579,32 @@ test('Cloud S10: queued beyond 24h, no claim before PC verification, no result a
  assert.equal((await request('result',{},false,another)).status,426);
  assert.equal((await request('result',{attempt:2,readerVersion:2},false,another)).status,409);
  assert.deepEqual((await (await request('result',{...attempt,readerVersion:2},false,another)).json()).assessment,result.assessment);
+ const submitDraft=uid('job'),command=(op,data)=>request(op,data,false,submitDraft);
+ const draft={format:1,position:0,history:[[0,0,'step',1]]};
+ const meta={attempt:1,base:spec.base,reader:1,resultHash:await digest(new Blob([JSON.stringify(resultData(result))]))};
+ assert.equal((await request('draftput',{...meta,draft},false,another)).status,409);
+ assert.equal((await command('submit',{...spec,id:submitDraft,op:'transcribe',targets:[]})).status,200);
+ assert.equal((await request('claim',attempt,true,submitDraft)).status,200);
+ assert.equal((await request('done',{...attempt,result},true,submitDraft)).status,200);
+ const upload=()=>command('draftput',{...meta,draft});
+ const {rev}=await (await upload()).json();
+ assert.equal(rev,await digest(new Blob([JSON.stringify(draft)])));
+ for(let k=1;k<64;k++){
+   draft.position=k;
+   assert.equal((await upload()).status,200);
+ }
+ draft.position=64;
+ assert.equal((await upload()).status,413);
+ draft.position=0;
+ assert.equal((await upload()).status,200);
+ assert.equal((await (await command('draftlist',meta)).json()).length,64);
+ assert.deepEqual((await (await command('draftget',{...meta,rev})).json()).draft,draft);
+ db.exec("UPDATE edits SET head=1");
+ assert.equal((await command('draftget',{...meta,rev})).status,409);
+ assert.equal((await upload()).status,409);
+ assert.equal((await command('discard',attempt)).status,200);
+ assert.equal(db.prepare('SELECT * FROM job_drafts').all().length,0);
+ assert.equal((await command('draftlist',meta)).status,409);
  assert.equal((await request('discard',attempt,false,another)).status,200);
  assert.deepEqual(results(),[]);
  assert.equal((await request('result',{},false,another)).status,409);
