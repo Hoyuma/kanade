@@ -726,7 +726,8 @@ export function system(c,g,at,j,source=false){
  }
  const beam=beams(notes.filter(p=>c.measures?.[p.i]?.staffKind!=='TAB'));
  if(g.fanRows?.[1]!=null)s+=tabFans(notes.filter(p=>c.measures[p.i]?.staffKind==='TAB'),g.fanRows[1]);
- if(layerPoints.size)s+='<g class="first-voice">';
+ const wrapped=layerPoints.size||g.solo;
+ if(wrapped)s+='<g class="first-voice">';
  s+=beam.s+drawTuplets(notes,g,1,beam.groups);let prev,key;
  for(const [k,p] of notes.entries()){
  s+=writtenChange(p,line);
@@ -748,7 +749,7 @@ export function system(c,g,at,j,source=false){
  s+=note(p,line,prev,active,beam.groups.get(p.k),tab?m.tuning?.length??6:0);
  s+=frets;
  }
- if(layerPoints.size)s+='</g>';
+ if(wrapped)s+='</g>';
  // Keep open edges on continuation systems. Each voice has its own
  // baseline, below the notation and outside the linked TAB.
  let track=0;

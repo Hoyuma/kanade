@@ -3,6 +3,8 @@
 const unit=24,slack=9;
 export function scoreGestures(root,{active,note,selected,label,select,move,refresh}){
  let g,swallow=false,hold,held=null;
+ // Only the click of this very gesture is dropped, never a later command.
+ const ignoreClick=()=>{swallow=true;setTimeout(()=>swallow=false,350)};
  const hint=()=>{
    let el=root.getElementById('signHint');
    if(!el){el=root.createElement('div');el.id='signHint';el.setAttribute('role','tooltip');el.hidden=true}
@@ -46,15 +48,15 @@ export function scoreGestures(root,{active,note,selected,label,select,move,refre
  },true);
  root.addEventListener('pointerup',e=>{
    clearTimeout(hold);
-   if(held){swallow=true;held=null;setTimeout(hide,900)}
+   if(held){ignoreClick();held=null;setTimeout(hide,900)}
    if(!g||e.pointerId!==g.id)return;
    const done=g;cancel();
    if(!done.on)return;
-   swallow=true;e.stopPropagation();
+   ignoreClick();e.stopPropagation();
    if(!selected(done.a,done.b))select(done.a,done.b);
    if(done.delta)move(done.delta);else refresh();
  },true);
- for(const type of ['pointercancel','blur'])addEventListener(type,()=>{clearTimeout(hold);cancel()});
+ for(const type of ['pointercancel','blur'])addEventListener(type,()=>{clearTimeout(hold);if(held){held=null;hide()}cancel()});
  root.addEventListener('keydown',e=>{if(e.key==='Escape'&&g?.on){e.stopPropagation();cancel()}},true);
  // The click that follows a drag or a long press is not a command.
  root.addEventListener('click',e=>{if(swallow){swallow=false;e.stopPropagation();e.preventDefault()}},true);

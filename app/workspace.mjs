@@ -32,7 +32,7 @@ function keybar(c,u,at,view){
  return '<div class="command keybar">'+b('commands','⌕ <span>検索</span>',false,'コマンド検索 Ctrl+Shift+K')+b('undo','↶ <span>取消</span>',false,'取り消す')+b('redo','↷',false,'やり直す')+'<i></i>'+
    durations.slice(2).map(([d,t])=>tool('dur:'+d,noteSign(d),t,now===d,'note-key')).join('')+b('rhythm','音価 ▾',false,'音価・付点・連符')+tool('rest',glyph(0xe4e5),'音符と休符を切り替え',!!n?.r&&!n.slot,'note-key')+
    b('family:1','連符 ▾',u.family===1)+b('family:3','反復 ▾',u.family===3)+'<i></i><span class="voice-keys"><small>声部</small>'+voiceKeys(u.lane||1)+'</span><i></i>'+
-   b('viewbar','表示 '+(viewOpen(u)?'▴':'▾'),viewOpen(u),'原譜・編集譜の表示と配置')+b('view:overlay','原譜と重ねる',view==='overlay')+b('sidebar','確認リスト',u.sidebar===true)+b('yui','結の結果')+
+   b('viewbar','表示 '+(viewOpen(u)?'▴':'▾'),viewOpen(u),'原譜・編集譜の表示と配置')+b('view:overlay','原譜と重ねる',view==='overlay')+b('sidebar','確認リスト',u.sidebar??reviews(c).length>0)+b('yui','結の結果')+
    '<span class="push"></span>'+b('rangeSelect',u.rangeId?'範囲選択中':'範囲選択',!!u.rangeId)+b('rangeMeasure','小節全体')+b('more','この楽譜')+'</div>'+
   '<div class="familybar"><div class="families" role="group" aria-label="コマンドの分類">'+familyTabs(u.family||0)+'</div>'+b('families','全分類 ▾')+'</div>';
 }

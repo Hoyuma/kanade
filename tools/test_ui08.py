@@ -13,6 +13,9 @@ window.K={
   render(true);
  },
  state:()=>JSON.stringify([c.measures,c.notes]),
+ busy(){Object.assign(c.bars[0][1],{r:true});render()},
+ deep(){c.measures[0].layers={2:[{...copy(c.bars[0][0]),id:'deep1',d:8}]};u.lane=2;u.laneIndex=0;u.soloVoice=true;render()},
+ row:()=>c.bars[0].map(n=>[n.d,!!n.r]),
  look:()=>JSON.stringify([u,view,at,j,start]),
  note:()=>{const n=focusedEvent();return n&&{p:n.p,a:n.a,r:!!n.r,d:n.d,slot:!!n.slot}},
  at:()=>[at,j,u.lane,u.laneIndex||0],
@@ -80,6 +83,39 @@ def flows(origin, w, h):
         # Escape abandons a drag without an edit.
         page.mouse.move(x, y); page.mouse.down(); page.mouse.move(x, y + 60); page.keyboard.press('Escape'); page.mouse.up()
         assert ev('K.note()') == first
+        # A finger drags an already selected note; the page must not scroll instead.
+        if w < 1440:
+            ev('K.reset()')
+            r = page.locator('rect.hit[data-chosen]').first.bounding_box()
+            x, y = r['x'] + r['width'] / 2, r['y'] + min(r['height'] / 2, 60)
+            cdp = ctx.new_cdp_session(page)
+            touch = lambda kind, dy=0: cdp.send('Input.dispatchTouchEvent', dict(
+                type=kind, touchPoints=[] if kind == 'touchEnd' else [dict(x=x, y=y + dy)]))
+            touch('touchStart')
+            for dy in (-12, -26, -40, -50):
+                touch('touchMove', dy)
+                page.wait_for_timeout(20)
+            touch('touchEnd')
+            page.wait_for_timeout(60)
+            assert ev('K.note()') != first and ev('K.undo()') == 1, ('touch', ev('K.note()'))
+            page.wait_for_timeout(400)
+        # An entry that needs more than the free time keeps every later note.
+        ev('K.reset()'); ev('K.busy()')
+        rows = ev('K.row()')
+        click('.palette [data-do="nextUnit"]')
+        click('dialog [data-do="unitLength:4"]')
+        click('.palette [data-do="addNext"]')
+        assert ev('K.row()') == rows and '空いている長さ' in page.inner_text('#notice')
+        # Showing one voice also empties systems where it never plays.
+        ev('K.deep()')
+        assert ev("[...document.querySelectorAll('.system .event')].filter(e=>e.getClientRects().length&&!e.closest('[data-voice]')).length") == 0
+        # The display row keeps its place while its controls are used.
+        ev('K.reset()')
+        click('[data-do="viewbar"]')
+        if ev("(()=>{const e=document.querySelector('.viewbar');e.scrollLeft=200;return e.scrollLeft})()"):
+            old = ev("document.querySelector('.viewbar').scrollLeft")
+            ev("document.querySelector('.viewbar [data-do=\"visible\"]').click()")
+            assert ev("document.querySelector('.viewbar').scrollLeft") == old
         # Kind, next length and entering the next note.
         click('.palette [data-do="kind:rest"]')
         assert ev('K.note()')['r']

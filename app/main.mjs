@@ -313,6 +313,7 @@ function desk(fresh){
  const playerX=page.querySelector('.playerbar')?.scrollLeft||0;
  const practiceY=page.querySelector('.practice-panel')?.scrollTop||0;
  u.event=j;
+ const viewX=page.querySelector('.viewbar')?.scrollLeft||0;
  const familyX=page.querySelector('.families')?.scrollLeft||0,detailY=page.querySelector('.palette .details')?.scrollTop||0;
  const tools=!u.stand&&u.route?routePanel(c,u):!u.stand&&u.workspace==='correct'&&u.palette?palette(c,u,at,j):'';
  if(oldPane){oldPane.fitObserver?.disconnect();paper.unmount(oldPane)}
@@ -356,6 +357,7 @@ function desk(fresh){
  page.querySelectorAll('details').forEach((d,i)=>{if(open[i]!=null)d.open=open[i]});
  if(tools&&!u.route)page.querySelector('.palette').scrollTop=scrollY;
  const strip=page.querySelector('.families'),details=page.querySelector('.palette .details');
+ if(!fresh&&page.querySelector('.viewbar'))page.querySelector('.viewbar').scrollLeft=viewX;
  if(strip){
    strip.scrollLeft=familyX;
    const tabEl=strip.querySelector('.on');
@@ -905,7 +907,7 @@ async function act(key){
  const [op,v,i]=key.split(':'),x=items.find(t=>t.id===v);
  if(opening&&!['open','recent','library','close','recall','request'].includes(op))return;
  if(u.stand&&!['unlock','leaveStand','keepStand','turn','prev','next'].includes(op))return;
- if(view==='source'&&['semi','respell','dot','pitch','dur','art','tie','slur','wedge','grace','dyn','finger','bow','meter','key','courtesy','tremolo','clef','alt','rest','triplet'].includes(op))view='both';
+ if(view==='source'&&['addNext','pitchBy','kind','semi','respell','dot','pitch','dur','art','tie','slur','wedge','grace','dyn','finger','bow','meter','key','courtesy','tremolo','clef','alt','rest','triplet'].includes(op))view='both';
  if(op==='play')return play();
  if(op==='route'){
    u.route=!u.route;
@@ -1049,12 +1051,17 @@ async function act(key){
    if(!target||target.slot){select();u.laneIndex=0;return act('laneAdd')}
    if(!target.r){select();notice('次の音を選びました。音を短くすると空いた位置に入力できます');break}
    if(c.measures[m].restSpan||target.tri||target.ratio)return notice('長休符か連符の中です。対象を選んで直接入力してください');
+   const d=u.duration||2;
+   // Fill free time only. A longer entry must never overwrite a later note.
+   let free=0;
+   for(const t of rows[m].slice(q)){if(!t.r||t.slot||t.tri||t.ratio)break;free+=t.d}
+   if(d>free+1e-9)return notice('空いている長さより長いため入力できません。「次」の音価を短くしてください');
    return edit(()=>{
-     const d=u.duration||2;
      select();
      if(target.d!==d)changeLength(selectedVoice(),m,q,d,c.meters[m]);
      const note=selectedVoice()[m][q];
      note.r=false;note.p=e.r?note.p:e.p;note.a=e.r?0:e.a;
+     if(e.drum!=null)note.drum=e.drum;
      if(lane>1){
        for(const t of c.measures[m].layers[lane])t.id??='n-'+crypto.randomUUID();
        c.measures[m].voicesEdited=true;
@@ -1681,7 +1688,7 @@ let dragAnchor;
    act(b.dataset.do).then(()=>appSettings()).catch(fail);return;
  }
  if(dlg.contains(b)&&!b.dataset.do.startsWith('size:'))dlg.close();
- if(e.shiftKey&&!u.rangeId&&(b.dataset.do?.startsWith('select:')||b.dataset.do?.startsWith('laneSelect:')))u.rangeId=focusedEvent()?.id;
+ if(e.shiftKey&&!u.rangeId&&(b.dataset.do?.startsWith('select:')||b.dataset.do?.startsWith('laneSelect:')||b.dataset.do?.startsWith('laneAt:')))u.rangeId=focusedEvent()?.id;
  act(b.dataset.do).catch(fail);
 };
 document.onkeydown=e=>{

@@ -119,6 +119,7 @@ export function board(c,u,at,j,start,view,ready){
  const layer=source?'source':'edit',raw=source&&(!!c.file||ids.some(i=>c.measures[i].regions.length||!c.ref?.[c.measures[i].sampleIndex]));
  const sheet=source&&!raw?{measures:c.measures,bars:c.measures.map(m=>c.ref[m.sampleIndex]??m.events),meters:c.measures.map(()=>'4/4'),clefs:c.measures.map(()=>c.bass)}:display;
  const g=rawRows.get(ids)??layout(sheet,ids,u.cols,u);
+ if(!source&&u.workspace==='correct')g.solo=!!u.soloVoice;
  if(!source&&u.workspace==='correct'&&u.lane>1)g.focus={voice:u.lane,index:u.laneIndex||0};
  let svg=system(sheet,g,at,j,source);
  if(raw){

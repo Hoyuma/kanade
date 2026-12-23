@@ -86,7 +86,8 @@
 .solo-1 .system [data-link^="1-"]{display:inline}
 .plain-voices .system [data-voice],.plain-voices .system [data-link]{color:#1f1d1a}
 .system .hit[data-do^="select:"]{cursor:pointer}
-.correcting .system .hit[data-chosen]{touch-action:none;cursor:ns-resize}
+/* Chromium ignores touch-action on an inline SVG shape. */
+.correcting .system .hit[data-chosen]{display:block;touch-action:none;cursor:ns-resize}
 body.dragging-note,body.dragging-note *{cursor:ns-resize!important;user-select:none;-webkit-user-select:none}
 [data-tip]{-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
 #signHint{position:fixed;z-index:30;max-width:92vw;padding:6px 10px;border-radius:6px;background:#242138;color:#fff;font-size:12px;line-height:1.55;pointer-events:none;box-shadow:0 3px 12px #1b16402b}
