@@ -9,7 +9,7 @@ import {homedir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {gunzipSync,gzipSync} from 'node:zlib';
-import {barOf,dynamicsOf,emptyPiece,parse,settle} from '../engine/notation.mjs';
+import {barOf,dynamicsOf,emptyPiece,parse,settle,writingOf} from '../engine/notation.mjs';
 import {merge} from '../engine/piece.mjs';
 import {loadMine} from './my-sounds.mjs';
 // Not under AppData: apps in the Windows store sandbox see a private copy of it.
@@ -22,7 +22,7 @@ const slice=(piece,l)=>{
  const p=piece.parts.find(p=>p.id===l.part);if(!p)return null;
  const a=l.from??1,z=l.to??piece.bars,near=x=>{const b=barOf(piece,x.at);return b>=a&&b<=z},rel=x=>[barOf(piece,x.at),x.at-piece.starts[barOf(piece,x.at)]],level=dynamicsOf(p),curve=[];
  for(let b=a;b<=Math.min(z,piece.bars);b++)for(const f of [0,.25,.5,.75])curve.push(Math.round(level(piece.starts[b]+f*(piece.starts[b+1]-piece.starts[b]))*100));
- return JSON.stringify([p.inst,p.notes.filter(near).map(({id,at,...n})=>[...rel({at}),n]),curve,l.from==null?piece.mix[l.part]??{}:0]);
+ return JSON.stringify([p.inst,p.notes.filter(near).map(({id,at,...n})=>[...rel({at}),n]),curve,l.from==null?[piece.mix[l.part]??{},writingOf(p)]:0]);
 };
 // Only answered requests are forgotten, the oldest first. One that still waits never is.
 const fewer=list=>{const spare=list.filter(r=>r.done&&!(r.phone&&!r.told)).slice(0,Math.max(0,list.length-60));return list.filter(r=>!spare.includes(r))};

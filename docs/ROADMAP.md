@@ -1,5 +1,12 @@
 # 奏 - Kanade - 開発ロードマップ
 
+## 0.19.0　移調譜と、総譜・パート譜の書き出し
+
+- 達成　移調楽器の記譜（画面・紙面・MusicXML）、総譜とパート譜の PDF、MusicXML、実寸の見本、MCP の `export`（pdf・musicxml）と `see`（page）。仕様と、紙面に出ないものの一覧は [COMPOSE 10章](COMPOSE.md#10-移調譜と楽譜の書き出し)。
+- 確認　見本曲3つと37パート・72小節の合成曲の全パート譜・総譜を画像にして目視。書き出した MusicXML を読み戻し、4曲11,492音（合成曲は実音でも）の高さ・長さ・位置が全件一致。はみ出し・めくり・移調・音価の自動試験（`tests/paper.mjs`）。`tools/test_compose.py` の3つの画面幅。
+- 未確認　紙に印刷しての演奏、MuseScore などでの読み込み、実機のスマホ・タブレット。奏の棚で開くと、膨らみの松葉がある声部と一部の打楽器は、校訂用の読み取りが受け付けない。
+- 次の一手　利用者の紙面の好みで直す。フェルマータ・装飾音・反復記号を曲データに足すか決める。
+
 ## 0.18.0　スマホで聴いて指示を残す（C4 の最初）
 
 - できたもの　PC の「スマホへ」（`app/sound-send.mjs`・`app/sound-send-ui.mjs`・`app/aac.mjs`）、中継（`cloud/sounds.mjs`）、スマホの「聴く」（`app/listen*.mjs`）、依頼の受け渡し（`tools/compose-phone.mjs` と `kanade-compose`）。
