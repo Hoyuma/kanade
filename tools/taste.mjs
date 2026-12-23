@@ -6,19 +6,25 @@ import {join} from 'node:path';
 import {asked,learn,nextPair,tasteLine} from '../engine/prefer.mjs';
 import {settings} from '../engine/express.mjs';
 import {plain} from '../engine/shape.mjs';
+import {amp,loudness} from '../engine/dsp.mjs';
+import {RATE} from '../engine/job.mjs';
 import {clock} from '../engine/notation.mjs';
 import {pieceHome} from './pieces.mjs';
 import {renderPiece,wavFile} from './compose.mjs';
 const place=()=>join(pieceHome(),'taste.json');
 const read=async()=>{try{return JSON.parse(await readFile(place(),'utf8'))}catch{return {answers:[]}}};
 const write=async x=>{await mkdir(pieceHome(),{recursive:true});await writeFile(place()+'.new',JSON.stringify(x));await rename(place()+'.new',place())};
-/** Render the same bars of several pieces, each brought to one loudness. */
+/** Render the same bars of several pieces, then bring exactly those bars to one
+ *  loudness: the louder of two always seems the better. */
 async function clips(dir,list,from,to){
- await mkdir(dir,{recursive:true});const files={};
- for(const [name,piece] of list){if(piece.sound!==2)piece={...structuredClone(piece),master:{...piece.master}};const target=-18,p={...piece,master:{...piece.master,target}};
+ await mkdir(dir,{recursive:true});const made=[];
+ for(const [name,p] of list){
    let r;if(p.sound===2)r=(await renderPiece(p,{from,to})).out;
-   else{const all=(await renderPiece(p)).out,sec=clock(p),a=Math.round(sec(p.starts[from])*48000),z=Math.min(all.L.length,Math.round((sec(p.starts[to+1])+1.2)*48000));r={L:all.L.slice(a,z),R:all.R.slice(a,z)};const {loudness,amp}=await import('../engine/dsp.mjs'),g=amp(target-loudness(r.L,r.R,48000).integrated);for(const x of [r.L,r.R])for(let i=0;i<x.length;i++)x[i]*=g}
-   const f=join(dir,name+'.wav');await writeFile(f,wavFile(r.L,r.R));files[name]=f}
+   else{const all=(await renderPiece(p)).out,sec=clock(p),a=Math.round(sec(p.starts[from])*RATE),z=Math.min(all.L.length,Math.round((sec(p.starts[to+1])+1.2)*RATE));r={L:all.L.slice(a,z),R:all.R.slice(a,z)}}
+   let peak=1e-6;for(const x of [r.L,r.R])for(const v of x)peak=Math.max(peak,Math.abs(v));made.push({name,r,lufs:loudness(r.L,r.R,RATE).integrated,peak});
+ }
+ const target=Math.min(-18,...made.map(m=>m.lufs+20*Math.log10(.89/m.peak))),files={};
+ for(const {name,r,lufs} of made){const g=lufs>-70?amp(target-lufs):1;for(const x of [r.L,r.R])for(let i=0;i<x.length;i++)x[i]*=g;const f=join(dir,name+'.wav');await writeFile(f,wavFile(r.L,r.R));files[name]=f}
  return files;
 }
 /** For the AI's compare: no expression, the older version, the newer one. */

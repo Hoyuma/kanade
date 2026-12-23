@@ -42,7 +42,7 @@ export async function renderPiece(piece,options={},each,mute=[]){
  // Longest first keeps the threads evenly busy.
  order.sort((a,b)=>piece.parts[b.i].notes.length-piece.parts[a.i].notes.length);
  await Promise.all(Array.from({length:Math.min(order.length,Math.max(1,Math.min(10,availableParallelism()-4)))},()=>new Promise((ok,no)=>{
-   const w=new Worker(self,{workerData:{kanadeStem:true}}),give=()=>{if(next<order.length)w.postMessage({piece,...order[next++],seconds,options});else{w.terminate();ok()}};
+   const w=new Worker(self,{workerData:{kanadeStem:true},execArgv:[]}),give=()=>{if(next<order.length)w.postMessage({piece,...order[next++],seconds,options});else{w.terminate();ok()}};
    w.on('message',m=>{if(m.error){w.terminate();no(Error(m.error))}else give()});w.on('error',no);give();
  })));
  const mix=mixer(Math.ceil(seconds*RATE)),stems=[];
