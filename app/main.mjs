@@ -280,8 +280,9 @@ let copied;
 const snap=()=>({...copy({bass:c.bass,measures:c.measures,notes:c.notes,skips:c.skips}),at,j,start,rangeId:u.rangeId,lane:u.lane,laneIndex:u.laneIndex});
 function restore(r){u.rangeId=r.rangeId;u.lane=r.lane??1;u.laneIndex=r.laneIndex??0;c.bass=r.bass;c.measures=r.measures;c.notes=r.notes;if(r.skips)c.skips=r.skips;else delete c.skips;u.picks=null;start=r.start;at=r.at;j=r.j;if(at<start||at>=start+count)start=at}
 const selectedVoice=()=>u.lane===1?c.bars:c.measures.map(m=>m.layers?.[u.lane]??[]);
-function edit(change,manual=true,markVoice=true){
- stop();const before=snap();
+let editFault;
+function edit(change,manual=true,markVoice=true,stepped=false){
+ stop();const before=snap();editFault=null;
  try{
  change();
  if(markVoice&&manual&&u.lane>1&&c.measures[at]?.layers?.[u.lane]){
@@ -289,10 +290,10 @@ function edit(change,manual=true,markVoice=true){
    for(const e of bar)for(const t of e.chord??[])t.id??='n-'+crypto.randomUUID();
    c.measures[at].voicesEdited=true;
  }
- spans(c.bars);finishEdit(c,before,manual);
+ spans(c.bars);finishEdit(c,before,manual,stepped);
  if(c.notes.filter(m=>m.needsTarget).length>before.notes.filter(m=>m.needsTarget).length)notice('音がなくなったメモは小節に残しました。書き込み一覧で音を指定し直せます。');
  undo.push(before);if(undo.length>50)undo.shift();redo=[];save()
- }catch(e){restore(before);notice(e.message)}
+ }catch(e){editFault=e;restore(before);notice(e.message)}
  render()
 }
 function swap(a,b){if(!a.length)return;b.push(snap());restore(a.pop());save();render()}
@@ -717,7 +718,8 @@ function back(){
 const fileOf=x=>io((s,f)=>f.get(x.id));
 const aiPanel=()=>aiDialog({c,ready,dialog,dlg,notice,fileOf,items:()=>items,current:()=>c,isReady:()=>ready,
  show:i=>{goto(i,0);render(true)},
- edit:(change,i)=>{const steps=undo.length,last=undo.at(-1);edit(()=>{change();u.rangeId=null;goto(Math.min(i,c.measures.length-1),0)});return undo.length>steps||undo.at(-1)!==last},
+ edit:(change,i)=>{edit(()=>{change();u.rangeId=null;goto(Math.min(i,c.measures.length-1),0)},true,true,true);if(editFault)throw editFault},
+ settle:change=>{edit(change,false);return !editFault},
  undoLast:()=>{const mine=undo.at(-1),song=c;return ()=>{if(c!==song||undo.at(-1)!==mine)return false;swap(undo,redo);return true}}});
 function appSettings(section=0){
  dlg.section=section;

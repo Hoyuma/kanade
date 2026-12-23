@@ -300,7 +300,9 @@ export function resolveMark(c,m) {
 }
 
 // Run after an edit, never as an automatic repair of an untrusted backup.
-export function finishEdit(c,before,manual=true) {
+/** `stepped`: the change is a series whose every step passed these checks. Its two
+ * ends may join a slur differently, by way of a step that took it off. */
+export function finishEdit(c,before,manual=true,stepped=false) {
   if(manual)syncFrets(c,before);
   const oldMeasures=new Map(before.measures.map(m=>[m.id,m]));
   const previous=new Map(before.measures.flatMap(m=>m.events.map(n=>[n.id,n])));
@@ -350,16 +352,18 @@ export function finishEdit(c,before,manual=true) {
     return keys;
   };
   const mixed=mixedTies(c.measures);
-  if(mixed.size){
+  if(mixed.size&&!stepped){
     const old=mixedTies(before.measures);
     for(const key of mixed)if(!old.has(key))throw Error('キューと通常音をタイで接続できません');
   }
-  checkGroupEdits(c.measures,before.measures);
-  checkSlideEdits(c.measures,before.measures);
-  checkOctaveEdits(c.measures,before.measures);
-  checkSlurEdits(c.measures,before.measures);
+  if(!stepped){
+    checkGroupEdits(c.measures,before.measures);
+    checkSlideEdits(c.measures,before.measures);
+    checkOctaveEdits(c.measures,before.measures);
+    checkSlurEdits(c.measures,before.measures);
+  }
   validate(c);
-  checkPatternEdit(c.measures,before.measures);
+  if(!stepped)checkPatternEdit(c.measures,before.measures);
 }
 
 export async function migrate(value,file) {

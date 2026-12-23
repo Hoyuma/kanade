@@ -516,6 +516,7 @@ html,body,.folio{overscroll-behavior-x:none}
 .ai-numbers i{position:absolute;top:0;font:600 12px var(--sans);color:#fff;background:#6040c8;padding:0 5px;border-radius:0 0 5px 0}
 .ai-cover{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.ai-cover>div{display:grid;gap:2px;overflow-wrap:anywhere}.ai-cover progress{width:100%;accent-color:var(--practice)}
 .ai-app{display:grid;grid-template-columns:120px 1fr auto;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.ai-fault{color:#9b2c1f;font-weight:600}.ai-settle{display:grid;gap:4px;justify-items:start;margin-top:12px}.ai-settle .hint{margin:0}
 .ai-done{background:#e2f3e9;color:#12633f;padding:8px 12px;border-radius:8px}
 #aiAsk{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:30;display:flex;gap:14px;align-items:center;max-width:94vw;background:#2b2722;color:#fff;padding:10px 14px;border-radius:12px;box-shadow:0 6px 24px #0005}#aiAsk[hidden]{display:none}
 @media(max-width:700px){.ai-cover{grid-template-columns:1fr 1fr}.ai-app{grid-template-columns:1fr auto}.ai-app span{grid-row:2}}
