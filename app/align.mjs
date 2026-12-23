@@ -41,12 +41,13 @@ export function staffIn(page,r){
 }
 // Shapes are sampled once per staff size. dx and dy are in staff spaces.
 function shapes(space){
- const disc=[],core=[],side=[],around=[],rim=Array.from({length:16},()=>[]),R=Math.ceil(space*2.7),post=[[],[]],free=[[],[]],stem=[[],[]],corner=[[],[]];
+ const disc=[],core=[[],[]],side=[],around=[],rim=Array.from({length:16},()=>[]),R=Math.ceil(space*2.7),post=[[],[]],free=[[],[]],stem=[[],[]],corner=[[],[]];
  for(let y=-R;y<=R;y++)for(let x=-R;x<=R;x++){
    const u=x/space,v=y/space,a=.34,p=u*Math.cos(a)-v*Math.sin(a),q=u*Math.sin(a)+v*Math.cos(a),e=Math.hypot(p/.66,q/.46),o=[x,y];
    if(e<=.86)disc.push(o);
    if(e>.55&&e<=1.12)rim[Math.floor((Math.atan2(q/.46,p/.66)/(2*Math.PI)+1)*16)%16].push(o);
-   if(e<=.27)core.push(o);
+   // Above and below the middle: a ledger line may run through an open head.
+   if(Math.hypot(p/.66,q/.46)<=.55&&Math.abs(v)>=.11&&Math.abs(v)<=.3&&Math.abs(u)<.3)core[v<0?0:1].push(o);
    if(Math.abs(v)>=.17&&Math.abs(v)<=.34&&Math.abs(u)>.86&&Math.abs(u)<=1.2)side.push(o);
    if(e>1.3&&e<=1.75&&Math.abs(v)>.42&&Math.abs(u)<.45)around.push(o);
    // Accidentals rise on the left or fall on the right. Stems never do.
@@ -71,7 +72,7 @@ export function headAt(page,bare,kit,x,y,{open=false,whole=false,alone=true}={})
  let s;const side=mean(page,x,y,kit.side);
  if(open){
    let round=0;for(const part of kit.rim)round+=mean(page,x,y,part)>.16?1/16:0;
-   s=round-1.5*Math.max(0,mean(bare,x,y,kit.core)-.1)-1.1*Math.max(0,mean(bare,x,y,kit.side)-.42);
+   s=round-1.5*Math.max(0,Math.min(mean(bare,x,y,kit.core[0]),mean(bare,x,y,kit.core[1]))-.12)-1.1*Math.max(0,mean(bare,x,y,kit.side)-.42);
    if(round<.8)s-=.3;
    // The bars of a tremolo run past where a head would end.
    s-=2*Math.max(0,Math.max(mean(bare,x,y,kit.corner[0]),mean(bare,x,y,kit.corner[1]))-.45);
@@ -138,9 +139,9 @@ function others(page,bare,kit,{space,topAt},X,count,taken,base){
  const hits=[];
  for(let k=Math.ceil(space*.4/(X(1)-X(0)));k<count-Math.ceil(space*.4/(X(1)-X(0)));k++){
    const x=X(k),top=topAt(x);
-   for(let v=-5;v<=9;v+=.5){
+   for(let v=-3;v<=7;v+=.5){
      const s=headAt(page,bare,kit,x,Math.round(top+v*space));
-     if(s<=.84)continue;
+     if(s<=.88)continue;
      // A real note has a stem. Letters, slurs and dots do not.
      const stem=kit.stem.some(patch=>upright(page,x,Math.round(top+v*space),patch)>space*1.5);
      if(stem)hits.push({x,v,s});
@@ -151,7 +152,7 @@ function others(page,bare,kit,{space,topAt},X,count,taken,base){
  return kept.filter(a=>!taken.some(t=>Math.abs(t.x-a.x)<space*1.15)).length;
 }
 /** Print positions for one measure: {u:[...],scores,sure,why}. u is null when unsure. */
-export function alignMeasure(page,r,events,{base=30}={}){
+export function alignMeasure(page,r,events,{base=30,loose=false}={}){
  if(events.every(n=>n.r))return {u:null,sure:0,why:'音符がありません',rest:true};
  const staff=staffIn(page,r),{space,topAt,x0,x1}=staff,W=x1-x0,no=why=>({u:null,sure:0,why,staff});
  if(staff.low<.45||space<5)return no('五線を見つけられません');
@@ -165,7 +166,8 @@ export function alignMeasure(page,r,events,{base=30}={}){
      let s=0;const all=[n,...n.chord??[]];
      for(const t of all){
        const y=top+level(t,base)*space;let one=-1;
-       for(const [dy,cost] of [[0,0],[-.18,.02],[.18,.02],[-.5,.22],[.5,.22]])one=Math.max(one,headAt(page,bare,kit,x,Math.round(y+dy*space),{open:d>=4,whole:d>=8,alone:!n.chord?.length})-cost);
+       for(const [dy,cost] of loose?[[0,0],[-.18,.02],[.18,.02],[-.5,.15],[.5,.15],[-1,.3],[1,.3]]:[[0,0],[-.18,.02],[.18,.02],[-.5,.22],[.5,.22]])one=Math.max(one,headAt(page,bare,kit,x,Math.round(y+dy*space),{open:d>=4,whole:d>=8,alone:!n.chord?.length})-cost);
+       if(loose)one=Math.max(one,headAt(page,bare,kit,x,Math.round(y),{open:d<4,alone:!n.chord?.length})-.3);
        s+=one;
      }
      out[k]=s/all.length;
@@ -195,7 +197,25 @@ export function alignMeasure(page,r,events,{base=30}={}){
  if(at.some(v=>v==null||v<0))return no('並びを決められません');
  const scores=at.map((q,i)=>seen[i][q]);
  const extra=others(page,bare,kit,staff,X,count,at.map((q,i)=>({x:X(q),n:events[i]})),base);
- return {u:at.map((q,i)=>events[i].r?null:(q*step+.5)/W),scores,...trust(events,scores),extra,staff};
+ return {u:at.map((q,i)=>events[i].r?null:(q*step+.5)/W),scores,...trust(events,scores),extra,staff,...(loose?{tones:at.map((q,i)=>events[i].r?null:reread(page,bare,kit,staff,X(q),events[i],base))}:{})};
+}
+// What the print shows at the place found for a note, compared with what the
+// music says: one or two steps higher or lower, open instead of black.
+function reread(page,bare,kit,{space,topAt},x,n,base){
+ const open=(printed(n.d)??n.d)>=4,tones=[n,...n.chord??[]],out=[],j=Math.max(1,Math.round(space*.12));
+ const see=(v,o)=>{let best=-9;for(const dx of [-j,0,j])for(const dy of [-.14,0,.14])best=Math.max(best,headAt(page,bare,kit,x+dx,Math.round(topAt(x)+(v+dy)*space),{open:o,alone:tones.length===1}));return best};
+ for(const [k,t] of tones.entries()){
+   const v=level(t,base),own=see(v,open),other=see(v,!open);let step=0,top=own;
+   for(const d of [-2,-1,1,2]){if(tones.some(q=>q!==t&&Math.abs(level(q,base)-(v-d/2))<.1))continue;const s=see(v-d/2,open);if(s>top){top=s;step=d}}
+   out.push({k,own,other,step,top});
+ }
+ return out;
+}
+/** Judge a measure of a result against the print, without moving anything. */
+export function judgeBar(page,m,base){
+ const r=(m.regions.length?m.regions:m.candidates)[0],z=alignMeasure(page,r,m.events,{base,loose:true});
+ if(!z.u)return {state:z.rest?'rest':'unseen',tones:[]};
+ return {state:'read',sure:z.sure,extra:z.extra,u:z.u,tones:z.tones};
 }
 /** Below this a measure stays as it is. Set on scans that were compared by eye. */
 export const enough=.7;
