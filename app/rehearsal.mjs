@@ -173,6 +173,12 @@ export async function prepareReview(c,row,p,data){
  const kept=new Set(preserve.values());
  if(next.measures.some(m=>openReview(m)&&!kept.has(m)))throw Error('前回の要確認・保留があります。先に採否を決めてください。');
  applyProposal(next,p,null,data.boxes,preserve);
+ // Written instructions outlive a new reading of the same printed measure.
+ for(const [i,m] of c.measures.entries()){
+   if(!m.request||next.measures.some(n=>n.request===m.request&&n.id===m.id))continue;
+   const same=next.measures.filter(n=>n.number===m.number),to=next.measures.find(n=>n.id===m.id)??(next.measures.length===c.measures.length?next.measures[i]:same.length===1?same[0]:null);
+   if(to)to.request??=m.request;
+ }
  for(const [i,m] of next.measures.entries()){
    if(preserve.has(i)||m.review)continue;
    const anchors=data.boxes[i]?.anchors;

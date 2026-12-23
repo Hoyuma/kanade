@@ -133,3 +133,45 @@ body.dragging-note,body.dragging-note *{cursor:ns-resize!important;user-select:n
  .correcting .bottom{padding:0}.studio.correcting .bottom button{min-height:30px}
  .correcting .folio{padding:4px 6px}.correcting .sheet{padding:4px 2%;min-height:0}
 }
+
+/* Compare and approve one measure at a time */
+.check-entry{flex:none;display:flex;align-items:center;gap:8px;padding:7px 12px;background:#fff6e6;border-bottom:1px solid #f0d9ae;font-size:12px}
+.check-entry button{flex:none;min-height:38px;font-size:13px}
+.check-entry span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#784321}
+#modal.check-dialog{width:min(96vw,760px);height:94dvh;max-height:94dvh;padding:12px;overflow:hidden}
+#modal.check-dialog[open]{display:flex;flex-direction:column}
+.check{flex:1;min-height:0;display:flex;flex-direction:column}
+.check h3{font-size:13px;margin:10px 0 4px;color:var(--dim)}
+.check-head{flex:none;display:flex;align-items:center;gap:8px;padding:6px 0}
+.check-head strong{font-size:17px}.check-head small{flex:1}
+.check button{min-height:44px}.check-head button{min-width:48px;font-size:20px}
+.check-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain}
+.check-done{display:grid;place-content:center;text-align:center;font-size:16px}
+.check-why p{margin:4px 0;padding:7px 10px;border-radius:8px;background:#fff2de;color:#784321;font-size:13.5px;overflow-wrap:anywhere}
+.check-source{background:#f7f2e7;border-radius:8px;text-align:center}
+.check-source p{padding:14px;margin:0}
+.check-crop{position:relative;display:inline-block;max-width:100%;vertical-align:top}
+.check-crop canvas{display:block;max-width:100%;max-height:29dvh}
+.check-crop i{position:absolute;border:2px dashed #b5761c;border-radius:3px;box-shadow:0 0 0 999px #f7f2e78c;pointer-events:none}
+.check-crop{overflow:hidden}
+.check-staff{border:1px solid var(--line);border-radius:8px;background:#fffefb;overflow:auto}
+.check-staff svg{display:block;width:100%;max-height:22dvh;margin:auto}
+.editing-notes .check-crop canvas{max-height:17dvh}.editing-notes .check-staff svg{max-height:16dvh}
+.editing-notes h3{margin:5px 0 2px}.editing-notes .check-why p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:4px 10px}
+.check-staff.proposed{background:#f5f3fd}
+.check-staff rect[data-check]{cursor:pointer}
+.check-edit{margin-top:8px}.check-edit .row strong{flex:1;text-align:center}
+.check-keys{display:flex;gap:5px;margin-top:6px}.check-keys button{flex:1 1 0;min-width:0;padding:4px 1px;font-size:13px;white-space:nowrap}.check-keys :is([data-check="do:dot"],[data-check="do:rest"]){flex:0 0 auto;padding:4px 7px;font-size:12px}
+.check-more{margin:12px 0 6px;gap:6px}.check-more button{font-size:13px;padding:6px 10px}
+.check-foot{flex:none;display:flex;gap:8px;padding-top:9px;border-top:1px solid var(--line)}
+.check-foot button{flex:1 0 auto;min-height:50px;font-weight:650;padding:8px;white-space:nowrap}.check-foot .prime{flex:1.7}
+.check-note{flex:none;margin:6px 0 0;font-size:13px;color:var(--accent)}.check-note:empty{display:none}
+@media(max-width:940px) and (orientation:portrait),(max-width:680px),(max-height:530px) and (min-width:620px){
+ .correcting .palette .review-tools{display:none}
+ .check-entry{padding:4px 8px}
+}
+@media(max-height:530px) and (min-width:620px){.check-crop canvas{max-height:46dvh}.check-staff svg{max-height:40dvh}}
+.check-memo{display:block;margin-top:10px;font-size:13px;color:var(--dim)}
+.check-memo :is(textarea,input){display:block;width:100%;margin-top:4px;font-size:16px;color:var(--ink)}
+.check-held{display:grid;gap:6px;margin:14px 0 4px;max-height:44dvh;overflow:auto;text-align:left}
+.check-held button{text-align:left;font-weight:400;overflow-wrap:anywhere}

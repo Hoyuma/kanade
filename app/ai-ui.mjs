@@ -152,9 +152,9 @@ export async function aiDialog(o,view={}){
      (unsure.length?'<p class="review-hint">AI が判断できなかった所　'+unsure.length+' 件</p><ul class="ai-unsure">'+unsure.map(u=>'<li><button class="quiet" data-go="'+(u.at-1)+'">第'+u.at+'小節</button> '+stages[u.stage]+'　'+esc(u.note)+'</li>').join('')+'</ul>':'')+'<p class="hint">「見た」は AI の記録です。誤りが残っていないことの保証ではありません。</p></section>':''),
   proposed='<section><h3>提案　'+open.length+' 件</h3>'+(view.message?'<p class="ai-done" role="status">'+esc(view.message)+(view.undo?' <button id="aiUndo">この採用を取り消す</button>':'')+'</p>':'')+
    '<div class="ai-tools"><div class="row">'+[['all','すべて'],...Object.entries(stages)].map(([k,t])=>{const n=k==='all'?usable.length:usable.filter(p=>p.kind===k).length;return '<button data-kind="'+k+'" aria-pressed="'+(k===kind)+'" class="'+(k===kind?'on':'')+'"'+(n?'':' disabled')+'>'+t+' '+n+'</button>'}).join('')+'<button id="aiRefresh">更新</button></div>'+
-   (usable.length?'<div class="row"><label><input type="checkbox" id="aiAll" checked> 表示中をすべて選ぶ</label><span class="push"></span><button class="prime" id="aiTake"></button><button id="aiSkip"></button></div>':'')+'</div><div class="ai-list"></div>'+
+   (usable.length?'<div class="row"><label><input type="checkbox" id="aiAll" checked> 表示中をすべて選ぶ</label><span class="push"></span><button class="prime" id="aiTake"></button><button id="aiSkip"></button></div><label class="check-memo">見送る理由・正しい直し方（任意。AI に頼み直すと伝わります）<input id="aiWhy" maxlength="240" placeholder="例　2拍目はミ♭ではなくミ"></label>':'')+'</div><div class="ai-list"></div>'+
    (broken.length?'<details open><summary>今の譜面に使えない提案　'+broken.length+' 件</summary><p class="hint">提案の後で対象の小節が変わったか、土台の提案を見送ったためです。必要なら AI にもう一度頼んでください。</p>'+broken.map(p=>'<p>第'+spanText(p.measures)+'小節　'+esc(p.summary.slice(0,160))+'<br><small>'+esc(problems.get(p.id))+'</small></p>').join('')+'<button id="aiDrop">まとめて見送る</button></details>':'')+
-   (done.length?'<details><summary>処理済み　'+done.length+' 件</summary>'+done.slice(0,80).map(p=>'<p><b>'+states[p.status]+'</b>　第'+spanText(p.measures)+'小節　'+esc(p.summary.slice(0,160))+(p.status==='withdrawn'?'':' <button class="quiet" data-reopen="'+p.id+'">もう一度確認する</button>')+'</p>').join('')+'</details>':'')+'</section>';
+   (done.length?'<details><summary>処理済み　'+done.length+' 件</summary>'+done.slice(0,80).map(p=>'<p><b>'+states[p.status]+'</b>　第'+spanText(p.measures)+'小節　'+esc(p.summary.slice(0,160))+(p.declineNote?'<br><small>理由　'+esc(p.declineNote)+'</small>':'')+(p.status==='withdrawn'?'':' <button class="quiet" data-reopen="'+p.id+'">もう一度確認する</button>')+'</p>').join('')+'</details>':'')+'</section>';
  dialog('AI と校訂','<div id="aiPane">'+(open.length||view.message?proposed+covered+intro:intro+covered+proposed)+
    '<details class="ai-setup"'+(any?'':' open')+'><summary>AI アプリの設定</summary><p>使うアプリの「追加」を押し、そのアプリを終了して開き直します。設定ファイルの控えを同じ場所に残し、「kanade」の項目だけを足します。</p>'+
    ['claude','codex'].map(k=>'<div class="ai-app"><b>'+apps[k]+'</b><span>'+label[setup[k]]+'</span>'+(setup[k]==='ready'?'':'<button data-app="'+k+'"'+(setup[k]==='absent'?' disabled':'')+'>'+(setup[k]==='none'||setup[k]==='absent'?'追加':'この奏に直す')+'</button>')+'</div>').join('')+
@@ -209,7 +209,7 @@ export async function aiDialog(o,view={}){
    await follow(c,taken.map(id=>({id,status:'applied'})));
    await reload({message:taken.length+' 件を採用しました。「取消」でも一度に戻せます。',undo:{ids:taken,revert}});
  }
- const skip=async ids=>{if(!ids.length)return;await ask({action:'decide',song:c.id,list:ids.map(id=>({id,status:'declined'}))});await reload({message:ids.length+' 件を見送りました。'})};
+ const skip=async ids=>{if(!ids.length)return;await ask({action:'decide',song:c.id,list:ids.map(id=>({id,status:'declined',note:get('aiWhy')?.value??''}))});await reload({message:ids.length+' 件を見送りました。'})};
  run(get('aiTake'),()=>take(picked()));run(get('aiSkip'),()=>skip(picked()));
  if(get('aiAll'))get('aiAll').onchange=e=>{for(const x of list.querySelectorAll('[data-pick]'))x.checked=e.target.checked;count()};
  const changed=new Set(touched(c,after).filter(x=>!x.removed).map(x=>x.id)),gone=new Set(touched(c,after).filter(x=>x.removed).map(x=>x.id));

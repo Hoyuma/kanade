@@ -154,12 +154,13 @@ export function aiStore(home=vaultHome()){
    return out.sort((a,b)=>a.seq-b.seq);
  }
  async function decide(song,list){
-   for(const {id:name,status} of list){
+   for(const {id:name,status,note} of list){
      if(!['applied','declined','withdrawn','open'].includes(status))throw Error();
      const path=join(folder(song),'proposals',id(name)+'.json'),data=await json(path);
      if(!data)throw Error('提案がありません。');
      if((data.status==='open')===(status==='open'))throw Error('この提案は処理済みです。');
-     await replace(path,JSON.stringify({...data,status,decided:new Date().toISOString()}));
+     const {declineNote,...rest}=data,why=status==='declined'&&typeof note==='string'?note.trim().slice(0,300):'';
+     await replace(path,JSON.stringify({...rest,...(why?{declineNote:why}:{}),status,decided:new Date().toISOString()}));
    }
  }
 

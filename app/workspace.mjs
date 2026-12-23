@@ -3,6 +3,7 @@ import catalog from './catalog.mjs';
 import {jobLabel} from './job-ui.mjs';
 import {tabs as draftTabs} from './job-drafts.mjs';
 import {openReview,summary,outstanding,reviewAudit} from './rehearsal.mjs';
+import {pendingChecks} from './checks.mjs';
 import {esc,midi} from './score.mjs';
 import {button as b,inkTools,voiceKeys} from './ui.mjs';
 import {noteSign,glyph,durations,familyTabs} from './palettes.mjs';
@@ -86,6 +87,7 @@ export function recent(items,status){
 export function reviews(c){
  return c.measures.flatMap((m,i)=>{
    const labels=[];
+   if(m.request)labels.push('保留メモ');
    if(m.candidates.length)labels.push('候補枠');
    if(openReview(m))labels.push(esc(summary(m)));
    if(outstanding(c,m).length)labels.push('原譜未確認');
@@ -101,7 +103,7 @@ export function reviews(c){
 export function checkList(c,at){
  const list=reviews(c);
  const a=reviewAudit(c);
- return '<h3>確認リスト　'+list.length+'</h3>'+
+ return '<h3>確認リスト　'+list.length+'</h3>'+(pendingChecks(c).length?b('checkup','原譜と見比べて確認する',false,'','prime'):'')+
  (a?.unverified?'<p class="hint">未確認を残して採用 ・ '+esc(a.summary)+'</p>'+a.global.map(t=>'<p>'+esc(t)+'</p>').join(''):'')+(list.map(r=>b('review:'+r.i+':'+r.j,'第 '+(r.i+1)+' 小節　'+r.label,r.i===at)).join('')||'<p>候補枠・再指定待ちなし</p>')+
  '<p class="hint">[　] で前後に移動</p><h3>原譜との対応</h3><p>確定枠　'+c.measures.filter(m=>m.regions.length).length+' / '+c.measures.length+'</p>';
 }

@@ -117,6 +117,7 @@ export function validate(c) {
         Array.isArray(changes)&&changes.length<=1&&changes.every(k=>xmlId(k?.id)&&pitch(k.from)&&pitch(k.to)&&
           (k.manualBefore===undefined||typeof k.manualBefore==='string'&&k.manualBefore.length>0&&k.manualBefore.length<=16384)));
     }
+    if(m.request!=null)requireValid(typeof m.request==='string'&&m.request.trim()&&m.request.length<=500&&!/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(m.request));
     if(m.xmlLink!=null){
       const {hash,lane,summary,returned,ids,chordIds}=m.xmlLink;
       if(m.xmlLink.returnChordHash!=null)requireValid(returned&&typeof m.xmlLink.returnChordHash==='string'&&/^[0-9a-f]{64}$/.test(m.xmlLink.returnChordHash));

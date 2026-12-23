@@ -20,7 +20,7 @@ export function printedBars(c,open=false){
      !b.rehearsal&&!b.repeatStart&&b.endingStart==null&&!b.breakBefore&&b.meter===m.meter&&b.timeSymbol===m.timeSymbol&&!b.free&&!m.free&&
      sameClef(m,b)&&b.staffLines===m.staffLines&&String(b.tuning)===String(m.tuning)&&
      b.chromatic===m.chromatic&&b.atonal===m.atonal&&b.fifths===m.fifths&&!annotated.has(b.id)&&b.sampleIndex==null&&
-     !b.review&&!unresolved.has(b.id)&&JSON.stringify(b.candidates)===JSON.stringify(m.candidates)&&
+     !b.review&&!b.request&&!unresolved.has(b.id)&&JSON.stringify(b.candidates)===JSON.stringify(m.candidates)&&
      !needsOwnBar(b)&&JSON.stringify(b.regions)===JSON.stringify(m.regions));
    if(folded)folds.set(i,n);
    const end=i+(folded?n:1);

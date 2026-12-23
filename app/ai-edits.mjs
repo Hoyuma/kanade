@@ -48,6 +48,7 @@ export function describeMeasures(c,from=1,to=c.measures.length,hand){
  const slurs=spans(c.bars).filter(([,,kind])=>kind==='slur').map(([a,b])=>[all[a],all[b]]);
  return c.measures.slice(first,last).map((m,k)=>{
    const i=first+k,out={measure:m.id,position:i+1,printedNumber:m.number,meter:m.meter,clef:m.cLine?'C'+m.cLine:m.clef?'bass':'treble',key:m.fifths??0,notes:m.events.map(n=>describeNote(n,hand))};
+   if(m.request)out.userRequest=m.request;
    for(const [v,notes] of Object.entries(m.layers??{}))(out.otherVoices??={})[v]=notes.map(n=>describeNote(n,hand));
    const joined=slurs.filter(([a,b])=>at.get(a)<=i&&at.get(b)>=i).map(([a,b])=>({from:a.id,to:b.id}));
    if(joined.length)out.slurs=joined;

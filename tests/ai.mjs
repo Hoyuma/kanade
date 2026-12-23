@@ -192,7 +192,14 @@ test('an AI finds planted division errors with the tools alone, and the user dec
    const again=await tool('list_proposals',{song});
    await tool('review_status',{song});assert.ok(!(await raw('withdraw_proposal',{song,proposal:again[3].id})).isError);
    assert.equal(coverage((await store.load(song)).draft,await store.progress(song)).notes.done,15);
-   await app({action:'decide',song,list:again.slice(0,3).map(p=>({id:p.id,status:'declined'}))});
+   await app({action:'decide',song,list:again.slice(0,3).map((p,k)=>({id:p.id,status:'declined',note:k?'':' 1段下ではなくそのまま '}))});
+   // What the user wrote reaches the AI: the reason of a refusal and a held measure.
+   const noted=structuredClone(record(c));noted.measures[2].request='2拍目はミ♭';
+   await app({action:'refresh',song,record:noted,settled:[]});
+   const told=await tool('review_status',{song});
+   assert.deepEqual(told.userRequests,[{measure:3,request:'2拍目はミ♭'}]);assert.match(told.next,/指示がある第3小節/);
+   assert.deepEqual(told.declinedWithReason.map(x=>x.reason),['1段下ではなくそのまま']);
+   assert.equal((await tool('read_score',{song,from:3,to:3})).measures[0].userRequest,'2拍目はミ♭');
    assert.match((await raw('close_score',{song})).content[0].text,/消しました/);
    assert.deepEqual(await readdir(join(home,'AI','songs')),[]);
    // A refusal says nothing about what is on the shelf.

@@ -17,10 +17,12 @@ import {inspect,rebuild,uprightDialog} from './upright.mjs';
 import {aiDialog,requestDialog,watchAI} from './ai-ui.mjs';
 import {fitDialog} from './fit-ui.mjs';
 import {insertEmpty,insertBlank,removeMeasure,splitMeasure,joinMeasures,copyRange,pasteRange} from './bar-ops.mjs';
+import {checkDialog} from './check-ui.mjs';
+import {pendingChecks,requestTargets} from './checks.mjs';
 import {receipts} from './receipt.mjs';
 import {updateControls} from './updates.mjs';
 import {jobDialog,jobLabel,refreshJobLabels} from './job-ui.mjs';
-import {tabs as draftTabs,bindDrafts} from './job-drafts.mjs';
+import {tabs as draftTabs,bindDrafts,draftsFor} from './job-drafts.mjs';
 import {openReview,decide,outstanding,reviewAudit,summary as reviewSummary} from './rehearsal.mjs';
 import {settingsForHistory,replaySettings} from './journal.mjs';
 import {historyRange,visitPass,plans,position,practiceDialog,practicePanel,selectPlan,practiceStart,practiceRates,validateStart,savedRange} from './practice.mjs';
@@ -89,7 +91,7 @@ function readerPrefs(){
  const {tablet,auto,stylus,prefix,prefixTime,margin,zoom,group,solo,flow,sourceBreaks}=u;
  try{localStorage.setItem('kanade-reader',JSON.stringify({tablet,auto,stylus,prefix,prefixTime,margin,zoom,group,solo,flow,sourceBreaks}))}catch{}
 }
-function notice(s){clearTimeout(timer);$('notice').hidden=false;$('notice').textContent=s;timer=setTimeout(()=>$('notice').hidden=true,2400)}
+function notice(s){clearTimeout(timer);$('notice').hidden=false;$('notice').textContent=s;const inside=dlg.querySelector('.check-note');if(inside)inside.textContent=s;timer=setTimeout(()=>$('notice').hidden=true,2400)}
 const io=action=>transact(db,action);
 let practice=plans(),logs=[];
 function refreshJournal(){
@@ -309,7 +311,7 @@ function desk(fresh){
  }
  const state=board(c,{...u,rows:shown.length,scroll},at,j,start,view,ready);
  if(u.layout==='page'&&!state.list.length&&!u.stand){
-   const help='<p class="hint">枠の外の書き込みはこのページに残ります。'+btn('scan','枠を検出')+btn('map:'+at,'第 '+(at+1)+' 小節の枠を指定')+'</p>';
+   const help='<p class="hint">枠の外の書き込みはこのページに残ります。'+btn('scan','枠を検出')+btn('map:'+at,'第 '+(at+1)+' 小節の枠を指定')+(pendingChecks(c).length?btn('checkup','小節ごとに見比べて確認',false,'prime'):'')+'</p>';
    state.html=help+(view==='edit'?'':state.html);
  }
  const open=[...page.querySelectorAll('details')].map(d=>d.open);
@@ -1347,7 +1349,8 @@ async function act(key){
  case 'back':tab='desk';break;
  case 'marks':onlySong=v==='current';tab='book';break;
  case 'storage':tab='storage';break;
- case 'request':if((c!==x||opening)&&!await activate(x))return;return yuiDialog();
+ case 'request':return requestFor(x);
+ case 'checkup':return checkup();
  case 'ai':return aiPanel();
  case 'aiAsk':return requestDialog({items:()=>items,dialog,dlg,notice,activate,fileOf});
  case 'upright':if(!ready||!c.file)return notice('先に原譜（PDF・画像）を追加してください');return openUpright();
@@ -2079,6 +2082,105 @@ async function yuiDialog(batch=false){
      },false);
    }
  });
+}
+// Run when the window is really closed. Windows that replace each other under
+// the same command keep waiting, and a step to another command gives it up.
+function whenClosed(then){
+ const op=dlg.now?.op;
+ const check=()=>{
+   if(dlg.open&&dlg.now?.op===op)return;
+   dlg.removeEventListener('close',check);
+   if(!dlg.open)then();
+ };
+ dlg.addEventListener('close',check);
+ return ()=>dlg.removeEventListener('close',check);
+}
+// Ask Yui, read its result and adopt it over the shelf or the side view. The
+// score behind the window stays as it was.
+async function requestFor(x){
+ if(local()){if((c!==x||opening)&&!await activate(x))return;return yuiDialog()}
+ const here=x===c&&!opening,drawer=pending.trail.at(-1)?.op==='recent',onDesk=here&&tab==='desk';
+ let reader,watching;
+ const leave=()=>{watching?.();dlg.close()};
+ const open=(title,body)=>{
+   dialog(title,body);
+   watching??=whenClosed(()=>{
+     reader?.then(r=>r?.close()).catch(()=>{});
+     for(const el of page.querySelectorAll('[data-do="request:'+x.id+'"]'))el.textContent=jobLabel(x);
+     if(drawer){pending={op:'recent',trail:[]};act('recent').catch(fail)}
+   });
+ };
+ const place=lastPosition(x.id),index=here?at:Math.max(0,x.measures.findIndex(m=>m.id===place?.measure));
+ return jobDialog({x,index,originals,dialog:open,db,notice,source:!!x.file&&(!here||ready),
+   legacy:async()=>{leave();if(!(x===c&&!opening)&&!await activate(x))return;tab='desk';render();legacyYui()},
+   reader:here?null:()=>reader??=fileOf(x).then(async file=>file&&await digest(file)===x.sourceHash?paper.readerOf(file):null).catch(()=>null),
+   straighten:async()=>{
+     if(!x.file||x.measures.some(m=>m.regions.length)||x.notes.length||!untouched(x))return true;
+     const found=await lookAtPages(x).catch(()=>null);
+     if(!found?.needed)return true;
+     if(!confirm('原譜が横向きです。曲を開き、縦に直してから依頼しますか？'))throw Error('横向きのままでは正しく読めません。依頼していません。');
+     leave();
+     if(x===c&&!opening||await activate(x)){tab='desk';await yuiDialog()}
+     return false;
+   },
+   redraw:()=>{if(onDesk&&c===x&&!u.stand&&u.workspace==='correct'&&tab==='desk')bindDrafts({root:page,c,u,index:at,db,notice}).catch(fail)},
+   adopt:(next,first,event=0)=>{
+     if(!dlg.open||!items.includes(x))return;
+     const revert=take(x,next,first,event),left=pendingChecks(x).length;
+     dlg.close();
+     open('採用しました','<p>'+esc(x.title)+'　'+x.bars.length+' 小節</p><p>'+(left?'原譜と見比べて確認する小節が '+left+' か所あります。あとから「校訂」でも確認できます。':'確認が必要な小節はありません。')+'</p>'+
+       '<p role="alert"></p><div class="row"><button type="button" id="adoptOpen" class="prime">'+(left?'譜面を開いて確認する':'譜面を開く')+'</button><button type="button" id="adoptUndo">採用を取り消す</button></div>');
+     $('adoptOpen').onclick=async()=>{
+       leave();
+       try{if(x===c&&!opening||await activate(x)){tab='desk';u.workspace='correct';u.palette=true;goto(first,0);render(true);if(left)checkup()}}catch(e){fail(e)}
+     };
+     $('adoptUndo').onclick=()=>{
+       try{revert();dlg.close();notice('採用を取り消しました。結の結果は残っています。')}catch(e){dlg.querySelector('[role=alert]').textContent=e.message}
+     };
+   }});
+}
+// Put an adopted edition into a score, open or not, and return its undo.
+function take(x,next,first,event){
+ const put=()=>{x.measures=next.measures;x.bass=next.bass};
+ if(x===c&&!opening){
+   const last=undo.at(-1);
+   edit(()=>{put();reset(first);j=event;u.layout='reflow';u.workspace='correct';u.palette=true;u.mode='select';view=ready?'overlay':'edit'},false);
+   const mine=undo.at(-1);
+   if(mine===last)throw Error('採用できませんでした。譜面は変わっていません。');
+   return ()=>{if(c!==x||undo.at(-1)!==mine)throw Error('採用の後に編集があります。譜面を開いて「取消」で戻してください。');swap(undo,redo)};
+ }
+ const state=()=>copy({bass:x.bass,measures:x.measures,notes:x.notes}),before=state();
+ try{put();spans(x.bars);finishEdit(x,before,false)}catch(e){Object.assign(x,before);throw e}
+ const after=JSON.stringify(state());
+ save(x);render();
+ return ()=>{if(JSON.stringify(state())!==after)throw Error('採用の後に編集があります。譜面を開いて確認してください。');Object.assign(x,before);save(x);render()};
+}
+// One measure at a time: the original above, the entered notes below.
+function checkup(){
+ if(!c||opening)return;
+ if(!pendingChecks(c).length)return notice('確認が必要な小節はありません');
+ Object.assign(u,{lane:1,laneIndex:0,rangeId:null,from:null,laneSlur:null,mode:'select',insert:false,route:false,workspace:'correct'});
+ tab='desk';render();
+ const window={op:'checkup',trail:[]};
+ pending=window;
+ checkDialog({c,reader:ready?paper:null,dialog,dlg,
+   state:()=>({at,j,undo:undo.length>0}),go:(i,k)=>{goto(i,k);render()},
+   run:async key=>{const old=view;await act(key).catch(fail);if(view!==old&&old==='source'){view=old;render()}},
+   settle:change=>{const last=undo.at(-1);edit(change,false);return undo.at(-1)!==last},
+   toYui:async()=>{
+     try{
+       const {state,save:keep}=await draftsFor(db,c);
+       if(state.pending)throw Error('送信待ちの依頼があります。先に「結に依頼」で送るか解除してください。');
+       const add=requestTargets(c,state.targets),all=c.measures.filter(m=>m.request).length;
+       state.targets.push(...add);await keep();dlg.close();render();
+       if(all>state.targets.length)notice('一度に頼めるのは 32 小節までです。残りは次の依頼に入れてください。');
+       pending={op:'draftBatch',trail:[{op:'checkup',top:0}]};await yuiDialog(true);
+     }catch(e){notice(e.message)}
+   },
+   listen:i=>playing?stop():play([c.measures[i].id]).catch(fail),
+   leave:()=>{dlg.close();u.layout='reflow';if(ready)view='overlay';render(true)},
+   openMap:i=>{dlg.close();dlg.className='';map(i);whenClosed(()=>{if(c&&pendingChecks(c).length)checkup()})}});
+ dlg.addEventListener('close',()=>{if(playing)stop()},{once:true});
 }
 function legacyYui(){
  manualReview({c,at,j,dialog,dlg,act,fail,io,current:()=>c,

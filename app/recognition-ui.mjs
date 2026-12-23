@@ -6,18 +6,19 @@ import {esc,midi,name} from './score.mjs';
 import {ticks} from './model.mjs';
 import {io} from './storage.mjs';
 import {digest,uid} from './document.mjs';
-import {crop,pages} from './paper.mjs';
+import * as paper from './paper.mjs';
 
 const btn=(op,title,cls='')=>'<button type="button" data-repair="'+op+'" class="'+cls+'">'+title+'</button>';
 const first=issues=>[...issues.keys()].sort((a,b)=>a-b)[0]??0;
 
 // Autosave locally, keyed by immutable result. A different tab cannot
 // silently replace the correction history seen by this editor.
-export async function openRecognition(root,{result,song,spec,attempt,db,source,commit,preview,transfer}){
+export async function openRecognition(root,{result,song,spec,attempt,db,source,commit,preview,transfer,reader=paper}){
+ const {crop,pages}=reader;
  const draft=recognitionDraft(result.xml);
  const key=['recognition-draft',song,spec.id,attempt,await digest(new Blob([result.xml]))];
  const saved=await io(db,(s,f,t)=>t.get(key));
- let version=saved?.version,history=saved?.history||[],future=saved?.future||[],busy=false;
+ let version=saved?.version,history=saved?.history||[],future=saved?.future||[],busy=false,memos={...saved?.memos},writing=Promise.resolve();
  function replay(){
    draft.state={counts:{},changes:{}};
    for(const change of history){
@@ -26,7 +27,9 @@ export async function openRecognition(root,{result,song,spec,attempt,db,source,c
    }
  }
  replay();
- async function save(archive=false){
+ // Typing a memo and a correction may ask to save at the same moment.
+ function save(archive=false){const now=writing.then(()=>write(archive));writing=now.catch(()=>{});return now}
+ async function write(archive){
    const next=uid('draft');
    let ok=false;
    await io(db,(s,f,t)=>{
@@ -34,7 +37,7 @@ export async function openRecognition(root,{result,song,spec,attempt,db,source,c
      req.onsuccess=()=>{
        if(req.result?.version!==version)return;
        if(archive&&req.result)t.put(req.result,[...key,version]);
-       t.put({version:next,history,future,position:i},key);ok=true;
+       t.put({version:next,history,future,position:i,memos},key);ok=true;
      };
    });
    if(!ok)throw Error('別の画面で更新されました。結果を開き直してください。');
@@ -92,7 +95,7 @@ export async function openRecognition(root,{result,song,spec,attempt,db,source,c
    const previous=[history,future,i,j,draft.state];
    try{
      if(!draft.music.bars[data.position])throw Error('小節位置を確認してください。');
-     history=data.history;future=data.future||[];i=data.position;j=0;
+     history=data.history;future=data.future||[];if(data.memos)memos={...data.memos};i=data.position;j=0;
      replay();inspect(draft);
      await save(true);
    }catch(error){[history,future,i,j,draft.state]=previous;throw error}
@@ -158,7 +161,7 @@ export async function openRecognition(root,{result,song,spec,attempt,db,source,c
      return svg;
    }
    grid.innerHTML=score.bars.map((b,k)=>btn('pick:'+k,'<small>第 '+(k+1)+' 小節'+
-     (issues.has(k)?' ・ 要修正':coverage.local.has(k)?' ・ 原譜未確認':draft.state.changes[k]||draft.state.counts[k]!=null?' ・ 修正済み':'')+
+     (issues.has(k)?' ・ 要修正':memos[k]?' ・ メモあり':coverage.local.has(k)?' ・ 原譜未確認':draft.state.changes[k]||draft.state.counts[k]!=null?' ・ 修正済み':'')+
      '</small>'+renderBar(k),(issues.has(k)?'issue ':'')+(k===i?'chosen':''))).join('');
    const cell=grid.children[i];
    const diff=cell.getBoundingClientRect().top-grid.getBoundingClientRect().top;
@@ -193,6 +196,7 @@ export async function openRecognition(root,{result,song,spec,attempt,db,source,c
        '<div class="row"><label>'+label+' <input name="'+field+'" placeholder="'+hint+'" value="'+esc(n[field]??'')+'"></label>'+
        btn(field,'反映')+'</div>').join('')+'</details>'+
      '<div class="row">'+btn('silence','小節休みに確定')+btn('restore','認識時に戻す')+'</div>'+
+     '<label class="check-memo">直し方のメモ（採用後もこの小節に残り、あとで AI に渡せます）<textarea name="memo" rows="2" maxlength="240" placeholder="例　2拍目はミ♭">'+esc(memos[i]??'')+'</textarea></label>'+
      '<div class="row">'+btn('undo','元に戻す')+btn('redo','やり直す')+btn('apply','検証して全小節を採用','prime')+'</div>';
    const disable=(op,v)=>panel.querySelector('[data-repair="'+op+'"]').disabled=v;
    disable('prev',!i);disable('forward',i===score.bars.length-1);
@@ -202,6 +206,11 @@ export async function openRecognition(root,{result,song,spec,attempt,db,source,c
    strip.scrollLeft=Math.max(0,(j+.5)*48+56-strip.clientWidth/2);
    if(canvas)crop(canvas,loc).catch(()=>canvas.replaceWith('原譜を表示できません。'));
  }
+ root.oninput=e=>{
+   if(e.target.name!=='memo')return;
+   if(e.target.value.trim())memos[i]=e.target.value.trim();else delete memos[i];
+   save().catch(error=>msg.textContent=error.message);
+ };
  root.onkeydown=e=>{
    if(e.target.matches('rect[data-repair]')&&['Enter',' '].includes(e.key)){e.preventDefault();e.target.dispatchEvent(new MouseEvent('click',{bubbles:true}))}
  };
@@ -216,11 +225,12 @@ export async function openRecognition(root,{result,song,spec,attempt,db,source,c
      if(transfer&&['share','list','local','load'].includes(op))return await changeVersion(op,+v);
      if(op==='exit'){preview.render(i);root.remove();return}
      if(op==='apply'){
+       await writing;
        const score=readyScore(draft);
        if(!confirm('下書きを検証し、全 '+score.bars.length+' 小節を編集譜に反映しますか？ 手修正済みの小節は保護します。'))return;
        if((await io(db,(s,f,t)=>t.get(key)))?.version!==version)throw Error('下書きを開き直してください。');
        return await commit(score,async()=>root.isConnected&&modal.open&&
-         (await io(db,(s,f,t)=>t.get(key)))?.version===version,version??null,draft.summary);
+         (await io(db,(s,f,t)=>t.get(key)))?.version===version,version??null,draft.summary,memos);
      }
      if(op==='concern'){
        const ids=[...coverage.local.keys()].sort((a,b)=>a-b);

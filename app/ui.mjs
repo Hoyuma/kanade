@@ -3,6 +3,7 @@ import {hasSlur} from './connections.mjs';
 import {voicePanel} from './voices.mjs';
 import {sampleBox,pages,pageRatio} from './paper.mjs';
 import {openReview,summary,outstanding} from './rehearsal.mjs';
+import {pendingChecks} from './checks.mjs';
 import {padded,spread} from './reader.mjs';
 import {region,fragments,reflowFragments} from './alignment.mjs';
 import {esc,name} from './score.mjs';
@@ -65,7 +66,9 @@ export function palette(c,u,at,j){
  const n=row[pos]??{slot:true,r:true,d:u.duration||2};
  const concerns=c.measures?outstanding(c,measure):[];
  const currentIssue=concerns.length&&measure.review&&measure.review.job===c.measures.find(b=>b.recognition)?.recognition.id&&!measure.review?.changes.length;
- const decisions=(concerns.length?'<div class="review-tools">原譜未確認　'+esc(concerns.join(' ・ '))+b('reviewedSource','原譜で確認した')+'</div>':'')+(measure.review&&!currentIssue?'<div class="review-tools">'+esc(summary(measure))+(openReview(measure)?
+ const waiting=c.measures?pendingChecks(c):[],held=waiting.filter(p=>p.request).length,here=waiting.find(p=>p.i===at);
+ const entry=waiting.length?'<div class="check-entry">'+b('checkup',(waiting.length>held?'確認する　残り '+(waiting.length-held):'保留したメモ '+held),false,'原譜と見比べて確認','prime')+'<span>'+esc(here?.request?'メモ　'+here.request:here?here.reasons[0]??(here.review?'結の提案があります':'枠が未確認です'):'この小節は確認済み')+'</span></div>':'';
+ const decisions=entry+(concerns.length?'<div class="review-tools">原譜未確認　'+esc(concerns.join(' ・ '))+b('reviewedSource','原譜で確認した')+'</div>':'')+(measure.review&&!currentIssue?'<div class="review-tools">'+esc(summary(measure))+(openReview(measure)?
    '<div class="row">'+(measure.review.changes.length?b('decision:accepted','採用'):'')+b('decision:held','保留')+b('decision:kept',measure.review.changes.length?'このまま':'確認した')+'</div>':'')+'</div>':'')+
    (measure.candidates?.length?'<div class="row review-tools">'+(!measure.regions.length?b('useFrame','候補枠を採用'):'')+b('skipFrame','候補枠を外す')+'</div>':'');
  const beat=+(1+sum(row.slice(0,pos))/2).toFixed(2);

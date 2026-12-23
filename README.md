@@ -2,6 +2,10 @@
 
 [Windows 試用版の手順](docs/WINDOWS.md) ・ [公開済みのセットアップ](https://github.com/Hoyuma/kanade/releases) ・ [PC 設定の操作見本](docs/design/UX01.html)
 
+### 0.9.0 の更新　1小節ずつ見比べて確認、棚で結の結果
+
+[更新内容](docs/WINDOWS.md) ・ [操作見本](docs/design/UX11.html)
+
 ### 0.8.0 の更新　Claude Code・Codex に校訂を頼む
 
 [更新内容](docs/WINDOWS.md) ・ [AI に校訂を頼む](docs/AI-PROOF.md) ・ [操作見本](docs/design/UX10.html)

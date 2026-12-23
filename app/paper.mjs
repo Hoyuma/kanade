@@ -90,8 +90,22 @@ export function load(page){
  });
  queue=job.catch(()=>{});return job;
 }
-export async function crop(canvas,b){
- const src=await load(b.page);if(!canvas.isConnected)return;
+export async function crop(canvas,b){cut(canvas,await load(b.page),b)}
+// The same two calls for a score that is not open, with its own small cache.
+export async function readerOf(file){
+ const other=await openDocument(file),kept=new Map();
+ const page=n=>{
+   if(!kept.has(n)){
+     if(kept.size>1){const [key,old]=kept.entries().next().value;kept.delete(key);old.then(release,()=>{})}
+     kept.set(n,other.render(n,2450));
+   }
+   return kept.get(n);
+ };
+ return {pages:()=>other.pages,async crop(canvas,b){cut(canvas,await page(b.page),b)},
+   close(){for(const p of kept.values())p.then(release,()=>{});kept.clear();other.close()}};
+}
+function cut(canvas,src,b){
+ if(!canvas.isConnected)return;
  const w=src.width*b.w,h=src.height*b.h,k=Math.min(2,1400/w,660/h);
  canvas.width=Math.ceil(w*k);canvas.height=Math.ceil(h*k);
  canvas.getContext('2d').drawImage(src,b.x*src.width,b.y*src.height,w,h,0,0,canvas.width,canvas.height);
