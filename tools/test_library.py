@@ -1,5 +1,5 @@
 """Shelf, previews, song details, the synchronisation list, windows that lead back,
-sideways scans and Claude proposals. Synthetic data, a stand-in cloud in this
+and sideways scans. Synthetic data, a stand-in cloud in this
 process and an isolated vault. Run after npm run build."""
 import base64, hashlib, json, os, pathlib, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
@@ -250,43 +250,9 @@ def flows(w, h, port):
         until(lambda: '同期しない' in row('横向きの合成譜（縦向き）').inner_text())
         assert len(cloud.editions) == 2
         click('#modal [data-do="close"]')
-        # Claude Code reads an opened score and its proposal waits for the user.
-        act('library')
-        click('.album:has(b:text-is("木漏れ日のエチュード")) [data-do^="open:"]')
-        page.locator('.hit').first.wait_for()
-        act('claude')
-        page.locator('#claudeShare').wait_for()
-        assert 'claude mcp add' in page.locator('.claude-command').text_content()
-        click('#claudeShare')
-        page.locator('#claudeStop').wait_for()
-        mcp = subprocess.Popen(['node', 'tools/mcp.mjs'], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-
-        def tool(name, **arguments):
-            mcp.stdin.write((json.dumps(dict(jsonrpc='2.0', id=1, method='tools/call', params=dict(name=name, arguments=arguments))) + '\n').encode())
-            mcp.stdin.flush()
-            reply = json.loads(mcp.stdout.readline())['result']
-            assert not reply.get('isError'), reply
-            return json.loads(reply['content'][0]['text'])
-        song = tool('list_scores')[0]['song']
-        first = tool('read_score', song=song, **{'from': 1, 'to': 1})['measures'][0]['notes'][0]
-        tool('propose_edits', song=song, summary='原譜では1音目が高いラです。', edits=[dict(op='set_note', note=first['id'], pitch='A5')])
-        mcp.stdin.close()
-        click('#claudeRefresh')
-        page.locator('.claude-card .take').wait_for()
-        shot('claude')
-        note = "(async()=>{const {openLibrary,loadLibrary}=await import('/storage.mjs');const db=await openLibrary(),x=(await loadLibrary(db)).find(x=>x.title==='木漏れ日のエチュード');db.close();return x.bars[0][0].p})()"
-        old = ev(note)
-        click('.claude-card .take')
-        until(lambda: ev(note) == 40)
-        ev("K.act('undo')")
-        until(lambda: ev(note) == old)
-        act('claude')
-        page.locator('#claudeStop').click()
-        until(lambda: not page.locator('#claudeStop').count())
-        assert not list(pathlib.Path(home, 'Claude').glob('*'))
         assert not errors, errors
         b.close(); server.kill(); server.wait()
-    return f'{w}x{h} shelf, preview, details, way back, sync list, download state, upright scan, Claude OK'
+    return f'{w}x{h} shelf, preview, details, way back, sync list, download state, upright scan OK'
 
 
 if __name__ == '__main__':

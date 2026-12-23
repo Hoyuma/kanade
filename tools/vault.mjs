@@ -2,7 +2,7 @@ import {history as generations} from './history.mjs';
 import {windowsUpdate} from './updates.mjs';
 import {diagnostics} from './desktop-settings.mjs';
 import {openNotebook} from './notebook.mjs';
-import {claudeApi} from './claude.mjs';
+import {aiApi} from './ai.mjs';
 import {muse} from './muse.mjs';
 import {localJobs} from './jobs.mjs';
 import {listPractice,readTake,savePracticeEntry} from './practice.mjs';
@@ -131,9 +131,9 @@ export async function localApi(req,res,origin){
       res.setHeader('content-type','application/json');
       return res.end(JSON.stringify({opened:await openNotebook(home,id)}));
     }
-   if(req.url==='/vault/claude'||req.url==='/vault/claude-image'){
+   if(req.url==='/vault/ai'||req.url==='/vault/ai-page'){
      res.setHeader('content-type','application/json');
-     return res.end(JSON.stringify(await claudeApi(req.url,await body(req,12*chunkSize),home)));
+     return res.end(JSON.stringify(await aiApi(req.url,await body(req,12*chunkSize),home)));
    }
    if(req.url==='/vault/muse')return res.end(JSON.stringify(await muse(home,JSON.parse((await body(req,24*1024*1024)).toString()))));
    if(req.url==='/vault/rescue'){

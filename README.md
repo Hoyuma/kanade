@@ -1,10 +1,14 @@
-# 奏 - kanade - 0.7
+# 奏 - kanade - 0.8
 
 [Windows 試用版の手順](docs/WINDOWS.md) ・ [公開済みのセットアップ](https://github.com/Hoyuma/kanade/releases) ・ [PC 設定の操作見本](docs/design/UX01.html)
 
+### 0.8.0 の更新　Claude Code・Codex に校訂を頼む
+
+[更新内容](docs/WINDOWS.md) ・ [AI に校訂を頼む](docs/AI-PROOF.md) ・ [操作見本](docs/design/UX10.html)
+
 ### 0.7.0 の更新　譜面の見やすさ、縦スクロール、棚と同期の一覧
 
-[更新内容](docs/WINDOWS.md) ・ [Claude Code と校正する](docs/CLAUDE-CODE.md) ・ [操作見本](docs/design/UX09.html)
+[更新内容](docs/WINDOWS.md) ・ [操作見本](docs/design/UX09.html)
 
 ### 0.4.4 の更新　長休符と原譜の対応・練習・棚の整理
 

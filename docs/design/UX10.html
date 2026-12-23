@@ -1,0 +1,40 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>UX10 AI と校訂</title>
+<style>body{font:15px/1.6 "Yu Gothic UI",system-ui;margin:0;background:#e9e6df;color:#1f1d1a}main{max-width:1000px;margin:auto;padding:20px}section{background:#fffefb;border-radius:12px;padding:16px;margin:14px 0}h1{font-size:1.3rem}h2{font-size:1.05rem;margin:0 0 8px}button,select{font:inherit;padding:6px 12px;border:1px solid #dcd7cc;border-radius:8px;background:#fff}button.p{background:#4a3cc0;color:#fff}button[aria-pressed=true]{background:#ebe8fb;color:#4a3cc0}.r{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.bar{background:#2b2722;color:#fff;padding:10px 14px;border-radius:12px;justify-content:space-between}.row{border:1px solid #dcd7cc;border-radius:10px;padding:10px;margin-top:10px}.k{border-radius:99px;padding:0 9px;font-size:12px;background:#ece8df}.k.bars{background:#e7e3ff;color:#4231ad}.k.notes{background:#e2f3e9;color:#12633f}svg{display:block;width:100%;background:#fff;margin:2px 0 6px}.done{background:#e2f3e9;color:#12633f;padding:8px 12px;border-radius:8px}small{color:#6c665c}.cover{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}progress{width:100%}@media(max-width:600px){.cover{grid-template-columns:1fr 1fr}}</style>
+<main><h1>UX10　AI と校訂（合成例）</h1><p>Claude Code か Codex のチャットで頼み、奏で確かめて採用するまでの流れです。保存や送信はしません。</p>
+<section id="ask"></section><section id="review"></section>
+<section><h2>AI アプリの設定</h2><div id="apps"></div><small>設定ファイルの控えを残し、「kanade」の項目だけを足します。追加した後、そのアプリを開き直します。</small></section></main>
+<script>
+const $=id=>document.getElementById(id);let step=0,kind='all',undo=null,message='';
+const names={bars:'小節割り',meter:'拍子と調号',notes:'音とリズム',signs:'記号'};
+const start=()=>[{id:1,row:1,kind:'notes',text:'第2小節　原譜の音は1つ下',on:true},{id:2,row:2,kind:'bars',text:'第6〜7小節　枠の中央に小節線があり、2小節に分かれる',on:true},{id:3,row:2,kind:'signs',text:'第7小節　原譜の頭に f がある',on:true,needs:2},{id:4,row:3,kind:'bars',text:'第10小節　符幹を小節線と読んでいる。次と合わせて1小節',on:true}];
+let list=start();
+const staff=(cuts,hue,dash,label)=>'<svg viewBox="0 0 800 70">'+[20,28,36,44,52].map(y=>'<path d="M20 '+y+'H780" stroke="#555"/>').join('')+cuts.map((x,i)=>'<path d="M'+x+' '+(label?8:20)+'V'+(label?64:52)+'" stroke="'+hue+'" stroke-width="2" '+(dash?'stroke-dasharray="4 4"':'')+'/>'+(i<cuts.length-1?'<text x="'+(x+5)+'" y="14" font-size="11" fill="'+hue+'">'+(label+i)+'</text>':'')).join('')+Array.from({length:16},(_,i)=>'<ellipse cx="'+(45+i*47)+'" cy="'+(24+(i*3%7)*4)+'" rx="6" ry="4"/>').join('')+'</svg>';
+const four=[20,210,400,590,780],before={1:four,2:[20,210,590,780],3:[20,210,310,400,590,780]},first={1:1,2:5,3:8};
+function ask(){
+ $('ask').innerHTML='<h2>1　チャットから頼む</h2>'+(step===0?'<div class="r bar"><span><b>Claude Code</b> から校訂の依頼　「校訂曲」</span><button class="p" data-a="look">確認する</button></div>':
+  step===1?'<p><b>Claude Code</b> から「校訂曲」の校訂を頼まれています。開く曲を確かめてください。</p><p><select><option>合成校訂曲　バイオリン</option><option>別の合成曲　チェロ</option></select></p><p><label><input type="checkbox" checked> 原譜のページも渡す（小節割りの確認に必要）</label></p><small>この曲の譜面と原譜の画像だけが、頼んだ AI に渡ります。</small><div class="r"><button class="p" data-a="open">この曲を開く</button><button data-a="no">断る</button></div>':
+  step===2?'<p>開いています（原譜つき）。</p><button data-a="stop">閉じて、渡した内容を消す</button>':'<p>'+(step===3?'断りました。棚にある曲は AI に伝わりません。':'渡した内容を PC から消しました。')+'</p><button data-a="reset">最初から</button>');
+}
+function review(){
+ if(step!==2)return $('review').innerHTML='<h2>2　提案を確かめる</h2><p>曲を開くと、ここに提案が届きます。</p>';
+ const shown=list.filter(p=>!p.state&&(kind==='all'||p.kind===kind)),n=shown.filter(p=>p.on).length;
+ $('review').innerHTML='<h2>2　提案　'+list.filter(p=>!p.state).length+' 件</h2>'+(message?'<p class="done">'+message+(undo?' <button data-a="undo">この採用を取り消す</button>':'')+'</p>':'')+
+ '<div class="r">'+['all',...Object.keys(names)].map(k=>'<button data-kind="'+k+'" aria-pressed="'+(k===kind)+'">'+(names[k]??'すべて')+'</button>').join('')+'<button class="p" data-a="take"'+(n?'':' disabled')+'>選んだ '+n+' 件を採用</button><button data-a="skip"'+(n?'':' disabled')+'>選んだ '+n+' 件を見送る</button></div>'+
+ [1,2,3].map(r=>{const ps=shown.filter(p=>p.row===r);return ps.length?'<div class="row"><b>1ページ　'+r+'段目</b><br><small>原譜と今の枠</small>'+staff(before[r],'#77736b',true,first[r])+'<small>提案後の枠</small>'+staff(four,'#6040c8',false,first[r])+ps.map(p=>'<label><input type="checkbox" data-p="'+p.id+'"'+(p.on?' checked':'')+'> <span class="k '+p.kind+'">'+names[p.kind]+'</span> '+p.text+'</label><br>').join('')+'</div>':''}).join('')+
+ '<div class="row"><b>AI が見た範囲</b><div class="cover">'+Object.values(names).map((t,i)=>'<div>'+t+'<progress max="16" value="'+[16,16,12,4][i]+'"></progress><small>'+[16,16,12,4][i]+' / 16</small></div>').join('')+'</div><small>判断できなかった所　第3小節　小節線がかすれている</small></div>';
+}
+function decide(state){
+ const chosen=new Set(list.filter(p=>!p.state&&p.on&&(kind==='all'||p.kind===kind)).map(p=>p.id));
+ if(state==='applied')for(const p of list)if(chosen.has(p.id)&&p.needs&&!list.find(q=>q.id===p.needs).state)chosen.add(p.needs);
+ for(const p of list)if(chosen.has(p.id))p.state=state;
+ undo=state==='applied'?chosen:null;message=chosen.size+' 件を'+(state==='applied'?'採用しました。土台になる提案も一緒に入ります。':'見送りました。');
+}
+const apps={'Claude Code':false,'Codex':false};
+function draw(){ask();review();$('apps').innerHTML=Object.entries(apps).map(([k,v])=>'<p class="r"><b>'+k+'</b>'+(v?'設定済み':'未設定 <button data-app="'+k+'">追加</button>')+'</p>').join('')}
+document.onclick=e=>{const b=e.target.closest('button');if(!b)return;const a=b.dataset.a;
+ if(b.dataset.app)apps[b.dataset.app]=true;if(b.dataset.kind)kind=b.dataset.kind;
+ if(a==='look')step=1;if(a==='open')step=2;if(a==='no')step=3;if(a==='stop')step=4;if(a==='reset'){step=0;list=start();message='';undo=null}
+ if(a==='take')decide('applied');if(a==='skip')decide('declined');if(a==='undo'){for(const p of list)if(undo.has(p.id))delete p.state;undo=null;message='採用を取り消し、確認待ちに戻しました。'}draw()};
+document.onchange=e=>{const p=list.find(p=>p.id==e.target.dataset.p);if(p){p.on=e.target.checked;draw()}};
+draw();
+</script></html>
