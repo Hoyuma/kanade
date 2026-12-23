@@ -167,7 +167,7 @@ export function practiceDialog({c,prefs,pinned,start,count,bpm,loop,tick,rate=10
    drop.onclick=()=>{
      if(!confirm('この練習範囲と完走回数を削除しますか？'))return;
      prefs.plans=prefs.plans.filter(x=>x.id!==p.id);
-     choose(prefs.plans.find(x=>x.id===prefs.active));
+     row.remove();choose(prefs.plans.find(x=>x.id===prefs.active),true);
    };
    row.append(button,drop);$('plans').append(row);
  }

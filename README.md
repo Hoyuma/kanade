@@ -2,6 +2,10 @@
 
 [Windows 試用版の手順](docs/WINDOWS.md) ・ [公開済みのセットアップ](https://github.com/Hoyuma/kanade/releases) ・ [PC 設定の操作見本](docs/design/UX01.html)
 
+### 0.13.0 の更新　動かせる確認カード、閉じない設定
+
+[更新内容](docs/WINDOWS.md)
+
 ### 0.12.0 の更新　結の結果を原譜と照合して、確認を減らす
 
 [更新内容](docs/WINDOWS.md)

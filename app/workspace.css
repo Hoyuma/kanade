@@ -519,3 +519,11 @@ html,body,.folio{overscroll-behavior-x:none}
 .ai-done{background:#e2f3e9;color:#12633f;padding:8px 12px;border-radius:8px}
 #aiAsk{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:30;display:flex;gap:14px;align-items:center;max-width:94vw;background:#2b2722;color:#fff;padding:10px 14px;border-radius:12px;box-shadow:0 6px 24px #0005}#aiAsk[hidden]{display:none}
 @media(max-width:700px){.ai-cover{grid-template-columns:1fr 1fr}.ai-app{grid-template-columns:1fr auto}.ai-app span{grid-row:2}}
+
+/* Menus that stand beside their button, so that the score shows what a setting does */
+#modal.menu{width:min(94vw,470px);padding:14px 16px;box-shadow:0 14px 44px #20174440}
+#modal.menu::backdrop{background:#302c2414}
+#modal.menu.beside{margin:0;max-height:calc(100dvh - 16px)}
+@media(max-width:640px){
+ #modal.menu{margin:auto 0 0;width:100%;max-width:100%;max-height:80dvh;border-radius:18px 18px 0 0;padding-bottom:max(16px,env(safe-area-inset-bottom))}
+}

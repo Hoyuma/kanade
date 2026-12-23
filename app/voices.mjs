@@ -125,7 +125,7 @@ function groupForm(groups,range){
   '<button value="group">'+(inner?'選択音をさらに分割':range.length>1?'範囲を連符にする':'連符に分割')+'</button>'+
   (inner?'<button value="collapse">内側の連符を解除</button>':'')+'</div>';
 }
-export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose}){
+export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose,reopen}){
  const voice=u.lane||1,m=c.measures[at],bar=row(m,voice),k=voice===1?j:Math.min(u.laneIndex||0,Math.max(0,bar.length-1));
  const cur=bar[k],rows=c.measures.map(m=>row(m,voice)),all=rows.flat();
  const commit=fn=>edit(()=>{
@@ -417,9 +417,16 @@ export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose
      refresh();preview();form.oninput=preview;
    }
    form.onsubmit=e=>{
-     e.preventDefault();const data=new FormData(form),mode=e.submitter?.value;dlg.close();
+     e.preventDefault();const data=new FormData(form),mode=e.submitter?.value;
+     // The look of a tuplet is tried out, so the window waits for the next choice.
+     if(mode==='style'){
+       const level=fields.depth?.value;
+       commit(()=>{divide(bar,mode);u.rangeId=null});
+       reopen().then(()=>{const now=dlg.querySelector('#rhythm')?.elements.depth;if(now&&level!=null){now.value=level;now.onchange()}});return;
+     }
+     dlg.close();
      const d=Number(data.get('d'))*(2-2**(-Number(data.get('dots'))));
-     if(['group','regroup','style'].includes(mode)){
+     if(['group','regroup'].includes(mode)){
        commit(()=>{divide(bar,mode);u.rangeId=null});return;
      }
      if(range.length>1){

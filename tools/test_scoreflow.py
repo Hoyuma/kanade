@@ -119,6 +119,7 @@ def exercise(browser, width, height, label):
     tap("pagination")
     p.fill('#columns','4')
     p.click('button[value=whole]')
+    tap("close")
     inside()
     assert p.locator('.hit').count() == 24
     tap("stand")
@@ -129,6 +130,7 @@ def exercise(browser, width, height, label):
     p.fill('#columns','1')
     p.fill('#lines','1')
     p.click('button[value=paged]')
+    tap("close")
     tap("playSettings")
     assert p.locator('#voice option').count() > 90
     p.select_option('#voice',label='エレキベース')

@@ -104,11 +104,11 @@ def screen(browser, width, height):
     page.set_viewport_size({"width": height, "height": width})
     assert page.locator(".marks path").count() == 4
     page.set_viewport_size({"width": width, "height": height})
-    tap("more")
+    tap("preferences")
     for _ in range(3):
-        tap("size:cols:-1")
+        page.locator('#modal [data-do="size:cols:-1"]').tap()
     for _ in range(6):
-        tap("size:rows:1")
+        page.locator('#modal [data-do="size:rows:1"]').tap()
     tap("close")
     scroll = page.locator(".folio").evaluate("""el=>{
       el.scrollLeft=50; el.scrollTop=50;
