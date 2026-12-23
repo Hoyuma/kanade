@@ -172,3 +172,4 @@ body.editing.fixing #notice{top:calc(56px + env(safe-area-inset-top));bottom:aut
 .fix-entry{border-color:#cfa75e!important;background:#fff!important}
 /* On a whole page the measures are small, so the names must not hide the notes. */
 @media(max-width:640px){#screen .studio .original-page .ask-box button{min-height:15px;padding:0 4px;font-size:9px;line-height:15px;border-radius:0 4px 0 5px}#screen .studio .original-page .ask-box button:after{inset:-12px -4px -12px -12px}}
+.print-answers{margin:8px 0;padding:2px 12px;border:1px solid #cfe3d6;border-radius:8px;background:#f3faf5}.print-answers summary{min-height:42px;display:flex;align-items:center;cursor:pointer;color:#14613a;font-weight:600}

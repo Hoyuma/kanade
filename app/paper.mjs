@@ -101,7 +101,7 @@ export async function readerOf(file){
    }
    return kept.get(n);
  };
- return {pages:()=>other.pages,async crop(canvas,b){cut(canvas,await page(b.page),b)},
+ return {pages:()=>other.pages,load:page,async crop(canvas,b){cut(canvas,await page(b.page),b)},
    close(){for(const p of kept.values())p.then(release,()=>{});kept.clear();other.close()}};
 }
 function cut(canvas,src,b){

@@ -9,7 +9,7 @@ export function pendingChecks(c){
  for(const g of audit?.groups??[])for(const id of g.ids)if(!seen.has(id)){if(!found.has(id))found.set(id,[]);found.get(id).push(g.reason)}
  return ids.flatMap(i=>{
    const count=folds.get(i)??1,members=c.measures.slice(i,i+count),m=members[0];
-   const reasons=[...new Set(members.flatMap(m=>found.get(m.id)??[]))],frame=members.some(m=>m.candidates.length),review=openReview(m),request=m.request??'';
+   const reasons=[...new Set(members.flatMap(m=>found.get(m.id)??[]))].sort((a,b)=>b.startsWith('原譜では、')-a.startsWith('原譜では、')),frame=members.some(m=>m.candidates.length),review=openReview(m),request=m.request??'';
    if(!frame&&!reasons.length&&!review&&!request)return [];
    return [{i,count,frame,reasons,review,pitch:review&&m.review.changes[0]||null,request,frameOnly:frame&&!reasons.length&&!review&&!request}];
  });

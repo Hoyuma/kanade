@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {inkOf,alignMeasure,alignBar,alignable,place,enough} from '../app/align.mjs';
 import {createScore,finishEdit,validate} from '../app/document.mjs';
 import {region,notePoint} from '../app/alignment.mjs';
+import {prove} from '../app/prove.mjs';
+import {answer,resultData,reviewCoverage} from '../app/jobs.mjs';
 
 const n=(p,d,x={})=>({p,d,r:false,a:0,art:'',dyn:'',finger:'',...x}),z=d=>n(30,d,{r:true});
 // A page drawn by hand: one staff, heads, stems and accidentals.
@@ -18,6 +20,8 @@ function paper({w=700,h=300,space=12,top=120,tilt=0}={}){
      if(stem)p<34?line(x+.55*space,y-3.3*space,y):line(x-.62*space,y,y+3.3*space);
      for(let q=30-2;q>=p;q-=2)for(let a=-11;a<=11;a++){dot(x+a,yOf(q));dot(x+a,yOf(q)+1)}
    },
+   beam(a,b,p,rows=1){const y=yOf(p)-3.3*space;for(let r=0;r<rows;r++)for(let x=a+.55*space;x<=b+.55*space+1;x+=.5)for(let q=0;q<6;q++)dot(x,y+r*9+q)},
+   dot(x,p){const y=yOf(p)-(p%2?0:.5*space);for(let a=-2;a<=2;a++)for(let b=-2;b<=2;b++)dot(x+a+1.25*space,y+b)},
    natural(x,p){const y=yOf(p);line(x-3,y-17,y+7);line(x+3,y-7,y+17);for(let a=-3;a<=4;a++)for(let q=0;q<3;q++){dot(x+a,y-6-a/3+q);dot(x+a,y+6-a/3+q)}}};
 }
 const close=(a,b,t=.006)=>assert.ok(Math.abs(a-b)<t,a+' ≠ '+b);
@@ -60,4 +64,46 @@ test('Taking the positions over keeps the music, and stale results are refused',
  assert.equal(music(),was);const at=c.bars[0].map((_,j)=>notePoint(c.bars[0],j,false).u);
  assert.deepEqual([at[0],at[2]],[.2,.7]);assert.ok(at[1]>.2&&at[1]<.7);
  assert.throws(()=>place(c,new Map([[c.measures[0].id,[.2]]])),/もう一度/);
+});
+
+// 4 8 8 2 in 4/4: heads, a beam, an open head.
+function printed(){
+ const s=paper();s.head(120,31);s.head(260,32);s.head(330,32);s.beam(260,330,32);s.head(480,33,true);
+ return s;
+}
+const music=(events,x={})=>({clef:false,fifths:0,meter:'4/4',events,...x});
+const judge=(s,m)=>prove(s.page(),{...m,regions:[],candidates:[s.r]});
+test('A measure is proved only when everything printed agrees',()=>{
+ const s=printed(),ok=[n(31,2),n(32,1),n(32,1),n(33,4)];
+ assert.deepEqual(judge(s,music(ok)),{proved:true});
+ for(const [why,events] of Object.entries({
+   'wrong height':[n(31,2),n(33,1),n(32,1),n(33,4)],
+   'missing note':[n(31,2),n(32,2),n(33,4)],
+   'note too many':[n(31,2),n(32,1),n(32,1),n(33,2),n(33,2)],
+   'an accidental that is not printed':[n(31,2),n(32,1,{a:1}),n(32,1,{a:1}),n(33,4)],
+   'a bar that is not full':[n(31,1),n(32,1),n(32,1),n(33,4)],
+   'a black head for an open one':[n(31,4),n(32,1),n(32,1),n(33,2)],
+ }))assert.ok(!judge(s,music(events)).proved,why);
+ // The same notes under a key signature need natural signs.
+ assert.ok(!judge(s,music([n(31,2),n(32,1),n(32,1),n(33,4)],{fifths:7})).proved);
+ // Anything the print cannot settle is left to the player.
+ assert.deepEqual(judge(s,music(ok,{layers:{2:[]}})),{});
+ assert.deepEqual(judge(s,music(ok.map((e,j)=>j?e:{...e,graces:[{p:31}]}))),{});
+});
+test('Readable lengths become a hint, never a change',()=>{
+ const events=[n(31,1),n(32,2),n(32,1),n(33,4)],was=structuredClone(events),f=judge(printed(),music(events));
+ assert.equal(f.hint,'原譜では、1番目が4分音符、2番目が8分音符に見えます');assert.ok(!f.proved);assert.deepEqual(events,was);
+});
+test('Only questions about what was compared are answered',()=>{
+ const box={page:1,x:.1,y:.1,w:.2,h:.1},data=(...findings)=>{
+   const reasons=[...new Set(findings.map(f=>f[1]))];
+   return resultData({xml:'<score-partwise/>',report:[],skipped:[],holds:[...new Set(findings.map(f=>f[0]))].sort(),boxes:{0:box,1:box,2:box},assessment:{version:2,revision:'a'.repeat(64),mapped:true,uncertainFrom:null,intervals:[[0,1,'pending'],[1,1,'checked'],[2,1,'checked']],reasons,findings:findings.map(([i,t])=>[i,reasons.indexOf(t)])}});
+ };
+ const length='音価を推定しました。確認してください',tie='タイの有無が2通りの読み取りで異なります',pitch='2通りの読み取りで音が異なります',key='調号が異なります。原譜で確認してください';
+ const run=(...f)=>{const d=data(...f),before=reviewCoverage(d,3).local.size;answer(d,{proved:new Set([0,1]),hints:new Map([[2,'原譜では、手がかり']])});return [before,reviewCoverage(d,3)]};
+ let [before,now]=run([0,length],[1,length],[1,tie],[2,length]);
+ assert.equal(before,3);assert.deepEqual(now.cleared,[0]);assert.deepEqual([...now.local.keys()].sort(),[1,2]);
+ assert.ok(now.local.get(1).has(length)&&now.local.get(1).has(tie));assert.equal([...now.local.get(2)][0],'原譜では、手がかり');assert.match(now.summary,/省略 1 小節/);
+ assert.deepEqual(run([0,pitch],[2,length])[1].cleared,[0]);
+ assert.deepEqual(run([0,pitch],[2,key])[1].cleared,[]);
 });

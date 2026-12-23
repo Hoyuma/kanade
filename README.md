@@ -2,6 +2,10 @@
 
 [Windows 試用版の手順](docs/WINDOWS.md) ・ [公開済みのセットアップ](https://github.com/Hoyuma/kanade/releases) ・ [PC 設定の操作見本](docs/design/UX01.html)
 
+### 0.12.0 の更新　結の結果を原譜と照合して、確認を減らす
+
+[更新内容](docs/WINDOWS.md)
+
 ### 0.11.1 の更新　タブのずれ、記号とスラーの上下
 
 [更新内容](docs/WINDOWS.md)

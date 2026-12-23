@@ -135,12 +135,12 @@ function trust(events,scores){
 }
 // Black heads that no note of the music stands on. A measure with some of them
 // was read with too few notes, so its positions cannot be trusted either.
-function others(page,bare,kit,{space,topAt},X,count,taken,base){
- const hits=[];
- for(let k=Math.ceil(space*.4/(X(1)-X(0)));k<count-Math.ceil(space*.4/(X(1)-X(0)));k++){
+function others(page,bare,kit,{space,topAt},X,count,taken){
+ const hits=[],edge=Math.ceil(space*.4/(X(1)-X(0)));
+ for(let k=edge;k<count-edge;k++){
    const x=X(k),top=topAt(x);
    for(let v=-3;v<=7;v+=.5){
-     const s=headAt(page,bare,kit,x,Math.round(top+v*space));
+     const y=Math.round(top+v*space),s=headAt(page,bare,kit,x,y);
      if(s<=.88)continue;
      // A real note has a stem. Letters, slurs and dots do not.
      const stem=kit.stem.some(patch=>upright(page,x,Math.round(top+v*space),patch)>space*1.5);
@@ -196,8 +196,8 @@ export function alignMeasure(page,r,events,{base=30,loose=false}={}){
  const at=new Array(N);for(let i=N-1;i>=0;i--){at[i]=k;k=from[i][k]}
  if(at.some(v=>v==null||v<0))return no('並びを決められません');
  const scores=at.map((q,i)=>seen[i][q]);
- const extra=others(page,bare,kit,staff,X,count,at.map((q,i)=>({x:X(q),n:events[i]})),base);
- return {u:at.map((q,i)=>events[i].r?null:(q*step+.5)/W),scores,...trust(events,scores),extra,staff,...(loose?{tones:at.map((q,i)=>events[i].r?null:reread(page,bare,kit,staff,X(q),events[i],base))}:{})};
+ const taken=at.flatMap((q,i)=>events[i].r?[]:[{x:X(q)}]),extra=others(page,bare,kit,staff,X,count,taken);
+ return {u:at.map((q,i)=>events[i].r?null:(q*step+.5)/W),scores,...trust(events,scores),extra,staff,...(loose?{tones:at.map((q,i)=>events[i].r?null:Object.assign(reread(page,bare,kit,staff,X(q),events[i],base),{more:stacked(page,bare,kit,staff,X(q),events[i],base),written:lengthAt(page,bare,kit,staff,X(q),events[i],base),signs:[events[i],...events[i].chord??[]].map(t=>signAt(bare,staff,X(q),level(t,base)))}))}:{})};
 }
 // What the print shows at the place found for a note, compared with what the
 // music says: one or two steps higher or lower, open instead of black.
@@ -205,17 +205,93 @@ function reread(page,bare,kit,{space,topAt},x,n,base){
  const open=(printed(n.d)??n.d)>=4,tones=[n,...n.chord??[]],out=[],j=Math.max(1,Math.round(space*.12));
  const see=(v,o)=>{let best=-9;for(const dx of [-j,0,j])for(const dy of [-.14,0,.14])best=Math.max(best,headAt(page,bare,kit,x+dx,Math.round(topAt(x)+(v+dy)*space),{open:o,alone:tones.length===1}));return best};
  for(const [k,t] of tones.entries()){
-   const v=level(t,base),own=see(v,open),other=see(v,!open);let step=0,top=own;
-   for(const d of [-2,-1,1,2]){if(tones.some(q=>q!==t&&Math.abs(level(q,base)-(v-d/2))<.1))continue;const s=see(v-d/2,open);if(s>top){top=s;step=d}}
-   out.push({k,own,other,step,top});
+   const v=level(t,base),own=see(v,open),other=see(v,!open);let step=0,top=own,next=-1;
+   for(const d of [-2,-1,1,2]){if(tones.some(q=>q!==t&&Math.abs(level(q,base)-(v-d/2))<.1))continue;const s=see(v-d/2,open);next=Math.max(next,s);if(s>top){top=s;step=d}}
+   out.push({k,own,other,step,top,next});
  }
  return out;
+}
+// Heads above or below at the same place that the music does not have.
+function stacked(page,bare,kit,{space,topAt},x,n,base){
+ const have=[n,...n.chord??[]].map(t=>level(t,base)),open=(printed(n.d)??n.d)>=4,j=Math.max(1,Math.round(space*.12));let more=0,last=-9;
+ for(let v=-4;v<=8.5;v+=.5){
+   if(have.some(q=>Math.abs(q-v)<.9)||v-last<.9)continue;
+   let s=-9;for(const dx of [-j,0,j])s=Math.max(s,headAt(page,bare,kit,x+dx,Math.round(topAt(x)+v*space),{open,alone:false}));
+   if(s>(open?.6:.8)){more++;last=v}
+ }
+ return more;
+}
+/** The written length of a black note: beams or flags, and dots. null is unknown. */
+function lengthAt(page,bare,kit,{space,topAt},x,n,base){
+ const {w,h,ink}=bare,top=topAt(x),vs=[n,...n.chord??[]].map(t=>level(t,base)),hi=Math.min(...vs),lo=Math.max(...vs),on=(X,Y)=>X>=0&&X<w&&Y>=0&&Y<h&&ink[Y*w+X];
+ // The stem: the longest upright run at the right going up, or the left going down.
+ const run=(dir,from)=>{
+   let best={len:0};
+   for(let d=.35;d<=.85;d+=1/space){
+     const X=Math.round(x+dir*d*space);let y=Math.round(top+from*space),gap=0,end=y;
+     for(let q=0;q<9*space;q++){const Y=y-dir*q;if(on(X,Y)||on(X-1,Y)||on(X+1,Y)){end=Y;gap=0}else if(++gap>Math.max(1,space*.12))break}
+     const len=Math.abs(end-y)/space;if(len>best.len)best={len,X,end,dir};
+   }
+   return best;
+ };
+ const up=run(1,hi),down=run(-1,lo),stem=up.len>=down.len?up:down;
+ if(stem.len<2)return {beams:null,dots:dotsAt()};
+ // Bars across the stem near its end, looked for on both sides of it.
+ const count=side=>{
+   // Three places on each side, and what most of them say: a slur or a rest of
+   // a staff line crosses only one.
+   const seen=[];
+   for(const off of [.32,.5,.68]){
+     const X=Math.round(stem.X+side*off*space);let n=0,thick=0;
+     const from=stem.end-stem.dir*Math.round(space*.35),stop=Math.max(0,stem.len-1.15)*space+space*.35;
+     for(let q=0;q<=Math.min(stop,space*3.4);q++){
+       const Y=from+stem.dir*q;
+       if(on(X,Y))thick++;else{if(thick>=space*.24&&thick<=space*.85)n++;else if(thick>space*.85)n+=Math.round((thick/space+.25)/.75);thick=0}
+     }
+     if(thick>=space*.24)n++;
+     seen.push(n);
+   }
+   return seen.sort((a,b)=>a-b)[1];
+ };
+ const right=count(1),left=count(-1);
+ return {beams:Math.max(right,left),right,left,dots:dotsAt(),stem:stem.len};
+ function dotsAt(){
+   // A dot stands in the middle of a space, a little to the right of the head.
+   const v=vs[0],line=Math.abs(v-Math.round(v))<.1,rows=line?[v-.5,v+.5]:[v];let best=0;
+   for(const q of rows){
+     let n=0,last=-9;
+     for(let X=Math.round(x+.95*space);X<=x+2.7*space;X++){
+       const Y=Math.round(top+q*space);let c=0,t=0,ring=0,k=0;
+       for(let b=-Math.ceil(space*.5);b<=space*.5;b++)for(let a=-Math.ceil(space*.5);a<=space*.5;a++){const e=Math.hypot(a,b)/space;if(e<=.17){t++;c+=on(X+a,Y+b)?1:0}else if(e>.33&&e<=.48){k++;ring+=on(X+a,Y+b)?1:0}}
+       if(c/t>.8&&ring/k<.14&&X-last>space*.45){n++;last=X}
+     }
+     best=Math.max(best,n);
+   }
+   return best;
+ }
+}
+/** Whether an accidental stands in front of a head, and which: sharp, flat, natural or ''. */
+export function signAt(bare,{space,topAt},x,v){
+ const {w,h,ink}=bare,y=Math.round(topAt(x)+v*space),on=(X,Y)=>X>=0&&X<w&&Y>=0&&Y<h&&ink[Y*w+X];
+ // Upright strokes left of the head: where they are and how far they reach.
+ const cols=[];
+ for(let X=Math.round(x-2.35*space);X<=x-.72*space;X++){
+   let run=0,best=0,from=0,to=0,s=0;
+   for(let Y=Math.round(y-1.9*space);Y<=y+1.9*space;Y++){if(on(X,Y)){if(!run)s=Y;run++;if(run>best){best=run;from=s;to=Y}}else run=0}
+   if(best>space*1.15)cols.push({X,up:(y-from)/space,down:(to-y)/space,len:best/space});
+ }
+ const strokes=[];for(const c of cols){const last=strokes.at(-1);if(last&&c.X-last.X<=Math.max(1,space*.16)){if(c.len>last.len)Object.assign(last,c);else last.X=c.X}else strokes.push({...c})}
+ // Longer than any accidental: a stem or a bar line of something else.
+ const own=strokes.filter(c=>c.up<1.85&&c.down<1.85);
+ if(!own.length)return {sign:strokes.length?null:'',n:0};
+ if(own.length>=2)return {sign:Math.abs(own.at(-1).up-own.at(-2).up)>.35?'natural':'sharp',n:own.length};
+ return {sign:own[0].up>own[0].down+.35?'flat':null,n:1};
 }
 /** Judge a measure of a result against the print, without moving anything. */
 export function judgeBar(page,m,base){
  const r=(m.regions.length?m.regions:m.candidates)[0],z=alignMeasure(page,r,m.events,{base,loose:true});
  if(!z.u)return {state:z.rest?'rest':'unseen',tones:[]};
- return {state:'read',sure:z.sure,extra:z.extra,u:z.u,tones:z.tones};
+ return {state:'read',sure:z.sure,extra:z.extra,u:z.u,scores:z.scores,tones:z.tones};
 }
 /** Below this a measure stays as it is. Set on scans that were compared by eye. */
 export const enough=.7;
