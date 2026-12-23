@@ -41,7 +41,7 @@ import {tempoMap} from './tempo.mjs';
 import {beatUnits} from './expression.mjs';
 import {beatPattern,pattern,repeatFigure,repeatVoices} from './simile.mjs';
 import {addOssia} from './ossia.mjs';
-import {annotation,createScore,finishEdit,insertMeasure,playOrder,record,resolveMark,digest,hydrate} from './document.mjs';
+import {annotation,createScore,finishEdit,playOrder,record,resolveMark,digest,hydrate} from './document.mjs';
 import {io as transact,openLibrary,loadLibrary} from './storage.mjs';
 import {region,notePoint} from './alignment.mjs';
 import {entry} from './journal.mjs';
@@ -58,7 +58,7 @@ import {wirePage,bindPageInk} from './page-ink.mjs';
 import {navigatorDialog,jumpMatches} from './navigator.mjs';
 import {annotatedPdf,printPdf} from './annotated-pdf.mjs';
 import {density,detect,previewScan,bindScan,spread,standPower,zoomAnchor} from './reader.mjs';
-import {time,meterLength,keyAlter,clickPositions,expandRepeats,spans,setSlur,changeMeter,addTriplet,neighbor,marksOf,compound,restFill} from './model.mjs';
+import {time,meterLength,keyAlter,clickPositions,expandRepeats,spans,setSlur,changeMeter,addTriplet,neighbor,marksOf} from './model.mjs';
 import {attachSource,annotatedSvg,portable,unpack,download,local} from './transfer.mjs';
 import {tone,study,resize,changeLength,xml,esc,midi,types,name} from './score.mjs';
 import {indexMusic,project,projectVoices,linkSource} from './exchange.mjs';
@@ -1157,7 +1157,7 @@ async function act(key){
  if(opening&&!['open','recent','library','close','recall','request'].includes(op))return;
  if(u.stand&&!['unlock','leaveStand','keepStand','turn','prev','next','flip','standInk','close'].includes(op)&&
    !(u.standInk&&['tool','mode','color','thick','stylus','stamps','stamp','inkGroup','group','solo','undo','redo','visible','removeMark'].includes(op)))return;
- if(view==='source'&&['addNext','pitchBy','kind','semi','respell','dot','pitch','dur','art','tie','slur','wedge','grace','dyn','finger','bow','meter','key','courtesy','tremolo','clef','alt','rest','triplet'].includes(op))view='both';
+ if(view==='source'&&['addNext','pitchBy','kind','semi','respell','dot','pitch','putName','dur','art','tie','slur','wedge','grace','dyn','finger','bow','meter','key','courtesy','tremolo','clef','alt','rest','triplet'].includes(op))view='both';
  if(op==='play')return play();
  if(op==='route'){
    u.route=!u.route;
@@ -1317,6 +1317,13 @@ async function act(key){
        c.measures[m].voicesEdited=true;
      }
    });
+ }
+ case 'putName':{
+   const e=focusedEvent();if(!e||e.slot)return notice('先に音符か休符を選んでください');
+   // The nearest note of that name to the one before, as when singing on.
+   const row=selectedVoice(),before=row.slice(0,at+1).flat(),i=before.indexOf(e),near=e.r?before.slice(0,i<0?0:i).findLast(t=>!t.r)?.p??(c.clefs[at]?20:32):e.p;
+   const p=[-1,0,1].map(k=>(Math.floor(near/7)+k)*7+Number(v)).filter(p=>p>=7&&p<=56).sort((a,b)=>Math.abs(a-near)-Math.abs(b-near))[0];
+   return edit(()=>{if(u.lane===1)prepareRest();const t=focusedEvent();t.r=false;t.p=p;t.a=keyAlter(activeFifths(),p)});
  }
  case 'pitchBy':{
    const delta=+v,range=u.lane===1?selection(c.bars,u.rangeId,n()):[];
@@ -2010,11 +2017,7 @@ async function act(key){
  case 'pitch':return edit(()=>{if(!(u.lane>1))prepareRest();const note=focusedEvent();note.p=Math.max(7,fit(note.p+Number(v),56));note.r=false});
  case 'alt':return edit(()=>{if(!(u.lane>1))prepareRest();const note=focusedEvent();note.r=false;note.a=+v});
  case 'rest':return edit(()=>{prepareRest();n().r=!n().r;n().finger=n().art=n().bow='';n().grace=n().a=0;delete n().courtesy;delete n().tremolo;delete n().roll;delete n().graces;delete n().chord;delete n().extraArts;for(const key of [...techniqueKeys,...detailKeys.filter(k=>!['curve','curvePhase'].includes(k)),'stem','tech','arpeggio','parenthesized','graceType','longGrace','fermataShape','head','string','fret','drum','cue','beam'])delete n()[key]});
- case 'append':if(c.bars.length<512)return edit(()=>{
-   reset(c.bars.length);
-   const meter=c.meters.at(-1),v=meterLength(meter),p=c.clefs.at(-1)?20:32;
-   insertMeasure(c,at,compound(meter)?restFill(v,p,meter):Array.from({length:Math.ceil(v/2)},(_,k)=>tone(p,Math.min(2,v-2*k),true)));
- });throw Error('512小節が上限です');
+ case 'append':if(c.bars.length>=512)throw Error('512小節が上限です');return edit(()=>{insertBlank(c,c.bars.length);reset(c.bars.length-1)});
  case 'parts':return partDialog({c,io,originals,dialog,at,stop});
  case 'export':return exportMusic(c,io,originals);
  case 'muse':return musicDialog({c,at,io,originals,dialog,edit});

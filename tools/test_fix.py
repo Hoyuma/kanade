@@ -14,6 +14,7 @@ Object.assign(K,{
  state:()=>({at,start,picks:u.picks,fix:u.fix??null,fixing:!!u.fixing,view,cols:u.cols,rows:u.rows,flow:u.flow,layout:u.layout}),
  undoTo(n){while(undo.length>n)swap(undo,redo)},
  depth:()=>undo.length,
+ rest(){edit(()=>{const m=c.measures[4];m.events=[{...m.events[0],id:'n-rest'+Date.now(),r:true,a:0,d:8,u:.95,art:'',dyn:'',finger:''}]},false);goto(4,0);render(true)},
  // A result history: one song asked twice, from two devices.
  async history(){
   await K.cloud();
@@ -132,6 +133,7 @@ def flows(origin, w, h):
         # A missing measure goes in between with one press.
         do('blankAt:1')
         said('空の小節を入れました')
+        assert ev("()=>document.querySelector('#notice').getBoundingClientRect().height") < 110, 'the message covers the score'
         assert ev('K.count()') == bars + 1 and ev('K.bar(1)').startswith('r') and ev('K.bar(0)') == first, (ev('K.count()'), ev('K.bar(1)'), ev('K.bar(0)'), first)
         assert ev('K.state()')['fix'] == 'notes', ev('K.state()')
         page.wait_for_timeout(150)
@@ -141,6 +143,35 @@ def flows(origin, w, h):
         page.locator('.fix-families').wait_for()
         shot('fix-signs')
         assert wide()
+        ev(f'K.undoTo({depth})')
+
+        # A whole rest read at the right end of its frame, made shorter in both views.
+        for focus in (True, False):
+            ev("K.rest()")
+            page.locator('.hit').first.wait_for()
+            if focus:
+                do('fix:notes')
+            else:
+                do('fixView')
+            ev("K.act('dur:1')")
+            assert ev('K.bar(4)') == 'r:1 r:1 r:2 r:4', ev('K.bar(4)')
+            gap = ev("()=>{const x=[...document.querySelectorAll('.line.edit [data-play^=\"4-\"]')].map(e=>e.getBoundingClientRect().left);return Math.min(...x.slice(1).map((v,k)=>v-x[k]))}")
+            assert gap > 9, gap
+            page.wait_for_timeout(100)
+            shot('rests' if focus else 'rests-normal')
+            # A rest is chosen and takes a note of its own length.
+            ev("K.act('select:4:2')")
+            page.locator('[data-do="putName:4"]:visible').first.click()
+            assert ev('K.bar(4)').split()[2].endswith('/0:2') and ev('K.bar(4)').split()[3] == 'r:4', ev('K.bar(4)')
+            # A length past the bar line is refused in words.
+            ev("K.act('select:4:3')")
+            if focus:
+                assert page.locator('.fix-keys .over').count() == 1
+            ev("K.act('dur:8')")
+            said('小節末を越える')
+            assert ev('K.bar(4)').split()[3] == 'r:4'
+            if not focus:
+                do('fixView')
         ev(f'K.undoTo({depth})')
 
         # Frames of the source, on an enlarged page.
@@ -161,6 +192,13 @@ def flows(origin, w, h):
         page.locator('.frame-choices').wait_for()
         shot('frames-choice')
         frame('cutOnly')
+        # The new numbers are shown on the page before anything moves.
+        page.locator('.frame-moves').wait_for()
+        assert page.locator('.frame-box.moved').count() == 7 and '3 → 4' in page.inner_text('.frame-moves')
+        shot('frames-moves')
+        frame('leave')
+        assert page.locator('.frame-box').count() == 8
+        frame('cut'); frame('cutHere'); frame('cutOnly'); frame('goAhead')
         page.locator('.frame-say').filter(has_text='枠を分け').wait_for()
         assert page.locator('.frame-box').count() == 9
         frame('undo')
@@ -170,13 +208,13 @@ def flows(origin, w, h):
         page.locator('.frame-box[data-key="1"]').click()
         assert page.locator('.frame-box.picked').count() == 2
         frame('merge')
-        frame('mergeOnly:page')
+        frame('mergeOnly:page'); frame('goAhead')
         page.locator('.frame-say').filter(has_text='まとめ').wait_for()
         # The next one is a blank part of the page.
         page.locator('.frame-box[data-key="2"]').click()
         if page.locator('.frame-box.picked').count() > 1:
             frame('clear'); page.locator('.frame-box[data-key="2"]').click()
-        frame('skip'); frame('skipDo:shift')
+        frame('skip'); frame('skipDo:shift'); frame('goAhead')
         page.locator('.frame-box.skip').wait_for()
         shot('frames-skip')
         frame('save')

@@ -2,6 +2,10 @@
 
 [Windows 試用版の手順](docs/WINDOWS.md) ・ [公開済みのセットアップ](https://github.com/Hoyuma/kanade/releases) ・ [PC 設定の操作見本](docs/design/UX01.html)
 
+### 0.10.1 の更新　残りの休符、枠の番号の見比べ
+
+[更新内容](docs/WINDOWS.md)
+
 ### 0.10.0 の更新　譜面の上で確認、小節と原譜の枠の直し、結の依頼一覧
 
 [更新内容](docs/WINDOWS.md) ・ [操作見本](docs/design/UX12.html)

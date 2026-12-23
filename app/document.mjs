@@ -318,6 +318,9 @@ export function finishEdit(c,before,manual=true) {
     }
     for (const n of m.events) {
       if(n.slot&&(!n.r||m.events.length>1))delete n.slot;
+      // A whole rest stands in the middle of its bar, which says nothing
+      // about where a shorter event in its place begins.
+      if(n.u!=null&&old?.events.length===1&&old.events[0].r&&old.events[0].id===n.id&&m.events.length>1)delete n.u;
       if (previous.get(n.id)?.r===false && n.r) n.id=uid('n');
       n.id??=uid('n');
       for(const tone of n.chord??[])tone.id??=uid('n');

@@ -131,7 +131,7 @@ export function cutShare(m,k){
  if(k<=0)return .5;
  if(k>=e.length)return .5;
  const a=notePoint(e,k-1,m.clef).u,b=notePoint(e,k,m.clef).u;
- return Math.min(.95,Math.max(.05,a+(b-a)*(e[k].u!=null?.75:.5)));
+ return Math.min(.95,Math.max(.05,a+(b-a)*(m.events[k].u!=null?.75:.5)));
 }
 export const splitPoints=m=>Array.from({length:m.events.length+1},(_,k)=>k).filter(k=>k===m.events.length||group(m.events,k)[0]===k);
 /** Split before note k. share moves the cut on the source without moving notes.

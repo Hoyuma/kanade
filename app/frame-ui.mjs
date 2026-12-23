@@ -11,7 +11,7 @@ const b=(op,text,cls='',extra='')=>'<button type="button" data-frame="'+op+'" cl
 const two=(op,title,text,cls='')=>b(op,'<b>'+title+'</b><small>'+text+'</small>',cls);
 
 export function frameEditor({c,at,page:first,reader,dialog,dlg,save,notice}){
- let d=hydrate(structuredClone({...c})),past=[],page=1,zoom=0,picked=[],mode='pick',line=null,lines=[],panel=null,drag=null,draft=null,message='',rev=0;
+ let d=hydrate(structuredClone({...c})),past=[],page=1,zoom=0,picked=[],mode='pick',line=null,lines=[],panel=null,ahead=null,drag=null,draft=null,message='',rev=0;
  const pages=reader.pages(),frames=()=>collect(d);
  const start=frames().find(f=>f.unit!=null&&f.first<=at&&at<=f.last);
  page=start?.r.page??first??1;if(start)picked=[start.key];
@@ -47,8 +47,10 @@ export function frameEditor({c,at,page:first,reader,dialog,dlg,save,notice}){
  }
  const place=r=>'left:'+r.x*100+'%;top:'+r.y*100+'%;width:'+r.w*100+'%;height:'+r.h*100+'%';
  function draw(){
-   const list=frames().filter(f=>f.r.page===page);
-   marks.innerHTML=list.map(f=>'<button type="button" data-key="'+f.key+'" class="frame-box'+(f.skip?' skip':'')+(f.fixed?'':' loose')+(f.clash?' clash':'')+(picked.includes(f.key)?' picked':'')+'" style="'+place(f.r)+'" aria-pressed="'+picked.includes(f.key)+'" aria-label="'+(f.skip?'余白の枠':'第 '+label(f)+' 小節の枠')+'"><span>'+label(f)+'</span></button>').join('')+
+   const now=frames(),list=(ahead?collect(ahead.score):now).filter(f=>f.r.page===page);
+   // While a step is only proposed, each frame shows its old and new number.
+   const was=f=>{if(!ahead)return '';const x=f.r.x+f.r.w/2,y=f.r.y+f.r.h/2,g=now.find(g=>g.r.page===page&&x>=g.r.x&&x<=g.r.x+g.r.w&&y>=g.r.y&&y<=g.r.y+g.r.h),old=g&&label(g);return old!=null&&old!==label(f)?old+' → ':''};
+   marks.innerHTML=list.map(f=>'<button type="button" data-key="'+f.key+'" class="frame-box'+(f.skip?' skip':'')+(f.fixed?'':' loose')+(f.clash?' clash':'')+(!ahead&&picked.includes(f.key)?' picked':'')+(was(f)?' moved':'')+'" style="'+place(f.r)+'" aria-pressed="'+picked.includes(f.key)+'" aria-label="'+(f.skip?'余白の枠':'第 '+label(f)+' 小節の枠')+'"><span>'+was(f)+label(f)+'</span></button>').join('')+
      (mode==='shape'&&draft?'<div class="frame-draft" style="'+place(draft)+'">'+['nw','ne','sw','se','w','e'].map(h=>'<i data-h="'+h+'"></i>').join('')+'</div>':'')+
      (mode==='add'&&draft?'<div class="frame-draft" style="'+place(draft)+'"></div>':'')+
      (mode==='cut'&&line!=null?'<div class="frame-cut" style="left:'+line*100+'%;top:'+frames()[picked[0]].r.y*100+'%;height:'+frames()[picked[0]].r.h*100+'%"></div>':'');
@@ -71,8 +73,20 @@ export function frameEditor({c,at,page:first,reader,dialog,dlg,save,notice}){
      '<div class="frame-one">'+(f.skip||!f.first&&f.first!==0?'':'<div class="frame-music"><small>この枠の編集譜</small>'+measureView(d,f.first)+'</div>')+'<div class="row frame-ops">'+
        b('cut','<b>分ける</b>')+b('merge:-1','<b>前とまとめる</b>','',joinable(list,[f.key-1,f.key])?'':' disabled')+b('merge:1','<b>次とまとめる</b>','',joinable(list,[f.key,f.key+1])?'':' disabled')+b('shape','端を動かす')+b('link',f.skip?'小節と対応させる':'対応する小節を変える')+(f.skip?b('remove','枠を消す','danger'):b('skip','余白として飛ばす'))+b('add','＋ 枠を足す')+'</div></div>');
  }
- const leave=()=>{mode='pick';panel=null;draft=null;line=null};
+ const leave=()=>{mode='pick';panel=null;ahead=null;draft=null;line=null};
  const after=(r,next)=>{leave();if(r){picked=next??[];message=message||''}draw()};
+ const done=(r,next)=>after(r,next);
+ /** Show where the numbers go before they are moved. */
+ function propose(change,next,text){
+   const score=hydrate(structuredClone({...d})),before=structuredClone({measures:d.measures,notes:d.notes,bass:d.bass});
+   try{change(score);finishEdit(score,before)}catch(e){leave();message=e.message;return draw()}
+   const old=frames().filter(f=>f.unit!=null),after=collect(score).filter(f=>f.unit!=null),spot=f=>[f.r.page,f.r.y,f.r.x].map(v=>(+v).toFixed(4)).join();
+   const known=new Map(old.map(f=>[spot(f),label(f)])),moved=after.filter(f=>known.has(spot(f))&&known.get(spot(f))!==label(f)),last=moved.at(-1),added=score.measures.length-d.measures.length;
+   if(!moved.length&&added<=0){const r=step(change);if(r)message=text(r.value);return done(r,next)}
+   ahead={score,commit:()=>{const r=step(change);if(r)message=text(r.value);done(r,next)}};mode='pick';line=null;
+   panel='<p><b>枠の番号がこう変わります</b></p><p class="frame-moves">'+(moved.length?'<b>'+moved.length+' 枠</b>　'+moved.slice(0,5).map(f=>known.get(spot(f))+' → '+label(f)).join('、')+(moved.length>5?' … '+known.get(spot(last))+' → '+label(last):'')+(last.r.page!==page?'<br>'+last.r.page+' ページまで変わります。「›」で先のページも見られます。':'<br>変わるのはこのページだけです。'):'後ろの枠の番号は変わりません。')+(added>0?'<br>小節が足りないため、曲の末尾に空の小節を '+added+' つ足します。':'')+'</p><div class="row">'+b('goAhead','この番号で進める','prime')+b('leave','やめる')+'</div>';
+   draw();
+ }
  function merge(keys){
    const list=frames(),parts=keys.map(k=>list[k]).sort((a,b)=>a.key-b.key),used=[...new Set(parts.filter(f=>f.unit!=null).map(f=>f.unit))],one=[parts[0].key];
    if(used.length<2)return after(step(s=>mergeFrames(s,keys)),one);
@@ -131,7 +145,8 @@ export function frameEditor({c,at,page:first,reader,dialog,dlg,save,notice}){
    const [op,v]=t.dataset.frame.split(':'),list=frames(),f=list[picked[0]];
    const fold=()=>draw();
    switch(op){
-   case 'page':page=Math.min(pages,Math.max(1,page+Number(v)));picked=[];leave();return show().catch(()=>{});
+   case 'page':{const look=ahead,keep=panel;page=Math.min(pages,Math.max(1,page+Number(v)));if(!look)picked=[];leave();ahead=look;if(look)panel=keep;return show().catch(()=>{})}
+   case 'goAhead':return ahead?.commit();
    case 'zoom':{const mid=[(area.scrollLeft+area.clientWidth/2)/sheet.clientWidth,(area.scrollTop+area.clientHeight/2)/sheet.clientHeight];zoom=+v?Math.min(8,Math.max(1,zoom*(v>0?1.35:1/1.35))):1;size();return area.scrollTo(mid[0]*sheet.clientWidth-area.clientWidth/2,mid[1]*sheet.clientHeight-area.clientHeight/2)}
    case 'undo':{const old=past.pop();if(old){Object.assign(d,old);if(old.skips===undefined)delete d.skips}picked=[];leave();return fold()}
    case 'clear':picked=[];return fold();
@@ -156,13 +171,14 @@ export function frameEditor({c,at,page:first,reader,dialog,dlg,save,notice}){
        two('cutOnly','枠だけ分ける','音は合っているとき。後ろの枠の番号を1つずつ送ります',f.last>f.first?'prime':'')+'</div><div class="row">'+b('leave','やめる')+'</div>';
      return fold();
    }
-   case 'cutMusic':case 'cutOnly':{
-     const x=line,r=step(s=>splitFrame(s,f.key,x,{music:op==='cutMusic'}));
-     if(r)message=op==='cutMusic'?'枠と編集譜を分けました。音の分かれ目は、保存したあと「小節の区切り」から直せます。':r.value.lost?'枠を分けました。足りない '+r.value.lost+' 小節を末尾に足しました。':'枠を分け、後ろの番号を送りました。';
+   case 'cutOnly':{const x=line,k=f.key;return propose(s=>splitFrame(s,k,x),[k,k+1],v=>v.lost?'枠を分けました。足りない '+v.lost+' 小節を末尾に足しました。':'枠を分け、後ろの番号を送りました。')}
+   case 'cutMusic':{
+     const x=line,r=step(s=>splitFrame(s,f.key,x,{music:true}));
+     if(r)message='枠と編集譜を分けました。音の分かれ目は、保存したあと「小節の区切り」から直せます。';
      return after(r,[f.key,f.key+1]);
    }
    case 'merge':{const keys=v?[f.key,f.key+Number(v)]:picked;return joinable(list,keys)?merge(keys):undefined}
-   case 'mergeOnly':{const keys=[...picked],r=step(s=>mergeFrames(s,keys,{scope:v}));if(r)message='枠をまとめ、後ろの番号を送りました。';return after(r,[Math.min(...keys)])}
+   case 'mergeOnly':{const keys=[...picked];return propose(s=>mergeFrames(s,keys,{scope:v}),[Math.min(...keys)],()=>'枠をまとめ、後ろの番号を送りました。')}
    case 'mergeMusic':{
      const keys=[...picked],parts=keys.map(k=>list[k]).filter(g=>g.unit!=null);
      const a=Math.min(...parts.map(g=>g.first)),z=Math.max(...parts.map(g=>g.last));
@@ -179,13 +195,12 @@ export function frameEditor({c,at,page:first,reader,dialog,dlg,save,notice}){
        two('skipDo:music','編集譜の小節も消す','余白を1小節として読んでしまっているとき')+
        two('skipDo:only','この枠だけ外す','後ろの枠の番号は合っているとき')+'</div><div class="row">'+b('leave','やめる')+'</div>';
      return fold();
-   case 'skipDo':return after(step(s=>skipFrame(s,f.key,v)),[f.key]);
+   case 'skipDo':{const k=f.key;return propose(s=>skipFrame(s,k,v),[k],()=>v==='music'?'枠と編集譜の小節を外しました。':'余白として外しました。')}
    case 'remove':return after(step(s=>deleteFrame(s,f.key)));
    case 'link':{
      const i=ask('この枠は第何小節ですか（1〜'+d.measures.length+'）',String((f.first??at)+1));if(i==null)return;
      const more=list.some(g=>g.key>f.key&&g.r.page===page&&g.unit!=null)&&confirm('このページの後ろの枠も、続きの番号にしますか？');
-     const r=step(s=>linkFrame(s,f.key,i,more));if(r?.value)message='小節が足りず、'+r.value+' 枠の対応を外しました。';
-     return after(r,[f.key]);
+     const k=f.key;return propose(s=>linkFrame(s,k,i,more),[k],v=>v?'小節が足りず、'+v+' 枠の対応を外しました。':'対応する小節を直しました。');
    }
    case 'shape':mode='shape';draft={...f.r};return fold();
    case 'shapeOk':{const next=draft;return after(step(s=>shapeFrame(s,f.key,next)),[f.key])}
