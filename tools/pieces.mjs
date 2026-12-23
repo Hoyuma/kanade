@@ -11,6 +11,7 @@ import {fileURLToPath} from 'node:url';
 import {gunzipSync,gzipSync} from 'node:zlib';
 import {barOf,dynamicsOf,emptyPiece,parse,settle} from '../engine/notation.mjs';
 import {merge} from '../engine/piece.mjs';
+import {loadMine} from './my-sounds.mjs';
 // Not under AppData: apps in the Windows store sandbox see a private copy of it.
 export const pieceHome=(env=process.env)=>env.KANADE_COMPOSE||join(homedir(),'KanadeCompose');
 const missing=e=>{if(e.code==='ENOENT')return null;throw e},pause=ms=>new Promise(ok=>setTimeout(ok,ms));
@@ -32,6 +33,7 @@ export function pieceStore(home=pieceHome()){
    try{return await work()}finally{await rm(lock,{recursive:true,force:true})}
  }
  async function load(id,version){
+   loadMine();
    const m=await meta(id),v=version??m.version;if(!m.versions.some(x=>x.version===v))throw Error('第'+v+'版はありません');
    return {meta:m,piece:settle(JSON.parse(gunzipSync(await patient(()=>readFile(join(dir(id),'versions',file(v)))),{maxOutputLength:2e8}).toString('utf8')))};
  }

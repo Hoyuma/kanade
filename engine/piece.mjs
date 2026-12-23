@@ -1,6 +1,6 @@
 // Work on a whole piece: choose notes, change them together, voice chords,
 // check the writing, compare two versions, write MIDI. No sound, no files.
-import {instruments} from './library.mjs';
+import {artsOf,instruments} from './library.mjs';
 import {Q,articulations,barOf,clock,diatonic,dynamicsOf,format,keyAt,keyOf,levels,masterRange,mixRange,nameIn,nameOf,settle} from './notation.mjs';
 const fail=m=>{throw Error(m)};
 const whole=(x,name,lo,hi)=>Number.isInteger(x)&&x>=lo&&x<=hi?x:fail(name+' は '+lo+'〜'+hi+' の整数です');
@@ -152,8 +152,8 @@ export function check(piece,{from=1,to=piece.bars}={}){
  for(const p of piece.parts){
    const def=instruments[p.inst];
    if(['木管','金管'].includes(def.family)){const limit=def.family==='金管'?14:18,at=[];let start=null,end=null;for(const n of [...p.notes].sort((a,b)=>a.at-b.at)){const a=sec(n.at),b=sec(n.at+n.dur);if(start==null||a-end>.12)start=a;end=Math.max(end??0,b);if(b-start>limit){at.push(barOf(piece,n.at));start=b}}const list=at.filter(within);if(list.length)remarks.push({kind:'息継ぎ',part:p.id,bars:spans(list),hint:limit+'秒を超えて吹き続けています'})}
-   const fast=p.notes.filter((n,i)=>def.family!=='打楽器'&&def.family!=='自作の音'&&sec(n.at+n.dur)-sec(n.at)<.055&&within(barOf(piece,n.at))).map(n=>barOf(piece,n.at));if(fast.length)remarks.push({kind:'速すぎる',part:p.id,bars:spans(fast),hint:'1音が0.055秒より短く、粒が聞こえません'});
-   const missing=[...new Set(p.notes.filter(n=>within(barOf(piece,n.at))&&!def.synth&&!def.strokes&&n.art!=='leg'&&!def.arts[n.art]).map(n=>n.art))];if(missing.length)remarks.push({kind:'奏法',part:p.id,hint:def.name+'に '+missing.join('・')+' の録音はなく、ふつうの音で鳴ります。使えるもの　'+Object.keys(def.arts).join(' ')});
+   const fast=p.notes.filter((n,i)=>def.family!=='打楽器'&&!def.synth&&!def.patch&&!def.strokes&&sec(n.at+n.dur)-sec(n.at)<.055&&within(barOf(piece,n.at))).map(n=>barOf(piece,n.at));if(fast.length)remarks.push({kind:'速すぎる',part:p.id,bars:spans(fast),hint:'1音が0.055秒より短く、粒が聞こえません'});
+   const missing=[...new Set(p.notes.filter(n=>within(barOf(piece,n.at))&&!def.synth&&!def.strokes&&!artsOf(def).includes(n.art)&&n.art!=='leg').map(n=>n.art))];if(missing.length)remarks.push({kind:'奏法',part:p.id,hint:def.name+'に '+missing.join('・')+' の録音はなく、ふつうの音で鳴ります。使えるもの　'+artsOf(def).join(' ')});
  }
  const silent=[];for(let b=from;b<=to;b++)if(!piece.parts.some(p=>p.notes.some(n=>n.at<piece.starts[b+1]&&n.at+n.dur>piece.starts[b])))silent.push(b);
  if(silent.length)remarks.push({kind:'無音',bars:spans(silent),hint:'どのパートも鳴りません'});
@@ -222,7 +222,7 @@ export function compare(a,b){
 }
 
 // ---- Standard MIDI file ------------------------------------------------------------
-const program={vnsolo:40,vln1:48,vln2:48,vla:41,vc:42,cb:43,harp:46,piano:0,pic:72,fl:73,ob:68,cl:71,bn:70,hn:60,tp:56,tb:57,tu:58,timp:47,glock:9,bells:14,vib:11,choir:52,pad:89,pulse:38,boom:38,braam:62,riser:97},strokeKey={bd:36,bdroll:36,crash:49,swell:55,sus:51,gong:52,sd:38,tom:47,tomstick:48,anvil:56,tri:81,tree:84};
+const program={vnsolo:40,vln1:48,vln2:48,vla:41,vc:42,cb:43,harp:46,piano:0,pic:72,fl:73,ob:68,cl:71,bn:70,ecl:71,acl:71,bcl:71,cbcl:71,ssax:64,asax:65,tsax:66,bsax:67,euph:58,hn:60,tp:56,tb:57,tu:58,timp:47,glock:9,bells:14,vib:11,choir:52,pad:89,pulse:38,boom:38,braam:62,riser:97,sbass:38,sub:39,b808:39,reese:39,wobble:87,growl:87,acid:38,saws:81,slead:80,pluck:81,chip:80,talk:85,stab:81,synbr:62,spad:89,bell:98,epiano:4,organ:16,clav:7,agtr:25,egc:27,egd:30,egl:29,ebass:33,eslap:36},strokeKey={bd:36,bdroll:36,crash:49,swell:55,sus:51,gong:52,sd:38,tom:47,tomstick:48,anvil:56,tri:81,tree:84,kick:36,snare:38,clap:39,rim:37,cross:37,hat:42,open:46,ride:51,bellr:53,splash:55,low:43,mid:47,high:50,shaker:70,cow:56,tamb:54};
 export function midi(piece){
  const ppq=960,tick=t=>Math.round(t*ppq/Q),sec=clock(piece),tracks=[];
  const vlq=n=>{const o=[n&127];while(n>>=7)o.unshift(n&127|128);return o},text=(k,s)=>{const b=[...Buffer.from(s,'utf8')];return [255,k,...vlq(b.length),...b]};
@@ -235,7 +235,7 @@ export function midi(piece){
  for(const p of piece.parts){
    const perc=!!instruments[p.inst].strokes,ch=perc?9:(next===9?++next:next,next++%16),ev=[[0,0,text(3,p.name)]],level=dynamicsOf(p);if(!perc)ev.push([0,1,[192|ch,program[p.inst]??0]]);
    let was=-1;for(let t=0;t<piece.end;t+=Q/4){const v=Math.round(level(t)*127);if(v!==was){ev.push([tick(t),1,[176|ch,1,v]],[tick(t),1,[176|ch,11,Math.min(127,40+Math.round(v*.69))]])}was=v}
-   for(const n of p.notes){const key=n.stroke?strokeKey[n.stroke]:n.midi,vel=Math.max(1,Math.min(127,Math.round(((n.play?.vel??level(n.at)*100)/100+(n.accent??0)*.1)*127))),len=n.short||['spic','stac','pizz'].includes(n.art)?.5:n.art==='leg'?1.02:.95;ev.push([tick(n.at),3,[144|ch,key,vel]],[Math.max(tick(n.at)+1,tick(n.at+n.dur*len)),2,[128|ch,key,0]])}
+   for(const n of p.notes){const key=n.stroke?strokeKey[n.stroke]??60:n.midi,vel=Math.max(1,Math.min(127,Math.round(((n.play?.vel??level(n.at)*100)/100+(n.accent??0)*.1)*127))),len=n.short||['spic','stac','pizz'].includes(n.art)?.5:n.art==='leg'?1.02:.95;ev.push([tick(n.at),3,[144|ch,key,vel]],[Math.max(tick(n.at)+1,tick(n.at+n.dur*len)),2,[128|ch,key,0]])}
    track(ev);
  }
  const h=Buffer.alloc(14);h.write('MThd');h.writeUInt32BE(6,4);h.writeUInt16BE(1,8);h.writeUInt16BE(tracks.length,10);h.writeUInt16BE(ppq,12);return Buffer.concat([h,...tracks]);

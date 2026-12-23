@@ -1,7 +1,10 @@
 // Sounds with no recording: voices, pads and the low hits of film scores.
 import {biquad,filter,random} from './dsp.mjs';
+import {patchVoice} from './patch.mjs';
 const saw=(phase,inc)=>{let v=2*phase-1;if(phase<inc){const t=phase/inc;v-=t+t-t*t-1}else if(phase>1-inc){const t=(phase-1)/inc;v-=t*t+t+t+1}return v};
-export function synth(kind,{midi,dur,curve,release,seed},rate){
+export function synth(kind,v,rate){
+ if(kind==='patch')return patchVoice(v.patch,v,rate);
+ const {midi,dur,curve,release,seed}=v;
  const hz=440*2**((midi-69)/12),rnd=random(seed),tail=kind==='boom'?3.5:kind==='braam'?1.6:release,n=Math.ceil((dur+tail)*rate),L=new Float32Array(n),R=new Float32Array(n);
  const level=t=>{const x=Math.min(1,Math.max(0,t/dur))*(curve.length-1),i=Math.min(curve.length-2,x|0);return curve[i]+(curve[i+1]-curve[i])*(x-i)};
  const env=(t,a,r)=>Math.min(1,t/a)*(t>dur?Math.exp(-(t-dur)/r*4):1);

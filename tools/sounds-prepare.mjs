@@ -1,6 +1,6 @@
 // Turn the raw recordings into playable takes: measured pitch, onset, loop and
 // level. File names disagree about octaves, so the audio decides.
-import {mkdir,readFile,writeFile} from 'node:fs/promises';
+import {mkdir,readFile,rename,writeFile} from 'node:fs/promises';
 import {basename,dirname,join} from 'node:path';
 import {fft} from '../engine/dsp.mjs';
 import {instruments} from '../engine/library.mjs';
@@ -37,49 +37,69 @@ export function label(file){
  return {name:n?12*(+n[3]+1)+semi[n[1]]+(n[2]?1:0):null,layer:v?+v[1]:w?dyn[w[1]]:1,take:+(/(?:rr|RR|_)(\d+)(?:_[A-Za-z]+)?$/.exec(s)?.[1]??1)};
 }
 const hz=m=>440*2**((m-69)/12),midi=h=>69+12*Math.log2(h/440),median=a=>[...a].sort((x,y)=>x-y)[a.length>>1];
-export async function prepare(say=console.log){
- const files=await plan(),groups={};
+// Only groups that are not there yet are made, so a piece can sound meanwhile.
+const put=async(path,data)=>{await writeFile(path+'.new',data);await rename(path+'.new',path)};
+/** Find the useful part of one recording: its start, onset, loop, level and pitch. */
+export function measure(a,job){
+ const {rate}=a;let peak=0;
+ for(let i=0;i<a.frames;i++)peak=Math.max(peak,Math.abs(a.L[i]),Math.abs(a.R[i]));
+ if(peak<1e-4)return null;
+ const hop=Math.round(rate*.005),env=[];
+ for(let i=0;i+hop<=a.frames;i+=hop){let s=0;for(let k=i;k<i+hop;k++)s+=a.L[k]**2+a.R[k]**2;env.push(Math.sqrt(s/hop/2))}
+ const top=Math.max(...env),first=Math.max(0,env.findIndex(e=>e>top*.02)-1);
+ let last=env.findLastIndex(e=>e>top*(job.ring?.0015:.02));
+ const start=first*hop,end=Math.min(a.frames,(last+1)*hop,start+Math.round(job.max*rate));
+ // Onset: the time until the tone reaches most of its settled level.
+ const body=env.slice(first,Math.max(first+4,Math.floor(end/hop))),mid=job.looped?median(body.slice(Math.floor(body.length*.2),Math.ceil(body.length*.75))):top;
+ const onset=Math.max(0,body.findIndex(e=>e>mid*.7))*.005;
+ let note=null,sure=0;
+ if(job.pitched){
+   const mono=new Float32Array(Math.min(16384,end-start));const off=start+Math.min(Math.round((onset+(job.ring?.06:.12))*rate),Math.max(0,end-start-mono.length));
+   for(let i=0;i<mono.length;i++)mono[i]=a.L[off+i]+a.R[off+i];
+   const p=pitch(mono,rate,job.drum?60:hz(job.range[0]-3),job.drum?190:hz(job.range[1]+4));
+   if(p.hz){note=midi(p.hz);sure=p.sure}
+ }
+ let loop=null;
+ if(job.looped&&end-start>rate*1.2){
+   // Search the steadiest pair of windows whose waveforms line up.
+   const w=Math.round(rate*.03),z=Math.round(start+Math.max(onset+.25,(end-start)/rate*.22)*rate),limit=end-Math.round(rate*.12);let best=-2;
+   for(const f of [.72,.8,.88,.95]){
+     const b=Math.floor(z+(limit-z)*f)-w;if(b-z<rate*.45)continue;
+     for(let s=z;s<z+Math.min(rate*.35,(b-z)*.4);s+=3){let xy=0,xx=0,yy=0;for(let k=0;k<w;k+=6){const p=a.L[s+k]+a.R[s+k],q=a.L[b+k]+a.R[b+k];xy+=p*q;xx+=p*p;yy+=q*q}
+       const c=xy/Math.sqrt(xx*yy+1e-12)-Math.abs(Math.log(xx/yy||1))*.15;if(c>best){best=c;loop=[s-start,b-start]}}
+   }
+ }
+ let s=0,c=0;const from=start+Math.round(onset*rate),to=job.looped?end-Math.round((end-from)*.2):Math.min(end,from+Math.round(rate*.35));
+ for(let i=from;i<to;i++){s+=a.L[i]**2+a.R[i]**2;c+=2}
+ return {rate,note,sure,onset,loop,rms:Math.sqrt(s/Math.max(1,c)),peak,frames:end-start,a,start,end};
+}
+/** The takes as they are stored: level even at full scale, 16 bits, one after another. */
+export function store(takes,layers){
+ const bytes=[],list=[];let offset=0;
+ for(const t of takes){
+   const scale=.98/t.peak,pcm=new Int16Array(t.frames*2);
+   for(let i=0;i<t.frames;i++){pcm[2*i]=Math.round(t.a.L[t.start+i]*scale*32767);pcm[2*i+1]=Math.round(t.a.R[t.start+i]*scale*32767)}
+   bytes.push(Buffer.from(pcm.buffer));
+   list.push({file:t.file,root:t.root==null?null:Math.round(t.root*1000)/1000,layer:layers.indexOf(t.layer),take:t.take,rate:t.rate,frames:t.frames,offset,onset:Math.round(t.onset*1000)/1000,loop:t.loop,level:t.rms*scale});
+   offset+=t.frames*4;
+ }
+ return {bytes:Buffer.concat(bytes),takes:list};
+}
+export async function prepare(say=console.log,all=false){
+ const files=await plan(),have=all?null:JSON.parse(await readFile(join(soundHome,'ready','index.json'),'utf8').catch(()=>'null')),groups={...have?.groups};
  const jobs=new Map();
  for(const [id,i] of Object.entries(instruments)){
-   for(const [art,f] of Object.entries(i.arts??{}))jobs.set(f,{f,range:i.range,looped:!i.hit&&!i.ring&&!i.keys&&!['spic','stac','pizz'].includes(art),pitched:true,drum:i.key==='timpani',ring:i.hit||i.ring||i.keys,max:i.keys?9:7});
-   for(const [name,[f,match]] of Object.entries(i.strokes??{}))jobs.set(id+'/'+name,{f,match,pitched:false,ring:true,max:9});
+   for(const [art,f] of Object.entries(i.shift?{}:i.arts??{}))jobs.set(f,{f,range:i.range,looped:!i.hit&&!i.ring&&!i.keys&&!['spic','stac','pizz'].includes(art),pitched:true,drum:i.key==='timpani',ring:i.hit||i.ring||i.keys,max:i.keys?9:7});
+   for(const [name,[f,match]] of Object.entries(i.strokes??{}).filter(([,v])=>Array.isArray(v)))jobs.set(id+'/'+name,{f,match,pitched:false,ring:true,max:9});
  }
  await mkdir(join(soundHome,'ready'),{recursive:true});
  for(const [key,job] of jobs){
+   if(groups[key])continue;
    const takes=[],colon=job.f.indexOf(':'),lib=job.f.slice(0,colon),dir=job.f.slice(colon+1);
    for(const t of files){
      if(t.id!==lib||dirname(t.path)!==dir||job.match&&!job.match.test(basename(t.path)))continue;
-     const a=wav(await readFile(t.file)),{rate}=a,l=label(t.path);let peak=0;
-     for(let i=0;i<a.frames;i++)peak=Math.max(peak,Math.abs(a.L[i]),Math.abs(a.R[i]));
-     if(peak<1e-4)continue;
-     const hop=Math.round(rate*.005),env=[];
-     for(let i=0;i+hop<=a.frames;i+=hop){let s=0;for(let k=i;k<i+hop;k++)s+=a.L[k]**2+a.R[k]**2;env.push(Math.sqrt(s/hop/2))}
-     const top=Math.max(...env),first=Math.max(0,env.findIndex(e=>e>top*.02)-1);
-     let last=env.findLastIndex(e=>e>top*(job.ring?.0015:.02));
-     const start=first*hop,end=Math.min(a.frames,(last+1)*hop,start+Math.round(job.max*rate));
-     // Onset: the time until the tone reaches most of its settled level.
-     const body=env.slice(first,Math.max(first+4,Math.floor(end/hop))),mid=job.looped?median(body.slice(Math.floor(body.length*.2),Math.ceil(body.length*.75))):top;
-     const onset=Math.max(0,body.findIndex(e=>e>mid*.7))*.005;
-     let note=null,sure=0;
-     if(job.pitched){
-       const mono=new Float32Array(Math.min(16384,end-start));const off=start+Math.min(Math.round((onset+(job.ring?.06:.12))*rate),Math.max(0,end-start-mono.length));
-       for(let i=0;i<mono.length;i++)mono[i]=a.L[off+i]+a.R[off+i];
-       const p=pitch(mono,rate,job.drum?60:hz(job.range[0]-3),job.drum?190:hz(job.range[1]+4));
-       if(p.hz){note=midi(p.hz);sure=p.sure}
-     }
-     let loop=null;
-     if(job.looped&&end-start>rate*1.2){
-       // Search the steadiest pair of windows whose waveforms line up.
-       const w=Math.round(rate*.03),z=Math.round(start+Math.max(onset+.25,(end-start)/rate*.22)*rate),limit=end-Math.round(rate*.12);let best=-2;
-       for(const f of [.72,.8,.88,.95]){
-         const b=Math.floor(z+(limit-z)*f)-w;if(b-z<rate*.45)continue;
-         for(let s=z;s<z+Math.min(rate*.35,(b-z)*.4);s+=3){let xy=0,xx=0,yy=0;for(let k=0;k<w;k+=6){const p=a.L[s+k]+a.R[s+k],q=a.L[b+k]+a.R[b+k];xy+=p*q;xx+=p*p;yy+=q*q}
-           const c=xy/Math.sqrt(xx*yy+1e-12)-Math.abs(Math.log(xx/yy||1))*.15;if(c>best){best=c;loop=[s-start,b-start]}}
-       }
-     }
-     let s=0,c=0;const from=start+Math.round(onset*rate),to=job.looped?end-Math.round((end-from)*.2):Math.min(end,from+Math.round(rate*.35));
-     for(let i=from;i<to;i++){s+=a.L[i]**2+a.R[i]**2;c+=2}
-     takes.push({...l,file:basename(t.path),rate,note,sure,onset,loop,rms:Math.sqrt(s/Math.max(1,c)),peak,frames:end-start,a,start,end});
+     const l=label(t.path),m=measure(wav(await readFile(t.file)),job);if(!m)continue;
+     takes.push({...l,file:basename(t.path),...m});
    }
    if(!takes.length){say('× '+key);continue}
    if(job.pitched){
@@ -94,20 +114,13 @@ export async function prepare(say=console.log){
    }
    // Layers become 0..n-1; each keeps an even level from note to note.
    const layers=[...new Set(takes.map(t=>t.layer))].sort((a,b)=>a-b);
-   const bytes=[];let offset=0;const list=[];
-   for(const t of takes){
-     const k=layers.indexOf(t.layer),scale=.98/t.peak,pcm=new Int16Array(t.frames*2);
-     for(let i=0;i<t.frames;i++){pcm[2*i]=Math.round(t.a.L[t.start+i]*scale*32767);pcm[2*i+1]=Math.round(t.a.R[t.start+i]*scale*32767)}
-     bytes.push(Buffer.from(pcm.buffer));
-     list.push({file:t.file,root:t.root==null?null:Math.round(t.root*1000)/1000,layer:k,take:t.take,rate:t.rate,frames:t.frames,offset,onset:Math.round(t.onset*1000)/1000,loop:t.loop,level:t.rms*scale});
-     offset+=t.frames*4;
-   }
+   const kept=store(takes,layers),list=kept.takes;
    const id=key.replace(/[^\w]+/g,'_');
-   await writeFile(join(soundHome,'ready',id+'.pcm'),Buffer.concat(bytes));
+   await put(join(soundHome,'ready',id+'.pcm'),kept.bytes);
    groups[key]={id,layers:layers.length,takes:list};
    const roots=[...new Set(list.map(t=>Math.round(t.root??0)))].sort((a,b)=>a-b);
    say(key+'　'+list.length+'件 '+layers.length+'層 '+(job.pitched?roots.join(','):'')+'　立ち上がり '+median(list.map(t=>t.onset)));
  }
- await writeFile(join(soundHome,'ready','index.json'),JSON.stringify({version:1,groups}));
+ await put(join(soundHome,'ready','index.json'),JSON.stringify({version:1,groups}));
 }
-if(process.argv[1]?.endsWith('sounds-prepare.mjs'))await prepare();
+if(process.argv[1]?.endsWith('sounds-prepare.mjs'))await prepare(console.log,process.argv.includes('--all'));

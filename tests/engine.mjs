@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {Q,clock,diatonic,dynamicsOf,keyOf,parse} from '../engine/notation.mjs';
+import {Q,articulations,clock,diatonic,dynamicsOf,keyOf,parse} from '../engine/notation.mjs';
 import {convolve,loudness} from '../engine/dsp.mjs';
-import {instruments} from '../engine/library.mjs';
+import {instruments,needed} from '../engine/library.mjs';
 import {perform,takesOf} from '../engine/perform.mjs';
 import {RATE,limit,master,stem} from '../engine/render.mjs';
 import {listen} from '../engine/listen.mjs';
@@ -103,4 +103,12 @@ test('the sample piece is valid and stays in every range',()=>{
  const p=parse(readFileSync(new URL('../engine/pieces/dawn-fleet.txt',import.meta.url),'utf8'));
  assert.equal(p.bars,38);assert.equal(p.parts.length,24);
  for(const x of p.parts)assert.ok(x.notes.length,x.id);
+ for(const [name,bars,parts] of [['neon-rain',36,11],['afternoon-highway',30,7]]){const q=parse(readFileSync(new URL('../engine/pieces/'+name+'.txt',import.meta.url),'utf8'));assert.equal(q.bars,bars);assert.equal(q.parts.length,parts);assert.deepEqual(q.parts.filter(x=>!x.notes.length).map(x=>x.id),[])}
+});
+test('an instrument made from a relative takes its notes from the shifted place',()=>{
+ const {index}=fake(),at=(inst,note)=>{const p=parse('part x inst='+inst+'\n@x 1 '+note+':1');return perform(p,p.parts[0],index,{light:true})[0]};
+ // A tuba take an octave lower becomes a euphonium; both land on the written pitch.
+ for(const [inst,note,midi,root] of [['euph','c4',60,48],['bsax','c3',48,60],['bcl','c3',48,60],['tsax','c4',60,60]]){const v=at(inst,note);assert.equal(v.take.root,root,inst);assert.ok(Math.abs(12*Math.log2(v.ratio)+root-midi)<.2,inst)}
+ for(const [id,i] of Object.entries(instruments)){assert.ok(i.range[0]<i.range[1],id);for(const a of Object.keys(i.arts??{}))assert.ok(articulations[a],id+' '+a)}
+ assert.ok(needed().includes(instruments.asax.arts.sus)&&needed().includes('perc/bd'));
 });

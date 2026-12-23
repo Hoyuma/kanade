@@ -1,10 +1,15 @@
 // What an AI needs to know to write well with these tools. Read by topic.
-import {instruments} from '../engine/library.mjs';
+import {artsOf,instruments} from '../engine/library.mjs';
+import {schema} from '../engine/patch.mjs';
 import {nameOf} from '../engine/notation.mjs';
-const families=()=>Object.entries(Object.groupBy(Object.entries(instruments),([,i])=>i.family)).map(([f,l])=>f+'\n'+l.map(([id,i])=>'  '+id+' '+i.name+(i.strokes?'　'+Object.keys(i.strokes).join(' '):'　'+i.range.map(m=>nameOf(m)).join('〜')+'　'+(i.synth?'合成':'奏法 '+['leg',...Object.keys(i.arts)].join(' ')))).join('\n')).join('\n');
+const families=()=>Object.entries(Object.groupBy(Object.entries(instruments),([,i])=>i.family)).map(([f,l])=>f+'\n'+l.map(([id,i])=>'  '+id+' '+i.name+(i.strokes?'　'+Object.keys(i.strokes).join(' '):'　'+i.range.map(m=>nameOf(m)).join('〜')+'　'+(i.synth||i.patch?'合成　':i.shift?'近い楽器の録音から作る　':'')+(i.synth?'':'奏法 '+artsOf(i).join(' ')))).join('\n')).join('\n');
 export const ensembles={
+ 'EDM':['kitn','sbass','sub','saws','pluck','stab','spad','fx'],'ダブステップ':['kitd','wobble','growl','sub','saws','spad','stab','fx'],'ロック':['kitr','ebass','egd','egl','egc','organ'],'フュージョン':['kitr','eslap','epiano','egc','egl','synbr','organ'],
+ 'シンセウェーブ':['kitn','sbass','spad','slead','synbr','bell'],'ローファイ':['kitl','ebass','epiano','egc','spad','fx'],'ドラムンベース':['kitn','reese','sub','spad','stab','pluck','fx'],'ハイブリッド映画音楽':['kitd','fx','sub','reese','spad','pluck','boom','braam','riser','choir','hn','tp','tb','tu','timp','perc','vln1','vln2','vla','vc','cb'],
  'ピアノ独奏':['piano'],'弦楽四重奏':['vln1','vln2','vla','vc'],'弦楽合奏':['vln1','vln2','vla','vc','cb'],
  '木管五重奏':['fl','ob','cl','hn','bn'],'金管合奏':['tp','hn','tb','tu'],
+ '金管八重奏':['tp','hn','tb','euph','tu'],'サクソフォン四重奏':['ssax','asax','tsax','bsax'],
+ '吹奏楽':['pic','fl','ob','ecl','cl','acl','bcl','bn','asax','tsax','bsax','hn','tp','tb','euph','tu','cb','timp','perc','glock'],
  'オーケストラ':['fl','ob','cl','bn','hn','tp','tb','tu','timp','perc','harp','vln1','vln2','vla','vc','cb'],
  '映画音楽':['fl','ob','cl','bn','hn','tp','tb','tu','timp','perc','harp','piano','choir','pad','pulse','boom','braam','riser','vnsolo','vln1','vln2','vla','vc','cb']};
 export const topics={
@@ -28,7 +33,7 @@ export const topics={
 @vln1 5 {leg mp <} d5:2. e5:8 f5 | {f} a5:1<>
 @vc 5 {spic mf} (d3:16! d3 a3 d3)*4 | %
 誤りは小節ごとに全部返る。その小節だけ直して送り直す。`,
- instruments:()=>'使える楽器（part の名前）。leg は音をつなぐ弾き方で、録音がある楽器すべてで使える。\n'+families(),
+ instruments:()=>'使える楽器（part の名前）。音名はすべて実際に鳴る高さで書く（移調楽器も実音）。leg は音をつなぐ弾き方で、録音がある楽器すべてで使える。\n'+families(),
  orchestration:()=>`管弦楽の要点。
 ・旋律を太くする　vln1 をオクターブ上、vln2 か fl を元の高さ、hn をオクターブ下。頂点では tp も。弱い所は独奏（vnsolo、ob、cl、hn）1本で。
 ・低音　cb は vc のオクターブ下。頂点は tu・tb も。低い所（c3 より下）で3度を重ねない。和音は下を広く（5度・8度）、上を詰める。
@@ -56,5 +61,28 @@ master　target 音量 LUFS（映画・クラシック -18〜-14）／hall 残�
 ・和声　短調なら i–VI–III–VII、i–VI–iv–V。転調や借用和音（bII、IV の長三和音）で色を変える。最後を長三和音にすると光が差す。
 ・動機は短く覚えやすく。5度・4度・6度の跳躍で始めると広い。後半で倍の長さ、オクターブ上、和音付きにする。
 ・効果音　boom は頂点の1拍目、braam は場面の切れ目に1〜2回、riser は頂点の前の1〜2小節。多用しない。
-・既存の曲や作曲家の旋律を写さない。「〜風」と頼まれたら、編成・和声・リズムの特徴だけを借りて新しく書く。`
+・既存の曲や作曲家の旋律を写さない。「〜風」と頼まれたら、編成・和声・リズムの特徴だけを借りて新しく書く。`,
+ electronic:()=>`電子音・バンドの曲。強弱（p〜ff）は音量だけでなくフィルターの開きも動かす。{p <} … {ff} で開いていくスイープになる。
+共通　・キックは kick と書く。ベース・パッド・コードに mix … duck=0.6 duckTime=0.25 を付けると、キックのたびに沈む（サイドチェイン）。・低音は1つずつ。sub とベースは同じ音をなぞり、キックと同時に鳴らす量を減らす。・電子音は wet を小さく。master は hall=1.2 wet=0.6 drive=1〜3 target=-10〜-8。
+・ドロップの前の1拍か1小節は、キックと低音を抜く。riser（inst=riser）と fx の down・impact・crash を区切りに置く。・4小節ごとに何かを足すか引く。8小節同じにしない。・リズム楽器は (…)*4 と % で短く書ける。最後の小節だけフィルにする。
+EDM 124〜130　kitn の kick を4分、clap を2・4拍、hat か open を裏拍。saws の和音は付点8分＋付点8分＋8分。pluck で動機、drop で saws に渡す。
+ダブステップ 140（半分のノリ）　kitd の kick は1拍目、snare は3拍目。wobble は {w4} {w8} {w8t} {w16} を1〜2拍ごとに替え、growl の {yoi} {wah} と掛け合う。休符を多く。sub は同じ音で下を支える。
+ドラムンベース 170〜176　kick 1拍目と3拍目の裏、snare 2・4拍、hat は16分で強弱を付ける。reese は長い音で動きを少なく。
+ロック 90〜170　egd は [e2 b2 e3] のような5度と8度だけ（3度は濁る）。{mute} の8分刻みに {sus} の和音を差し込む。ebass は根音、kick とそろえる。egl は {leg} {bend} {vib は自動}。kitr の crash は区切りの頭。
+フュージョン 95〜125　epiano に 9th・13th の和音を裏拍で。eslap は sus（親指）と {pop}（オクターブ上）を交ぜる。kitr は弱い snare（{p}）を間に。egl と synbr が主題を分け合う。
+シンセウェーブ 84〜110　sbass を8分か16分で同じ音、kitn の snare は wet を多め、spad と bell。ローファイ 70〜88　kitl、epiano の maj9、fx の crackle を長い音で敷く、mix … lp=5000 crush=0.1、少し後ろに（transform play push=15）。
+ハイブリッド　オーケストラの刻みに pluck や reese を重ね、perc と kitd・fx の impact を頂点に。低音は cb と sub の両方を同時に強くしない。`,
+ sounds:()=>`音色を作る（make_sound）。patch は次の項目だけで書く。単位　時間は秒、semi は半音、filter の env・level・lfo の depth はオクターブ、beats は四分音符。
+osc（6個まで）wave saw|sine|triangle|square|pulse|noise、semi、cents、gain、unison（1〜9 重ねる数）、spread（重ねる音のずれ cents）、width（pulse の幅）、hz（固定の高さ。打楽器向き）
+fm（4個まで）to（何番目の osc を揺らすか。0 から）、ratio、index、decay、keep（減った後に残る割合）　金属・ベル・エレピ・うなる低音
+string damp（余韻 0〜1）bright pick（弾く位置）mute　弦・ギター・琴
+formant from・to（a e i o u）mix time　声のような音
+filter type low|high|band、hz、key（高い音ほど開く 0〜1）、q（くせ 0〜1）、env・a・d・s（開き方）、level（弱いと閉じる量）
+lfo to filter|amp|pitch、beats（拍に合わせる）か hz、depth、shape　／　amp a d s r　／　pitch from（始まりのずれ）time　／　vibrato hz cents delay　／　noise gain decay hz q
+drive 0〜12、crush 0〜1、glide（leg のとき滑る秒）、width（左右）、hit:1（1打の音。長さは amp.d で決まる）、level dB
+styles は奏法。例 {"stac":{"amp":{"a":0.002,"d":0.12,"s":0,"r":0.03}},"leg":{"glide":0.05}}。譜面で {stac} と書くと重なる。名前は既にある奏法名を使う。
+例　柔らかい鉄琴 {"osc":[{"wave":"sine"},{"wave":"sine","semi":12,"gain":0.2}],"fm":[{"to":0,"ratio":4,"index":1.5,"decay":0.3}],"amp":{"a":0.001,"d":1.6,"s":0,"r":0.8}}
+例　太い低音 {"osc":[{"wave":"saw","unison":3,"spread":18},{"wave":"sine","semi":-12}],"filter":{"hz":400,"q":0.4,"env":2,"d":0.25,"level":2},"drive":2}
+直し方　立ち上がりが遅い → amp.a と filter.a を下げる。こもる → filter.hz か env を上げる。細い → unison・semi:-12 の osc・drive。耳に痛い → filter.hz を下げ q を減らす。音程がずれる → spread と fm の keep を下げる。
+録音が要る音（生の声、本物のギターなど）は、使ってよい WAV があれば add_samples。自分で計算して WAV を書き出してもよい（44.1か48kHz、16か24bit、1音ずつ、ファイル名に c4 など）。全項目の範囲　${Object.entries(schema).map(([k,t])=>k+(t.lo!=null?' '+t.lo+'〜'+t.hi:'')).join('、')}`
 };

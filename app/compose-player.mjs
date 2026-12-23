@@ -16,20 +16,20 @@ export function player({fetchSound,fetchKit,askRender,onstate}){
    return ac;
  }
  const kit=inst=>{
-   if(instruments[inst].synth)return Promise.resolve();
+   if(instruments[inst].synth||instruments[inst].patch)return Promise.resolve();
    if(!kits.has(inst))kits.set(inst,(async()=>{const b=await fetchKit(inst),n=b.indexOf(10),head=JSON.parse(new TextDecoder().decode(b.subarray(0,n))),pcm=new Int16Array(b.slice(n+1).buffer);for(const g of Object.values(head.groups))for(const t of g.takes)t.data=pcm.subarray(t.offset,t.offset+t.frames);Object.assign(index.groups,head.groups)})().catch(e=>{kits.delete(inst);throw e}));
    return kits.get(inst);
  };
  const bufferOf=t=>{if(!buffers.has(t)){const b=ac.createBuffer(1,t.data.length,t.rate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=t.data[i]/32768;buffers.set(t,b)}return buffers.get(t)};
- const synthOf=v=>{const id=[v.synth,v.midi,Math.round(v.dur*8),Math.round(v.curve[0]*6)].join();if(!made.has(id)){const [l,r]=synth(v.synth,v,ac.sampleRate),b=ac.createBuffer(2,l.length,ac.sampleRate);b.copyToChannel(l,0);b.copyToChannel(r,1);made.set(id,b);if(made.size>240)made.delete(made.keys().next().value)}return made.get(id)};
+ const synthOf=v=>{const id=[v.key??v.synth,v.midi,v.from,Math.round((v.beat??0)*100),Math.round(v.dur*8),Math.round(v.curve[0]*6)].join();if(!made.has(id)){const [l,r]=synth(v.synth,v,ac.sampleRate),b=ac.createBuffer(2,l.length,ac.sampleRate);b.copyToChannel(l,0);b.copyToChannel(r,1);made.set(id,b);if(made.size>240)made.delete(made.keys().next().value)}return made.get(id)};
  function bus(piece,part){
    const m=piece.mix[part.id]??{},def=instruments[part.inst],depth=m.depth??def.seat[1],g=ac.createGain(),level=ac.createGain(),pan=ac.createStereoPanner(),send=ac.createGain();
-   level.gain.value=amp((m.gain??0)-depth*2.5);pan.pan.value=Math.max(-1,Math.min(1,(m.pan??def.seat[0])*.8));send.gain.value=(.2+.34*depth)*(m.wet??1)*.8;
-   g.connect(level).connect(pan).connect(master);pan.connect(send).connect(wet);return g;
+   level.gain.value=amp((m.gain??0)-depth*2.5);pan.pan.value=Math.max(-1,Math.min(1,(m.pan??def.seat[0])*.8));send.gain.value=(.2+.34*depth)*(m.wet??def.wet??1)*.8;
+   let head=g;if(def.amp){const w=ac.createWaveShaper(),lo=ac.createBiquadFilter(),out=ac.createGain(),k={clean:1.5,drive:60,lead:40,bass:4}[def.amp],c=new Float32Array(1025);for(let i=0;i<1025;i++)c[i]=Math.tanh((i/512-1)*k)*(k>10?.16:.8);w.curve=c;lo.type='lowpass';lo.frequency.value={clean:6000,drive:4300,lead:4800,bass:3800}[def.amp];g.connect(w).connect(lo).connect(out);head=out}head.connect(level).connect(pan).connect(master);pan.connect(send).connect(wet);return g;
  }
  // One take: pitch by speed, loudness along the curve, a loop while it is held.
  function sound(v,out,at,skip,nodes){
-   const src=ac.createBufferSource(),g=ac.createGain(),env=ac.createGain(),length=(v.synth?v.dur:v.hold)-skip,release=Math.min(v.synth?3:v.release,3);if(length<=0)return;
+   const src=ac.createBufferSource(),g=ac.createGain(),env=ac.createGain(),length=(v.synth?v.patch?.hit?Math.max(.05,synthOf(v).duration):v.dur:v.hold)-skip,release=Math.min(v.synth?3:v.release,3);if(length<=0)return;
    if(v.synth)src.buffer=synthOf(v);else{src.buffer=bufferOf(v.take);src.playbackRate.value=v.ratio;if(v.glide)src.playbackRate.setValueAtTime(v.ratio*2**(v.glide/12),at),src.playbackRate.setTargetAtTime(v.ratio,at,.032);if(v.take.loop&&v.move){src.loop=true;src.loopStart=v.take.loop[0]/v.take.rate;src.loopEnd=v.take.loop[1]/v.take.rate}}
    const from=(v.synth?v.when:v.start)+skip,a=v.synth?v.when:v.curveFrom,d=v.synth?v.dur:v.curveDur,n=Math.max(2,Math.min(64,Math.ceil(length/.06))),curve=new Float32Array(n);
    for(let i=0;i<n;i++){const x=Math.min(1,Math.max(0,(from+length*i/(n-1)-a)/d))*(v.curve.length-1),k=Math.min(v.curve.length-2,x|0);curve[i]=amp(v.gain-v.range*(1-(v.curve[k]+(v.curve[k+1]-v.curve[k])*(x-k))))}
@@ -44,7 +44,7 @@ export function player({fetchSound,fetchKit,askRender,onstate}){
  function halt(){seq++;if(run){clearInterval(run.timer);for(const n of run.nodes??[])try{n.stop()}catch{}for(const b of run.buses?.values()??[])b.disconnect();run=null}audio.pause()}
  async function draft(o,from){
    const id=seq,{piece}=o;await context();await Promise.all([...new Set(piece.parts.filter(p=>p.notes.length).map(p=>p.inst))].map(kit));if(id!==seq)return;
-   const sec=clock(piece),nodes=new Set(),buses=new Map(piece.parts.map(p=>[p.id,bus(piece,p)])),voices=piece.parts.filter(p=>p.notes.length).flatMap(p=>perform(piece,p,index,{light:true}).map(v=>({v,p:p.id,t:v.synth?v.when:v.start}))).sort((a,b)=>a.t-b.t);
+   const sec=clock(piece),nodes=new Set(),buses=new Map(piece.parts.map(p=>[p.id,bus(piece,p)])),voices=piece.parts.filter(p=>p.notes.length).flatMap(p=>perform(piece,p,index,{light:true}).map(v=>({v,p:p.id,t:v.synth?Math.max(0,v.when):v.start}))).sort((a,b)=>a.t-b.t);
    const lead=o.count?(sec(piece.starts[2])-sec(0))||2:0,zero=ac.currentTime+.12+lead-from,end=sec(piece.end)+2.5;let next=0;
    for(const [pid,b] of buses)b.gain.value=o.mute.includes(pid)?0:1;
    const beats=[];if(o.click)for(let t=0;t<piece.end;t+=Q)beats.push([sec(t),piece.starts.includes(t)]);if(lead){const step=sec(Q);for(let t=0;t<lead-.01;t+=step)click(zero+from-lead+t,t<.01,nodes)}
