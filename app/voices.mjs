@@ -8,7 +8,7 @@ import {setClef} from './clefs.mjs';
 import {inlineTarget,staffTimes} from './inline.mjs';
 import {drumNames,drumPosition} from './drums.mjs';
 import {alterations,members,matchesTone,addTriplet,meterLength,restFill,setSlur,spans,time} from './model.mjs';
-import {changeLength,tone,esc,name} from './score.mjs';
+import {changeLength,resize,tone,esc,name} from './score.mjs';
 import {kinds,collapseGroup,splitGroup,groupAt,regroup,styleGroup,defaultStyle,printed,dots,base} from './rhythm.mjs';
 
 const id=()=> 'n-'+crypto.randomUUID();
@@ -362,7 +362,8 @@ export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose
      }else{
        if(!rest&&!cur.r)throw Error('入力先の休符を選択してください');
        if(cur.trillPhase||cur.fan)throw Error('トリル延長線・加減速連桁を先に解除してください');
-       cur.r=op==='rest'?!cur.r:rest;
+       if(cur.r&&op!=='laneRest'&&!kinds[cur.d])resize(bar,k,2,m.meter);
+     cur.r=op==='rest'?!cur.r:rest;
        if(cur.r){const event={...tone(cur.p,cur.d,true),id:cur.id};
          for(const name of ['inline','ratio','groupStart','groupStop','innerRatio','innerStart','innerStop','tupletLayers','tupletStyles','tri','dyn','extraDynamics','words','tempo','metric','unit','dottedBeat','curve','curvePhase','wedge','wedgePhase'])if(cur[name]!=null)event[name]=cur[name];
          bar[k]=event;

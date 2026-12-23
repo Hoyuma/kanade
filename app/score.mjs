@@ -1,4 +1,4 @@
-import {kinds as types,check,members,matchesTone,checkLayer,restFill,ticks,meterLength,dotted,marksOf,keyAlter,fullRest,implicitBar} from './model.mjs';
+import {kinds as types,check,members,matchesTone,checkLayer,restFill,ticks,meterLength,marksOf,keyAlter,fullRest,implicitBar} from './model.mjs';
 import {writeClef,sameClef} from './clefs.mjs';
 import {slurXML,readSlurs,slurChannels} from './connections.mjs';
 import {beatUnits,metricRatios} from './expression.mjs';

@@ -60,14 +60,14 @@ import {wirePage,bindPageInk} from './page-ink.mjs';
 import {navigatorDialog,jumpMatches} from './navigator.mjs';
 import {annotatedPdf,printPdf} from './annotated-pdf.mjs';
 import {density,detect,previewScan,bindScan,spread,standPower,zoomAnchor} from './reader.mjs';
-import {time,meterLength,keyAlter,clickPositions,expandRepeats,spans,setSlur,changeMeter,addTriplet,neighbor,marksOf} from './model.mjs';
+import {time,meterLength,keyAlter,clickPositions,spans,setSlur,changeMeter,addTriplet,neighbor,marksOf} from './model.mjs';
 import {attachSource,annotatedSvg,portable,unpack,download,local} from './transfer.mjs';
 import {tone,study,resize,changeLength,xml,esc,midi,types,name} from './score.mjs';
 import {indexMusic,project,projectVoices,linkSource} from './exchange.mjs';
 import {partDialog,prepareImport,musicDialog,exportMusic,outputMusic} from './exchange-ui.mjs';
 import {staff} from './staff.mjs';
 import {detailKeys,validDetails} from './expression.mjs';
-import {rangeLabel,shiftPitch,setFormat,insertBefore,duplicateSelection,concertSheet} from './engraving.mjs';
+import {shiftPitch,setFormat,insertBefore,duplicateSelection,concertSheet} from './engraving.mjs';
 import {instrumentRange} from './instrument-range.mjs';
 import {instruments,instrument,toneOptions,sound as synth} from './orchestra.mjs';
 import * as paper from './paper.mjs';
@@ -553,8 +553,12 @@ function afterRest(i){const head=restStart(c,i);return head<0?i+1:head+c.measure
 function stepBy(dir){
  const pos=neighbor(c.bars,at,j,dir);if(pos)goto(...pos)
 }
+// The rest of a whole 5/4 bar has a length that no note has. This in every voice.
 function prepareRest(){
- if(n().r&&!Object.hasOwn(types,n().d))resize(c.bars[at],j,2,c.meters[at]);
+ const row=selectedVoice()[at],e=focusedEvent();
+ if(!e?.r||e.slot||Object.hasOwn(types,e.d))return;
+ resize(row,row.indexOf(e),2,c.meters[at]);
+ if(u.lane>1)for(const t of row)t.id??='n-'+crypto.randomUUID();
 }
 function enterPitch(p,forward){
  if(u.lane>1){
@@ -1335,7 +1339,7 @@ async function act(key){
    // The nearest note of that name to the one before, as when singing on.
    const row=selectedVoice(),before=row.slice(0,at+1).flat(),i=before.indexOf(e),near=e.r?before.slice(0,i<0?0:i).findLast(t=>!t.r)?.p??(c.clefs[at]?20:32):e.p;
    const p=[-1,0,1].map(k=>(Math.floor(near/7)+k)*7+Number(v)).filter(p=>p>=7&&p<=56).sort((a,b)=>Math.abs(a-near)-Math.abs(b-near))[0];
-   return edit(()=>{if(u.lane===1)prepareRest();const t=focusedEvent();t.r=false;t.p=p;t.a=keyAlter(activeFifths(),p)});
+   return edit(()=>{prepareRest();const t=focusedEvent();t.r=false;t.p=p;t.a=keyAlter(activeFifths(),p)});
  }
  case 'side':{
    const row=selectedVoice(),current=focusedEvent(),chosen=new Set(selection(row,u.rangeId,current).concat(current??[])),all=row.flat();
@@ -2050,8 +2054,8 @@ async function act(key){
  }
  case 'undo':return swap(undo,redo);
  case 'redo':return swap(redo,undo);
- case 'pitch':return edit(()=>{if(!(u.lane>1))prepareRest();const note=focusedEvent();note.p=Math.max(7,fit(note.p+Number(v),56));note.r=false});
- case 'alt':return edit(()=>{if(!(u.lane>1))prepareRest();const note=focusedEvent();note.r=false;note.a=+v});
+ case 'pitch':return edit(()=>{prepareRest();const note=focusedEvent();note.p=Math.max(7,fit(note.p+Number(v),56));note.r=false});
+ case 'alt':return edit(()=>{prepareRest();const note=focusedEvent();note.r=false;note.a=+v});
  case 'rest':return edit(()=>{prepareRest();n().r=!n().r;n().finger=n().art=n().bow='';n().grace=n().a=0;delete n().courtesy;delete n().tremolo;delete n().roll;delete n().graces;delete n().chord;delete n().extraArts;for(const key of [...techniqueKeys,...detailKeys.filter(k=>!['curve','curvePhase'].includes(k)),'artSide','stem','tech','arpeggio','parenthesized','graceType','longGrace','fermataShape','head','string','fret','drum','cue','beam'])delete n()[key]});
  case 'append':if(c.bars.length>=512)throw Error('512小節が上限です');return edit(()=>{insertBlank(c,c.bars.length);reset(c.bars.length-1)});
  case 'parts':return partDialog({c,io,originals,dialog,at,stop});

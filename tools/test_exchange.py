@@ -167,9 +167,9 @@ def real_part(p, raw, folder):
     split = p.evaluate("""async()=>{
        const {study,xml}=await import('/score.mjs');
        const {createScore}=await import('/document.mjs');
-       const {splitMeasure}=await import('/bar-ops.mjs');
+       const {splitBar}=await import('/bar-repair.mjs');
        const score=createScore({bars:study(false,false,4),bass:false,part:'Violin',title:'Split',genre:'test',concert:'test'});
-       splitMeasure(score,1,1);
+       splitBar(score,1,1,{fill:false});
        return xml(score);
     }""")
     for stem, text, lane in [("split", split, 0), ("voice", source().decode(), 1)]:
@@ -246,22 +246,29 @@ def real_part(p, raw, folder):
     print("K08: extracted violin part and PDF via CLI, manual note and memo ID intact after reload")
 
 
+# The first note of the open song, as it is stored.
+LENGTH = """async()=>{const {openLibrary,loadLibrary}=await import('/storage.mjs');
+  await new Promise(r=>setTimeout(r,250));const db=await openLibrary(),items=await loadLibrary(db);db.close();
+  return items.find(s=>s.title==='春のデュオ').measures[0].events[0].d}"""
+
+
 def correction(p):
     for key, value in [("4","1.5"),("3","0.75")]:
         p.keyboard.press(key)
         p.keyboard.press(".")
-        p.locator('[data-do="dur:'+value+'"].on').wait_for()
+        p.locator('.palette [data-do="dot"].on').wait_for()
+        assert p.evaluate(LENGTH) == float(value)
         p.keyboard.press("Control+z")
         p.keyboard.press("Control+z")
     p.keyboard.press("1")
     assert p.locator(".hit").count() > 8
     p.keyboard.press("Control+z")
     p.keyboard.press("Alt+3")
-    for label in ["和音","小節と記号","調号"]:
-        p.locator("summary").get_by_text(label, exact=True).first.click()
-    tap(p,"key:2")
+    tap(p,"family:3")
     tap(p,"repeat:start")
     p.locator('[data-do="repeat:start"].on').wait_for()
+    tap(p,"family:9")
+    tap(p,"key:2")
     p.locator('[data-do="key:2"].on').scroll_into_view_if_needed()
     capture(p,"notation")
     for _ in range(3):
@@ -271,11 +278,15 @@ def correction(p):
     tap(p,"bars")
     capture(p,"bars")
     tap(p,"split")
+    p.locator('[data-pick$=":1"]').last.click()
+    p.locator('[data-bar="apply"]').click()
     assert p.locator(".bar-number").count() == 3
     tap(p,"select:0:0")
     tap(p,"more")
     tap(p,"bars")
     tap(p,"join")
+    p.locator('[data-bar="mode:notes"]').click()
+    p.locator('[data-bar="apply"]').click()
     assert p.locator(".bar-number").count() == 2
     p.keyboard.press("Control+z")
     p.keyboard.press("Control+z")
