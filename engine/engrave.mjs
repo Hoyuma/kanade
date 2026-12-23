@@ -286,7 +286,7 @@ export function paper(piece,options,fonts){
    for(const [n,L] of lay.cells.entries()){const b=L.c.from;if(b===1||n&&o.numbers!=='all')continue;const t=String(b),x=n?L.from+.15:0,y=Math.min(-1,sky.top(x,x+tw(t,1.7))-.4);text(t,x,y,1.7);sky.add(x,x+tw(t,1.7),y-1.25,y)}
    for(const [n,L] of lay.cells.entries()){
      const b=L.c.from,mark=marks.get(b),list=tempos.filter(t=>t.bar>=b&&t.bar<=L.c.to&&t.bar===b),word=list.filter(t=>!t.way),ramp=list.find(t=>t.way);let x=n?L.from:0;const parts=[];
-     if(mark){const w=tw(mark,big,'bold');parts.push({x,w:w+1.1,draw:y=>{const p=x0=>{line(x0,y-2.5,x0+w+1.1,y-2.5,.18);line(x0,y+.55,x0+w+1.1,y+.55,.18);line(x0,y-2.5,x0,y+.55,.18);line(x0+w+1.1,y-2.5,x0+w+1.1,y+.55,.18)};p(x);text(mark,x+.55,y,big,'bold')}});x+=w+2}else if(n)x=L.at[0]-.4;else x=L.at[0]-(b===1?2.5:.4);
+     if(mark){const w=tw(mark,big,'bold'),box0=x;parts.push({x,w:w+1.1,draw:y=>{const p=x0=>{line(x0,y-2.5,x0+w+1.1,y-2.5,.18);line(x0,y+.55,x0+w+1.1,y+.55,.18);line(x0,y-2.5,x0,y+.55,.18);line(x0+w+1.1,y-2.5,x0+w+1.1,y+.55,.18)};p(box0);text(mark,box0+.55,y,big,'bold')}});x+=w+2}else if(n)x=L.at[0]-.4;else x=L.at[0]-(b===1?2.5:.4);
      if(mark&&!n)x=Math.max(x,Math.min(L.at[0]-.4,x+6));
      for(const t of word){
        const m=meterAt(piece,b).meter,[num,den]=m.split('/').map(Number),dotted=den===8&&num%3===0,half=den===2,bpm=t.bpm==null?null:dotted?t.bpm*2/3:half?t.bpm/2:t.bpm,x0=x;let w=0;const words=t.text?t.text+(bpm==null?'':'　'):'';if(words)w+=tw(words,2.15,'bold');const nx=x0+w;if(bpm!=null)w+=1.35+(dotted?.55:0)+.4+tw('= '+round(bpm),2,'regular');
