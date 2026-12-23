@@ -1,6 +1,6 @@
 // The four views of a piece. Each draws from the piece alone and reports what
 // was touched; nothing here changes the music.
-import {Q,barOf,dynamicsOf,keyAt,layersOf,meterAt,nameIn,segments} from './engine-notation.mjs';
+import {Q,barOf,dynamicsOf,keyAt,layersOf,meterAt,nameIn,nameOf,segments} from './engine-notation.mjs';
 import {instruments} from './engine-library.mjs';
 export const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
 const tint={'弦':'#a2562a','木管':'#2d7a5b','金管':'#b07a12','撥弦・鍵盤':'#3f68b0','打楽器':'#8a4a86','自作の音':'#4d5a68'};
@@ -40,13 +40,15 @@ export function form(v,S,on){
 // ---- Staves
 const G={g:'\uE050',f:'\uE062',c:'\uE05C',perc:'\uE069','#':'\uE262','##':'\uE263',b:'\uE260',bb:'\uE264',n:'\uE261',1:'\uE0A2',2:'\uE0A3',4:'\uE0A4',x:'\uE0A9'},R={1:'\uE4E3',2:'\uE4E4',4:'\uE4E5',8:'\uE4E6',16:'\uE4E7',32:'\uE4E8',64:'\uE4E9'},flagUp={8:'\uE240',16:'\uE242',32:'\uE244',64:'\uE246'},flagDown={8:'\uE241',16:'\uE243',32:'\uE245',64:'\uE247'};
 const base={g:30,f:18,c:24,perc:30},drumLine={bd:31,bdroll:31,crash:40,swell:40,sus:39,gong:29,sd:35,tom:37,tomstick:37,anvil:36,tri:41,tree:42},letters='CDEFGAB';
-const spelled=(n,fifths)=>{const m=/^([a-g])(#|b)?(-?\d)$/.exec(nameIn(fifths,n.midi));return {step:(+m[3])*7+letters.indexOf(m[1].toUpperCase()),letter:m[1],acc:m[2]??''}};
+// In flat keys a dark note that climbs a semitone is a sharp; any other is a flat.
+const spelled=(n,fifths,next)=>{const own={8:-3,1:-4,6:-5}[n.midi%12]>=fifths,raise=fifths<0&&!own&&[1,6,8].includes(n.midi%12)&&next&&next.some(q=>q.midi===n.midi+1),m=/^([a-g])(#|b)?(-?\d)$/.exec(fifths<0&&[1,6,8].includes(n.midi%12)&&next?nameOf(n.midi,!raise):nameIn(fifths,n.midi));return {step:(+m[3])*7+letters.indexOf(m[1].toUpperCase()),letter:m[1],acc:m[2]??''}};
 const sharps='fcgdaeb',inKey=(f,l)=>f>0?sharps.indexOf(l)<f?'#':'':f<0&&[...sharps].reverse().indexOf(l)<-f?'b':'';
 const signs={'#':[38,35,39,36,33,37,34],b:[34,37,33,36,32,35,31]},shift={g:0,f:-14,c:-7};
 function staves(p){
  const d=instruments[p.inst];if(d.strokes)return [{clef:'perc',notes:p.notes}];
  if(d.keys||p.inst==='harp')return [{clef:'g',notes:p.notes.filter(n=>n.midi>=60)},{clef:'f',notes:p.notes.filter(n=>n.midi<60)}];
  if(p.inst==='vla')return [{clef:'c',notes:p.notes}];
+ if(['tb','tu','bn','vc','cb','timp','boom','braam','pulse'].includes(p.inst))return [{clef:'f',notes:p.notes}];
  const mean=p.notes.length?p.notes.reduce((s,n)=>s+n.midi,0)/p.notes.length:(d.range[0]+d.range[1])/2;return [{clef:mean<56?'f':'g',notes:p.notes}];
 }
 // Two readings of the same music. "full" is a conductor's score: every
@@ -65,13 +67,16 @@ export function score(v,S,on){
  else{const full=new Set();for(const n of me.notes)for(let b=barOf(P,n.at);b<=P.bars&&P.starts[b]<n.at+n.dur;b++)full.add(b);
    const mark=b=>P.sections.some(s=>s.from===b)||P.meters.some(m=>m.bar===b)||P.keys.some(k=>k.bar===b)||P.tempos.some(t=>t.bar===b);
    for(let b=1;b<=P.bars;b++){const c=cells.at(-1);if(c&&c.rest&&!full.has(b)&&!mark(b))c.to=b;else cells.push({from:b,to:b,rest:!full.has(b)})}}
+ // Room follows the notes, not the clock: every onset gets space, long gaps a little more.
+ const rowsOf=lines.map(l=>layersOf({id:l.p.id,notes:l.notes}));
+ for(const c of cells){if(c.to>c.from){c.marks=null;continue}const a=P.starts[c.from],z=P.starts[c.from+1],on=new Set([a]);for(const rows of rowsOf)for(const lane of rows)for(const s of segments(P,lane,c.from))on.add(s.at);const t=[...on].sort((p,q)=>p-q);let sum=0;c.marks=[[a,0]];t.forEach((v,i)=>{sum+=Math.max(.62,((t[i+1]??z)-v)/Q)**.6;c.marks.push([t[i+1]??z,sum])});c.sum=sum}
  const systems=[];
- {let row=[],used=0;const room=w-lw-sp*9;for(const c of cells){const beats=(P.starts[c.from+1]-P.starts[c.from])/Q;let count=c.to>c.from?0:new Set(me.notes.filter(n=>n.at>=P.starts[c.from]&&n.at<P.starts[c.from+1]).map(n=>n.at)).size;const label=(P.sections.find(s=>s.from===c.from)?.name.length??0)*14+(P.tempos.some(t=>t.bar===c.from)?92:0);c.need=one?Math.max(label+8,sp*Math.max(9,count*2.7+3)):Math.sqrt(beats);if(one&&row.length&&used+c.need>room){systems.push(row);row=[];used=0}row.push(c);used+=c.need}systems.push(row)}
+ {let row=[],used=0;const room=w-lw-sp*9;for(const c of cells){const label=(P.sections.find(s=>s.from===c.from)?.name.length??0)*14+(P.tempos.some(t=>t.bar===c.from)?92:0);c.need=one?Math.max(label+8,sp*Math.max(9,(c.sum??0)*3.6+3)):c.sum+.9;if(one&&row.length&&used+c.need>room){systems.push(row);row=[];used=0}row.push(c);used+=c.need}systems.push(row)}
  const sysH=sum0+(one?sp*3.4:30),geometry=systems.map((row,k)=>{
    const f=keyAt(P,row[0].from).fifths,m=meterAt(P,row[0].from),time=m.bar===row[0].from,x0=lw+sp*(4.6+Math.abs(f)*.95+(time?2.6:0)),W=w-x0-14,sum=row.reduce((a,c)=>a+c.need,0),fill=one&&k===systems.length-1?Math.min(1,sum/(W*.75)):1,edge=[x0];for(const c of row)edge.push(edge.at(-1)+c.need/sum*W*fill);return {row,edge,x0,f,m,time,y:top0+k*sysH};
  });
  const find=t=>{const b=barOf(P,t);for(const s of geometry){const i=s.row.findIndex(c=>b>=c.from&&b<=c.to);if(i>=0)return [s,i]}return null};
- const bx=(s,i,t)=>{const c=s.row[i],l=s.edge[i],r=s.edge[i+1],a=P.starts[c.from],z=P.starts[c.to+1];return l+sp*1.7+(t-a)/(z-a)*(r-l-sp*2)};
+ const bx=(s,i,t)=>{const c=s.row[i],l=s.edge[i],r=s.edge[i+1],a=P.starts[c.from],z=P.starts[c.to+1];let u=(t-a)/(z-a);if(c.marks){const k=Math.max(1,c.marks.findIndex(m=>m[0]>t)),m=c.marks[k]??c.marks.at(-1),n=c.marks[k-1];u=(n[1]+(m[1]-n[1])*(t-n[0])/(m[0]-n[0]||1))/c.sum}return l+sp*1.9+u*(r-l-sp*2.2)};
  const families=[];lines.forEach((l,r)=>{const f=instruments[l.p.inst].family,g=families.at(-1);if(g?.f===f)g.b=r;else families.push({f,a:r,b:r})});
  const c=canvas(w,top0+systems.length*sysH+20,(g,w,h)=>{
    g.fillStyle='#fffefb';g.fillRect(0,0,w,h);const line=(a,b,c,d)=>{g.beginPath();g.moveTo(a,b);g.lineTo(c,d);g.stroke()},tie=(a,z,y,s)=>{g.lineWidth=1.1;g.beginPath();g.moveTo(a,y);g.quadraticCurveTo((a+z)/2,y+s*sp*.9,z,y);g.stroke()},put=(ch,x,y,k=4)=>{g.font=sp*k+'px Bravura';g.fillText(ch,x,y)};
@@ -96,10 +101,11 @@ export function score(v,S,on){
          if(cell.to>cell.from){const n=String(cell.to-cell.from+1),mid=(l+r1)/2;g.fillRect(l+sp*1.5,top+sp*1.6,r1-l-sp*3,sp*.8);g.fillRect(l+sp*1.5,top+sp,1.6,sp*2);g.fillRect(r1-sp*1.5-1.6,top+sp,1.6,sp*2);[...n].forEach((d,j)=>put(String.fromCharCode(0xE080+ +d),mid+(j-n.length/2)*sp*1.7,top-sp*1.6));continue}
          const fk=keyAt(P,b).fifths,state=new Map(),stems=[];let any=false;
          if(ci){const q=meterAt(P,b);if(q.bar===b)[...q.meter.split('/')].forEach((t,k)=>[...t].forEach((d,j)=>put(String.fromCharCode(0xE080+ +d),l+3+j*sp*1.2,top+sp*(1+2*k),3)))}
+         const after=(lane,n)=>{const t=lane.find(q=>q.at>=n.at+n.dur-1)?.at;return t==null?[]:lane.filter(q=>q.at===t)};
          for(const [k,lane] of rows.entries())for(const s of segments(P,lane,b)){
            any=true;const x=at(s.at);
            if(!s.notes.length){if(!k){const bar=s.ticks===P.starts[b+1]-P.starts[b];put(bar?R[1]:R[s.value]??R[8],bar?(l+r1)/2-sp*.6:x,bar||s.value===1?top+sp:top+sp*2);if(!bar)for(let d=0;d<s.dots;d++){g.beginPath();g.arc(x+sp*(1.5+d*.5),top+sp*1.5,sp*.19,0,7);g.fill()}}continue}
-           const ns=s.notes.map(n=>({n,...(clef==='perc'?{step:drumLine[n.stroke],acc:'',letter:''}:spelled(n,fk))})).sort((a,b)=>a.step-b.step),mid=(ns[0].step+ns.at(-1).step)/2,up=rows.length>1?k%2===0:mid<B+4,nw=sp*1.18,head=s.value<=2?s.value:4;
+           const ns=s.notes.map(n=>({n,...(clef==='perc'?{step:drumLine[n.stroke],acc:'',letter:''}:spelled(n,fk,after(lane,n)))})).sort((a,b)=>a.step-b.step),mid=(ns[0].step+ns.at(-1).step)/2,up=rows.length>1?k%2===0:mid<B+4,nw=sp*1.18,head=s.value<=2?s.value:4;
            ns.forEach((q,j)=>{
              const y=Y(q.step),lit=S.sel.has(q.n.id);if(lit){g.fillStyle='#ffb52a66';g.beginPath();g.arc(x+nw/2,y,sp*1.3,0,7);g.fill()}g.lineWidth=.9;for(let l=B-2;l>=q.step;l-=2)line(x-sp*.35,Y(l),x+sp*1.5,Y(l));for(let l=B+10;l<=q.step;l+=2)line(x-sp*.35,Y(l),x+sp*1.5,Y(l));
              g.fillStyle=lit?'#c43d2b':col;const side=j&&q.step-ns[j-1].step===1&&!ns[j-1].side?nw*(up?1:-1):0;q.side=side;put(clef==='perc'&&['crash','swell','sus','tri','tree','gong'].includes(q.n.stroke)?G.x:G[head],x+side,y);
@@ -136,7 +142,7 @@ export function score(v,S,on){
  c.onpointerdown=e=>{
    const r=c.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,best=hits.map(t=>({t,d:Math.hypot(t.x-x,t.y-y)})).sort((a,b)=>a.d-b.d)[0],sys=geometry.findLast(s=>y>=s.y-30)??geometry[0],row=lines[Math.max(0,lines.findLastIndex(l=>y-sys.y>=l.y-l.above))];if(!row)return;
    if(best?.d<(e.pointerType==='touch'?20:sp*1.4))return on.pick(best.t.p.id,best.t.n,e.shiftKey||e.ctrlKey);
-   const i=Math.max(0,Math.min(sys.row.length-1,sys.edge.findLastIndex(q=>q<=x))),q=sys.row[i],a=P.starts[q.from],z=P.starts[q.to+1],l=sys.edge[i],t=a+Math.max(0,Math.min(.9999,(x-l-sp*1.2)/(sys.edge[i+1]-l-sp*2)))*(z-a);
+   const i=Math.max(0,Math.min(sys.row.length-1,sys.edge.findLastIndex(q=>q<=x))),q=sys.row[i],a=P.starts[q.from],z=P.starts[q.to+1],t=(()=>{let lo=a,hi=z-1;for(let n=0;n<24;n++){const m=(lo+hi)/2;if(bx(sys,i,m)<x-sp*.6)lo=m;else hi=m}return lo})();
    if(S.tool==='draw'&&row.p.id===S.part&&x>sys.x0){const top=sys.y+row.y,step=base[row.clef]+Math.round((top+sp*4-y)/(sp/2)),b=barOf(P,t),at=P.starts[b]+Math.floor((t-P.starts[b])/S.step)*S.step;
      if(row.clef==='perc')return on.add(at,60,Object.entries(drumLine).sort((p,q)=>Math.abs(p[1]-step)-Math.abs(q[1]-step))[0][0]);
      const l=letters[(step%7+7)%7].toLowerCase(),s=inKey(keyAt(P,b).fifths,l);return on.add(at,12*(Math.floor(step/7)+1)+[0,2,4,5,7,9,11][(step%7+7)%7]+(s==='#'?1:s==='b'?-1:0))}
