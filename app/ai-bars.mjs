@@ -10,8 +10,8 @@ import {reviewAudit} from './rehearsal.mjs';
 import {valid} from './score.mjs';
 
 const fail=text=>{throw Error(text)};
-const right=['repeatEnd','repeatAfterJump','endingStop','endingType','endDynamics','barline'];
-const carried=['timeSymbol','staffKind','staffLines','tuning','atonal','fifths','chromatic','diatonic','cLine','clefShift'];
+export const right=['repeatEnd','repeatAfterJump','endingStop','endingType','endDynamics','barline'];
+export const carried=['timeSymbol','staffKind','staffLines','tuning','atonal','fifths','chromatic','diatonic','cLine','clefShift'];
 const clamp=(n,a=0,b=1)=>Math.max(a,Math.min(b,n));
 export const permille=n=>Math.round(n*1000);
 
@@ -26,7 +26,7 @@ export const running=c=>{
 };
 const renumber=(c,base)=>{if(base!=null)c.measures.forEach((m,k)=>m.number=String(k+base))};
 // A position learned from the scan is kept only while the order stays credible.
-function ordered(events){
+export function ordered(events){
  let last=-1;
  for(const n of events)if(n.u!=null){
    if(!(n.u>last&&n.u<=1)){for(const x of events)delete x.u;return events}
@@ -51,7 +51,7 @@ export function readFrame(x,near){
  if(!(r.staffSpace>0&&r.staffTop>=r.y&&r.staffTop+4*r.staffSpace<=r.y+r.h+1e-8))fail('五線の位置（staffTop、staffBottom）が枠に入っていません。');
  return r;
 }
-const mine=(c,m)=>c.notes.filter(a=>a.measureId===m.id);
+export const mine=(c,m)=>c.notes.filter(a=>a.measureId===m.id);
 function move(a,map){
  if(a.points)a.points=a.points.map(map);else Object.assign(a,map(a));
 }
@@ -69,6 +69,55 @@ function reframe(c,m,next){
  for(const a of mine(c,m))move(a,p=>({...p,...at(p)}));
  for(const n of m.events)if(n.u!=null)n.u=at({u:n.u,v:0}).u;
  ordered(m.events);
+}
+
+/** Cut one measure in two at the share k of its width. Voices, frames, writing
+ * and findings follow. The notes of both halves are given and not checked here. */
+export function cutAt(c,i,{hit=0,x0,k},first,second,id){
+ const m=c.measures[i],parts=m.regions,cut=parts[hit],w=cut?x0-cut.x:0,base=running(c);
+ const tail=newMeasure(second,'',m.meter,m.clef,id('m'));
+ for(const key of carried)if(m[key]!=null)tail[key]=structuredClone(m[key]);
+ for(const key of right)if(m[key]!=null){tail[key]=m[key];delete m[key]}
+ const inside=new Set(first.map(n=>n.id)),after=new Set(second.map(n=>n.id));
+ const place=n=>n.u==null?null:n.u<k?[0,n.u/k]:[1,(n.u-k)/(1-k)];
+ for(const [side,list] of [[0,first],[1,second]])for(const n of list){const p=place(n);if(p?.[0]===side)n.u=p[1];else delete n.u}
+ m.events=ordered(first);tail.events=ordered(second);
+ const pair=[m,tail],marks=mine(c,m);
+ if(cut)m.regions=[...parts.slice(0,hit),{...cut,w}].map((r,order)=>({...r,order,manual:true}));
+ if(cut)tail.regions=[{...cut,x:x0,w:cut.w-w},...parts.slice(hit+1)].map((r,order)=>({...r,order,manual:true}));
+ c.notes=c.notes.flatMap(a=>{
+   if(!marks.includes(a))return a;
+   const at=p=>p.u<k?{...p,at:0,u:clamp(p.u/k)}:{...p,at:1,u:clamp((p.u-k)/(1-k))};
+   if(a.points)return splitStroke(pair,a.points.map(at)).map((s,j)=>({...a,id:j?id('a'):a.id,measureId:s.measureId,points:s.points}));
+   const {at:side,...p}=at(a),target=a.noteId&&(inside.has(a.noteId)?0:after.has(a.noteId)?1:null);
+   return {...p,measureId:pair[target??side].id,...(target!=null&&target!==side?{u:target?0:1}:{})};
+ });
+ settled(m);settled(tail);
+ const audit=reviewAudit(c);
+ for(const g of audit?.groups??[])if(g.ids.includes(m.id)&&g.ids.length<512)g.ids.push(tail.id);
+ m.routeEdited=tail.routeEdited=true;
+ c.measures.splice(i+1,0,tail);
+ if(base==null)tail.number=m.number+'b';
+ renumber(c,base);
+}
+/** Put the next measure into this one with the given notes. */
+export function joinAt(c,i,events){
+ const a=c.measures[i],b=c.measures[i+1],base=running(c);
+ const wa=a.regions.reduce((s,r)=>s+r.w,0),wb=b.regions.reduce((s,r)=>s+r.w,0),k=wa&&wb?wa/(wa+wb):wa||!wb?1:0;
+ const from=new Set(b.events.map(n=>n.id));
+ for(const n of events)if(n.u!=null)n.u=from.has(n.id)?k+n.u*(1-k):n.u*k;
+ for(const n of c.notes)if(n.measureId===a.id)move(n,p=>({...p,u:clamp(p.u*k)}));
+   else if(n.measureId===b.id){move(n,p=>({...p,u:clamp(k+p.u*(1-k))}));n.measureId=a.id}
+ const last=a.regions.at(-1),next=b.regions[0];
+ if(last&&next&&last.page===next.page&&Math.abs(last.staffTop-next.staffTop)<2*last.staffSpace&&next.x>last.x){
+   const y=Math.min(last.y,next.y),end=Math.max(last.y+last.h,next.y+next.h);
+   a.regions=[...a.regions.slice(0,-1),{...last,y,h:end-y,w:next.x+next.w-last.x},...b.regions.slice(1)];
+ }else a.regions=[...a.regions,...b.regions];
+ a.regions=a.regions.map((r,order)=>({...r,order,manual:true}));
+ a.events=ordered(events);
+ for(const key of right)if(b[key]!=null)a[key]=b[key];
+ settled(a);a.routeEdited=true;
+ c.measures.splice(i+1,1);renumber(c,base);
 }
 
 export const bars={
@@ -96,30 +145,7 @@ export const bars={
        if(lengthOf(first)!==size||lengthOf(second)!==size)fail('分けた音の長さが拍子と合いません。first と second に、それぞれの小節の音を書いてください。');
      }
    }
-   const tail=newMeasure(second,'',m.meter,m.clef,id('m'));
-   for(const key of carried)if(m[key]!=null)tail[key]=structuredClone(m[key]);
-   for(const key of right)if(m[key]!=null){tail[key]=m[key];delete m[key]}
-   const inside=new Set(first.map(n=>n.id)),after=new Set(second.map(n=>n.id));
-   const place=n=>n.u==null?null:n.u<k?[0,n.u/k]:[1,(n.u-k)/(1-k)];
-   for(const [side,list] of [[0,first],[1,second]])for(const n of list){const p=place(n);if(p?.[0]===side)n.u=p[1];else delete n.u}
-   m.events=ordered(first);tail.events=ordered(second);
-   const pair=[m,tail],marks=mine(c,m);
-   m.regions=[...parts.slice(0,hit),{...cut,w}].map((r,order)=>({...r,order,manual:true}));
-   tail.regions=[{...cut,x:x0,w:cut.w-w},...parts.slice(hit+1)].map((r,order)=>({...r,order,manual:true}));
-   c.notes=c.notes.flatMap(a=>{
-     if(!marks.includes(a))return a;
-     const at=p=>p.u<k?{...p,at:0,u:clamp(p.u/k)}:{...p,at:1,u:clamp((p.u-k)/(1-k))};
-     if(a.points)return splitStroke(pair,a.points.map(at)).map((s,j)=>({...a,id:j?id('a'):a.id,measureId:s.measureId,points:s.points}));
-     const {at:side,...p}=at(a),target=a.noteId&&(inside.has(a.noteId)?0:after.has(a.noteId)?1:null);
-     return {...p,measureId:pair[target??side].id,...(target!=null&&target!==side?{u:target?0:1}:{})};
-   });
-   settled(m);settled(tail);
-   const audit=reviewAudit(c);
-   for(const g of audit?.groups??[])if(g.ids.includes(m.id)&&g.ids.length<512)g.ids.push(tail.id);
-   m.routeEdited=tail.routeEdited=true;
-   c.measures.splice(i+1,0,tail);
-   if(base==null)tail.number=m.number+'b';
-   renumber(c,base);
+   cutAt(c,i,{hit,x0,k},first,second,id);
  },
  merge_measures(c,x,{measure,build}){
    const i=measure(x.measure),a=c.measures[i],b=c.measures[i+1],base=running(c);
@@ -129,21 +155,7 @@ export const bars={
    const known=new Map([...a.events,...b.events].map(n=>[n.id,n]));
    const events=x.notes?build(x.notes,known):a.events.concat(b.events);
    if(lengthOf(events)!==meterLength(a.meter)*6)fail('合わせた音の長さが拍子と合いません。notes に、結合した小節の音を書いてください。');
-   const wa=a.regions.reduce((s,r)=>s+r.w,0),wb=b.regions.reduce((s,r)=>s+r.w,0),k=wa&&wb?wa/(wa+wb):wa||!wb?1:0;
-   const from=new Set(b.events.map(n=>n.id));
-   for(const n of events)if(n.u!=null)n.u=from.has(n.id)?k+n.u*(1-k):n.u*k;
-   for(const n of c.notes)if(n.measureId===a.id)move(n,p=>({...p,u:clamp(p.u*k)}));
-     else if(n.measureId===b.id){move(n,p=>({...p,u:clamp(k+p.u*(1-k))}));n.measureId=a.id}
-   const last=a.regions.at(-1),next=b.regions[0];
-   if(last&&next&&last.page===next.page&&Math.abs(last.staffTop-next.staffTop)<2*last.staffSpace&&next.x>last.x){
-     const y=Math.min(last.y,next.y),end=Math.max(last.y+last.h,next.y+next.h);
-     a.regions=[...a.regions.slice(0,-1),{...last,y,h:end-y,w:next.x+next.w-last.x},...b.regions.slice(1)];
-   }else a.regions=[...a.regions,...b.regions];
-   a.regions=a.regions.map((r,order)=>({...r,order,manual:true}));
-   a.events=ordered(events);
-   for(const key of right)if(b[key]!=null)a[key]=b[key];
-   settled(a);a.routeEdited=true;
-   c.measures.splice(i+1,1);renumber(c,base);
+   joinAt(c,i,events);
  },
  delete_measure(c,x,{measure}){
    const i=measure(x.measure),m=c.measures[i],base=running(c);

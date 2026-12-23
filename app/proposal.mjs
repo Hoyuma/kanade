@@ -2,6 +2,7 @@ import {newMeasure,digest} from './document.mjs';
 import {symbols,attributes} from './notation-identity.mjs';
 import {indexedRoute} from './route.mjs';
 import {region} from './alignment.mjs';
+import {reviewAudit} from './rehearsal.mjs';
 
 // Re-recognition can change bar counts. Never move existing annotations by
 // guessing a correspondence from the new array index.
@@ -76,10 +77,10 @@ export function preservedRecognition(c,p,boxes,restoreIds=false){
     const h=Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y);
     return w>0&&h>0&&w*h>=.85*Math.max(a.w*a.h,b.w*b.h);
   };
-  const marks=new Set(c.notes.map(a=>a.measureId));
+  const marks=new Set(c.notes.map(a=>a.measureId)),seen=new Set(reviewAudit(c)?.seen);
   for(const m of c.measures){
     const protect=m.layers||m.routeEdited||m.voicesEdited||m.events.some(n=>n.manual)||
-      m.events.some(n=>n.u!=null)&&m.regions.some(r=>r.manual)||marks.has(m.id)||m.review;
+      m.events.some(n=>n.u!=null)&&m.regions.some(r=>r.manual)||marks.has(m.id)||m.review||seen.has(m.id);
     if(!protect&&!restoreIds&&!m.regions.length)continue;
     const sources=m.regions.length?m.regions:m.candidates;
     if(sources.length!==1||!m.number||c.measures.filter(n=>n.number===m.number).length!==1)continue;

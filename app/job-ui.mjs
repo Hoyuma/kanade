@@ -10,33 +10,50 @@ import {uid,digest,hydrate} from './document.mjs';
 import {download} from './transfer.mjs';
 import {staff} from './staff.mjs';
 import {firstReadable,indexMusic} from './exchange.mjs';
-import {topics,jobName,jobBase,ensure,requestSpec,resultData,checkHead,retarget} from './jobs.mjs';
+import {topics,jobName,mergeRows,jobBase,ensure,requestSpec,resultData,checkHead,retarget} from './jobs.mjs';
 import {jobApi,listen,listening,retryRemote,receivingStatus} from './job-client.mjs';
 import {confirmedOnly,resumeInfo,withoutReceipt,retainedReason} from './partial-review.mjs';
 import {prepareReview,recordReview,includeEarlierReview,openReview,pitchChoices,adoptedPitch} from './rehearsal.mjs';
 import {draftsFor,batchEditors} from './job-drafts.mjs';
 
 const by=id=>document.getElementById(id);
-const statuses=new Map(),watchers=new Map();
-onLogout(()=>{for(const t of watchers.values())clearTimeout(t);watchers.clear();statuses.clear()});
-export const jobLabel=x=>statuses.get(x.id)||'結へ';
-// Restore just the latest state per granted source on mobile. Results
-// and instructions are read only when the player opens the job.
+const infos=new Map(),watchers=new Map();
+let asked=null;
+export const lastAsked=()=>asked;
+onLogout(()=>{for(const t of watchers.values())clearTimeout(t);watchers.clear();infos.clear()});
+const taken=(x,{id,op})=>op==='transcribe'?x.measures.some(m=>m.recognition?.id===id):
+ x.measures.some(m=>m.review?.job===id&&!openReview(m))&&!x.measures.some(m=>m.review?.job===id&&openReview(m));
+/** The latest request of a song on any device, or undefined. */
+export function jobInfo(x){const info=infos.get(x.id);return info&&{...info,adopted:info.state==='done'&&taken(x,info)}}
+export const jobText=info=>info.adopted?'採用済み':jobName[info.state];
+export const jobLabel=x=>{const info=jobInfo(x);return info?'結 ・ '+jobText(info):'結へ'};
+/** The next song without a request, in the order of the shelf. */
+export function nextSong(items,x){
+ const free=y=>y!==x&&y.file&&(!infos.has(y.id)||['cancelled','removed'].includes(infos.get(y.id).state))&&!y.measures.some(m=>m.recognition);
+ const at=items.indexOf(x);
+ return items.slice(at+1).find(free)??items.slice(0,Math.max(0,at)).find(free)??null;
+}
+const tell=()=>dispatchEvent(new Event('kanade-jobs'));
+const note=(x,row,count=1)=>{infos.set(x.id,{id:row.spec.id,op:row.spec.op,state:row.state,at:row.at,count});tell()};
+// Restore just the latest state per song. Results and instructions are read only
+// when the player opens the request. A PC knows its own requests as well.
 let checking=false;
 export async function refreshJobLabels(items,originals){
- if(checking||desktop()||!signedIn()||document.hidden)return;
+ if(checking||!desktop()&&!signedIn()||document.hidden)return;
  checking=true;
  try{
-   const rows=await jobApi(true,'summary');
-   if(!signedIn())return;
-   const states=new Map(rows.map(r=>[r.version,r.state]));
+   const latest=new Map(),put=row=>{const old=latest.get(row.version);if(!old||(row.at??0)>(old.at??0)||row.id===old.id&&!old.own)latest.set(row.version,row)};
+   if(desktop())for(const row of (await jobApi(false,'summary')).toReversed())latest.set(row.spec.version,{version:row.spec.version,id:row.spec.id,op:row.spec.op,state:row.state,at:row.at,own:true});
+   if(signedIn())try{for(const row of await jobApi(true,'summary'))put(row)}catch(e){if(!desktop())throw e}
+   if(!desktop()&&!signedIn())return;
    for(const x of items){
      const version=originals.list(x).find(m=>x.sourceId?m.version===x.sourceId:isMusic(m.kind));
-     if(!version?.allowed)continue;
-     const name=jobName[states.get(version.version)];
-     if(name)statuses.set(x.id,'結 ・ '+name);else statuses.delete(x.id);
-     for(const b of document.querySelectorAll('[data-do="request:'+x.id+'"]'))b.textContent=jobLabel(x);
+     if(!version||!desktop()&&!version.allowed)continue;
+     const row=latest.get(version.version);
+     if(row&&jobName[row.state])infos.set(x.id,row);else infos.delete(x.id);
+     for(const b of document.querySelectorAll('.album [data-do="request:'+x.id+'"],.mini [data-do="request:'+x.id+'"]'))b.textContent=jobLabel(x);
    }
+   tell();
  }catch{/* offline: preserve the last visible state */}
  finally{checking=false}
 }
@@ -48,7 +65,7 @@ const description=row=>{
 const range=spec=>spec.op==='transcribe'?'打ち込み ・ '+(spec.pages?spec.pages+' ページ':'全ページ'):
  '校訂 ・ 第 '+spec.targets.map(t=>t.index+1).join('、')+' 小節';
 
-export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt,source=false,batch=false,redraw,reader:openReader=null,straighten=null}){
+export async function jobDialog({x,index,next:following=()=>null,originals,dialog,db,notice,legacy,adopt,source=false,batch=false,redraw,reader:openReader=null,straighten=null}){
  const remote=!desktop();
  const {state,save:saveValue}=await draftsFor(db,x);
  const version=originals.list(x).find(m=>x.sourceId?m.version===x.sourceId:isMusic(m.kind));
@@ -72,7 +89,7 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
  }else dialog('結に依頼','<strong>'+esc(x.title)+'</strong> ・ '+esc(x.part)+
    '<p class="hint">'+(remote?'送信先はクラウド経由で自宅 PC の結です。同期済みの原本と編集版、対象と指示を使います。画像の切り抜きは送りません。':
    'この PC の保管庫から直接、結へ渡します。遠隔依頼の受信は下から別に開始できます。')+'</p>'+
-   '<div class="row"><button id="refreshJobs">依頼を更新</button>'+
+   '<div class="row"><button type="button" data-do="jobs">依頼の一覧</button><button id="refreshJobs">依頼を更新</button>'+
    (!remote?'<button id="listenJobs"></button>':'')+'</div>'+
    (!remote?'<p class="hint">受信中はこのタブで認証を更新し、スマホの依頼を取得します。原本と編集版を PC に保存して結を実行し、結果の XML・位置・指摘を返します。ログアウトやタブ終了で受信を停止します。</p>':'')+
    '<div id="recognized"></div>'+(!remote?'<p id="receivingStatus" role="status"></p>':'')+
@@ -92,6 +109,18 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
    modal.removeEventListener('close',closed);redraw();
  };
  modal.addEventListener('close',closed);
+ const button=(parent,text,fn)=>{
+   const el=document.createElement('button');el.type='button';el.textContent=text;parent.append(el);action(el,fn);return el;
+ };
+ // Both histories, once each. A PC also shows what the other devices asked for.
+ const fetchRows=async()=>{
+   if(remote)return jobApi(true,'list',{version:version.version},version.version);
+   const local=await jobApi(false,'list',{version:version.version},version.version);
+   if(!signedIn())return local;
+   const [asset,draft]=await Promise.all([transferKey(version),draftKey(version)].map(k=>io(db,(s,f,t)=>t.get(k))));
+   if(!asset?.allowed||!draft?.grant)return local;
+   return mergeRows(local,await jobApi(true,'list',{version:version.version},version.version).catch(()=>[]));
+ };
  const saveDraft=()=>saveValue().catch(e=>msg.textContent=e.message);
  if(by('context'))by('context').oninput=e=>{state.context=e.target.value;saveDraft()};
  let busy=false;
@@ -103,9 +132,6 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
      catch(e){msg.textContent=e.message}
      finally{busy=false;el.disabled=false}
    };
- };
- const button=(parent,text,fn)=>{
-   const el=document.createElement('button');el.textContent=text;parent.append(el);action(el,fn);
  };
  // The generated MusicXML is a separate, immutable asset. Never replace the
  // user's K05/K08 reference file with the editable single-voice projection.
@@ -163,13 +189,13 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
  function watch(rows){
    const key=version.version;
    clearTimeout(watchers.get(key));watchers.delete(key);
-   if(rows[0])statuses.set(x.id,'結 ・ '+jobName[rows[0].state]);
+   if(rows[0])note(x,rows[0],rows.length);
    const pending=rows.filter(r=>['running','waiting'].includes(r.state));
    if(!pending.length)return;
    const timer=setTimeout(async()=>{
      try{
        await grant();
-       const latest=await jobApi(remote,'list',{version:key},key);
+       const latest=await fetchRows();
        if(watchers.get(key)!==timer)return;
        const done=latest.filter(r=>pending.some(p=>r.spec.id===p.spec.id&&p.attempt===r.attempt)&&['done','failed'].includes(r.state));
        if(done.length)notice('結 ・ '+x.title+'　'+jobName[done[0].state]);
@@ -182,7 +208,7 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
    if(!version)return;
    if(remote&&!signedIn())throw Error('保存と同期でログインしてください。');
    await grant();
-   const rows=await jobApi(remote,'list',{version:version.version},version.version);
+   const rows=await fetchRows();
    watch(rows);
    if(!active())return;
    // A lost submit response must not invite a second send. Compare the
@@ -195,6 +221,7 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
      if(!active())return;
      showPending();drafts();
    }
+   const wasOpen=list.querySelector('.older-jobs')?.open;
    list.replaceChildren();
    list.dataset.running=String(rows.some(r=>r.state==='waiting'||r.state==='running'));
    msg.textContent=rows.length?'最新の状態です':state.pending?'クラウドの受付をまだ確認できていません。':'この版への依頼はありません。';
@@ -210,18 +237,32 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
            'PC の最終受信確認は '+Math.floor(elapsed/60)+' 分前です。'+health.textContent;
      }).catch(()=>{});
    }
+   // One request is in question at a time. What came before is folded away.
+   let older=null;
+   if(rows.length>1){
+     older=document.createElement('details');older.className='older-jobs';older.open=!!wasOpen;
+     older.innerHTML='<summary>以前の依頼　'+(rows.length-1)+' 件</summary><p class="hint">新しい依頼の結果を採用すると、前の結果の未確認は新しい指摘に置き換わります。確認済み・手で直した小節は残ります。</p>';
+   }
    for(const row of rows){
-     const {spec,attempt}=row;
+     const {spec,attempt}=row,away=remote||!!row.far;
      const body={id:spec.id,attempt,remote:!!row.remote};
-     const section=document.createElement('section');section.className='panel';list.append(section);
+     const section=document.createElement('section');section.className='panel';(row===rows[0]?list:older).append(section);
+     if(row===rows[1])list.append(older);
+     const made=[row.at?new Date(row.at).toLocaleString('ja-JP',{year:'numeric',month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'',
+       row.shared?'PC で依頼':row.remote||away?'クラウド経由で依頼':'この PC で依頼'].filter(Boolean).join('　');
+     const stamp=document.createElement('small');stamp.className='job-when';stamp.textContent=made;section.append(stamp);
      const line=document.createElement('p');
      line.textContent=range(spec)+'　'+(adoptedPitch(x,row)?'採用済み':description(row));section.append(line);
+     if(spec.targets.length){
+       const texts=document.createElement('small');texts.className='job-when';
+       texts.textContent=spec.targets.map(t=>'第 '+(t.index+1)+' 小節　'+t.text).join(' ／ ')+(spec.context?' ／ '+spec.context:'');section.append(texts);
+     }
      const run=async op=>{
-       await grant();
-       await jobApi(remote,op,body,spec.id);
+       await grant(away);
+       await jobApi(away,op,body,spec.id);
        await refresh();
      };
-     if(!remote&&row.remote){
+     if(!away&&row.remote){
        section.append('遠隔依頼 ・ 取消はスマホから');
        if(row.state==='failed')button(section,'PC から再試行',async()=>{
          await grant(true);
@@ -236,32 +277,32 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
      }
      const checkCurrent=async resume=>{
        if(resume)ensure(await jobBase(x)===resume.base);
-       if(!remote&&!row.remote){
+       if(!away&&!row.remote){
          await originals.current(x);
          return;
        }
-       if(!remote){
+       if(!away){
          const original=await io(db,(s,f,t)=>t.get(transferKey(version)));
          if(!original?.allowed||!signedIn())throw Error('「保存と同期」でログインし、同期を許可してください。');
          const tasks=await jobApi(true,'list',{},version.version);
          ensure(tasks.some(r=>r.spec.id===spec.id&&r.attempt===attempt&&r.state==='done'));
-       }else await grant();
+       }else await grant(true);
        if(resume){
          const draft=await io(db,(s,f,t)=>t.get(draftKey(version)));
          ensure(!draft?.pending&&!draft?.deleted&&!draft?.conflict);
        }
        await checkHead(resume?{...spec,base:resume.base,revision:null}:spec,await editionList(version),r=>fetchEdition(version,r));
      };
-     if(['waiting','running'].includes(row.state))button(section,'取り消す',()=>run('cancel'));
-     if(row.state==='failed')button(section,'再試行',()=>run('retry'));
-     if(remote&&row.state==='done')button(section,'クラウドの結果を削除',async()=>{
+     if(!row.shared&&['waiting','running'].includes(row.state))button(section,'取り消す',()=>run('cancel'));
+     if(!row.shared&&row.state==='failed')button(section,'再試行',()=>run('retry'));
+     if(away&&row.state==='done')button(section,'クラウドの結果を削除',async()=>{
        if(confirm('クラウドの結果 XML・位置・指摘と共有した校訂用の下書きを削除しますか？ 未採用の下書きはこの結果から再開できなくなります。採用時に保存した原文と確認記録は残ります。'))await run('discard');
      });
-     if(row.state==='done')button(section,row.remote?'クラウドの状態と結果を確認':'結果を確認',async()=>{
-       await grant();
+     if(row.state==='done')button(section,row.remote||row.far?'クラウドの状態と結果を確認':'結果を確認',async()=>{
+       await grant(away);
        let resume=null;
        const current=()=>checkCurrent(resume);
-       const result=resultData(await jobApi(remote,'result',body,spec.id));
+       const result=resultData(await jobApi(away,'result',body,spec.id));
        const reader=openReader?await openReader():paper;
        const readable=source&&!!reader&&x.sourceId===spec.version&&x.sourceHash===spec.hash;
        if(!active()||!section.isConnected)return;
@@ -299,7 +340,7 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
                if(!coverage.local.has(i))coverage.local.set(i,new Set());
                coverage.local.get(i).add(retainedReason);
              }
-             includeEarlierReview(coverage,x,next,resume?retainedReason:null);
+             includeEarlierReview(coverage,x,next,resume?retainedReason:null,held);
              if(summary||projection)coverage.global.push('編集用コピーへの変換　'+(summary||projection));
              if(draft!==undefined&&saved?.history?.length){
                for(const [i] of saved.history){
@@ -311,13 +352,13 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
              const consent=await confirmCoverage(coverage);
              if(!consent)return;
              await current();
-             const fresh=resultData(await jobApi(remote,'result',body,spec.id));
+             const fresh=resultData(await jobApi(away,'result',body,spec.id));
              ensure(await fingerprint(fresh)===resultHash&&await jobBase(next)===beforeConsent);
              ensure((await getDraft())?.version===saved?.version&&await alive());
              await io(db,(s,f)=>f.put(blob,archiveKey(hash)));
              ensure(hash===await digest(await io(db,(s,f)=>f.get(archiveKey(hash)))));
              const candidate=hydrate(structuredClone(next));
-             recordReview(candidate,spec,{id:spec.id,attempt,remote:remote||!!row.remote,hash,resultHash,editionHash,draft:draft??null},coverage,consent);
+             recordReview(candidate,spec,{id:spec.id,attempt,remote:away||!!row.remote,hash,resultHash,editionHash,draft:draft??null},coverage,consent);
              next=candidate;
              await current();
              await originals.current(x);
@@ -337,7 +378,7 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
            busy=true;repair.disabled=true;
            const root=document.createElement('div');view.append(root);
            try{
-             const transfer=(remote||row.remote)&&!resume?async(op,data={})=>{
+             const transfer=(away||row.remote)&&!row.shared&&!resume?async(op,data={})=>{
                await grant(true);
                ensure(active()&&root.isConnected&&await jobBase(x)===spec.base);
                const resultHash=await fingerprint(result);
@@ -409,7 +450,7 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
            throw e;
          }
          if(!full&&spec.targets.some(t=>t.kinds.some(k=>k==='音高'||k==='臨時記号'))){
-           const online=remote||!!row.remote;
+           const online=away||!!row.remote;
            const verify=async()=>{
              if(!online)return [];
              await grant(true);
@@ -454,7 +495,7 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
                  '手入力を含め、この音の音高だけを上書きしますか？';
                if(!confirm(choice.label+'\n'+question))return;
                try{
-                 const latest=await jobApi(remote,'list',{version:version.version},version.version);
+                 const latest=await fetchRows();
                  if(!latest.some(r=>r.spec.id===spec.id&&r.attempt===attempt&&r.state==='done'&&r.spec.revision===spec.revision))
                    throw Error('依頼の状態が変わりました。依頼を更新してください。');
                  const now=await verify();
@@ -568,13 +609,22 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
    delete state.pending;
    if(spec.op==='batch'){state.targets=[];state.context=''}
    await saveValue(state);
-   statuses.set(x.id,'結 ・ '+jobName[row.state]);
+   note(x,row);asked=x.id;
    if(!active())return;
    showPending();drafts();
    if(spec.op==='batch')by('context').value='';
    if(batch)by('jobForm').hidden=true;
    await refresh();
    msg.textContent=remote?'クラウド受付済み。閉じて構いません。':'PC で受け付けました。画面を閉じても処理を続けます。';
+   onward();
+ }
+ // Asking for several songs in a row: the way on is right where the last one ended.
+ function onward(){
+   by('jobNext')?.remove();
+   const box=document.createElement('div'),y=following();box.id='jobNext';box.className='job-next';
+   box.innerHTML='<p>「'+esc(x.title)+'」を依頼しました</p><button type="button" data-do="jobs" class="prime">依頼の一覧に戻る</button>'+
+     (y?'<button type="button" data-do="request:'+esc(y.id)+'">次の未依頼　'+esc(y.title)+'</button>':'');
+   msg.before(box);
  }
  async function send(op){
    const full=op==='transcribe';

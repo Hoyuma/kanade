@@ -1,5 +1,18 @@
 # 奏 - Kanade - 開発ロードマップ
 
+## 2026-12-23　0.10.0　譜面の上で確認、小節と枠の直し、結の依頼一覧
+
+経緯は [画面設計](DESIGN.md)、契約は [仕様書](SPEC.md#小節の区切りと原譜の枠0100) と [同期仕様](SYNC.md#0100pc-で出した依頼の共有)。
+
+- `app/issues.mjs`　確認の種類と4つの直し方。`app/fix-view.mjs`　集中表示。`app/bar-repair.mjs`・`app/bar-ui.mjs`　小節の統合・分割。`app/frames.mjs`・`app/frame-ui.mjs`　原譜の枠。`app/job-list.mjs`・`app/job-share.mjs`　依頼の一覧と PC の依頼の共有。
+- 再依頼時の未確認の扱いを `includeEarlierReview` で改めた。以前は同じ小節の指摘が依頼ごとに増え、一度保留になった小節は新しい結果で更新されなかった。
+
+確認　`npm test` 395件。`tools/test_fix.py`（390×844、820×1180、1180×820、1440×900、844×390。合成譜と模擬クラウド）で、譜面上の確認、集中表示、統合・分割・空の小節、枠の分割・統合・余白・追加、依頼の一覧と履歴を操作。`test_check.py`、`test_ui08.py`、`test_view.py`、`test_library.py`、`test_ai.py`、`test_preferences.py`、`test_mobile.py`、`test_k04.py`、`test_k07.py`、`test_k09.py`、`test_scoreflow.py`。すべてブラウザーの模擬。
+
+未確認　実機の指での枠の操作、実譜での小節線への吸着、本番クラウドでの PC とスマホの依頼の共有。Miniflare がない環境のため `test_cloud.mjs` は実行していない（クラウドの処理は `tests/jobs.mjs` で SQLite を使って確認）。
+
+次の一手　実譜で1曲を集中表示だけで直し、4つの分類の「まずここ」が当たる割合と、枠の番号を送る範囲（ページ・曲）の選び間違いを見る。
+
 ## 2026-12-23　0.9.0　1小節ずつ見比べて確認、棚で結の結果
 
 スマホ実機での指摘3点を反映した。経緯は [画面設計](DESIGN.md)、契約は [仕様書](SPEC.md#小節ごとの確認と直し方のメモ090)。

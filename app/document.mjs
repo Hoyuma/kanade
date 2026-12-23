@@ -41,6 +41,10 @@ function validRegion(r,i) {
     r.staffTop>=r.y && r.staffTop+4*r.staffSpace<=r.y+r.h+1e-8;
 }
 
+// Parts of the source that are left out on purpose. They belong to no measure.
+export const validSkips=v=>Array.isArray(v)&&v.length<=512&&v.every(s=>s&&Object.keys(s).every(k=>['page','x','y','w','h','staffTop','staffSpace'].includes(k))&&
+  Number.isSafeInteger(s.page)&&s.page>0&&valid(s)&&s.staffSpace>0&&s.staffTop>=s.y&&s.staffTop+4*s.staffSpace<=s.y+s.h+1e-8);
+
 // Shared by the browser and the Worker. Only patches are transported.
 // Replaying them against the verified original requires a DOM on the reader.
 export function validEnsemble(value){
@@ -73,6 +77,7 @@ export function validate(c) {
   requireValid(c.sourceHash===null || (c.sourceId && typeof c.sourceHash==='string' && /^[a-f0-9]{64}$/.test(c.sourceHash)));
   requireValid(!c.file || (c.sourceHash && short(c.file.name) && Number.isSafeInteger(c.file.size) &&
     c.file.size>0 && c.file.size<=96*1024*1024 && !c.ref));
+  if(c.skips!=null)requireValid(c.sourceId&&validSkips(c.skips));
   let until=0;
   for(const [i,m] of c.measures.entries()){
     if(m.format!=null)requireValid(validFormat(m.format));

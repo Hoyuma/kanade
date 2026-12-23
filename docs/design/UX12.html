@@ -1,0 +1,54 @@
+<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>UX12 譜面の上で確認・集中表示・枠・結の一覧</title>
+<style>:root{--bars:#b3261e;--frame:#a4630a;--notes:#5137b5;--signs:#00756a}body{font:15px/1.6 "Yu Gothic UI",system-ui;margin:0;background:#e9e6df;color:#1f1d1a}main{max-width:1080px;margin:auto;padding:20px;display:grid;gap:20px;grid-template-columns:repeat(auto-fit,minmax(min(360px,100%),1fr))}h1,.lead{grid-column:1/-1;margin:0}h1{font-size:1.3rem}section{background:#fffefb;border-radius:14px;padding:14px;align-self:start}h2{font-size:1.05rem;margin:0 0 8px}button{font:inherit;font-size:13.5px;min-height:42px;padding:5px 11px;border:1px solid #dcd7cc;border-radius:9px;background:#fff;cursor:pointer}button.p{background:#4a3cc0;color:#fff;border-color:#4a3cc0}button.on{background:#ebe8fb;border-color:#9f92ec}button:disabled{opacity:.4}.r{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin:8px 0}.sys{display:flex;gap:0;position:relative}.bar{flex:1;min-width:0}.bar .n{width:100%;min-height:32px;padding:0;border-radius:7px 7px 0 0}.bar svg{display:block;width:100%;background:#f7f2e7}.bar svg.now{background:#fff}.ask{outline:2px dashed var(--k);outline-offset:-2px}.sel{outline:3px solid #4a3cc0;outline-offset:-3px}.plus{align-self:flex-start;min-height:32px;width:26px;padding:0;margin:0 -13px;z-index:2;border-radius:50%;color:#4a3cc0}.tag{font-size:11px;color:#fff;background:var(--k);border-radius:4px;padding:1px 6px;margin-left:5px}.ways{display:grid;grid-template-columns:1fr 1fr;gap:6px}.ways button{text-align:left;border-left:5px solid var(--k)}.why{background:#fff2de;border-radius:8px;padding:6px 10px;margin:8px 0;font-size:13.5px}.f{position:relative;background:#f7f2e7;height:104px}.f svg{position:absolute;inset:0;width:100%;height:100%}.f button{position:absolute;top:8px;bottom:8px;min-height:0;padding:0;border:2px solid #4a3cc0a6;background:#4a3cc00d;border-radius:4px;text-align:left;vertical-align:top}.f button span{position:absolute;left:0;top:0;background:#4a3cc0;color:#fff;font-size:12px;padding:0 6px}.f .sel{border-color:#e07b00;background:#ffb52a33;outline:0}.f .skip{border-style:dashed;border-color:#77747f}.f .skip span{background:#77747f}.row{display:flex;gap:8px;align-items:center;border:1px solid #dcd7cc;border-radius:9px;padding:7px 10px;margin:6px 0}.row b{flex:1}small{color:#6c665c}</style>
+<main><h1>UX12　譜面の上で確認・集中表示・枠・結の一覧（合成例）</h1><p class="lead">操作の順番を試す見本です。保存や送信はしません。拍数の検査、音の入力、枠の追加は省いています。</p>
+<section id="fix"></section><section id="frames"></section><section id="jobs"></section></main>
+<script>
+const $=id=>document.getElementById(id),kinds={bars:'小節の区切り',frame:'原譜の枠',notes:'音・長さ',signs:'記号・演奏指示'},tags={bars:'区切り',frame:'枠',notes:'音',signs:'記号'};
+const staff=(notes,cls='')=>'<svg class="'+cls+'" viewBox="0 0 120 80">'+[25,33,41,49,57].map(y=>'<path d="M0 '+y+'H120" stroke="#666"/>').join('')+'<path d="M119 25V57" stroke="#333" stroke-width="2"/>'+notes.map((p,i)=>{const x=16+i*(92/Math.max(4,notes.length)),y=60-p*4;return p<0?'<rect x="'+x+'" y="33" width="9" height="5"/>':'<g><ellipse cx="'+x+'" cy="'+y+'" rx="5" ry="3.6"/><path d="M'+(x+4.5)+' '+y+'v-22" stroke="#222"/></g>'}).join('')+'</svg>';
+let bars=[{src:[2,3,4,5],now:[2,3,4,5]},{src:[4,5],now:[4,5],why:'小節線を取り違えた可能性があります',k:'bars'},{src:[6,2],now:[6,2],why:'小節線を取り違えた可能性があります',k:'bars'},{src:[1,3,2,4],now:[1,5,2,4],why:'音高が2通りの読み取りで異なります',k:'notes'}],at=1,pick=[],way='',past=[];
+const keep=()=>past.push(JSON.stringify([bars,at]));
+function fix(){
+ const b=bars[at],left=bars.filter(x=>x.why).length;
+ $('fix').innerHTML='<h2>1　譜面の上で確認・集中表示</h2><div class="sys">'+bars.map((b,i)=>'<button class="plus" data-plus="'+i+'" aria-label="第 '+(i+1)+' 小節として空の小節を入れる">＋</button><div class="bar '+(pick.includes(i)?'sel':b.why?'ask':'')+'" style="--k:var(--'+(b.k||'notes')+')"><button class="n '+(i===at?'on':'')+'" data-bar="'+i+'">'+(i+1)+(b.why?'<span class="tag">'+tags[b.k]+'</span>':'')+'</button>'+staff(b.src)+staff(b.now,'now')+'</div>').join('')+'</div>'+
+ (pick.length>1?'<div class="r"><b>第 '+(pick[0]+1)+'〜'+(pick.at(-1)+1)+' 小節</b><button class="p" data-do="join">'+pick.length+' 小節をまとめる</button><button data-do="clear">選択を解除</button></div>':
+ '<div class="why" '+(b.why?'':'hidden')+'><b>第 '+(at+1)+' 小節</b>　'+b.why+'</div><small>違うところを選んで直す</small><div class="ways">'+Object.entries(kinds).map(([k,t])=>'<button data-way="'+k+'" class="'+(way===k?'on':'')+'" style="--k:var(--'+k+')">'+t+(b.k===k&&b.why?'<span class="tag">まずここ</span>':'')+'</button>').join('')+'</div>'+
+ (way==='bars'?'<div class="r"><button data-do="split">2つに分ける</button><button data-do="next"'+(bars[at+1]?'':' disabled')+'>次とまとめる</button><button data-do="drop">この小節を削除</button></div>':way?'<div class="r"><small>'+(way==='frame'?'右の「原譜の枠」の画面を開きます。':'この小節の音や記号を選んで直します（見本では省略）。')+'</small></div>':'')+
+ '<div class="r"><button data-do="ok" class="p"'+(b.why?'':' disabled')+'>✓ 合っている</button></div>')+'<div class="r"><button data-do="undo"'+(past.length?'':' disabled')+'>↶ 元に戻す</button><small>残り '+left+'　番号を続けて押すと範囲を選べます</small></div>';
+}
+$('fix').onclick=e=>{const d=e.target.closest('button')?.dataset;if(!d)return;
+ if(d.bar!=null){const i=+d.bar;pick=pick.length===1&&pick[0]!==i?Array.from({length:Math.abs(i-pick[0])+1},(_,k)=>Math.min(i,pick[0])+k):[i];at=i;way=''}
+ else if(d.plus!=null){keep();bars.splice(+d.plus,0,{src:[],now:[-1]});at=+d.plus;pick=[]}
+ else if(d.way)way=way===d.way?'':d.way;
+ else if(d.do==='undo'){[bars,at]=JSON.parse(past.pop());pick=[]}
+ else if(d.do==='clear')pick=[];
+ else{keep();const join=(a,z)=>{const p=bars.slice(a,z+1);bars.splice(a,p.length,{src:p.flatMap(b=>b.src),now:p.flatMap(b=>b.now).filter(n=>n>=0)});at=a};
+  if(d.do==='join')join(pick[0],pick.at(-1));
+  if(d.do==='next')join(at,at+1);
+  if(d.do==='split'){const b=bars[at],h=b.now.length/2|0;bars.splice(at,1,{src:b.src.slice(0,h),now:[...b.now.slice(0,h),-1]},{src:b.src.slice(h),now:[...b.now.slice(h),-1]})}
+  if(d.do==='drop'&&bars.length>1){bars.splice(at,1);at=Math.min(at,bars.length-1)}
+  if(d.do==='ok'){delete bars[at].why;const n=bars.findIndex(b=>b.why);if(n>=0)at=n}
+  pick=[];way=''}
+ fix()};
+let list=[[2,20,1],[22,38,2],[60,18,3],[78,20,4]],chosen=[1],ask='',old=[];
+function frames(){
+ const one=list[chosen[0]];
+ $('frames').innerHTML='<h2>2　原譜の枠</h2><div class="f"><svg viewBox="0 0 100 60" preserveAspectRatio="none">'+[20,25,30,35,40].map(y=>'<path d="M0 '+y+'H100" stroke="#777" stroke-width=".4"/>').join('')+[2,22,41,60,78,98].map(x=>'<path d="M'+x+' 20V40" stroke="#222" stroke-width=".5"/>').join('')+'</svg>'+list.map(([x,w,n],i)=>'<button data-f="'+i+'" class="'+(chosen.includes(i)?'sel ':'')+(n?'':'skip')+'" style="left:'+x+'%;width:'+w+'%"><span>'+(n||'余白')+'</span></button>').join('')+'</div>'+
+ (ask?'<p><b>編集譜の小節はどうしますか？</b></p><div class="r"><button class="p" data-go="music">編集譜の小節も'+(ask==='split'?'分ける':'まとめる')+'</button><button data-go="only">枠だけ'+(ask==='split'?'分ける':'まとめる')+'（番号を送る）</button><button data-go="no">やめる</button></div>':
+ '<div class="r"><b>'+(chosen.length>1?chosen.length+' 枠を選択中':one?(one[2]?'第 '+one[2]+' 小節の枠':'余白の枠'):'枠を押してください')+'</b></div><div class="r">'+(chosen.length>1?'<button class="p" data-go="ask-merge">1つにまとめる</button>':'<button data-go="ask-split"'+(one?'':' disabled')+'>分ける</button><button data-go="skip"'+(one?.[2]?'':' disabled')+'>余白として飛ばす</button>')+'<button data-go="undo"'+(old.length?'':' disabled')+'>↶</button></div>')+'<small>見本の第 2 小節の枠には、小節線が1本残っています。</small>';
+}
+$('frames').onclick=e=>{const d=e.target.closest('button')?.dataset;if(!d)return;
+ if(d.f!=null){if(ask)return;const i=+d.f;chosen=chosen.includes(i)?chosen.filter(x=>x!==i):chosen.length&&chosen.some(x=>Math.abs(x-i)===1)?[...chosen,i].sort():[i]}
+ else if(d.go==='undo')[list,chosen]=[JSON.parse(old.pop()),[]];
+ else if(d.go==='no')ask='';
+ else if(d.go.startsWith('ask-'))ask=d.go.slice(4);
+ else{old.push(JSON.stringify(list));const i=chosen[0],shift=(from,by)=>{for(let k=from;k<list.length;k++)if(list[k][2])list[k][2]+=by};
+  if(d.go==='skip'){list[i][2]=0;shift(i+1,-1)}
+  else if(ask==='split'){const [x,w,n]=list[i];list.splice(i,1,[x,w/2,n],[x+w/2,w/2,n&&n+1]);if(n)shift(i+2,1)}
+  else{const p=chosen.map(k=>list[k]);list.splice(i,p.length,[p[0][0],p.reduce((s,q)=>s+q[1],0),p.find(q=>q[2])?.[2]||0]);shift(i+1,-(p.filter(q=>q[2]).length-1))}
+  ask='';chosen=[i]}
+ frames()};
+let songs=[['春のワルツ','結果あり'],['小さな行進曲','未依頼'],['夕べの歌','未依頼'],['冬の前奏曲','採用済み']],last=-1;
+function jobs(){$('jobs').innerHTML='<h2>3　結への依頼の一覧</h2>'+(last>=0?'<div class="why">「'+songs[last][0]+'」を依頼しました。続けて次の曲を選べます。</div>':'')+songs.map(([t,s],i)=>'<div class="row"><b>'+t+'</b><small>'+s+'</small><button data-j="'+i+'" class="'+(s==='結果あり'?'p':'')+'">'+(s==='未依頼'?'依頼する':s==='結果あり'?'結果を見る':'開く')+'</button></div>').join('')+'<details><summary>春のワルツ　以前の依頼 2 件</summary><p><small>12/20 10:12　PC で依頼　打ち込み・全ページ<br>12/18 21:40　クラウド経由で依頼　校訂・第 3 小節</small></p></details><small>最新の結果だけを確認します。以前の未確認は、新しい指摘に置き換わります。</small>'}
+$('jobs').onclick=e=>{const j=e.target.closest('[data-j]')?.dataset.j;if(j==null)return;if(songs[j][1]==='未依頼'){songs[j][1]='受付済み';last=+j}jobs()};
+fix();frames();jobs();
+</script></html>

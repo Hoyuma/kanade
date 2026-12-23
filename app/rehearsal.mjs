@@ -96,7 +96,7 @@ export async function pitchChoices(c,row,p,readRequest){
  return choices;
 }
 function review(m,spec,changes=[]){
- if(openReview(m))throw Error('前回の要確認・保留があります。先に採否を決めてください。');
+ // A newer request takes the place of an older one that was never decided.
  m.review={decision:'new',job:spec.id,version:spec.version,revision:spec.revision,changes};
 }
 
@@ -165,13 +165,15 @@ export async function prepareReview(c,row,p,data){
  if(c.sourceId)ensure(c.sourceId===spec.version&&c.sourceHash===spec.hash);
  if(spec.op==='batch')return proposePitch(c,spec,p);
  const next=hydrate(structuredClone(c));
+ // Only a person's work outlives a new reading. What an earlier result left
+ // open, without an edit by hand, is asked again only if it is still in doubt.
+ for(const m of next.measures)if(openReview(m)&&!m.events.some(n=>n.manual)&&!m.voicesEdited&&!m.routeEdited)delete m.review;
  if(spec.pages&&next.measures.some(m=>m.regions.length||m.events.some(n=>!n.r||n.manual)))
    throw Error('指定ページだけの認識で曲全体を置き換えられません。結果の XML を別の曲で開いてください。');
  await matchMissingIds(next,p);
  const holds=reviewCoverage(data,p.bars.length).local;
  const preserve=preservedRecognition(next,p,data.boxes,!!c.sourceId&&!!c.sourceHash);
  const kept=new Set(preserve.values());
- if(next.measures.some(m=>openReview(m)&&!kept.has(m)))throw Error('前回の要確認・保留があります。先に採否を決めてください。');
  applyProposal(next,p,null,data.boxes,preserve);
  // Written instructions outlive a new reading of the same printed measure.
  for(const [i,m] of c.measures.entries()){
@@ -187,8 +189,12 @@ export async function prepareReview(c,row,p,data){
    }
    if(holds.has(i))review(m,spec);
  }
- return validate(next);
+ validate(next);
+ keptBars.set(next,new Set(Array.from(kept,m=>m.id)));
+ return next;
 }
+// Measures that a full reading left as they were, for the score it returned.
+const keptBars=new WeakMap();
 
 // Kept measures retain prior decisions. Findings from this attempt live independently.
 export function recordReview(next,spec,receipt,coverage,consent){
@@ -210,25 +216,19 @@ export function outstanding(c,m){
  return audit.groups.filter(g=>g.ids.includes(m.id)).map(g=>g.reason);
 }
 
-// Unresolved observations follow only an identical persistent measure ID.
-// An unmatched old region must never be attributed to the new ordinal position.
-export function includeEarlierReview(coverage,before,next,omit=null){
- const old=reviewAudit(before);
- if(!old)return;
- const positions=new Map(next.measures.map((m,i)=>[m.id,i]));
- for(const group of old.groups){
-   if(group.reason===omit)continue;
-   const reason=group.reason.startsWith('前回未確認 ・ ')?group.reason:'前回未確認 ・ '+group.reason;
-   for(const id of group.ids){
-     if(old.seen.includes(id))continue;
-     const i=positions.get(id);
-     if(i===undefined){
-       const text='対応先不明 ・ '+reason;
-       if(!coverage.global.includes(text))coverage.global.push(text);
-     }else{
-       if(!coverage.local.has(i))coverage.local.set(i,new Set());
-       coverage.local.get(i).add(reason);
-     }
-   }
+// Findings never pile up over several requests. The latest reading decides:
+// a measure it replaced asks only its own questions, a measure a person has
+// settled asks none, and a measure left as it was keeps its earlier question.
+export function includeEarlierReview(coverage,before,next,omit=null,held=[]){
+ const audit=reviewAudit(before),old=new Map(before.measures.map(m=>[m.id,m])),kept=keptBars.get(next),left=new Set(held);
+ const seen=new Set(audit?.seen),music=m=>JSON.stringify([m.events,m.layers??null,m.meter]);
+ for(const [i,m] of next.measures.entries()){
+   const prior=old.get(m.id);
+   if(!prior||music(prior)!==music(m))continue;
+   const reasons=(audit?.groups??[]).filter(g=>g.reason!==omit&&g.ids.includes(m.id)).map(g=>g.reason.replace(/^(?:前回未確認 ・ )+/,''));
+   const settled=prior.review&&!openReview(prior)||reasons.length&&seen.has(m.id);
+   if(settled){if(!left.has(i))coverage.local.delete(i);continue}
+   if(!reasons.length||!left.has(i)&&!kept?.has(m.id))continue;
+   coverage.local.set(i,new Set([...reasons.map(t=>'前回未確認 ・ '+t),...left.has(i)?coverage.local.get(i)??[]:[]]));
  }
 }

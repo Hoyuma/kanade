@@ -34,7 +34,7 @@ function keybar(c,u,at,view){
  return '<div class="command keybar">'+b('commands','⌕ <span>検索</span>',false,'コマンド検索 Ctrl+Shift+K')+b('undo','↶ <span>取消</span>',false,'取り消す')+b('redo','↷',false,'やり直す')+'<i></i>'+
    durations.slice(2).map(([d,t])=>tool('dur:'+d,noteSign(d),t,now===d,'note-key')).join('')+b('rhythm','音価 ▾',false,'音価・付点・連符')+tool('rest',glyph(0xe4e5),'音符と休符を切り替え',!!n?.r&&!n.slot,'note-key')+
    b('family:1','連符 ▾',u.family===1)+b('family:3','反復 ▾',u.family===3)+'<i></i><span class="voice-keys"><small>声部</small>'+voiceKeys(u.lane||1)+'</span><i></i>'+
-   b('viewbar','表示 '+(viewOpen(u)?'▴':'▾'),viewOpen(u),'原譜・編集譜の表示と配置')+b('view:overlay','原譜と重ねる',view==='overlay')+b('sidebar','確認リスト',u.sidebar??reviews(c).length>0)+b('yui','結の結果')+
+   b('viewbar','表示 '+(viewOpen(u)?'▴':'▾'),viewOpen(u),'原譜・編集譜の表示と配置')+b('view:overlay','原譜と重ねる',view==='overlay')+b('sidebar','確認リスト',u.sidebar??reviews(c).length>0)+b('barMode','小節',!!u.strip,'小節を選んで分ける・まとめる・足す')+b('fixView','集中',false,'校訂に集中する表示')+b('yui','結の結果')+
    '<span class="push"></span>'+b('rangeSelect',u.rangeId?'範囲選択中':'範囲選択',!!u.rangeId)+b('rangeMeasure','小節全体')+b('more','この楽譜')+'</div>'+
   '<div class="familybar"><div class="families" role="group" aria-label="コマンドの分類">'+familyTabs(u.family||0)+'</div>'+b('families','全分類 ▾')+'</div>';
 }
@@ -43,7 +43,7 @@ function selectionLine(c,u,at){
  const text=u.from||u.laneSlur?'スラーの終点を選び、もう一度スラーを押す':u.rangeId?'終点の音を選択':u.mode==='input'?'A〜G か譜面を押して入力':!n||n.slot?'音価を選び「＋ 音符を入力」':n.r?'「音符」で同じ長さの音に戻す':u.lane>1?'↑↓ で半音移動':'音符を上下にドラッグで半音移動';
  return '<div class="select-line"><b>第'+(at+1)+'小節　'+(k+1)+'番目</b><span>'+text+'</span>'+(u.rangeId?b('clearRange','解除'):'')+b('hear','前後を聴く')+b('magnify','原譜ルーペ')+(u.zoom!==1?b('zoom:0','戻す'):b('zoom:1','拡大'))+'</div>';
 }
-export function workspace(c,u,at,view,ready,pages,body,tools,transport,practicePanel=''){
+export function workspace(c,u,at,view,ready,pages,body,tools,transport,practicePanel='',card=''){
  if(u.stand){
    const label=spread(u)===2&&u.page<pages?u.page+'–'+(u.page+1):u.page;
    const marker=u.layout==='page'?label+' / '+pages+' ページ':'第 '+(at+1)+' 小節';
@@ -70,14 +70,14 @@ export function workspace(c,u,at,view,ready,pages,body,tools,transport,practiceP
  b('visible','書き込み',u.visible)+(!page&&c.measures?.some(m=>m.restSpan)?b('fold',u.openRests?'長休符をまとめる':'長休符を展開',u.openRests):'')+(!page?b('prefix','行頭を補う',u.prefix)+(u.prefix?b('prefixTime','拍子も',u.prefixTime):''):'')+
  b('zoom:-1','−',false,'縮小')+b('zoom:0',Math.round(u.zoom*100)+'%',false,'等倍')+b('zoom:1','＋',false,'拡大')+
  b('navigator','ナビゲーター')+(page&&c.notes.some(a=>a.page===u.page)?b('bindInk','ページのメモを小節へ'):'')+
- '<span class="push"></span>'+b('map:'+at,ready?'枠を調整':'原譜を追加')+(ready&&c.file?b('scan','枠を検出'):'')+b('palette','校訂欄',u.workspace==='correct'&&u.palette)+b('stand','譜面台')+'</div>';
+ '<span class="push"></span>'+b(u.canFrame?'frames:'+at:'map:'+at,ready?'枠を調整':'原譜を追加')+(ready&&c.file?b('scan','枠を検出'):'')+b('palette','校訂欄',u.workspace==='correct'&&u.palette)+b('stand','譜面台')+'</div>';
  const correct=u.workspace==='correct';
  const left=correct?'<aside class="inspector">'+draftTabs(checkList(c,at)+b('yui','結に依頼'))+'</aside>':'';
  return '<div class="studio '+view+'-view '+(u.visible?'':'hide-ink')+(correct?' correcting'+(u.sidebar??reviews(c).length>0?'':' side-closed')+(u.tint===false?' plain-voices':'')+(u.soloVoice?' solo-'+(u.lane||1):''):'')+'" data-workspace="'+u.workspace+'" data-mode="'+u.mode+'" style="--opacity:'+u.opacity/100+'">'+(correct?keybar(c,u,at,view)+(viewOpen(u)?bar:''):bar)+
  (u.workspace==='ink'?inkTools(u):'')+'<div class="stage">'+practicePanel+left+
  '<section class="scorepane"><div class="folio"><div class="sheet" style="width:'+u.zoom*100+'%">'+
  (page?'':'<div class="parthead"><span>'+esc(c.part)+'</span><strong>'+esc(c.title)+'</strong><span>'+esc(c.concert)+'</span></div>')+body+
- '</div></div>'+(correct?selectionLine(c,u,at):'')+'</section>'+tools+'</div><div class="playerbar">'+transport+
+ '</div></div>'+card+(correct?selectionLine(c,u,at):'')+'</section>'+tools+'</div><div class="playerbar">'+transport+
  (correct?'':'<div class="history">'+b('undo','↶',false,'元に戻す')+b('redo','↷',false,'やり直す')+'</div>')+'</div>'+nav(u.workspace,true)+'</div>';
 }
 export function recent(items,status){
@@ -161,6 +161,10 @@ export function commands(q,cat){
  const extra=query&&!cat?[
    ['無拍子','カデンツァ senza misura','freeTime'],
    ['休符を除いて連符にまとめる','14連符 7連符 休符を削除 詰める tuplet','fitTuplet'],
+   ['校訂に集中する表示','集中 フォーカス 全画面 focus 数小節','fixView'],
+   ['原譜の枠を直す','枠 分割 統合 余白 小節線 frame','frames'],
+   ['小節を選んで分割・統合','小節 分ける まとめる 結合 split join','barMode'],
+   ['結への依頼の一覧','結 依頼 履歴 一覧','jobs'],
    ['空の小節を前後に挿入','小節を追加 差し込む blank measure','insertMany'],
    ['小節途中の音部・調・拍子','音部記号 調号 拍子変更','inline'],
    ['奏法・倍音と指替え','自然倍音 人工倍音 弱音器 ミュート プリング スライド ハンマリング スラップ ポップ ゴースト フラッター ポジション','playingTech'],

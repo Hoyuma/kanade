@@ -3,8 +3,8 @@
 import {pendingChecks,settleCheck,setRequest,surroundings} from './checks.mjs';
 import {decide} from './rehearsal.mjs';
 import {hydrate} from './document.mjs';
-import {printedBars} from './multirest.mjs';
-import {layout,system} from './system.mjs';
+import {kinds,issueKind} from './issues.mjs';
+import {measureView} from './measure-view.mjs';
 import {noteSign} from './palettes.mjs';
 import {esc,name} from './score.mjs';
 
@@ -20,9 +20,8 @@ export function checkDialog({c,reader,dialog,dlg,state,go,run,settle,listen,open
  dlg.className='check-dialog';
  const root=dlg.querySelector('.check'),note=dlg.querySelector('.check-note');
  function notesOf(score,k,selected){
-   const g=layout(score,[k],1,{prefix:true,printed:printedBars(score)});
    // The window has its own handler. The page must not see these as commands.
-   return system(score,g,selected<0?-1:k,selected).replaceAll('data-do="','data-check="');
+   return measureView(score,k,{attr:'data-check',at:selected});
  }
  function proposal(){
    try{
@@ -53,7 +52,8 @@ export function checkDialog({c,reader,dialog,dlg,state,go,run,settle,listen,open
        '<div class="check-keys">'+b('do:semi:-1','↓ 半音','',n.r?' disabled':'')+b('do:semi:1','↑ 半音','',n.r?' disabled':'')+[[-1,'♭'],[0,'♮'],[1,'♯']].map(([a,t])=>b('do:alt:'+a,t,!n.r&&n.a===a?'on':'',n.r?' disabled':'')).join('')+'</div>'+
        '<div class="check-keys">'+lengths.map(([d,t])=>b('do:dur:'+d,noteSign(d),n.d===d?'on':'',' aria-label="'+t+'"')).join('')+b('do:dot','付点')+b('do:rest',n.r?'音符に':'休符に')+'</div><label class="check-memo">直し方を書く（保留して、あとで自分や AI が直すとき用）<textarea rows="2" maxlength="240" placeholder="例　2拍目はミ♭。最後の2つは8分音符でタイ">'+esc(memo)+'</textarea></label></div>':
        (frames>1?'<p>'+b('frames','枠だけの確認 '+frames+' 件をまとめて採用','quiet')+'</p>':''))+
-     '<div class="row check-more">'+b('listen','▶ この小節を聴く')+(reader?b('map','枠を直す'):'')+b('leave','譜面で詳しく直す')+undo+'</div></div>'+
+     '<h3>違うところを選んで直す</h3><div class="check-ways">'+Object.entries(kinds).map(([k,[,label]])=>k==='frame'&&!reader?'':b(k==='frame'?'map':'leave:'+k,label,'way way-'+k+(item&&issueKind(item)===k?' likely':''))).join('')+'</div>'+
+     '<div class="row check-more">'+b('listen','▶ この小節を聴く')+undo+'</div></div>'+
      '<div class="check-foot">'+(editing?b('edit','閉じる')+b('hold','メモして保留')+(item?b('keep','これで確定','prime'):''):
        item.pitch?b('edit','自分で直す')+b('keep','今のまま')+b('accept','提案どおりに直す','prime'):b('later','あとで')+b('edit','直す・メモ')+b('keep','✓ 合っている','prime'))+'</div>';
    for(const canvas of root.querySelectorAll('[data-box]')){
@@ -80,7 +80,7 @@ export function checkDialog({c,reader,dialog,dlg,state,go,run,settle,listen,open
    if(op==='close')return dlg.close();
    if(op==='yui')return toYui();
    if(['leave','map'].includes(op)){keepMemo();memo='';editing=false}
-   if(op==='leave'){go(i,state().at===i?state().j:0);return leave()}
+   if(op==='leave'){go(i,state().at===i?state().j:0);return leave(arg||'notes')}
    if(op==='map')return openMap(i);
    if(op==='listen')return listen(i);
    busy=true;note.textContent='';

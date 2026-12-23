@@ -4,6 +4,7 @@ import {voicePanel} from './voices.mjs';
 import {sampleBox,pages,pageRatio} from './paper.mjs';
 import {openReview,summary,outstanding} from './rehearsal.mjs';
 import {pendingChecks} from './checks.mjs';
+import {issues,badge} from './issues.mjs';
 import {padded,spread} from './reader.mjs';
 import {region,fragments,reflowFragments} from './alignment.mjs';
 import {esc,name} from './score.mjs';
@@ -24,12 +25,12 @@ export function inkTools(u){
  (brush==='pencil'?'':colors.map((color,i)=>b('color:'+i,'<span class="swatch" style="background:'+strokeStyle({color:i,tool:brush}).stroke+'"></span>',i===u.color,palette[i])).join(''))+b('thick','太線',u.thick)+b('stylus','指でスクロール',u.stylus,'ペンで書いて指でスクロール')+'</div>'
 }
 export const voiceKeys=now=>[1,2,3,4].map(v=>'<button type="button" data-do="lane:'+v+'" class="voice-key v'+v+(v===now?' on':'')+'" aria-label="声部'+v+'に固定" aria-pressed="'+(v===now)+'" data-tip="声部'+v+'に固定">'+v+'</button>').join('');
-const lengthName=d=>{
+export const lengthName=d=>{
  const base=baseDuration(d),k=durations.find(([v])=>v===base)?.[1]??({16:'倍全音符',32:'ロンガ'})[base]??'';
  return (base===d?'':base*1.5===d?'付点':'複付点')+k.replace('音符','');
 };
 // The state of an entry, read from the selected event and measure.
-function pressed(op,n,m,c,at,u){
+export function pressed(op,n,m,c,at,u){
  const [k,v,x]=op.split(':');
  if(k==='dur')return +v===(n.slot||u.mode==='input'?u.duration:n.d);
  if(k==='rest')return !!n.r;
@@ -67,7 +68,7 @@ export function palette(c,u,at,j){
  const concerns=c.measures?outstanding(c,measure):[];
  const currentIssue=concerns.length&&measure.review&&measure.review.job===c.measures.find(b=>b.recognition)?.recognition.id&&!measure.review?.changes.length;
  const waiting=c.measures?pendingChecks(c):[],held=waiting.filter(p=>p.request).length,here=waiting.find(p=>p.i===at);
- const entry=waiting.length?'<div class="check-entry">'+b('checkup',(waiting.length>held?'確認する　残り '+(waiting.length-held):'保留したメモ '+held),false,'原譜と見比べて確認','prime')+'<span>'+esc(here?.request?'メモ　'+here.request:here?here.reasons[0]??(here.review?'結の提案があります':'枠が未確認です'):'この小節は確認済み')+'</span></div>':'';
+ const entry=waiting.length?'<div class="check-entry">'+b('fixView','集中して直す',false,'数小節ずつ大きく出して校訂する','fix-entry')+b('checkup',(waiting.length>held?'確認する　残り '+(waiting.length-held):'保留したメモ '+held),false,'原譜と見比べて確認','prime')+'<span>'+esc(here?.request?'メモ　'+here.request:here?here.reasons[0]??(here.review?'結の提案があります':'枠が未確認です'):'この小節は確認済み')+'</span></div>':'';
  const decisions=entry+(concerns.length?'<div class="review-tools">原譜未確認　'+esc(concerns.join(' ・ '))+b('reviewedSource','原譜で確認した')+'</div>':'')+(measure.review&&!currentIssue?'<div class="review-tools">'+esc(summary(measure))+(openReview(measure)?
    '<div class="row">'+(measure.review.changes.length?b('decision:accepted','採用'):'')+b('decision:held','保留')+b('decision:kept',measure.review.changes.length?'このまま':'確認した')+'</div>':'')+'</div>':'')+
    (measure.candidates?.length?'<div class="row review-tools">'+(!measure.regions.length?b('useFrame','候補枠を採用'):'')+b('skipFrame','候補枠を外す')+'</div>':'');
@@ -97,6 +98,24 @@ export function board(c,u,at,j,start,view,ready){
    const style='left:'+x*100+'%;top:'+y*100+'%;width:'+w*100+'%;height:'+h*100+'%';
    if(pick)return '<button type="button" data-do="pickBar:'+i+'" class="range-pick'+(selected?' chosen':'')+'" style="'+style+'" aria-label="第 '+(i+1)+' 小節を選ぶ"></button>';
    return '<span class="range-highlight" data-range="'+i+'" style="'+style+'"></span>';
+ }
+ // Each open question is drawn where it is on the score, with its kind in words.
+ const asked=u.workspace==='correct'&&!u.stand?issues(c):new Map();
+ function question(i,x,y,w,h,tag){
+   const p=asked.get(i),picked=!!u.picks&&i>=u.picks[0]&&i<=u.picks[1];
+   if(!p&&!picked)return '';
+   return '<div class="ask-box'+(p?' kind-'+p.kind:'')+(i===at?' now':'')+(picked?' picked':'')+'" data-issue="'+i+'" style="left:'+x*100+'%;top:'+y*100+'%;width:'+w*100+'%;height:'+h*100+'%">'+
+     (p&&tag&&!u.strip?'<button type="button" data-do="issue:'+i+'" aria-label="第 '+(i+1)+' 小節の確認　'+badge(p.kind)+'">'+badge(p.kind)+'</button>':'')+'</div>';
+ }
+ const fitWidth=(g,minimum)=>'max-width:'+Math.round(g.w*1.65*(u.zoom||1))+'px;min-width:'+Math.round(minimum*.64*(u.zoom||1))+'px';
+ const leastWidth=g=>rawRows.size?g.w:g.w-g.bars.reduce((delta,b)=>delta+b.width-b.natural,0);
+ // Measures to pick, and a place between any two of them for a missing one.
+ function strip(g){
+   const plus=(i,x)=>'<button type="button" class="bar-plus'+(x<g.w*.03?' edge-l':x>g.w*.97?' edge-r':'')+'" data-do="blankAt:'+i+'" style="left:'+x/g.w*100+'%" aria-label="第 '+(i+1)+' 小節として空の小節を差し込む" title="ここに空の小節を差し込む">＋</button>',last=g.bars.at(-1);
+   return '<div class="bar-strip" style="'+fitWidth(g,leastWidth(g))+'">'+g.bars.map(q=>{
+     const picked=!!u.picks&&q.i>=u.picks[0]&&q.i<=u.picks[1],p=asked.get(q.i);
+     return '<button type="button" class="bar-chip'+(picked?' on':'')+(q.i===at?' now':'')+(p?' kind-'+p.kind:'')+'" data-do="bar:'+q.i+'" aria-pressed="'+picked+'" style="left:'+q.x/g.w*100+'%;width:'+q.w/g.w*100+'%"><b>'+(q.i+1)+(q.restSpan>1?'–'+(q.i+q.restSpan):'')+'</b>'+(p?'<i>'+badge(p.kind)+'</i>':'')+'</button>';
+   }).join('')+g.bars.map(q=>plus(q.i,q.x)).join('')+plus(last.i+(last.restSpan||1),last.x+last.w)+'</div>';
  }
  // Equal scale for every visible system, including a short last row.
  // Do not let an editing minimum or the end of a line stretch an image.
@@ -147,8 +166,8 @@ export function board(c,u,at,j,start,view,ready){
  }
  list.push({g,layer});
  if(view!=='overlay'||!source)svg+=g.bars.map(bar=>highlight(bar.i,bar.x/g.w,.04,bar.w/g.w,.92)).join('');
- const minimum=rawRows.size?g.w:g.w-g.bars.reduce((delta,b)=>delta+b.width-b.natural,0);
- return '<div class="line '+layer+(raw?' raw':'')+'" style="max-width:'+Math.round(g.w*1.65*(u.zoom||1))+'px;min-width:'+Math.round(minimum*.64*(u.zoom||1))+'px">'+(view==='both'?'<span class="rowtag">'+(source?'原譜':'編集譜')+'</span>':'')+svg+'</div>'
+ if(view!=='overlay'||!source)svg+=g.bars.map(bar=>question(bar.i,bar.x/g.w,.02,bar.w/g.w,.96,view!=='both'||source===(asked.get(bar.i)?.kind==='frame'))).join('');
+ return '<div class="line '+layer+(raw?' raw':'')+'" style="'+fitWidth(g,leastWidth(g))+'">'+(view==='both'?'<span class="rowtag">'+(source?'原譜':'編集譜')+'</span>':'')+svg+'</div>'
  }
  if(u.layout==='page'&&ready){
    function pageLayer(layer,page){
@@ -156,9 +175,10 @@ export function board(c,u,at,j,start,view,ready){
      c.measures.forEach((m,i)=>{
        if(u.printed&&u.printed.heads[i]!==i)return;
        const regions=m.regions.length?m.regions:m.sampleIndex!=null?[region(sampleBox(m.sampleIndex),'sample')]:[];
+       if(!regions.length)for(const r of m.candidates)if(r.page===page)bars+=question(i,r.x,r.y,r.w,r.h,true);
        for(const {region:r,start,end} of fragments(regions)){
          if(r.page!==page)continue;
-         bars+=highlight(i,r.x,r.y,r.w,r.h);
+         bars+=highlight(i,r.x,r.y,r.w,r.h)+question(i,r.x,r.y,r.w,r.h,start===0);
          const g=layout(c,[i],1,{printed:u.printed}),bar=g.bars[0];
          const box=[bar.left+start*bar.width,g.line-40+(r.y-r.staffTop)*10/r.staffSpace,bar.width*(end-start),r.h*10/r.staffSpace].join(' ');
          const [,cy,,ch]=box.split(' ');
@@ -181,7 +201,7 @@ export function board(c,u,at,j,start,view,ready){
    const below=formats.find(f=>f.fixed!=null)?.fixed??Math.max(...formats.map(f=>f.below??0));
    return 'padding-top:'+Math.max(...formats.map(f=>(f.above??0)+(f.vertical??0)))+'px;padding-bottom:'+below+'px';
  };
- const html=(u.insert&&u.mode==='input'?'<small>挿入モード</small>':'')+(display!==c?'<small>実音表示</small>':'')+staves.map(ids=>'<div style="'+spacing(ids)+'" class="pair '+(view==='overlay'?'stacked':'')+'">'+(view!=='edit'?row(ids,true):'')+(view!=='source'?row(ids,false):'')+'</div>').join('');
+ const html=(u.insert&&u.mode==='input'?'<small>挿入モード</small>':'')+(display!==c?'<small>実音表示</small>':'')+staves.map(ids=>{const body=(view!=='edit'?row(ids,true):'')+(view!=='source'?row(ids,false):'');return (u.strip&&u.workspace==='correct'?strip(list.at(-1).g):'')+'<div style="'+spacing(ids)+'" class="pair '+(view==='overlay'?'stacked':'')+'">'+body+'</div>'}).join('');
  const margin=c.notes.filter(a=>a.page&&shown(a,u)).length;
  return {html:(margin&&u.visible?'<small class="hint">原譜ページの書き込み '+margin+' 件</small>':'')+html,list,cuts}
 }
