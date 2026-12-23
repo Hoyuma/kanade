@@ -1,6 +1,6 @@
 // Turn the raw recordings into playable takes: measured pitch, onset, loop and
 // level. File names disagree about octaves, so the audio decides.
-import {mkdir,readFile,writeFile} from 'node:fs/promises';
+import {mkdir,readFile,rename,writeFile} from 'node:fs/promises';
 import {basename,dirname,join} from 'node:path';
 import {fft} from '../engine/dsp.mjs';
 import {instruments} from '../engine/library.mjs';
@@ -37,15 +37,18 @@ export function label(file){
  return {name:n?12*(+n[3]+1)+semi[n[1]]+(n[2]?1:0):null,layer:v?+v[1]:w?dyn[w[1]]:1,take:+(/(?:rr|RR|_)(\d+)(?:_[A-Za-z]+)?$/.exec(s)?.[1]??1)};
 }
 const hz=m=>440*2**((m-69)/12),midi=h=>69+12*Math.log2(h/440),median=a=>[...a].sort((x,y)=>x-y)[a.length>>1];
-export async function prepare(say=console.log){
- const files=await plan(),groups={};
+// Only groups that are not there yet are made, so a piece can sound meanwhile.
+const put=async(path,data)=>{await writeFile(path+'.new',data);await rename(path+'.new',path)};
+export async function prepare(say=console.log,all=false){
+ const files=await plan(),have=all?null:JSON.parse(await readFile(join(soundHome,'ready','index.json'),'utf8').catch(()=>'null')),groups={...have?.groups};
  const jobs=new Map();
  for(const [id,i] of Object.entries(instruments)){
-   for(const [art,f] of Object.entries(i.arts??{}))jobs.set(f,{f,range:i.range,looped:!i.hit&&!i.ring&&!i.keys&&!['spic','stac','pizz'].includes(art),pitched:true,drum:i.key==='timpani',ring:i.hit||i.ring||i.keys,max:i.keys?9:7});
+   for(const [art,f] of Object.entries(i.shift?{}:i.arts??{}))jobs.set(f,{f,range:i.range,looped:!i.hit&&!i.ring&&!i.keys&&!['spic','stac','pizz'].includes(art),pitched:true,drum:i.key==='timpani',ring:i.hit||i.ring||i.keys,max:i.keys?9:7});
    for(const [name,[f,match]] of Object.entries(i.strokes??{}))jobs.set(id+'/'+name,{f,match,pitched:false,ring:true,max:9});
  }
  await mkdir(join(soundHome,'ready'),{recursive:true});
  for(const [key,job] of jobs){
+   if(groups[key])continue;
    const takes=[],colon=job.f.indexOf(':'),lib=job.f.slice(0,colon),dir=job.f.slice(colon+1);
    for(const t of files){
      if(t.id!==lib||dirname(t.path)!==dir||job.match&&!job.match.test(basename(t.path)))continue;
@@ -103,11 +106,11 @@ export async function prepare(say=console.log){
      offset+=t.frames*4;
    }
    const id=key.replace(/[^\w]+/g,'_');
-   await writeFile(join(soundHome,'ready',id+'.pcm'),Buffer.concat(bytes));
+   await put(join(soundHome,'ready',id+'.pcm'),Buffer.concat(bytes));
    groups[key]={id,layers:layers.length,takes:list};
    const roots=[...new Set(list.map(t=>Math.round(t.root??0)))].sort((a,b)=>a-b);
    say(key+'　'+list.length+'件 '+layers.length+'層 '+(job.pitched?roots.join(','):'')+'　立ち上がり '+median(list.map(t=>t.onset)));
  }
- await writeFile(join(soundHome,'ready','index.json'),JSON.stringify({version:1,groups}));
+ await put(join(soundHome,'ready','index.json'),JSON.stringify({version:1,groups}));
 }
-if(process.argv[1]?.endsWith('sounds-prepare.mjs'))await prepare();
+if(process.argv[1]?.endsWith('sounds-prepare.mjs'))await prepare(console.log,process.argv.includes('--all'));

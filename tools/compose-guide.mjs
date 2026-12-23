@@ -1,10 +1,12 @@
 // What an AI needs to know to write well with these tools. Read by topic.
 import {instruments} from '../engine/library.mjs';
 import {nameOf} from '../engine/notation.mjs';
-const families=()=>Object.entries(Object.groupBy(Object.entries(instruments),([,i])=>i.family)).map(([f,l])=>f+'\n'+l.map(([id,i])=>'  '+id+' '+i.name+(i.strokes?'　'+Object.keys(i.strokes).join(' '):'　'+i.range.map(m=>nameOf(m)).join('〜')+'　'+(i.synth?'合成':'奏法 '+['leg',...Object.keys(i.arts)].join(' ')))).join('\n')).join('\n');
+const families=()=>Object.entries(Object.groupBy(Object.entries(instruments),([,i])=>i.family)).map(([f,l])=>f+'\n'+l.map(([id,i])=>'  '+id+' '+i.name+(i.strokes?'　'+Object.keys(i.strokes).join(' '):'　'+i.range.map(m=>nameOf(m)).join('〜')+'　'+(i.synth?'合成　':i.shift?'近い楽器の録音から作る　':'')+(i.synth?'':'奏法 '+['leg',...Object.keys(i.arts)].join(' ')))).join('\n')).join('\n');
 export const ensembles={
  'ピアノ独奏':['piano'],'弦楽四重奏':['vln1','vln2','vla','vc'],'弦楽合奏':['vln1','vln2','vla','vc','cb'],
  '木管五重奏':['fl','ob','cl','hn','bn'],'金管合奏':['tp','hn','tb','tu'],
+ '金管八重奏':['tp','hn','tb','euph','tu'],'サクソフォン四重奏':['ssax','asax','tsax','bsax'],
+ '吹奏楽':['pic','fl','ob','ecl','cl','acl','bcl','bn','asax','tsax','bsax','hn','tp','tb','euph','tu','cb','timp','perc','glock'],
  'オーケストラ':['fl','ob','cl','bn','hn','tp','tb','tu','timp','perc','harp','vln1','vln2','vla','vc','cb'],
  '映画音楽':['fl','ob','cl','bn','hn','tp','tb','tu','timp','perc','harp','piano','choir','pad','pulse','boom','braam','riser','vnsolo','vln1','vln2','vla','vc','cb']};
 export const topics={
@@ -28,7 +30,7 @@ export const topics={
 @vln1 5 {leg mp <} d5:2. e5:8 f5 | {f} a5:1<>
 @vc 5 {spic mf} (d3:16! d3 a3 d3)*4 | %
 誤りは小節ごとに全部返る。その小節だけ直して送り直す。`,
- instruments:()=>'使える楽器（part の名前）。leg は音をつなぐ弾き方で、録音がある楽器すべてで使える。\n'+families(),
+ instruments:()=>'使える楽器（part の名前）。音名はすべて実際に鳴る高さで書く（移調楽器も実音）。leg は音をつなぐ弾き方で、録音がある楽器すべてで使える。\n'+families(),
  orchestration:()=>`管弦楽の要点。
 ・旋律を太くする　vln1 をオクターブ上、vln2 か fl を元の高さ、hn をオクターブ下。頂点では tp も。弱い所は独奏（vnsolo、ob、cl、hn）1本で。
 ・低音　cb は vc のオクターブ下。頂点は tu・tb も。低い所（c3 より下）で3度を重ねない。和音は下を広く（5度・8度）、上を詰める。

@@ -222,7 +222,7 @@ export function compare(a,b){
 }
 
 // ---- Standard MIDI file ------------------------------------------------------------
-const program={vnsolo:40,vln1:48,vln2:48,vla:41,vc:42,cb:43,harp:46,piano:0,pic:72,fl:73,ob:68,cl:71,bn:70,hn:60,tp:56,tb:57,tu:58,timp:47,glock:9,bells:14,vib:11,choir:52,pad:89,pulse:38,boom:38,braam:62,riser:97},strokeKey={bd:36,bdroll:36,crash:49,swell:55,sus:51,gong:52,sd:38,tom:47,tomstick:48,anvil:56,tri:81,tree:84};
+const program={vnsolo:40,vln1:48,vln2:48,vla:41,vc:42,cb:43,harp:46,piano:0,pic:72,fl:73,ob:68,cl:71,bn:70,ecl:71,acl:71,bcl:71,cbcl:71,ssax:64,asax:65,tsax:66,bsax:67,euph:58,hn:60,tp:56,tb:57,tu:58,timp:47,glock:9,bells:14,vib:11,choir:52,pad:89,pulse:38,boom:38,braam:62,riser:97},strokeKey={bd:36,bdroll:36,crash:49,swell:55,sus:51,gong:52,sd:38,tom:47,tomstick:48,anvil:56,tri:81,tree:84};
 export function midi(piece){
  const ppq=960,tick=t=>Math.round(t*ppq/Q),sec=clock(piece),tracks=[];
  const vlq=n=>{const o=[n&127];while(n>>=7)o.unshift(n&127|128);return o},text=(k,s)=>{const b=[...Buffer.from(s,'utf8')];return [255,k,...vlq(b.length),...b]};

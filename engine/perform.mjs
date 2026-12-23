@@ -45,14 +45,14 @@ export function perform(piece,part,index,{light=false}={}){
    if(!g)throw Error(def.name+' の音がありません。音源の準備を確かめてください');
    const looped=g.takes.some(x=>x.loop),short=!looped,takes=takesOf(g,light),ring=def.hit||def.ring||short;
    const lane=n.layer??1,before=ends.get(lane),joined=!chordTop&&art==='leg'&&looped&&before&&Math.abs(before.off-t)<.03&&before.midi!==n.midi;
-   const players=light?1:Math.max(1,Math.round(mix.players??def.players));
+   const want=n.midi-(def.shift??0),players=light?1:Math.max(1,Math.round(mix.players??def.players));
    for(let p=0;p<players;p++){
-     const roots=[...new Set(takes.map(x=>x.root))].sort((a,b)=>Math.abs(a-n.midi)-Math.abs(b-n.midi)||a-b);
+     const roots=[...new Set(takes.map(x=>x.root))].sort((a,b)=>Math.abs(a-want)-Math.abs(b-want)||a-b);
      let rank=p+(def.borrow??0);
-     const near=roots.filter(r=>Math.abs(r-n.midi)<=Math.max(4,Math.abs(roots[0]-n.midi)+.5));
+     const near=roots.filter(r=>Math.abs(r-want)<=Math.max(4,Math.abs(roots[0]-want)+.5));
      const key=art+n.midi+(n.stroke??''),used=counts.get(key)??0;if(p===0)counts.set(key,used+1);
      // Repeated notes borrow the neighbouring recording so no two are the same.
-     if(short&&!def.strokes&&takes.filter(x=>x.root===near[rank%near.length]).length/g.layers<2)rank+=used%Math.min(2,near.filter(r=>Math.abs(r-n.midi)<=3).length||1);
+     if(short&&!def.strokes&&takes.filter(x=>x.root===near[rank%near.length]).length/g.layers<2)rank+=used%Math.min(2,near.filter(r=>Math.abs(r-want)<=3).length||1);
      const root=near[rank%near.length],pool=takes.filter(x=>x.root===root),layers=[...new Set(pool.map(x=>x.layer))].sort((a,b)=>a-b);
      const pos=loud**.9*(layers.length-1),at=clamp(Math.round(pos),0,layers.length-1);
      const chosen=short||layers.length===1||light?[[layers[at],null]]:layers.length===2?[[layers[0],[1,.42,.78]],[layers[1],[0,.42,.78]]]:

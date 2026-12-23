@@ -48,7 +48,7 @@ function staves(p){
  const d=instruments[p.inst];if(d.strokes)return [{clef:'perc',notes:p.notes}];
  if(d.keys||p.inst==='harp')return [{clef:'g',notes:p.notes.filter(n=>n.midi>=60)},{clef:'f',notes:p.notes.filter(n=>n.midi<60)}];
  if(p.inst==='vla')return [{clef:'c',notes:p.notes}];
- if(['tb','tu','bn','vc','cb','timp','boom','braam','pulse'].includes(p.inst))return [{clef:'f',notes:p.notes}];
+ if(['tb','tu','euph','bn','bsax','bcl','cbcl','vc','cb','timp','boom','braam','pulse'].includes(p.inst))return [{clef:'f',notes:p.notes}];
  const mean=p.notes.length?p.notes.reduce((s,n)=>s+n.midi,0)/p.notes.length:(d.range[0]+d.range[1])/2;return [{clef:mean<56?'f':'g',notes:p.notes}];
 }
 // Two readings of the same music. "full" is a conductor's score: every

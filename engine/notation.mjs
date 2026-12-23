@@ -4,7 +4,7 @@
 import {instruments} from './library.mjs';
 export const Q=10080; // ticks per quarter: exact for 64ths, triplets, 5, 7 and 9
 export const levels={ppp:.08,pp:.18,p:.32,mp:.46,mf:.6,f:.75,ff:.89,fff:1};
-export const articulations={leg:'レガート',sus:'ふつう',nv:'ノンビブラート',vib:'ビブラート',spic:'スピッカート',stac:'スタッカート',pizz:'ピチカート',trem:'トレモロ',mute:'弱音器',roll:'ロール',bow:'弓で弾く'};
+export const articulations={leg:'レガート',sus:'ふつう',nv:'ノンビブラート',vib:'ビブラート',spic:'スピッカート',stac:'スタッカート',pizz:'ピチカート',trem:'トレモロ',mute:'弱音器',roll:'ロール',bow:'弓で弾く',exp:'息を膨らませる',harmon:'ハーマンミュート'};
 const step={c:0,d:2,e:4,f:5,g:7,a:9,b:11},order='fcgdaeb';
 export const keyOf=text=>{
  const m=/^([A-G])([#b]?)(m?)$/.exec(text);if(!m)throw Error('調は C、F#m、Bb のように書いてください　'+text);
