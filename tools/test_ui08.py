@@ -188,7 +188,7 @@ def every_sign(origin, families):
                 told = ev("document.querySelector('#notice').textContent") or ev("!!document.querySelector('dialog[open]')") or prompts
                 seen += 1
                 # Already in effect, or nothing to act on in this score.
-                if before == after and not told and op not in ('hear', 'step:-1', 'format:reset', 'clearChord', 'check:1', 'check:-1', 'dur:2', 'alt:0', 'clef:0', 'meter:4/4', 'key:0', 'barline:regular', 'head:normal'):
+                if before == after and not told and op not in ('hear', 'step:-1', 'format:reset', 'clearChord', 'check:1', 'check:-1', 'dur:2', 'alt:0', 'clef:0', 'meter:4/4', 'key:0', 'barline:regular', 'head:normal', 'side:art:auto'):
                     silent.append(op)
         ctx.close(); b.close()
     assert not errors, errors
