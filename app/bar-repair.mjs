@@ -50,6 +50,14 @@ export function joinPlan(c,first,last){
  if(notes.size&&notes.size<sounding.size)presets.notes=notes;
  return {items,size,length,over,presets,guess};
 }
+// The findings of a reading follow its measures. None left means none open.
+function keepFindings(audit,gone){
+ if(!audit)return;
+ for(const g of audit.groups)g.ids=g.ids.filter(id=>!gone(id));
+ audit.groups=audit.groups.filter(g=>g.ids.length);
+ audit.seen=audit.seen.filter(id=>!gone(id));
+ audit.unverified=!!(audit.global.length||audit.groups.length);
+}
 // Slurs are looked up over the whole voice, before any note is taken away.
 function dropSlurs(c,gone){
  for(const v of voices){
@@ -87,8 +95,10 @@ export function joinBars(c,first,last,keep){
  for(let i=first;i<=last;i++)guard(c,i);
  const list=c.measures.slice(first,last+1),head=list[0],meter=head.meter;
  if(list.some(m=>m.meter!==meter))fail('拍子の違う小節が含まれています。先に拍子をそろえてください。');
- if(list.some((m,k)=>k&&((m.fifths??0)!==(head.fifths??0)||m.clef!==head.clef||m.cLine!==head.cLine||m.clefShift!==head.clefShift||m.staffKind!==head.staffKind)))
-   fail('途中で調号か音部記号が変わっています。先にそろえてください。');
+ const same=k=>JSON.stringify(list.map(m=>m[k]||0))===JSON.stringify(list.map(()=>head[k]||0));
+ if(!['fifths','atonal','clef','cLine','clefShift','staffKind'].every(same))fail('途中で調号か音部記号が変わっています。先にそろえてください。');
+ // The sound or the fingering of the later notes would change without a word.
+ if(!['chromatic','diatonic','staffLines','tuning'].every(same))fail('途中で移調・譜表・調弦の指定が変わっています。先にそろえてください。');
  list.forEach(takeFrames);
  const chosen=new Map(),gone=new Set();
  for(const v of voices){
@@ -118,10 +128,9 @@ export function joinBars(c,first,last,keep){
  // A finding on any part is still open for the whole.
  for(const g of audit?.groups??[]){
    const open=g.ids.some(id=>ids.has(id)&&!audit.seen.includes(id));
-   g.ids=g.ids.filter(id=>!ids.has(id)||id===head.id);
    if(open&&!g.ids.includes(head.id))g.ids.push(head.id);
  }
- if(audit){audit.groups=audit.groups.filter(g=>g.ids.length);audit.seen=audit.seen.filter(id=>!ids.has(id)||id===head.id)}
+ keepFindings(audit,id=>ids.has(id)&&id!==head.id);
  mendTies(c);
  return head;
 }
@@ -171,7 +180,7 @@ export function splitBar(c,i,k,{share,lead=[false,false],regions=true,fill=true}
  }else cutAt(c,i,{k:p},left,right,uid);
  const tail=c.measures[i+1];
  for(const [v,[a,b]] of halves){put(m,v,a.length?full(a,true):[]);put(tail,v,b.length?full(b,false):[])}
- if(!fill)for(const part of [m,tail]){part.pickup=sum(part.events)*6;part.implicit=true}
+ if(!fill)for(const part of [m,tail]){part.pickup=Math.round(sum(part.events)*24)/4;part.implicit=true}
  if(halves.size)m.voicesEdited=tail.voicesEdited=true;
  if(signs){
    delete m.signs;delete m.jumpMode;
@@ -193,7 +202,7 @@ export function removeBars(c,first,last){
    if(m.signs)fail('第 '+(i+1)+' 小節に演奏順の記号があります。先に正しい小節へ移してください。');
    bars.delete_measure(c,{measure:i},{measure:()=>i});
  }
- if(audit){for(const g of audit.groups)g.ids=g.ids.filter(id=>!ids.has(id));audit.groups=audit.groups.filter(g=>g.ids.length);audit.seen=audit.seen.filter(id=>!ids.has(id))}
+ keepFindings(audit,id=>ids.has(id));
  mendTies(c);
 }
 /** The number of measures of a printed long rest. One turns it into a plain rest. */

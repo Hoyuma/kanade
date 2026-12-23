@@ -115,7 +115,7 @@ def main(width,height):
      if(k==='navigator')return at===3;
      if(k==='pagination')return u.cols===5&&u.rows===3&&!u.whole;
      if(k==='playSettings')return u.rate===75&&u.rehearse?.ids?.length===3;
-     if(k==='ambitus')return dlg.textContent.includes(rangeLabel(c.measures.flatMap(m=>[m.events,...Object.values(m.layers??{})])))&&dlg.textContent.includes('〜');
+     if(k==='ambitus')return dlg.textContent.includes((await import('/engraving.mjs')).rangeLabel(c.measures.flatMap(m=>[m.events,...Object.values(m.layers??{})])))&&dlg.textContent.includes('〜');
      if(k==='export'||k==='parts'){
        const doc=await window.xml08;
        return doc?.documentElement.localName==='score-partwise'&&doc.querySelectorAll('part > measure').length===old.count;
@@ -143,7 +143,7 @@ def main(width,height):
      if(k==='play'){const good=playing;await act('play');return good&&!playing}
      if(k==='tick')return tick;
      if(k==='addInterval')return e.chord?.[0]?.p===e.p+2;
-     if(k==='bars')return old.id===71?c.bars.length===old.count+1&&c.bars[0].length===2:copied?.song===c.id&&copied?.events.length===1;
+     if(k==='bars')return old.id===71?c.bars.length===old.count+1&&c.bars[0].filter(n=>!n.r).length===2:copied?.song===c.id&&copied?.events.length===1;
      if(k==='restGroup')return c.bars.length===old.count+2&&c.measures[0].restSpan===2;
      if(k==='insert'||k==='append')return c.bars.length===old.count+1&&c.bars[k==='insert'?0:old.count].every(n=>n.r);
      if(k==='semi')return midi(e)===old.midi+Number(v);
@@ -311,6 +311,11 @@ def main(width,height):
        if(op==='playSettings'){document.querySelector('#practiceRate').value='75';document.querySelector('#bound1').value=3;document.querySelector('#playOptions .prime').click()}
        if(op==='parts')document.querySelector('#saveStaff').click();
        if(op==='bars')document.querySelector('dialog [data-do="'+(i+1===71?'split':'copy')+'"]').click();
+       if(op==='bars'&&i+1===71){
+         await until(()=>document.querySelector('[data-pick$=":2"]'));
+         document.querySelector('[data-pick$=":2"]').dispatchEvent(new MouseEvent('click',{bubbles:true}));
+         document.querySelector('[data-bar="apply"]').click();
+       }
        if(op==='restGroup')document.querySelector('#restGroup [value="add"]').click();
        if(op.startsWith('routeEdit:'))document.querySelector('#editRoute button.prime')?.click();
        if(op.startsWith('rhythm')&&op!=='rhythm:dots')document.querySelector('#rhythm [value="group"]')?.click();

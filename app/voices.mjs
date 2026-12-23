@@ -8,7 +8,7 @@ import {setClef} from './clefs.mjs';
 import {inlineTarget,staffTimes} from './inline.mjs';
 import {drumNames,drumPosition} from './drums.mjs';
 import {alterations,members,matchesTone,addTriplet,meterLength,restFill,setSlur,spans,time} from './model.mjs';
-import {changeLength,tone,esc,name} from './score.mjs';
+import {changeLength,resize,tone,esc,name} from './score.mjs';
 import {kinds,collapseGroup,splitGroup,groupAt,regroup,styleGroup,defaultStyle,printed,dots,base} from './rhythm.mjs';
 
 const id=()=> 'n-'+crypto.randomUUID();
@@ -125,7 +125,7 @@ function groupForm(groups,range){
   '<button value="group">'+(inner?'選択音をさらに分割':range.length>1?'範囲を連符にする':'連符に分割')+'</button>'+
   (inner?'<button value="collapse">内側の連符を解除</button>':'')+'</div>';
 }
-export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose}){
+export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose,reopen}){
  const voice=u.lane||1,m=c.measures[at],bar=row(m,voice),k=voice===1?j:Math.min(u.laneIndex||0,Math.max(0,bar.length-1));
  const cur=bar[k],rows=c.measures.map(m=>row(m,voice)),all=rows.flat();
  const commit=fn=>edit(()=>{
@@ -362,7 +362,8 @@ export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose
      }else{
        if(!rest&&!cur.r)throw Error('入力先の休符を選択してください');
        if(cur.trillPhase||cur.fan)throw Error('トリル延長線・加減速連桁を先に解除してください');
-       cur.r=op==='rest'?!cur.r:rest;
+       if(cur.r&&op!=='laneRest'&&!kinds[cur.d])resize(bar,k,2,m.meter);
+     cur.r=op==='rest'?!cur.r:rest;
        if(cur.r){const event={...tone(cur.p,cur.d,true),id:cur.id};
          for(const name of ['inline','ratio','groupStart','groupStop','innerRatio','innerStart','innerStop','tupletLayers','tupletStyles','tri','dyn','extraDynamics','words','tempo','metric','unit','dottedBeat','curve','curvePhase','wedge','wedgePhase'])if(cur[name]!=null)event[name]=cur[name];
          bar[k]=event;
@@ -417,9 +418,16 @@ export function laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset,render,transpose
      refresh();preview();form.oninput=preview;
    }
    form.onsubmit=e=>{
-     e.preventDefault();const data=new FormData(form),mode=e.submitter?.value;dlg.close();
+     e.preventDefault();const data=new FormData(form),mode=e.submitter?.value;
+     // The look of a tuplet is tried out, so the window waits for the next choice.
+     if(mode==='style'){
+       const level=fields.depth?.value;
+       commit(()=>{divide(bar,mode);u.rangeId=null});
+       reopen().then(()=>{const now=dlg.querySelector('#rhythm')?.elements.depth;if(now&&level!=null){now.value=level;now.onchange()}});return;
+     }
+     dlg.close();
      const d=Number(data.get('d'))*(2-2**(-Number(data.get('dots'))));
-     if(['group','regroup','style'].includes(mode)){
+     if(['group','regroup'].includes(mode)){
        commit(()=>{divide(bar,mode);u.rangeId=null});return;
      }
      if(range.length>1){

@@ -1,4 +1,6 @@
 import {applyProposal,matchMissingIds,preservedRecognition} from './proposal.mjs';
+import {reviewAudit,outstanding} from './audit.mjs';
+export {reviewAudit,outstanding};
 import {validate,hydrate,readRecord} from './document.mjs';
 import {ensure,jobBase,reviewCoverage,groupedReasons} from './jobs.mjs';
 import {name} from './score.mjs';
@@ -207,15 +209,6 @@ export function recordReview(next,spec,receipt,coverage,consent){
  next.measures[0].recognition={...receipt,audit};
  return validate(next);
 }
-export function reviewAudit(c){
- return c.measures.find(m=>m.recognition)?.recognition?.audit??c.measures.find(m=>m.detachedAudit)?.detachedAudit;
-}
-export function outstanding(c,m){
- const audit=reviewAudit(c);
- if(!audit||audit.seen.includes(m.id))return [];
- return audit.groups.filter(g=>g.ids.includes(m.id)).map(g=>g.reason);
-}
-
 // Findings never pile up over several requests. The latest reading decides:
 // a measure it replaced asks only its own questions, a measure a person has
 // settled asks none, and a measure left as it was keeps its earlier question.

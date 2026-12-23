@@ -2,7 +2,7 @@ import {newMeasure,digest} from './document.mjs';
 import {symbols,attributes} from './notation-identity.mjs';
 import {indexedRoute} from './route.mjs';
 import {region} from './alignment.mjs';
-import {reviewAudit} from './rehearsal.mjs';
+import {reviewAudit} from './audit.mjs';
 
 // Re-recognition can change bar counts. Never move existing annotations by
 // guessing a correspondence from the new array index.

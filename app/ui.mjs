@@ -38,6 +38,7 @@ export function pressed(op,n,m,c,at,u){
  const [k,v,x]=op.split(':');
  if(k==='dur')return +v===(n.slot||u.mode==='input'?u.duration:n.d);
  if(k==='rest')return !!n.r;
+ if(k==='dot'){const d=n.slot||u.mode==='input'?u.duration:n.d;return baseDuration(d)!==d}
  if(k==='alt')return !n.r&&n.a===+v;
  if(k==='art')return v.split(',').every(t=>marksOf(n).includes(t));
  if(['words','dyn','bow','finger','wedge','head','tech'].includes(k))return v!=null&&String(n[k])===v;

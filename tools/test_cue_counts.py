@@ -167,6 +167,7 @@ def check(browser, origin, width, height, guides=False):
         assert [round(hz) for _, hz in page.evaluate('turnAudio')] == [98, 110, 98, 110]
         click("close")
         page.evaluate("cueFixture()")
+        click("family:11")
         click("memberCue:1")
         expect(page.locator("[data-cue=member]").first).to_be_visible()
         click("undo")
@@ -176,8 +177,8 @@ def check(browser, origin, width, height, guides=False):
         assert clicks[0] == [[11, 1, 12]]*4, clicks
         click("lane:2")
         click("rangeSelect")
-        click("step:1")
-        act(page.locator("summary:visible").filter(has_text="演奏指示・奏法").first)
+        page.keyboard.press("ArrowRight")
+        click("family:11")
         click("cue")
         counts, first, second = page.evaluate("cueState()")
         assert counts == [[5, 7, 12]]*4, counts

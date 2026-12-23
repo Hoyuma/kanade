@@ -29,7 +29,7 @@ export function clickPositions(m){
 }
 export const metronomeStep=m=>['6/8','9/8','12/8'].includes(m)?1.5:4/Number(m.split('/')[1]);
 export const expandRepeats=order=>itinerary(order).map(v=>v.measure);
-import {nestedValid,legacyGrouping,kinds,dots,printed,length,total,fraction,splitGroup} from './rhythm.mjs';
+import {nestedValid,legacyGrouping,kinds,dots,printed,length,total,splitGroup} from './rhythm.mjs';
 export {kinds};
 export const dotted=d=>dots(d)>0;
 export const baseDuration=d=>printed(d)??d;

@@ -178,15 +178,15 @@ async function exercise(){
    check(back.bars[1][0].words==='×8'&&back.measures[1].repeatEnd===2&&back.measures[1].repeatAfterJump===false,'T07 literal words are not commands');
  }
  {
-   const {copyRange,pasteRange,splitMeasure,joinMeasures}=await import('/bar-ops.mjs');
+   const {copyRange,pasteRange}=await import('/bar-ops.mjs');
+   const {joinBars,joinPlan,splitBar}=await import('/bar-repair.mjs');
    const {finishEdit,insertMeasure}=await import('/document.mjs');
    const c=create(score(doc(measure(1,attrs().replace('<time>','<time symbol="common">')+note(48).repeat(4))+measure(2,note(48).repeat(4)))));
-   splitMeasure(c,0,2);
+   splitBar(c,0,2,{fill:false});
    check(c.measures[1].timeSymbol==='common','T04 preserve symbol at split');
    delete c.measures[1].timeSymbol;
-   let rejected=false;try{joinMeasures(c,0)}catch{rejected=true}
-   check(rejected&&c.measures.length===3,'T04 no time-symbol loss on join');
-   c.measures[1].timeSymbol='common';joinMeasures(c,0);
+   joinBars(c,0,1,joinPlan(c,0,1).presets.all);
+   check(c.measures.length===2&&c.measures[0].timeSymbol==='common','T04 the first time symbol stays on join');
    insertMeasure(c,1,[tone(30,8)]);
    check(c.measures[1].timeSymbol==='common','T04 inherit time symbol');
    const [a,b]=c.bars[0];

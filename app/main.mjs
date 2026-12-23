@@ -60,17 +60,19 @@ import {wirePage,bindPageInk} from './page-ink.mjs';
 import {navigatorDialog,jumpMatches} from './navigator.mjs';
 import {annotatedPdf,printPdf} from './annotated-pdf.mjs';
 import {density,detect,previewScan,bindScan,spread,standPower,zoomAnchor} from './reader.mjs';
-import {time,meterLength,keyAlter,clickPositions,expandRepeats,spans,setSlur,changeMeter,addTriplet,neighbor,marksOf} from './model.mjs';
+import {time,meterLength,keyAlter,clickPositions,spans,setSlur,changeMeter,addTriplet,neighbor,marksOf} from './model.mjs';
 import {attachSource,annotatedSvg,portable,unpack,download,local} from './transfer.mjs';
 import {tone,study,resize,changeLength,xml,esc,midi,types,name} from './score.mjs';
 import {indexMusic,project,projectVoices,linkSource} from './exchange.mjs';
 import {partDialog,prepareImport,musicDialog,exportMusic,outputMusic} from './exchange-ui.mjs';
 import {staff} from './staff.mjs';
 import {detailKeys,validDetails} from './expression.mjs';
-import {rangeLabel,shiftPitch,setFormat,insertBefore,duplicateSelection,concertSheet} from './engraving.mjs';
+import {shiftPitch,setFormat,insertBefore,duplicateSelection,concertSheet} from './engraving.mjs';
 import {instrumentRange} from './instrument-range.mjs';
 import {instruments,instrument,toneOptions,sound as synth} from './orchestra.mjs';
 import * as paper from './paper.mjs';
+import {menuOf,stays,swaps,holdPlace,keepFocus,placeMenu,closeOutside} from './menus.mjs';
+import {placeCard,bindCard} from './card.mjs';
 const $=id=>document.getElementById(id),page=$('screen'),dlg=$('modal'),copy=x=>structuredClone(x);
 const btn=(op,s,on=false,cls='')=>'<button type="button" data-do="'+op+'" class="'+cls+(on?' on':'')+'">'+s+'</button>';
 const options=(pairs,v)=>pairs.map(([k,t])=>'<option value="'+esc(k)+'" '+(String(v)===String(k)?'selected':'')+'>'+esc(t)+'</option>').join('');
@@ -295,6 +297,9 @@ function edit(change,manual=true,markVoice=true){
 }
 function swap(a,b){if(!a.length)return;b.push(snap());restore(a.pop());save();render()}
 function desk(fresh){
+ // The focus view is for correcting. Any command that leads elsewhere ends it.
+ if(u.fixing&&u.workspace!=='correct')leaveFix();
+ const refocus=keepFocus(page);
  const range=position(c,u.rehearse);
  if(u.rehearse)u.rehearse.label=range?.label||'範囲を再指定';
  u.highlight=new Set(u.workspace!=='practice'||u.stand?[]:u.pick!=null?[u.pick]:
@@ -392,6 +397,7 @@ function desk(fresh){
  for(const [k,v] of Object.entries({undo:!undo.length,redo:!redo.length,...(scroll?{}:{prev:u.layout==='page'?u.page<=1:start===0,next:u.whole||(u.layout==='page'?u.page+spread(u)>paper.pages():pageStart(1)==null)}),'turn:-1':u.page<=1,'turn:1':u.page>=paper.pages()})){
    const el=page.querySelector('[data-do="'+k+'"]');if(el)el.disabled=v;
  }
+ refocus();
  const observers=[];
  const showPage=canvas=>{
    const num=+canvas.dataset.pageNumber;
@@ -460,21 +466,14 @@ function anchorCard(){
  if(!card)return;
  const place=()=>{
    if(!card.isConnected)return;
-   const marks=[...folio.querySelectorAll('.ask-box[data-issue="'+at+'"],.system .hit[data-chosen],.system .hit[data-do="select:'+at+':0"]')],mark=marks.find(el=>el.matches('.ask-box'))??marks[0];
-   const area=pane.getBoundingClientRect(),r=mark?.getBoundingClientRect(),limit=folio.getBoundingClientRect().bottom-area.top;
-   if(!r){card.style.right='12px';card.style.top='12px';return}
-   const below=r.bottom-area.top+7,above=r.top-area.top-card.offsetHeight-7;
-   // Never over its own measure: below, above, or else beside it.
-   let left=Math.min(Math.max(12,r.left-area.left),area.width-card.offsetWidth-12),top=below;
-   if(below+card.offsetHeight>limit-4){
-     if(above>=4)top=above;
-     else{top=Math.max(8,limit-card.offsetHeight-8);left=r.right-area.left+card.offsetWidth+10<area.width?r.right-area.left+8:r.left-area.left-card.offsetWidth-8;left=Math.min(Math.max(12,left),area.width-card.offsetWidth-12)}
-   }
-   card.style.left=left+'px';card.style.top=top+'px';
+   const marks=[...folio.querySelectorAll('.ask-box[data-issue="'+at+'"],.system .hit[data-chosen],.system .hit[data-do="select:'+at+':0"]')];
+   placeCard(card,marks.find(el=>el.matches('.ask-box'))??marks[0]);
  };
+ bindCard(card,place);
  place();folio.addEventListener('scroll',place,{passive:true});
- // Pictures of the source change the height of the systems after they load.
- const seen=new ResizeObserver(place);seen.observe(folio.querySelector('.sheet'));folio.cardObserver=seen;
+ // Pictures of the source change the height of the systems after they load. The
+ // window and the card itself change their size as well.
+ const seen=new ResizeObserver(place);for(const el of [folio.querySelector('.sheet'),pane,card])seen.observe(el);folio.cardObserver=seen;
 }
 // Correcting only. Everything it changes about the display is put back.
 const kept=['cols','rows','layout','flow','fit','whole','unit','zoom','auto','strip','palette','openRests','margin'];
@@ -542,6 +541,7 @@ function placeNote(p,layer,index){
  });
  if(u.mode==='stamp'&&!old)return insert(u.stamp);
  const label=target?.page?target.page+' ページ':'第'+((target?resolveMark(c,target).at:p.at)+1)+'小節';
+ pending={op:null,trail:[]};
  dialog(label+'に書き込む','<textarea id="memo" rows="3" maxlength="500" placeholder="ここで弓を返す">'+esc(old?.text||'')+'</textarea><div class="row">'+(old?btn('removeMark:'+index,'削除'):'')+btn('memo','譜面に保存',false,'prime')+'</div>');
  $('memo').focus();
  dlg.querySelector('[data-do="memo"]').onclick=e=>{
@@ -555,8 +555,12 @@ function afterRest(i){const head=restStart(c,i);return head<0?i+1:head+c.measure
 function stepBy(dir){
  const pos=neighbor(c.bars,at,j,dir);if(pos)goto(...pos)
 }
+// The rest of a whole 5/4 bar has a length that no note has. This in every voice.
 function prepareRest(){
- if(n().r&&!Object.hasOwn(types,n().d))resize(c.bars[at],j,2,c.meters[at]);
+ const row=selectedVoice()[at],e=focusedEvent();
+ if(!e?.r||e.slot||Object.hasOwn(types,e.d))return;
+ resize(row,row.indexOf(e),2,c.meters[at]);
+ if(u.lane>1)for(const t of row)t.id??='n-'+crypto.randomUUID();
 }
 function enterPitch(p,forward){
  if(u.lane>1){
@@ -641,6 +645,7 @@ function storage(){
  items.map(x=>'<div class="panel row between"><div><strong>'+esc(x.title)+'</strong><div class="hint">'+(x.file?esc(x.file.name)+'　'+(x.file.size/1048576).toFixed(2)+' MiB　·　'+x.measures.reduce((n,m)=>n+m.regions.length,0)+' 枠':'原譜なし')+'</div></div><div class="row">'+(x.file?btn('detach:'+x.id,'原譜を外す'):'')+btn('delete:'+x.id,'端末から削除',false,'danger')+'</div></div>').join('')+'</div>';
 }
 function render(fresh=false){
+ const refocus=keepFocus($('top'),page);
  document.body.classList.toggle('editing',tab==='desk'&&!!c);
  document.body.classList.toggle('fixing',tab==='desk'&&!!c&&!!u.fixing);
  if(!c&&tab==='desk')tab='shelf';
@@ -666,20 +671,40 @@ function render(fresh=false){
    const caption=page.querySelector('[data-do="rangeSelect"]');
    if(caption)caption.textContent='解除（'+selected.size+'個）';
  }
+ refocus();
 }
 // Windows opened from a window remember their way back. Tabs of the settings
 // replace each other, so switching between them adds no step.
-const tabOps=/^(preferences|pref:\d|syncList|syncList:.*|sync)$/;
 function follow(b){
  const op=b.dataset.do,from=dlg.now;
  if(!dlg.contains(b)||!from?.op||op==='jobs'){pending={op,trail:[]};return}
- const sibling=op===from.op||op.startsWith('request:')&&/^(request:|yui$|draftBatch$)/.test(from.op)||tabOps.test(op)&&tabOps.test(from.op);
+ const sibling=op===from.op||op.startsWith('request:')&&/^(request:|yui$|draftBatch$)/.test(from.op)||swaps(from.op,op);
  pending={op,trail:sibling?from.trail:[...from.trail,{op:from.op,top:scroller()?.scrollTop??0}]};
 }
 const scroller=()=>[dlg,...dlg.querySelectorAll('.sync-scroll,.pref-columns>div')].find(el=>el.scrollHeight>el.clientHeight+1);
 function dialog(title,body){
  dlg.className="";dlg.now=pending;
- dlg.innerHTML='<div class="row between dialog-head">'+(pending.trail.length?btn('goBack','‹ 戻る',false,'go-back'):'')+'<h2>'+esc(title)+'</h2>'+btn('close','閉じる')+'</div>'+body;dlg.showModal();
+ dlg.innerHTML='<div class="row between dialog-head">'+(pending.trail.length?btn('goBack','‹ 戻る',false,'go-back'):'')+'<h2>'+esc(title)+'</h2>'+btn('close','閉じる')+'</div>'+body;
+ dlg.classList.toggle('menu',!!menuOf(pending.op)?.near);
+ dlg.showModal();placeMenu(dlg,pending.op);
+}
+closeOutside(dlg);
+// Draw the open window again after a setting in it has changed.
+async function reopen(){
+ const now=dlg.now,put=holdPlace(dlg);
+ if(!dlg.open||!now?.op)return;
+ pending=now;await act(now.op);
+ if(dlg.open)put();
+}
+async function stayIn(b,op){
+ const now=dlg.now,swap=swaps(now.op,op),put=holdPlace(dlg);
+ try{
+   if(swap)follow(b);else pending=now;
+   await act(op);
+   // Another item of the settings starts at its top, with the focus on its name.
+   if(swap){const next=dlg.querySelector('[data-do="'+op+'"]');if(dlg.open)next?.focus({preventScroll:true})}
+   else if(dlg.open&&dlg.now===now){await reopen();put()}
+ }catch(e){dlg.close();fail(e)}
 }
 // Reopen the parent window. False when this window was opened from the score.
 function back(){
@@ -935,9 +960,8 @@ function playbackOptions(){
  dialog('音源と再生範囲','<form id="playOptions"><label class="field">楽器（合成音）<select id="voice">'+toneOptions(u.tone)+'</select></label>'+
    '<label class="field">練習倍率（楽譜の速度指定にも適用）<select id="practiceRate">'+practiceRates.map(p=>'<option value="'+p+'"'+(p===(u.rate??100)?' selected':'')+'>'+p+'%</option>').join('')+'</select></label>'+
    '<div class="fields">'+['開始小節','終了小節'].map((s,i)=>'<label class="field">'+s+'<input id="bound'+i+'" type="number" required min="1" max="'+c.bars.length+'" value="'+(i?pos?.last??c.bars.length:pos?.first??at+1)+'"></label>').join('')+
-   '</div><p>ページをまたいで指定できます。反復をオンにすると停止まで繰り返します。</p><div class="row"><button type="button" id="entire">全曲</button><button type="button" id="free">選択小節から曲末まで</button><button class="prime">範囲を固定</button></div></form>');
+   '</div><p>楽器と倍率は、選ぶとすぐに反映します。範囲はページをまたいで指定できます。反復をオンにすると停止まで繰り返します。</p><div class="row"><button type="button" id="entire">全曲</button><button type="button" id="free">選択小節から曲末まで</button><button class="prime">範囲を固定</button></div></form>');
  let rateChanged=false;
- $('practiceRate').onchange=()=>{rateChanged=true};
  const showRate=()=>{
    if(rateChanged)return;
    const saved=savedRange(c,practice,+$('bound0').value,+$('bound1').value);
@@ -945,6 +969,8 @@ function playbackOptions(){
  };
  $('bound0').oninput=$('bound1').oninput=showRate;
  const chooseTone=()=>{u.rate=Number($('practiceRate').value);localStorage.setItem('kanade-tone:'+c.id,$('voice').value);u.tone=instrument(c)};
+ $('voice').onchange=()=>{chooseTone();render()};
+ $('practiceRate').onchange=()=>{rateChanged=true;chooseTone();if(u.rehearse?.id)savePractice();render()};
  $('entire').onclick=()=>{$('bound0').value=1;$('bound1').value=c.bars.length;showRate()};
  $('free').onclick=()=>{chooseTone();dlg.close();act('unpin').catch(fail)};
  $('playOptions').onsubmit=e=>{
@@ -1203,7 +1229,7 @@ async function act(key){
  }
  if(c&&(u.lane>1&&['step','scale','dot','triplet','tie','slur'].includes(op)||['pair','tremolo','strokes','memberTie','memberCue','memberSlur','memberPitch','drum','tuning','lane','laneAdd','laneRest','laneShift','laneSelect','clearLane','rhythm'].includes(op)||
     ((u.lane>1||n()?.slot)&&['dur','rest','semi'].includes(op)))){
-   return laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset:goto,render,transpose});
+   return laneAction({c,u,at,j,op,v,edit,dialog,dlg,reset:goto,render,transpose,reopen});
  }
  if(c&&u.lane>1&&['respell','pitch','grace','dyn','finger','art','bow','alt','chord','clearChord','tremolo','wedge','courtesy','head','cue','words','lyric','string','fret','fermata','tech','appoggiatura','hand','pressure','positionText','quarterTone','parenthesized','arpeggio'].includes(op)&&!focusedEvent())return notice('声部に音符を入力してください');
  if(c&&u.lane>1&&['mode','meter','customMeter','pair','pulse','metric','tempoMark'].includes(op))
@@ -1248,7 +1274,7 @@ async function act(key){
      u.cols=+$('columns').value;u.rows=+$('lines').value;u.unit='page';
      u.layout='reflow';if(!ready)view='edit';
      start=0;const rows=rowsFrom(u.printed.ids,c.measures,0,u.cols,Infinity,u.sourceBreaks),k=rows.findIndex(r=>r.includes(u.printed.heads[at]));start=rows[Math.floor(k/u.rows)*u.rows][0];
-     persist();dlg.close();render(true);
+     persist();render(true);reopen().catch(fail);
    };
    return;
  }
@@ -1315,7 +1341,7 @@ async function act(key){
    // The nearest note of that name to the one before, as when singing on.
    const row=selectedVoice(),before=row.slice(0,at+1).flat(),i=before.indexOf(e),near=e.r?before.slice(0,i<0?0:i).findLast(t=>!t.r)?.p??(c.clefs[at]?20:32):e.p;
    const p=[-1,0,1].map(k=>(Math.floor(near/7)+k)*7+Number(v)).filter(p=>p>=7&&p<=56).sort((a,b)=>Math.abs(a-near)-Math.abs(b-near))[0];
-   return edit(()=>{if(u.lane===1)prepareRest();const t=focusedEvent();t.r=false;t.p=p;t.a=keyAlter(activeFifths(),p)});
+   return edit(()=>{prepareRest();const t=focusedEvent();t.r=false;t.p=p;t.a=keyAlter(activeFifths(),p)});
  }
  case 'side':{
    const row=selectedVoice(),current=focusedEvent(),chosen=new Set(selection(row,u.rangeId,current).concat(current??[])),all=row.flat();
@@ -1512,8 +1538,8 @@ async function act(key){
      target:u.rehearse?.target??Math.max(100,bpm),step:u.rehearse?.step??4,lead:!!u.rehearse?.lead}));
  }
  case 'usePlan':return usePlan(practice.plans[+v]);
- case 'practicePlan':return practiceDialog({c,prefs:practice,pinned:u.rehearse,start,count,bpm,loop,tick,rate:u.rate,expand:u.expand,afterJump:!!u.afterJump,dialog,choose:p=>{
-   dlg.close();
+ case 'practicePlan':return practiceDialog({c,prefs:practice,pinned:u.rehearse,start,count,bpm,loop,tick,rate:u.rate,expand:u.expand,afterJump:!!u.afterJump,dialog,choose:(p,stay)=>{
+   if(!stay)dlg.close();
    if(p)return usePlan(p);
    u.pick=null;u.rehearse=null;practice.active=null;
    savePractice();
@@ -1577,7 +1603,7 @@ async function act(key){
  case 'color':u.color=+v;break;
  case 'thick':u.thick=!u.thick;break;
  case 'removeMark':dlg.close();return edit(()=>c.notes.splice(+v,1));
- case 'size':u.whole=false;if(v==='cols')u.auto=false;u[v]=Math.max(1,Math.min(v==='cols'?16:32,u[v]+Number(i)));count=u.rows*u.cols;if(at>=start+count)start=at;persist();if(dlg.open)appSettings(dlg.section);break;
+ case 'size':u.whole=false;if(v==='cols')u.auto=false;u[v]=Math.max(1,Math.min(v==='cols'?16:32,u[v]+Number(i)));count=u.rows*u.cols;if(at>=start+count)start=at;persist();break;
  case 'unit':u.unit=v;persist();break;
  case 'yui':return yuiDialog();
  case 'travel':return travel();
@@ -2030,8 +2056,8 @@ async function act(key){
  }
  case 'undo':return swap(undo,redo);
  case 'redo':return swap(redo,undo);
- case 'pitch':return edit(()=>{if(!(u.lane>1))prepareRest();const note=focusedEvent();note.p=Math.max(7,fit(note.p+Number(v),56));note.r=false});
- case 'alt':return edit(()=>{if(!(u.lane>1))prepareRest();const note=focusedEvent();note.r=false;note.a=+v});
+ case 'pitch':return edit(()=>{prepareRest();const note=focusedEvent();note.p=Math.max(7,fit(note.p+Number(v),56));note.r=false});
+ case 'alt':return edit(()=>{prepareRest();const note=focusedEvent();note.r=false;note.a=+v});
  case 'rest':return edit(()=>{prepareRest();n().r=!n().r;n().finger=n().art=n().bow='';n().grace=n().a=0;delete n().courtesy;delete n().tremolo;delete n().roll;delete n().graces;delete n().chord;delete n().extraArts;for(const key of [...techniqueKeys,...detailKeys.filter(k=>!['curve','curvePhase'].includes(k)),'artSide','stem','tech','arpeggio','parenthesized','graceType','longGrace','fermataShape','head','string','fret','drum','cue','beam'])delete n()[key]});
  case 'append':if(c.bars.length>=512)throw Error('512小節が上限です');return edit(()=>{insertBlank(c,c.bars.length);reset(c.bars.length-1)});
  case 'parts':return partDialog({c,io,originals,dialog,at,stop});
@@ -2066,7 +2092,14 @@ async function act(key){
  render();
 }
 function fail(e){stop();notice(e.message||'処理を完了できませんでした')}
-dlg.onclose=()=>{if(!dlg.open)dlg.replaceChildren()};
+let opener=null;
+dlg.onclose=()=>{
+ if(dlg.open)return;
+ dlg.replaceChildren();
+ // The button that opened it may have been drawn anew in the meantime.
+ if(opener&&document.activeElement===document.body)document.querySelector('#top [data-do="'+opener+'"],#screen [data-do="'+opener+'"]')?.focus({preventScroll:true});
+ opener=null;
+};
 scoreGestures(document,{
  active:()=>!!c&&u.workspace==='correct'&&u.mode==='select'&&(u.lane||1)===1&&!u.stand&&!dlg.open&&!u.from,
  note:(a,b)=>c.bars[a]?.[b],selected:(a,b)=>at===a&&j===b||!!u.rangeId&&selection(c.bars,u.rangeId,n()).includes(c.bars[a]?.[b]),
@@ -2089,14 +2122,11 @@ let dragAnchor;
  });
  document.onclick=e=>{
  const b=e.target.closest('[data-page],[data-do]');if(!b)return;
- if(dlg.contains(b)&&dlg.classList.contains('preferences')&&['tablet','stylus'].includes(b.dataset.do)){
-   act(b.dataset.do).then(()=>appSettings()).catch(fail);return;
- }
+ if(dlg.contains(b)&&(stays(dlg.now?.op,b.dataset.do)||swaps(dlg.now?.op,b.dataset.do))){stayIn(b,b.dataset.do);return}
  if(b.dataset.do==='goBack'){const now=dlg.now;dlg.close();dlg.now=now;back();return}
- if(!b.dataset.do.startsWith('size:')){
-   follow(b);
-   if(dlg.contains(b))dlg.close();
- }
+ follow(b);
+ if(dlg.contains(b))dlg.close();
+ else opener=b.matches(':focus-visible')?b.dataset.do:null;
  if(e.shiftKey&&!u.rangeId&&(b.dataset.do?.startsWith('select:')||b.dataset.do?.startsWith('laneSelect:')||b.dataset.do?.startsWith('laneAt:')))u.rangeId=focusedEvent()?.id;
  act(b.dataset.do).catch(fail);
 };
@@ -2118,7 +2148,7 @@ document.onkeydown=e=>{
    e.preventDefault();u.rangeId??=n().id;u.mode='select';u.from=null;stepBy(e.key==='ArrowRight'?1:-1);render();return;
  }
  const cmd=shortcut(e);pending={op:cmd,trail:[]};
- if(key==='escape'){if(u.fixing&&!u.rangeId&&!u.picks&&u.mode==='select'&&!u.from)leaveFix();u.picks=null;u.rangeId=null;u.mode='select';u.pick=null;u.from=null;render();return}
+ if(key==='escape'){const idle=!u.rangeId&&!u.picks&&u.mode==='select'&&!u.from&&!u.laneSlur;if(u.fixing&&idle)leaveFix();else if(idle&&u.workspace==='correct'&&viewOpen(u))u.viewbar=false;u.picks=null;u.rangeId=null;u.mode='select';u.pick=null;u.from=null;render();return}
  if(cmd){e.preventDefault();act(cmd).catch(fail);return}
  if(!mod&&u.mode==='input'&&/^[a-g]$/.test(key)){
  const p=focusedEvent()?.p??30,delta=('cdefgab'.indexOf(key)-p%7+10)%7-3;
@@ -2172,7 +2202,12 @@ async function init(){
  await activate(items.find(x=>x.id===position?.id)||items.find(x=>x.title.startsWith('木漏れ日'))||items[0]);
 
 }
-addEventListener('resize',()=>{if(c&&tab==='desk'&&(u.stand||u.auto||u.fit))render()});
+let wide=roomy();
+addEventListener('resize',()=>{
+ const now=roomy(),turned=now!==wide;wide=now;
+ if(c&&tab==='desk'&&(u.stand||u.auto||u.fit||turned&&u.workspace==='correct'&&!u.fixing&&!document.activeElement?.matches('input,textarea')))render();
+ if(dlg.open)placeMenu(dlg,dlg.now?.op);
+});
 document.addEventListener('visibilitychange',async()=>{
  if(u.stand&&document.visibilityState==='visible'&&!await standPower(true,false)&&u.stand)
    notice('消灯抑制を再開できません。端末の設定を確認してください。');

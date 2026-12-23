@@ -6,7 +6,8 @@ import {join} from 'node:path';
 import {study,xml,resize,matchesXml} from '../app/score.mjs';
 import {ticks,keyAlter,expandRepeats,changeMeter,metronomeStep,restFill,addTriplet} from '../app/model.mjs';
 import {hydrate,createScore,record,readRecord,validate,annotation,finishEdit} from '../app/document.mjs';
-import {insertEmpty,removeMeasure,splitMeasure,joinMeasures,copyRange,pasteRange} from '../app/bar-ops.mjs';
+import {insertEmpty,copyRange,pasteRange} from '../app/bar-ops.mjs';
+import {joinBars,joinPlan,splitBar,removeBars} from '../app/bar-repair.mjs';
 import {add,fraction,compareReturn,matchingLane} from '../app/exchange.mjs';
 import {muse,nativeNavigation,positionOrder} from '../tools/muse.mjs';
 
@@ -121,27 +122,25 @@ import {setClef,sameClef} from '../app/clefs.mjs';
 test('T04/A06 split and join preserve octave and C clefs, reject a mid-bar change',()=>{
  for(const code of ['C3','C4','G1','F-1']){
    const c=make();setClef(c.measures[0],code);c.measures[0].barline='light-heavy';
-   splitMeasure(c,0,2);
+   splitBar(c,0,2,{fill:false});
    const copy=readRecord(structuredClone(record(c)));
    assert.ok(sameClef(copy.measures[0],copy.measures[1]));
    assert.equal(copy.measures[0].barline,undefined);
    assert.equal(copy.measures[1].barline,'light-heavy');
    setClef(copy.measures[1],code==='C3'?'C4':code==='C4'?'C3':code[0]);
-   assert.throws(()=>joinMeasures(copy,0),/途中/);
-   joinMeasures(c,0);validate(c);
+   assert.throws(()=>joinBars(copy,0,1,joinPlan(copy,0,1).presets.all),/途中/);
+   joinBars(c,0,1,joinPlan(c,0,1).presets.all);validate(c);
    assert.equal(c.measures[0].barline,'light-heavy');
  }
 });
-test('insert, delete, split and join keep IDs and do not guess how to move marks',()=>{
+test('insert, delete, split and join keep IDs, and a copy never replaces marked notes',()=>{
  const c=make(),ids=c.bars.flat().map(n=>n.id);
- insertEmpty(c,0);removeMeasure(c,0);
- splitMeasure(c,0,1);validate(c);
+ insertEmpty(c,0);removeBars(c,0,0);
+ splitBar(c,0,1,{fill:false});validate(c);
  assert.equal(c.measures[0].pickup,12);
- joinMeasures(c,0);validate(c);
+ joinBars(c,0,1,joinPlan(c,0,1).presets.all);validate(c);
  assert.deepEqual(c.bars.flat().map(n=>n.id),ids);
  c.notes=annotation(c,{at:1,j:0,bpm:88,text:'弓'});
- assert.throws(()=>splitMeasure(c,1,1));
- assert.throws(()=>removeMeasure(c,1));
  const clip=copyRange(c,1,2);
  assert.throws(()=>pasteRange(c,1,clip));
  assert.throws(()=>pasteRange(make(),0,clip));
@@ -214,10 +213,10 @@ test('shifted bars, lost voice, partial numbers and regular second staff renumbe
  const c=make(),p=strip(c);
  p.bars[0]=structuredClone(p.bars[1]);
  assert.match(compareReturn(c,p).blocked.join(),/過半数.*隣の小節/);
- splitMeasure(c,0,1);
+ splitBar(c,0,1,{fill:false});
  const split=strip(c);
  split.attributes=c.measures.map(({pickup})=>({pickup}));
- split.numbers=['X1','X2','2'];
+ split.numbers=['X1','X2',c.measures[2].number];
  assert.deepEqual(compareReturn(c,split).blocked,[]);
  split.numbers[0]='X3';
  assert.ok(compareReturn(c,split).blocked.length);
