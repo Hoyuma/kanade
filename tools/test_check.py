@@ -66,6 +66,24 @@ window.K={
 """
 
 
+# How the measures of a result are handed to the comparison with the print.
+VOICES = """async()=>{
+ const {measuresOf}=await import('./prove.mjs');
+ const note=(v,type,d,pitch,extra='')=>`<note${extra}>${pitch?`<pitch><step>${pitch[0]}</step><octave>${pitch[1]}</octave></pitch>`:'<rest/>'}<duration>${d}</duration><voice>${v}</voice>${type?`<type>${type}</type>`:''}</note>`;
+ const head='<attributes><divisions>2</divisions><key><fifths>0</fifths></key><time><beats>2</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>';
+ const back='<backup><duration>4</duration></backup>',bars=[
+  head+note(2,'half',4,'E4')+back+note(1,'quarter',2,'C5')+note(1,'quarter',2,'D5'),
+  note(1,'half',4,'C5')+back+'<forward><duration>2</duration></forward>'+note(2,'quarter',2,'E4'),
+  note(1,'half',4,'C5')+back+note(2,'quarter',2,null,' print-object="no"')+note(2,'quarter',2,'E4'),
+  note(1,'',4,null),
+  note(1,'half',4,'C5')+back+note(2,'half',4,'E4')+back+note(3,'half',4,'G4'),
+  note(1,'quarter',2,'C5')+note(1,'quarter',2,'D5'),
+ ];
+ return measuresOf('<score-partwise><part-list/><part id="P">'+bars.map((b,i)=>`<measure number="${i+1}">${b}</measure>`).join('')+'</part></score-partwise>')
+  .map(m=>m&&[(m.voices??[m.events]).map(v=>v.map(n=>[n.r?'r':n.p,n.d,n.t].join(':')).join(' ')),!!m.voices,!!m.whole]);
+}"""
+
+
 def flows(origin, w, h):
     with sync_playwright() as p:
         b = p.chromium.launch(channel='msedge', headless=True)
@@ -84,6 +102,10 @@ def flows(origin, w, h):
         check = lambda op: page.locator(f'[data-check="{op}"]').first.click()
         head = lambda text: page.locator('.check-head strong').filter(has_text=text).wait_for()
         note = lambda text: page.locator('.check-note').filter(has_text=text).wait_for()
+
+        # Two voices in their own order, gaps kept as gaps, a bar of rest, and no third voice.
+        assert ev(VOICES) == [[['35:2:0 36:2:2', '30:4:0'], True, False], [['35:4:0', '30:2:2'], True, False], [['35:4:0', '30:2:2'], True, False],
+                              [['r:8:0'], False, True], None, [['35:2:0 36:2:2'], False, False]], ev(VOICES)
 
         ev('K.recognised()')
         page.locator('.draft-frame canvas').first.wait_for()

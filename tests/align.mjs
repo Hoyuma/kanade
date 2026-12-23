@@ -17,9 +17,16 @@ function paper({w=700,h=300,space=12,top=120,tilt=0}={}){
    head(x,p,open=false,stem=true){
      const y=yOf(p);
      for(let b=-10;b<=10;b+=.5)for(let a=-12;a<=12;a+=.5){const c=.34,u=(a*Math.cos(c)-b*Math.sin(c))/(.64*space),v=(a*Math.sin(c)+b*Math.cos(c))/(.45*space),e=Math.hypot(u,v);if(e<=1&&(!open||e>.68))dot(x+a,y+b)}
-     if(stem)p<34?line(x+.55*space,y-3.3*space,y):line(x-.62*space,y,y+3.3*space);
+     if(stem)(stem===true?p<34:stem==='up')?line(x+.55*space,y-3.3*space,y):line(x-.62*space,y,y+3.3*space);
      for(let q=30-2;q>=p;q-=2)for(let a=-11;a<=11;a++){dot(x+a,yOf(q));dot(x+a,yOf(q)+1)}
    },
+   // A flag: from the end of the stem, always to the right and back to the head.
+   flag(x,p,up=true){const X=up?x+.55*space:x-.62*space,y=yOf(p)+(up?-3.3:3.3)*space,s=up?1:-1;for(let q=0;q<=1;q+=.01)for(let t=0;t<6-3*q;t+=.5)dot(X+q*.95*space,y+s*(q*1.5*space+t))},
+   // The rest of an eighth, v staff spaces under the top line.
+   rest(x,v=2){const y=top+v*space;for(let b=-4;b<=4;b++)for(let a=-4;a<=4;a++)if(Math.hypot(a,b)<=3)dot(x-.33*space+a,y-.6*space+b);for(let q=0;q<=1;q+=.02)for(let t=0;t<2;t+=.5){dot(x+(.4-.5*q)*space+t,y+(-.65+1.6*q)*space);dot(x+(-.3+.7*q)*space,y+(-.45-.1*q)*space+t)}},
+   block(x,v,up){for(let a=-.6*space;a<=.6*space;a++)for(let b=0;b<=.45*space;b++)dot(x+a,top+v*space+(up?-b:b))},
+   // Worn print: specks of white everywhere, a rough staff, and dust.
+   worn(share=.05){let r=7;const next=()=>(r=r*16807%2147483647)/2147483647;for(let k=0;k<data.length;k++)if(data[k]<128?next()<share:next()<.0008)data[k]=data[k]<128?245:20;return this},
    beam(a,b,p,rows=1){const y=yOf(p)-3.3*space;for(let r=0;r<rows;r++)for(let x=a+.55*space;x<=b+.55*space+1;x+=.5)for(let q=0;q<6;q++)dot(x,y+r*9+q)},
    dot(x,p){const y=yOf(p)-(p%2?0:.5*space);for(let a=-2;a<=2;a++)for(let b=-2;b<=2;b++)dot(x+a+1.25*space,y+b)},
    natural(x,p){const y=yOf(p);line(x-3,y-17,y+7);line(x+3,y-7,y+17);for(let a=-3;a<=4;a++)for(let q=0;q<3;q++){dot(x+a,y-6-a/3+q);dot(x+a,y+6-a/3+q)}}};
@@ -89,6 +96,72 @@ test('A measure is proved only when everything printed agrees',()=>{
  // Anything the print cannot settle is left to the player.
  assert.deepEqual(judge(s,music(ok,{layers:{2:[]}})),{});
  assert.deepEqual(judge(s,music(ok.map((e,j)=>j?e:{...e,graces:[{p:31}]}))),{});
+});
+// The answer for the music as printed, and for music that differs in one thing.
+function onlyThis(draw,right,wrong,x={}){
+ const s=paper();draw(s);const page=s.page(),run=m=>prove(page,{...music(m.voices?.[0]??m.events??m,x),...(m.voices?{voices:m.voices}:{}),regions:[],candidates:[s.r]});
+ assert.deepEqual(run(right),{proved:true},'as printed');
+ for(const [why,m] of Object.entries(wrong))assert.ok(!run(m).proved,why);
+}
+const at=(...list)=>{let t=0;return list.map(e=>{const o={t,...e};t=o.t+e.d*(e.ratio?e.ratio[1]/e.ratio[0]:1);return o})};
+test('Two voices are read by their own stems, lengths and heights',()=>{
+ // Above: quarter, quarter, half. Below: half, quarter, quarter.
+ const up=at(n(36,2),n(35,2),n(37,4)),low=at(n(30,4),n(31,2),n(29,2)),two=(a,b)=>({voices:[a,b]}),change=(list,j,x)=>list.map((e,k)=>k===j?{...e,...x}:e);
+ const draw=s=>{s.head(100,36,false,'up');s.head(100,30,true,'down');s.head(240,35,false,'up');s.head(380,37,true,'up');s.head(380,31,false,'down');s.head(540,29,false,'down')};
+ onlyThis(draw,two(up,low),{
+   'the voices are exchanged':two(low,up),
+   'a note of the lower voice is missing':two(up,[low[0],low[2]]),
+   'a note of the upper voice is missing':two([up[0],up[2]],low),
+   'the lower voice is a step off':two(up,change(low,1,{p:32})),
+   'the upper voice is a step off':two(change(up,1,{p:34}),low),
+   'an open head for a black one':two(up,at(n(30,2),n(30,2),n(31,2),n(29,2))),
+   'a note that is not printed':two(up,change(low,2,{chord:[{p:33,a:0}]})),
+   'an accidental that is not printed':two(change(up,1,{a:1}),low),
+   'a note in the other voice':two(change(up,2,{chord:[{p:31,a:0}]}),[low[0],low[2]]),
+   'neither voice fills the bar':two(up.slice(0,2),low.slice(0,2)),
+   'one voice only':at(n(36,2),n(35,2),n(37,4)),
+ });
+});
+test('Rests of two voices, and heads set beside each other',()=>{
+ // The lower voice rests in its own place. The upper one goes on.
+ const up=at(n(37,2),n(36,2)),low=at(z(1),n(31,1),n(30,2)),draw=rest=>s=>{s.head(110,37,false,'up');if(rest)s.rest(110,4);s.head(250,31,false,'down');s.flag(250,31,false);s.head(420,36,false,'up');s.head(420,30,false,'down')};
+ const m=(a,b)=>({voices:[a,b]});
+ onlyThis(draw(true),m(up,low),{'the rest is left out though it is printed':m(up,low.slice(1)),'a quarter for the eighth':m(up,at(z(2),n(31,2),n(30,2)))},{meter:'2/4'});
+ // Printed without its rest: the result may leave it out, but not claim it.
+ onlyThis(draw(false),m(up,low.slice(1)),{'a rest that is not printed':m(up,low)},{meter:'2/4'});
+ // A second: the heads stand side by side.
+ const a=at(n(34,2),n(36,2)),b=at(n(33,2),n(31,2));
+ onlyThis(s=>{s.head(150,34,false,'up');s.head(164,33,false,'down');s.head(420,36,false,'up');s.head(420,31,false,'down')},m(a,b),{'one head only':m(a,b.slice(1)),'a unison':m(a,at(n(34,2),n(31,2)))},{meter:'2/4'});
+});
+test('Beams, flags and dots are read in worn print, and wrong lengths are not',()=>{
+ const draw=share=>s=>{
+   s.head(90,33);s.dot(90,33);s.head(200,32);s.flag(200,32);
+   s.head(320,31);s.head(390,31);s.beam(320,390,31,2);s.head(470,32);s.beam(390,470,31,1);s.head(560,36);s.dot(560,36);s.head(640,35);s.flag(640,35,false);s.worn(share);
+ };
+ const right=[n(33,3),n(32,1),n(31,.5),n(31,.5),n(32,1),n(36,3),n(35,1)],x={meter:'10/8'},but=(j,d,k,e)=>right.map((o,i)=>i===j?{...o,d}:i===k?{...o,d:e}:o);
+ for(const share of [0,.03,.05])onlyThis(draw(share),right,{
+   'no dot, and a flag too few':but(0,2,1,2),
+   'a dot on the wrong note':but(4,1.5,3,.25),
+   'eighths for sixteenths':but(2,1,3,1),
+   'a sixteenth too many':but(4,.5,2,1),
+   'two dots':but(5,3.5,6,.5),
+ },x);
+});
+test('A missing head is seen on the stem, also where the stem is broken',()=>{
+ const x={meter:'2/4'},right=[n(31,2,{chord:[{p:35,a:0}]}),n(33,2)];
+ onlyThis(s=>{s.head(180,31,false,'up');s.head(180,35,false,'up');s.head(420,33);s.worn(.03)},right,{
+   'the lower head alone':[n(31,2),n(33,2)],'the upper head alone':[n(35,2),n(33,2)],
+   'a head between':[n(31,2,{chord:[{p:33,a:0},{p:35,a:0}]}),n(33,2)],'a step off':[n(31,2,{chord:[{p:34,a:0}]}),n(33,2)],
+ },x);
+});
+test('A tremolo is left to the player, a bar of rest is not',()=>{
+ const s=paper();s.head(330,33,true);for(let r=0;r<2;r++)for(let a=-8;a<=8;a++)s.block(330+.55*12+a*.4,1.2+r*.8-a*.03,true);
+ assert.ok(!judge(s,music([n(33,4)],{meter:'2/4'})).proved);
+ const e=paper();e.block(340,1,false);
+ assert.deepEqual(judge(e,music([z(8)],{whole:true})),{proved:true});
+ const f=paper();f.block(340,1,false);f.head(340,29,false,'down');
+ assert.ok(!judge(f,music([z(8)],{whole:true})).proved,'a note under the rest');
+ assert.ok(!judge(paper(),music([z(8)],{whole:true})).proved,'nothing printed');
 });
 test('Readable lengths become a hint, never a change',()=>{
  const events=[n(31,1),n(32,2),n(32,1),n(33,4)],was=structuredClone(events),f=judge(printed(),music(events));
