@@ -1,0 +1,129 @@
+// MCP server (stdio, no dependency) for writing music. Separate from the
+// correction server on purpose: here the AI owns a draft and writes to it
+// directly, there it may only propose changes to the user's own scores.
+import {createInterface} from 'node:readline';
+import {existsSync,readFileSync} from 'node:fs';
+import {mkdir,readFile,readdir,rm,stat,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {articulations,clock,format,headText,parse} from '../engine/notation.mjs';
+import {check,compare,midi,operations,outline,transform,voice} from '../engine/piece.mjs';
+import {listen} from '../engine/listen.mjs';
+import {pieceFrom,pieceStore} from './pieces.mjs';
+import {renderPiece,wavFile} from './compose.mjs';
+import {ensembles,topics} from './compose-guide.mjs';
+import {overview,roll,spectrum} from './compose-picture.mjs';
+
+const store=pieceStore(),version=JSON.parse(readFileSync(new URL('../package.json',import.meta.url))).version;
+let client='AI';
+const str=description=>({type:'string',description}),int=description=>({type:'integer',minimum:1,description});
+const piece=str('start_piece か list_pieces が返す piece'),base=int('読んだときの version。進んでいたら断られる'),summary=str('何をねらって変えたか。版の一覧に出る'),parts={type:'array',items:{type:'string'},description:'パート名。省略で全部'},from=int('最初の小節'),to=int('最後の小節');
+const tool=(name,description,properties,required=[])=>({name,description,inputSchema:{type:'object',properties,required,additionalProperties:false}});
+const tools=[
+ tool('guide','作曲の手引きを1つ読む。初めて書く前に process と text。必要になったら instruments（音域と奏法）orchestration expression mix film。',{topic:{type:'string',enum:Object.keys(topics)}},['topic']),
+ tool('start_piece','新しい曲を作る。ensemble か text の part 行で編成を決める。text には key・tempo・section・motif と、書ける所まで音を書ける。',{title:str('曲名'),ensemble:{type:'string',enum:Object.keys(ensembles)},text:str('譜面テキスト')},['title']),
+ tool('list_pieces','曲の一覧と、利用者が固定した所。',{}),
+ tool('read','曲を読む。parts・from・to で絞る。outline:true は音を出さず、頭の行と、どのパートがどの小節で鳴るかだけ（最初はこれ）。',{piece,parts,from,to,outline:{type:'boolean'},version:int('過去の版')},['piece']),
+ tool('write','譜面テキストで書く。書いた小節は置き換わり、ほかは変わらない。複数のパートと区間、tempo・mix などの頭の行を1回にまとめてよい。text の書き方は guide の text。返る checks は機械的な指摘で、意図どおりなら無視してよい。',{piece,base,text:str('譜面テキスト'),summary},['piece','base','text','summary']),
+ tool('transform','選んだ音をまとめて変える。同じ旋律を重ねる、オクターブを移す、強弱の曲線を複数パートへ描くときは write より短く済む。\n'+Object.entries(operations).map(([k,v])=>k+'　'+v).join('\n'),{piece,base,summary,
+   select:{type:'object',description:'parts、from、to、low・high（MIDI番号）、art、voice（top 和音の一番上／bottom）',properties:{parts,from,to,low:{type:'integer'},high:{type:'integer'},art:{type:'string',enum:Object.keys(articulations)},voice:{type:'string',enum:['top','bottom']}},additionalProperties:false},
+   op:{type:'string',enum:Object.keys(operations)},args:{type:'object',description:'op ごとの引数'}},['piece','base','op','summary']),
+ tool('voice','和音の列を、低い方から並べたパートへなめらかに割り振った譜面テキストの案を返す。曲は変えない。直して write する。例 chords "Dm | Bb/D | Gm7 A7"',{piece,chords:str('小節を | で区切る'),parts:{type:'array',items:{type:'string'},minItems:2,maxItems:6,description:'低い方から'},from},['piece','chords','parts']),
+ tool('listen','曲を音にして、区間ごとの音量と帯域、パートの音量、埋もれ・こもり・息継ぎ・ぶつかりを返す。WAV も作り、場所を返す（利用者に聴いてもらう）。変えたパートだけ作り直すので速い。from・to は報告を絞るだけ。',{piece,from,to,version:int('過去の版')},['piece']),
+ tool('see','曲の画像。overview 全パートの動きと強弱、roll 選んだパートの音の重なり（8小節まで）、spectrum 音の帯域の流れ。',{piece,kind:{type:'string',enum:['overview','roll','spectrum']},parts,from,to},['piece','kind']),
+ tool('compare','2つの版の違い。パートごとの小節、強弱、ミックス。両方を listen 済みなら音量の差も返す。',{piece,a:int('古い版'),b:int('新しい版')},['piece','a','b']),
+ tool('versions','list 版の一覧／name 版に名前を付ける（節目ごとに）／restore 過去の版を新しい版として戻す／lock 利用者に頼まれたパート（と小節）を固定する。外せるのは利用者だけ。',{piece,action:{type:'string',enum:['list','name','restore','lock']},version:int('対象の版'),name:str('名前'),part:str('固定するパート'),from,to},['piece','action']),
+ tool('export','ファイルに書き出す。wav 完成した音、stems パートごとの音、midi、text 譜面テキスト。場所を返す。',{piece,format:{type:'string',enum:['wav','stems','midi','text']}},['piece','format'])
+];
+const text=v=>({type:'text',text:typeof v==='string'?v:JSON.stringify(v)}),say=(...v)=>({content:v.map(text)}),picture=png=>({type:'image',data:png.toString('base64'),mimeType:'image/png'});
+const range=(p,x)=>{const a=x.from??1,b=Math.min(x.to??p.bars,p.bars);if(!(a>=1&&b>=a))throw Error('小節の範囲を確認してください（全 '+p.bars+' 小節）');return [a,b]};
+const known=(p,list)=>{for(const id of list??[])if(!p.parts.some(q=>q.id===id))throw Error('パート '+id+' がありません。あるパート　'+p.parts.map(q=>q.id).join(' '))};
+const near=(p,list)=>{const bars=Object.values(p.written??{}).flat();return bars.length?check(p,{from:Math.min(...bars),to:Math.max(...bars)}).slice(0,12):list??[]};
+async function space(id,name){const d=join(store.dir(id),name);await mkdir(d,{recursive:true});return d}
+async function sound(id,v){
+ const {meta,piece:p}=await store.load(id,v),n=v??meta.version,dir=await space(id,'audio'),path=join(dir,'v'+String(n).padStart(5,'0')+'.wav'),r=await renderPiece(p);
+ await writeFile(path,wavFile(r.out.L,r.out.R));
+ const files=(await Promise.all((await readdir(dir)).filter(f=>/^v\d+\.wav$/.test(f)).map(async f=>({f,t:(await stat(join(dir,f))).mtimeMs})))).sort((a,b)=>b.t-a.t);
+ for(const {f} of files.slice(12))await rm(join(dir,f),{force:true});
+ const report=listen(p,r.out,r.stems);await writeFile(join(dir,'v'+String(n).padStart(5,'0')+'.json'),JSON.stringify(report));
+ return {p,n,path,r,report};
+}
+const inside=(bars,a,b)=>!bars||String(bars).split(',').some(s=>{const [x,y=x]=s.split('-').map(Number);return x<=b&&y>=a});
+const call={
+ async guide(x){return say((topics[x.topic]??(()=>{throw Error('topic を確認してください')})())())},
+ async start_piece(x){
+   const band=ensembles[x.ensemble]??[],head='title '+String(x.title).replace(/\s+/g,' ')+'\n'+band.map(p=>'part '+p).join('\n')+'\n',p=pieceFrom(head+(x.text??''));
+   if(!p.parts.length)throw Error('編成がありません。ensemble を選ぶか、text に part の行を書いてください');
+   const made=await store.create(p,{by:client,summary:'曲を作る'});
+   return say({piece:made.id,version:made.version,title:p.title,bars:p.bars,parts:p.parts.map(q=>q.id).join(' '),checks:near(p),next:'guide の process と text を読んでから、骨格を write する'});
+ },
+ async list_pieces(){const l=await store.list();return say(l.length?l:'まだ曲がありません。start_piece で作ります。')},
+ async read(x){
+   const {meta,piece:p}=await store.load(x.piece,x.version);known(p,x.parts);const [a,b]=range(p,x);
+   const info={version:meta.version,...(x.version&&x.version!==meta.version?{reading:x.version}:{}),bars:p.bars,seconds:Math.round(clock(p)(p.end)),locks:meta.locks};
+   if(x.outline)return say(info,headText(p),outline(p).map(o=>o.id+' '+o.name+'　'+o.notes+'音　'+(o.bars||'まだ空')).join('\n'));
+   const t=format(p,{parts:x.parts,from:a,to:b,head:false});if(t.length>60000)throw Error('長すぎます（'+t.length+'字）。parts か from・to で絞ってください');
+   return say(info,t||'その範囲に音はありません');
+ },
+ async write(x){
+   let written;const r=await store.edit(x.piece,x.base,p=>{const next=parse(x.text,p);written=next.written;return next},{by:client,summary:x.summary});
+   return say({version:r.version,bars:r.piece.bars,changed:Object.fromEntries(compare(r.before,r.piece).parts.map(c=>[c.part,c.change??[c.bars&&'音 '+c.bars,c.dynamics&&'強弱 '+c.dynamics,c.mix&&'mix'].filter(Boolean).join('　')])),checks:near({...r.piece,written})});
+ },
+ async transform(x){
+   let n=0;const r=await store.edit(x.piece,x.base,p=>{const t=transform(p,{...x.args,op:x.op,select:x.select});n=t.changed;return t.piece},{by:client,summary:x.summary});
+   return say({version:r.version,notes:n,changed:compare(r.before,r.piece).parts,checks:check(r.piece,{from:x.select?.from??1,to:Math.min(r.piece.bars,x.select?.to??r.piece.bars)}).slice(0,12)});
+ },
+ async voice(x){const {piece:p}=await store.load(x.piece);return say(voice(p,x))},
+ async listen(x){
+   const {p,n,path,r,report}=await sound(x.piece,x.version),[a,b]=range(p,x);
+   return say({version:n,file:path,rebuiltParts:p.parts.length-r.reused,...report,sections:report.sections.filter(s=>inside(s.bars,a,b)),remarks:undefined},
+     {remarks:[...report.remarks,...check(p)].filter(m=>inside(m.bars,a,b)).slice(0,25),note:'file は利用者が聴ける WAV。良し悪しは利用者に聴いてもらって決める'});
+ },
+ async see(x){
+   const {piece:p}=await store.load(x.piece);known(p,x.parts);
+   if(x.kind==='spectrum'){const s=await sound(x.piece);return {content:[picture(spectrum(s.p,s.r.out,clock(s.p)))]}}
+   const [a,b]=range(p,x);return {content:[picture(x.kind==='roll'?roll(p,{from:a,to:Math.min(b,a+7),parts:x.parts}):overview(p,{from:a,to:b,parts:x.parts}))]};
+ },
+ async compare(x){
+   const [a,b]=[(await store.load(x.piece,x.a)).piece,(await store.load(x.piece,x.b)).piece],get=async v=>{const f=join(store.dir(x.piece),'audio','v'+String(v).padStart(5,'0')+'.json');return existsSync(f)?JSON.parse(await readFile(f,'utf8')):null},[s,t]=[await get(x.a),await get(x.b)];
+   return say({...compare(a,b),...(s&&t?{sections:t.sections.map(k=>{const o=s.sections.find(q=>q.name===k.name);return {name:k.name,bars:k.bars,lufs:[o?.lufs??null,k.lufs]}}),parts_lufs:Object.fromEntries(t.parts.map(k=>[k.id,[s.parts.find(q=>q.id===k.id)?.lufs??null,k.lufs]]).filter(([,[u,v]])=>u==null||Math.abs(u-v)>=.5))}:{sound:'両方を listen すると音の差も出ます'})});
+ },
+ async versions(x){
+   if(x.action==='list'){const m=await store.meta(x.piece);return say({version:m.version,locks:m.locks,versions:m.versions.slice(-60).reverse()})}
+   if(x.action==='name'){if(!x.name)throw Error('name を指定してください');const m=await store.meta(x.piece);await store.name(x.piece,x.version??m.version,x.name);return say('第'+(x.version??m.version)+'版に名前を付けました。')}
+   if(x.action==='lock')return say({locks:await store.lock(x.piece,x)});
+   if(x.action!=='restore'||!x.version)throw Error('action と version を確認してください');
+   const m=await store.meta(x.piece),old=(await store.load(x.piece,x.version)).piece,r=await store.edit(x.piece,m.version,()=>old,{by:client,summary:'第'+x.version+'版に戻す',from:x.version});return say({version:r.version,restored:x.version});
+ },
+ async export(x){
+   const {meta,piece:p}=await store.load(x.piece),dir=await space(x.piece,'export'),name=(p.title.replace(/[<>:"/\\|?*\x00-\x1f]/g,'').replace(/[. ]+$/,'').slice(0,60)||'曲')+' v'+meta.version;
+   if(x.format==='midi'){const f=join(dir,name+'.mid');await writeFile(f,midi(p));return say({file:f})}
+   if(x.format==='text'){const f=join(dir,name+'.txt');await writeFile(f,format(p));return say({file:f})}
+   if(x.format==='wav'){const r=await renderPiece(p),f=join(dir,name+'.wav');await writeFile(f,wavFile(r.out.L,r.out.R));return say({file:f})}
+   if(x.format!=='stems')throw Error('format を確認してください');
+   const folder=join(dir,name+' パート別');await mkdir(folder,{recursive:true});const jobs=[];await renderPiece(p,{},(q,s)=>jobs.push(writeFile(join(folder,q.id+'.wav'),wavFile(s.L,s.R))));await Promise.all(jobs);return say({folder,files:jobs.length,note:'共通の残響と全体の仕上げは含みません'});
+ }
+};
+const supported=['2025-06-18','2025-03-26','2024-11-05'];
+async function answer({method,params}){
+ if(method==='initialize'){
+   client=String(params?.clientInfo?.title??params?.clientInfo?.name??'AI').slice(0,60);
+   return {protocolVersion:supported.includes(params?.protocolVersion)?params.protocolVersion:supported[0],capabilities:{tools:{}},serverInfo:{name:'kanade-compose',title:'奏　作曲',version},
+     instructions:'奏の作曲の道具。「曲を作って」「映画のような壮大な曲を」などと頼まれたら、guide の process と text を読み、start_piece で始め、骨格 → 重ね方 → 表情 → 聴き取りと直しの順に、listen で確かめながら仕上げる。頼まれたら最後まで書き、途中で細かく許可を求めない。版が残るので、大きく変えてよい。終わったら WAV の場所と、ねらい、聴いて確かめてほしい所を短く伝える。音は聴けないので、聴いたように言わない。利用者の楽譜の校訂は別のサーバー kanade で行う。'};
+ }
+ if(method==='ping')return {};
+ if(method==='tools/list')return {tools};
+ if(method==='tools/call'){
+   if(!Object.hasOwn(call,params?.name))throw Object.assign(Error('Unknown tool'),{code:-32602});
+   try{return await call[params.name](params.arguments??{})}
+   catch(e){return {...say(e.message||'処理できませんでした。'),isError:true}}
+ }
+ throw Object.assign(Error('Method not found'),{code:-32601});
+}
+const send=message=>process.stdout.write(JSON.stringify({jsonrpc:'2.0',...message})+'\n');
+let queue=Promise.resolve();
+createInterface({input:process.stdin}).on('line',line=>{
+ if(!line.trim())return;
+ let message;try{message=JSON.parse(line)}catch{return send({id:null,error:{code:-32700,message:'Parse error'}})}
+ if(message.id===undefined)return;
+ queue=queue.then(async()=>{try{send({id:message.id,result:await answer(message)})}catch(e){send({id:message.id,error:{code:e.code??-32603,message:e.message}})}});
+}).on('close',()=>queue.finally(()=>process.exit(0)));

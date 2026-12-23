@@ -38,7 +38,7 @@ function play(v,data,L,R,rate){
      target=amp(v.gain-v.range*(1-lev));
      if(v.fade){const u=Math.min(1,Math.max(0,(lev-v.fade[1])/(v.fade[2]-v.fade[1]))),w=u*u*(3-2*u);target*=v.fade[0]?Math.cos(w*Math.PI/2):Math.sin(w*Math.PI/2)}
      if(v.move)target*=1+.05*Math.sin(wob+t*wrate*6.28);
-     inc=step*(1+(v.glide?Math.exp(-t/.032)*(2**(v.glide/12)-1):0)+(v.move?.0011*Math.sin(wob*2+t*wrate*4.1):0));
+     inc=step*(1+(v.glide?Math.exp(-t/.032)*(2**(v.glide/12)-1):0)+(v.move?.0011*Math.sin(wob*2+t*wrate*4.1):0)+(v.vib>0&&v.move?.009*v.vib*Math.min(1,t/.5)*Math.sin(wob+t*34):0));
      c=1-Math.exp(-2*Math.PI*Math.min(21000,2600*2**(lev*4.6))/rate);
      if(i===0)gain=target;
    }
@@ -101,14 +101,19 @@ export function limit(L,R,ceiling=.89){
  }
  for(let i=0;i<n;i++){g=gain[i]<g?g+(gain[i]-g)*.03:g+(gain[i]-g)*rel;const h=Math.min(g,need[i]);L[i]*=h;R[i]*=h}
 }
-export function master(stems,piece){
- const n=Math.max(...stems.map(s=>s.L.length)),L=new Float32Array(n),R=new Float32Array(n),wL=new Float32Array(n),wR=new Float32Array(n),m=piece.master;
- for(const s of stems)for(let i=0;i<n;i++){L[i]+=s.L[i];R[i]+=s.R[i];wL[i]+=s.L[i]*s.send;wR[i]+=s.R[i]*s.send}
+// Stems are added one at a time, so a long piece never sits in memory twice.
+export function mixer(n){
+ const L=new Float32Array(n),R=new Float32Array(n),wL=new Float32Array(n),wR=new Float32Array(n);
+ return {L,R,wL,wR,add(s){for(let i=0,m=Math.min(n,s.L.length);i<m;i++){L[i]+=s.L[i];R[i]+=s.R[i];wL[i]+=s.L[i]*s.send;wR[i]+=s.R[i]*s.send}}};
+}
+export function master(stems,piece){const m=mixer(Math.max(...stems.map(s=>s.L.length)));stems.forEach(s=>m.add(s));return finish(m,piece)}
+export function finish({L,R,wL,wR},piece){
+ const n=L.length,m=piece.master;
  for(const x of [wL,wR])filter(x,biquad('high',90,RATE));
  const [hL,hR]=convolve(wL,wR,...hall(m.hall??2.3)),wet=(m.wet??1)*.8;
  for(let i=0;i<n;i++){L[i]+=hL[i]*wet;R[i]+=hR[i]*wet}
  for(const x of [L,R]){filter(x,biquad('high',24,RATE));if(m.low)filter(x,biquad('lowshelf',140,RATE,.7,m.low));if(m.mid)filter(x,biquad('peak',m.midHz??350,RATE,.8,m.mid));if(m.high)filter(x,biquad('highshelf',6000,RATE,.7,m.high))}
- const target=m.target??-16;let g=amp(target-loudness(L,R,RATE).integrated);
+ const target=m.target??-16,loud=loudness(L,R,RATE).integrated;if(!(loud>-70))return {L,R};let g=amp(target-loud);
  for(let i=0;i<n;i++){L[i]*=g;R[i]*=g}
  compress(L,R,{threshold:-14,ratio:1.6,attack:.03,release:.25});
  const now=loudness(L,R,RATE).integrated;g=amp(target-now);for(let i=0;i<n;i++){L[i]*=g;R[i]*=g}

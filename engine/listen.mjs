@@ -40,7 +40,6 @@ export function listen(piece,{L,R},stems,rate=48000){
  for(const s of sections){if(s.balance.lowMid>48)remarks.push({kind:'こもり',bars:s.bars,hint:'250〜800Hz に音が集中しています。中低域の和音を開くか削る'});if(s.balance.sub+s.balance.low>78)remarks.push({kind:'低音過多',bars:s.bars,hint:'低域が大半です'})}
  for(const p of piece.parts){
    const def=instruments[p.inst];
-   if(['木管','金管'].includes(def.family)){let from=null,end=null;const long=[];for(const n of [...p.notes].sort((a,b)=>a.at-b.at)){const a=sec(n.at),b=sec(n.at+n.dur);if(from==null||a-end>.12){from=a}end=b;if(b-from>(def.family==='金管'?13:16)){long.push(piece.starts.findLastIndex(s=>s<=n.at));from=b}}if(long.length)remarks.push({kind:'息継ぎ',part:p.id,bars:ranges(long),hint:def.name+'が息継ぎなしで吹き続けています。休符を入れるか奏者で分ける'})}
    if(def.family==='弦'){const by=new Map();for(const n of p.notes)by.set(n.at,(by.get(n.at)??0)+1);if([...by.values()].some(c=>c>4))remarks.push({kind:'和音数',part:p.id,hint:'1パートで5音以上の重音があります'})}
  }
  return {seconds:round(L.length/rate),loudness:{integrated:round(loud.integrated),range:round(loud.range),peak:round(db(peak))},stereo:round(lr/Math.sqrt(ll*rr||1),2),sections,
