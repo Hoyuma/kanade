@@ -41,6 +41,7 @@
 !/tests/*.mjs
 !/tests/browser/
 !/tests/browser/musicxml.mjs
+!/tests/browser/paper.mjs
 !/tools/
 !/tools/*.py
 !/tools/*.mjs

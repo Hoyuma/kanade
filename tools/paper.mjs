@@ -5,7 +5,10 @@ import {existsSync,readFileSync} from 'node:fs';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {Worker,isMainThread,parentPort,workerData} from 'node:worker_threads';
+import {availableParallelism} from 'node:os';
 import {brotliDecompressSync,deflateSync} from 'node:zlib';
+import {instruments,register} from '../engine/library.mjs';
 import {readFont} from '../engine/font.mjs';
 import {glyphsOf,paper} from '../engine/engrave.mjs';
 import {pdf} from '../engine/pdf.mjs';
@@ -18,23 +21,30 @@ export function paperFonts(){
  const folder=process.env.KANADE_FONTS||join(process.env.WINDIR||'C:/Windows','Fonts'),plain=['../node_modules/pdfjs-dist/standard_fonts/','../app/standard_fonts/','../dist/standard_fonts/'].map(here).find(existsSync),open=(dir,...names)=>{for(const n of names)try{return readFont(readFileSync(join(dir,n)),{name:n.replace(/\.\w+$/,'')})}catch{}return null};
  const japanese=[open(folder,'yumin.ttf','BIZ-UDMinchoM.ttc','msmincho.ttc','YuGothM.ttc'),open(folder,'msmincho.ttc','YuGothM.ttc')],strong=open(folder,'yumindb.ttf','BIZ-UDGothicB.ttc','YuGothB.ttc'),spare=k=>plain&&open(plain,'LiberationSans-'+k+'.ttf'),set=(...f)=>f.filter(Boolean);
  fonts={music:readFont(readFileSync(here('../app/bravura.woff2')),{unpack:brotliDecompressSync,name:'Bravura'}),regular:set(open(folder,'times.ttf'),...japanese,spare('Regular')),bold:set(open(folder,'timesbd.ttf'),strong,...japanese,spare('Bold')),italic:set(open(folder,'timesi.ttf'),...japanese,spare('Italic'))};
+ for(const k of ['regular','bold','italic'])fonts[k].signs=fonts.music;
  if(!fonts.regular.length)throw Error('文字のフォントが見つかりません');return fonts;
 }
 const clean=s=>s.replace(/[<>:"/\\|?*\x00-\x1f]/g,'').replace(/[. ]+$/,'').slice(0,60);
 /** Lay out what was asked for: { what: score | part | parts | all, part, ... }. */
-export function sheets(piece,options={}){
- const f=paperFonts(),{what='score',parts,...o}=options,ids=(parts?.length?piece.parts.filter(p=>parts.includes(p.id)):piece.parts).filter(p=>p.notes.length).map(p=>p.id),out=[];
+export async function sheets(piece,options={}){
+ const {what='score',parts,...o}=options,jobs=[],ids=(parts?.length?piece.parts.filter(p=>parts.includes(p.id)):piece.parts).filter(p=>p.notes.length).map(p=>p.id);
  // A setting for the score does not have to suit the parts, and the other way round.
  const own=k=>({...o,...(k==='score'?{size:o.scoreSize??o.size,wide:o.scoreWide??o.wide,pitch:o.scorePitch??o.pitch}:what==='all'?{size:o.partSize??'A4',wide:false,pitch:o.pitch??'written',staff:null}:{})});
- if(what==='score'||what==='all')out.push({id:'score',name:'総譜',...paper(piece,{...own('score'),what:'score',...(parts?.length?{parts}:{})},f)});
- if(what==='part')out.push({id:o.part,name:piece.parts.find(p=>p.id===o.part)?.name,...paper(piece,{...o,what:'part'},f)});
- if(what==='parts'||what==='all')for(const id of ids)out.push({id,name:piece.parts.find(p=>p.id===id).name,...paper(piece,{...own('part'),what:'part',part:id},f)});
- if(!out.length)throw Error('書き出すパートがありません');return out;
+ if(what==='score'||what==='all')jobs.push({id:'score',name:'総譜',options:{...own('score'),what:'score',...(parts?.length?{parts}:{})}});
+ if(what==='part')jobs.push({id:o.part,name:piece.parts.find(p=>p.id===o.part)?.name,options:{...o,what:'part'}});
+ if(what==='parts'||what==='all')for(const id of ids)jobs.push({id,name:piece.parts.find(p=>p.id===id).name,options:{...own('part'),what:'part',part:id}});
+ if(!jobs.length)throw Error('書き出すパートがありません');
+ const lay=j=>({id:j.id,name:j.name,...paper(piece,j.options,paperFonts())});if(jobs.length<4)return jobs.map(lay);
+ // Many parts: a few threads share them. The next free one takes the next part.
+ const out=Array(jobs.length),bare={...piece};let next=0;delete bare.written;
+ await Promise.all(Array.from({length:Math.min(4,Math.max(1,availableParallelism()-1),jobs.length)},()=>new Promise((ok,no)=>{const w=new Worker(new URL(import.meta.url),{workerData:{kanadePaper:bare,sounds:Object.values(instruments).filter(d=>d.id?.startsWith('u_'))}}),give=()=>{if(next>=jobs.length){w.terminate().then(ok,ok);return}const k=next++;w.once('message',r=>{if(r.error){w.terminate();no(Error(r.error));return}out[k]={id:jobs[k].id,name:jobs[k].name,...r.done};give()});w.postMessage(jobs[k].options)};w.once('error',no);give()})));
+ return out;
 }
+if(!isMainThread&&workerData?.kanadePaper){register(workerData.sounds);parentPort.on('message',o=>{try{parentPort.postMessage({done:paper(workerData.kanadePaper,o,paperFonts())})}catch(e){parentPort.postMessage({error:e.message})}})}
 export const pdfOf=(list,title,options={})=>Buffer.from(pdf(list.map(d=>({title:d.name,pages:d.pages})),paperFonts(),{title,deflate:b=>deflateSync(b),double:list.length>1&&!!options.double,spread:list.length===1&&list[0].id!=='score'?options.start==='left'?'left':'right':false}));
 /** Write to a folder. one: all in one PDF, otherwise a file for each. */
 export async function writePaper(piece,dir,base,options={}){
- const list=sheets(piece,options),notes=[...new Set(list.flatMap(d=>d.notes.map(n=>(list.length>1?d.name+'　':'')+n)))],info=list.map(d=>({id:d.id,name:d.name,pages:d.pages.length,staff:d.staff,size:d.size}));
+ const list=await sheets(piece,options),notes=[...new Set(list.flatMap(d=>d.notes.map(n=>(list.length>1?d.name+'　':'')+n)))],info=list.map(d=>({id:d.id,name:d.name,pages:d.pages.length,staff:d.staff,size:d.size}));
  if(list.length===1){const f=join(dir,clean(base+' '+list[0].name)+'.pdf');await writeFile(f,pdfOf(list,list[0].title,options));return {file:f,files:1,notes,sheets:info}}
  if(options.one){const f=join(dir,clean(base)+(options.what==='all'?' 総譜とパート譜':' パート譜')+'.pdf');await writeFile(f,pdfOf(list,piece.title,options));return {file:f,files:1,notes,sheets:info}}
  const folder=join(dir,clean(base)+' 楽譜');await mkdir(folder,{recursive:true});let k=0;for(const d of list)await writeFile(join(folder,(d.id==='score'?'00':String(++k).padStart(2,'0'))+' '+clean(d.name)+'.pdf'),pdfOf([d],d.title,options));
@@ -62,7 +72,7 @@ export function pagePng(page,width=1100,crop=[0,0,1,1]){
  const rows=Buffer.alloc((W+1)*H);for(let y=0;y<H;y++)for(let x=0;x<W;x++)rows[y*(W+1)+1+x]=Math.round(255*(1-Math.min(1,ink[y*W+x])));
  const head=Buffer.alloc(13);head.writeUInt32BE(W,0);head.writeUInt32BE(H,4);head[8]=8;head[9]=0;return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',head),chunk('IDAT',deflateSync(rows,{level:6})),chunk('IEND',Buffer.alloc(0))]);
 }
-if(process.argv[1]===fileURLToPath(import.meta.url)){
+if(isMainThread&&process.argv[1]===fileURLToPath(import.meta.url)){
  const [file,out='.',what='all',size]=process.argv.slice(2),{pieceFrom}=await import('./pieces.mjs'),p=pieceFrom(readFileSync(file,'utf8'));await mkdir(out,{recursive:true});
  const r=await writePaper(p,out,p.title,{what,one:true,...(size?{size,scoreSize:size}:{})});console.log(r.file);for(const s of r.sheets)console.log('  '+s.name+'　'+s.pages+'ページ　五線 '+s.staff+' mm');for(const n of r.notes)console.log('・'+n);
 }

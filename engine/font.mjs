@@ -92,7 +92,7 @@ export function readFont(bytes,{unpack,face=0,name='F'}={}){
 }
 /** Text in the first face that has each letter. */
 export function textRuns(faces,text){
- const out=[];for(const ch of String(text)){const u=ch.codePointAt(0),font=faces.find(f=>f.gid(u))??faces[0],g=font.gid(u),last=out.at(-1);if(last?.font===font)last.glyphs.push([g,u]);else out.push({font,glyphs:[[g,u]]})}
+ const out=[];for(const ch of String(text)){const u=ch.codePointAt(0),sign=faces.signs&&{'♭':0xed60,'♯':0xed62,'♮':0xed61}[ch],font=sign?faces.signs:faces.find(f=>f.gid(u))??faces[0],g=font.gid(sign||u),last=out.at(-1);if(last?.font===font)last.glyphs.push([g,u]);else out.push({font,glyphs:[[g,u]]})}
  return out.map(r=>({...r,width:r.glyphs.reduce((s,[g])=>s+r.font.advance(g),0)/r.font.em}));
 }
 export const textWidth=(faces,text,size)=>textRuns(faces,text).reduce((s,r)=>s+r.width,0)*size;

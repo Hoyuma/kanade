@@ -223,7 +223,8 @@ export function compare(a,b){
 }
 
 // ---- Standard MIDI file ------------------------------------------------------------
-const program={vnsolo:40,vln1:48,vln2:48,vla:41,vc:42,cb:43,harp:46,piano:0,pic:72,fl:73,ob:68,cl:71,bn:70,ecl:71,acl:71,bcl:71,cbcl:71,ssax:64,asax:65,tsax:66,bsax:67,euph:58,hn:60,tp:56,tb:57,tu:58,timp:47,glock:9,bells:14,vib:11,choir:52,pad:89,pulse:38,boom:38,braam:62,riser:97,sbass:38,sub:39,b808:39,reese:39,wobble:87,growl:87,acid:38,saws:81,slead:80,pluck:81,chip:80,talk:85,stab:81,synbr:62,spad:89,bell:98,epiano:4,organ:16,clav:7,agtr:25,egc:27,egd:30,egl:29,ebass:33,eslap:36},strokeKey={bd:36,bdroll:36,crash:49,swell:55,sus:51,gong:52,sd:38,tom:47,tomstick:48,anvil:56,tri:81,tree:84,kick:36,snare:38,clap:39,rim:37,cross:37,hat:42,open:46,ride:51,bellr:53,splash:55,low:43,mid:47,high:50,shaker:70,cow:56,tamb:54};
+const program={vnsolo:40,vln1:48,vln2:48,vla:41,vc:42,cb:43,harp:46,piano:0,pic:72,fl:73,ob:68,cl:71,bn:70,ecl:71,acl:71,bcl:71,cbcl:71,ssax:64,asax:65,tsax:66,bsax:67,euph:58,hn:60,tp:56,tb:57,tu:58,timp:47,glock:9,bells:14,vib:11,choir:52,pad:89,pulse:38,boom:38,braam:62,riser:97,sbass:38,sub:39,b808:39,reese:39,wobble:87,growl:87,acid:38,saws:81,slead:80,pluck:81,chip:80,talk:85,stab:81,synbr:62,spad:89,bell:98,epiano:4,organ:16,clav:7,agtr:25,egc:27,egd:30,egl:29,ebass:33,eslap:36};
+export const strokeKey={bd:36,bdroll:36,crash:49,swell:55,sus:51,gong:52,sd:38,tom:47,tomstick:48,anvil:56,tri:81,tree:84,kick:36,snare:38,clap:39,rim:37,cross:37,hat:42,open:46,ride:51,bellr:53,splash:55,low:43,mid:47,high:50,shaker:70,cow:56,tamb:54};
 export function midi(piece){
  const ppq=960,tick=t=>Math.round(t*ppq/Q),sec=clock(piece),tracks=[];
  const vlq=n=>{const o=[n&127];while(n>>=7)o.unshift(n&127|128);return o},text=(k,s)=>{const b=[...Buffer.from(s,'utf8')];return [255,k,...vlq(b.length),...b]};

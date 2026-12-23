@@ -13,7 +13,7 @@ const reads={
  cb:['f','C8','D.B.'],vln1:['g','C','Vln. I'],vln2:['g','C','Vln. II'],vla:['c','C','Vla.'],vc:['f','C','Vc.'],vnsolo:['g','C','Solo Vln.'],
  timp:['f','C','Timp.'],glock:['g','C-15','Glock.'],bells:['g','C','T.B.'],vib:['g','C','Vib.'],perc:['perc','C','Perc.'],harp:['gf','C','Hp.'],piano:['gf','C','Pno.'],
  choir:['gf','C','Cho.'],pad:['gf','C','Pad'],pulse:['f','C8','Pulse'],boom:['f','C8','Boom'],braam:['f','C8','Braam'],riser:['g','C','Riser'],
- ebass:['f','C8','E.B.'],eslap:['f','C8','E.B.'],agtr:['g','C8','A.Gtr.'],egc:['g','C8','E.Gtr.'],egd:['g','C8','E.Gtr.'],egl:['g','C8','E.Gtr.'],epiano:['gf','C','E.P.'],organ:['gf','C','Org.'],clav:['gf','C','Clav.'],
+ ebass:['f','C8','E.B.'],eslap:['f','C8','E.B.'],agtr:['g','C8','A.Gtr.'],egc:['g','C8','Gtr.(cl.)'],egd:['g','C8','Gtr.(dr.)'],egl:['g','C8','Gtr.(ld.)'],epiano:['gf','C','E.P.'],organ:['gf','C','Org.'],clav:['gf','C','Clav.'],
  sbass:['f','C8','S.Bass'],sub:['f','C8','Sub'],b808:['f','C8','808'],reese:['f','C8','Reese'],wobble:['f','C8','Wob.'],growl:['f','C8','Growl'],acid:['f','C','Acid']
 };
 // How far above the sound the part is written: [semitones, steps on the staff].
@@ -109,16 +109,18 @@ export function stavesOf(part,mode='written'){
  // Two hands written as two voices stay two hands; otherwise middle C divides.
  const two=part.notes.some(n=>(n.layer??1)===2),mean=k=>{const l=part.notes.filter(n=>(n.layer??1)===k);return l.reduce((s,n)=>s+n.midi,0)/(l.length||1)},hands=two&&mean(2)<mean(1)&&mean(2)<62;
  const high=n=>hands?(n.layer??1)%2===1:n.midi+shift.semi>=60;
+ // A part that never uses one of its hands needs one staff only.
+ const up=part.notes.filter(high),down=part.notes.filter(n=>!high(n));if(part.clef!=='gf'&&part.inst!=='piano'&&(!up.length||!down.length))return [{part,clef:up.length||!down.length?'g':'f',notes:part.notes,shift}];
  return [{part,clef:'g',hand:1,notes:part.notes.filter(high),shift},{part,clef:'f',hand:2,notes:part.notes.filter(n=>!high(n)),shift}];
 }
 const middle=p=>p.notes.length?p.notes.reduce((s,n)=>s+n.midi,0)/p.notes.length:(instruments[p.inst].range[0]+instruments[p.inst].range[1])/2;
-const mayRead={bn:'ft',tb:'ft',euph:'ft',vc:'ftg',vla:'cg',hn:'gf',cb:'ft'};
+const mayRead={bn:'ft',tb:'ft',euph:'ft',vc:'ftg',vla:'cg',hn:'gf'};
 /** The clef of every bar: change only when it saves many ledger lines. */
 export function clefsOf(piece,staff){
  const {part}=staff,fixed=part.clef&&staff.clef!=='gf'&&!staff.hand,choice=staff.clef==='perc'||fixed?[staff.clef]:staff.hand?['g','f']:[...(mayRead[part.inst]&&mayRead[part.inst].includes(staff.clef)?mayRead[part.inst]:staff.clef)];
  const out=Array(piece.bars+2).fill(staff.clef);if(choice.length<2)return out;
  const cost=Array.from({length:piece.bars+2},()=>choice.map(()=>0));
- for(const n of staff.notes){const s=Math.round((n.midi+staff.shift.semi)*7/12)-7,b=barOf(piece,n.at),w=.5+Math.min(4,n.dur/Q);choice.forEach((c,k)=>{const over=Math.max(clefBase[c]-1-s,s-clefBase[c]-9,0);cost[b][k]+=(over>3?(over-3)*1.4+over:over)*w*.5+(c===staff.clef?0:.15*w)})}
+ for(const n of staff.notes){const s=Math.round((n.midi+staff.shift.semi)*7/12)-7,b=barOf(piece,n.at),w=.5+Math.min(4,n.dur/Q);choice.forEach((c,k)=>{const over=Math.max(clefBase[c]-1-s,s-clefBase[c]-9,0);cost[b][k]+=(over>3?(over-3)*1.4+over:over)*w*.5+(c===staff.clef?0:.7*w)})}
  let best=choice.map((c,k)=>({v:cost[1][k]+(c===staff.clef?0:3),path:[k]}));
  for(let b=2;b<=piece.bars;b++)best=choice.map((_,k)=>{let v=Infinity,from=0;best.forEach((q,j)=>{const x=q.v+(j===k?0:16);if(x<v){v=x;from=j}});return {v:v+cost[b][k],back:best[from],k}});
  let at=best.reduce((a,b)=>b.v<a.v?b:a);const seq=[];while(at.back){seq.push(at.k);at=at.back}seq.push(at.path[0]);seq.reverse().forEach((k,i)=>out[i+1]=choice[k]);out[0]=out[1];return out;
@@ -226,7 +228,7 @@ export const loudName=v=>names.find(([,x])=>v>=x)[0];
 /** Signs and hairpins for a loudness curve: few, and only where the player plays. */
 export function dynamicMarks(piece,part){
  const d=part.dynamics,level=dynamicsOf(part),notes=[...part.notes].sort((a,b)=>a.at-b.at),out=[];if(!notes.length)return out;
- const points=[];for(const x of d){if(x.ramp){if(points.length)points.at(-1).ramp=true}else if(points.at(-1)?.at===x.at)points[points.length-1]={at:x.at,level:x.level};else points.push({at:x.at,level:x.level})}
+ const points=[];for(const x of d){if(x.ramp){if(points.length&&points.at(-1).at===x.at)points.at(-1).ramp=true;else points.push({at:x.at,level:level(x.at),ramp:true})}else if(points.at(-1)?.at===x.at)points[points.length-1]={at:x.at,level:x.level};else points.push({at:x.at,level:x.level})}
  if(!points.length||points[0].at>notes[0].at)points.unshift({at:notes[0].at,level:level(notes[0].at)});
  // A ramp says where it goes, whatever small steps the curve was drawn in.
  const named=p=>Math.abs(exact[loudName(p.level)]-p.level)<.004,runs=[];
@@ -237,11 +239,11 @@ export function dynamicMarks(piece,part){
    runs.push({at:p.at,level:p.level,to:points[j],way:Math.abs(points[j].level-p.level)<.06?0:way});i=j-1;
  }
  const sounding=(a,z)=>notes.some(n=>n.at<z&&n.at+n.dur>a),onset=t=>notes.find(n=>n.at>=t)?.at;
- let shown=null,lastSound=-Infinity;const ends=notes.map(n=>n.at+n.dur).sort((a,b)=>a-b);
+ let shown=null;const ends=notes.map(n=>n.at+n.dur).sort((a,b)=>a-b);
  for(const [i,r] of runs.entries()){
    const until=runs[i+1]?.at??piece.end;let at=r.at;
-   if(!sounding(at,at+1)){const t=onset(at);if(t===undefined||t>=until&&!r.way)continue;at=t<until?t:at}
-   const name=loudName(at===r.at?r.level:level(at)),before=ends.findLast(e=>e<=at)??0,rested=!sounding(at-1,at)&&piece.starts[barOf(piece,at)]-before>=(piece.starts[2]-piece.starts[1])*3.5;void lastSound;
+   if(!sounding(at,at+1)){const t=onset(at);if(t===undefined||t>=until)continue;at=t}
+   const name=loudName(at===r.at?r.level:level(at)),before=ends.findLast(e=>e<=at)??0,rested=!sounding(at-1,at)&&piece.starts[barOf(piece,at)]-before>=(piece.starts[2]-piece.starts[1])*3.5;
    if(name!==shown||rested)out.push({at,sign:name});shown=name;
    if(r.way&&r.to.at-at>=Q*.75&&sounding(at,r.to.at)){const last=ends.findLast(e=>e<=r.to.at),stop=sounding(r.to.at-1,r.to.at)?r.to.at:Math.max(at+Q,last??r.to.at);out.push({at,to:Math.min(stop,r.to.at),way:r.way});shown=runs[i+1]?.at===r.to.at?shown:loudName(r.to.level)}
  }
@@ -266,10 +268,17 @@ export function slursOf(piece,lane,how='auto'){
  run(now);return out;
 }
 const spoken={pizz:'pizz.',mute:'con sord.',harmon:'Harmon mute',nv:'non vib.',bow:'arco'},ends={pizz:'arco',mute:'senza sord.',harmon:'senza sord.',nv:'vib.',bow:'mallets'},electronic=new Set(['w2','w4','w8','w8t','w16','yoi','wah','eh','open','square','tri','pad','gate','pump','bright','slow','rock','bend','pop']);
+const isBass=p=>['ebass','eslap'].includes(p.inst);
+/** A dead note on a bass is a cross. */
+export const crossed=(part,n)=>n.stroke?crossHead.has(n.stroke):n.art==='mute'&&isBass(part);
 /** Words above the staff where the way of playing changes. */
 export function playingWords(part){
- const out=[];let now=null;const brass=instruments[part.inst].family==='金管';
+ const out=[];let now=null;const guitar=instruments[part.inst].family==='エレキ・ギター',brass=instruments[part.inst].family==='金管';
  for(const n of [...part.notes].sort((a,b)=>a.at-b.at)){
+   if(guitar&&['pop','bend','mute'].includes(n.art)){
+     // On the electric strings these belong to single notes, and need no way back.
+     const bass=isBass(part);if(n.art==='mute'&&bass)continue;if(n.art==='mute'&&now==='pm')continue;out.push({at:n.at,text:{pop:'P',bend:'bend',mute:'P.M.'}[n.art]});now=n.art==='mute'?'pm':now;continue}
+   if(now==='pm'){now=null;out.push({at:n.at,text:'ord.'});continue}
    const k=spoken[n.art]||electronic.has(n.art)?n.art:null;if(k===now||out.at(-1)?.at===n.at)continue;
    const w=k?spoken[k]??articulations[k]:ends[now]??'通常の音';out.push({at:n.at,text:brass&&k==='mute'?'with mute':brass&&!k&&['mute','harmon'].includes(now)?'open':w});now=k;
  }
@@ -283,12 +292,10 @@ export function rehearsal(piece,how='letters'){
    if(/^[A-Z]{1,2}\d?$/.test(s.name)){k=Math.max(k,s.name.length===1?s.name.charCodeAt(0)-64:k);return {bar:s.from,text:s.name}}
    if(s.from===1)return null;const n=k++;return {bar:s.from,text:n<26?String.fromCharCode(65+n):String.fromCharCode(64+Math.floor(n/26))+String.fromCharCode(65+n%26)}}).filter(Boolean);
 }
+/** Tempo as it is printed: a number or words, and rit./accel. with where it ends. */
+export function tempoMarks(piece){
+ const out=[];let now=null;for(const t of [...piece.tempos].sort((p,q)=>p.bar-q.bar)){if(t.bar>piece.bars)continue;if(t.from!==now||t.text)out.push({bar:t.bar,bpm:t.from!==now?t.from:null,text:t.text});now=t.from;if(t.ramp&&t.to!==t.from){out.push({bar:t.bar,end:t.end,way:t.to<t.from?'rit.':'accel.'});now=null;const n=t.end+1;if(n<=piece.bars&&!piece.tempos.some(q=>q.bar===n))out.push({bar:n,bpm:t.to})}}return out;
+ }
 /** Bars where a line of rests must not be joined. */
 export const markedBars=piece=>new Set([...piece.sections.map(s=>s.from),...piece.meters.map(m=>m.bar),...piece.keys.map(k=>k.bar),...piece.tempos.flatMap(t=>t.ramp?[t.bar,t.end+1]:[t.bar])]);
 export const barsWithNotes=(piece,notes)=>{const full=new Set();for(const n of notes)for(let b=barOf(piece,n.at);b<=piece.bars&&piece.starts[b]<n.at+n.dur;b++)full.add(b);return full};
-/** Families in score order, and runs of the same instrument inside them. */
-export function brackets(parts){
- const runs=(list,key)=>{const out=[];list.forEach((p,i)=>{const k=key(p),g=out.at(-1);if(g&&g.key===k)g.to=i;else out.push({key:k,from:i,to:i})});return out};
- const root=p=>p.inst.replace(/^vln[12]$/,'vln');
- return {families:runs(parts,p=>instruments[p.inst].family),same:runs(parts,root).filter(g=>g.to>g.from)};
-}

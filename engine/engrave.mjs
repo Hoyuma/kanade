@@ -5,7 +5,7 @@
 // the top line of a staff.
 import {instruments} from './library.mjs';
 import {Q,barOf,clock,dynamicsOf,layersOf,meterAt} from './notation.mjs';
-import {barsWithNotes,beamGroups,clefBase,clefsOf,crossHead,dynamicMarks,inKey,isPercussion,keyFor,markedBars,pageNote,playingWords,readingOf,rehearsal,slursOf,stavesOf,values} from './notate.mjs';
+import {barsWithNotes,beamGroups,clefBase,clefsOf,crossed,dynamicMarks,inKey,isPercussion,keyFor,markedBars,pageNote,playingWords,readingOf,rehearsal,slursOf,stavesOf,tempoMarks,values} from './notate.mjs';
 import {strokeNames} from './electro.mjs';
 import {textRuns,textWidth} from './font.mjs';
 export const papers={A4:[210,297],A3:[297,420],B4:[257,364],B5:[182,257]};
@@ -46,7 +46,7 @@ export function paper(piece,options,fonts){
  function element(st,v,k,scale=1,shift=st.shift,b){
    const base=clefBase[st.clefs[b]],e={...v,voice:k,scale,dx:0,base};
    if(v.rest)return e;
-   e.heads=v.notes.map(n=>{const p=pageNote(piece,n,shift,st.keys[b]);return {...p,step:p.step+(st.octave??0),n,y:4-(p.step+(st.octave??0)-base)/2,cross:st.perc&&crossHead.has(n.stroke)}}).sort((a,b)=>a.step-b.step);
+   e.heads=v.notes.map(n=>{const p=pageNote(piece,n,shift,st.keys[b]);return {...p,step:p.step+(st.octave??0),n,y:4-(p.step+(st.octave??0)-base)/2,cross:crossed(st.part,n)}}).sort((a,b)=>a.step-b.step);
    if(st.perc)e.heads=e.heads.filter((h,i)=>!i||h.step!==e.heads[i-1].step||h.cross!==e.heads[i-1].cross);
    e.trem=v.notes.some(n=>['trem','roll'].includes(n.art)||['bdroll','swell'].includes(n.stroke));
    return e;
@@ -114,8 +114,8 @@ export function paper(piece,options,fonts){
      if(rest>=o.cueRest){
        const from=Math.max(1,b-2),a=piece.starts[from],z=piece.starts[b];let best=null;
        for(const p of piece.parts){
-         if(p.id===me.id||isPercussion(p)||instruments[p.inst].synth)continue;const lane=layersOf(p)[0]??[],near=lane.filter(n=>n.at>=a&&n.at<z);if(near.length<3||near.length>24)continue;
-         const both=[from,b-1].every(k=>near.some(n=>n.at<piece.starts[k+1]&&n.at+n.dur>piece.starts[k])),top=[...Map.groupBy(near,n=>n.at).values()].map(g=>g.reduce((x,y)=>y.midi>x.midi?y:x)),mean=top.reduce((s,n)=>s+n.midi,0)/top.length,move=new Set(top.map(n=>n.midi)).size;
+         if(p.id===me.id||isPercussion(p)||instruments[p.inst].synth)continue;const lane=layersOf(p)[0]??[],near=lane.filter(n=>n.at>=a&&n.at<z);if(near.length<2||near.length>40)continue;
+         const both=[from,b-1].every(k=>near.some(n=>n.at<piece.starts[k+1]&&n.at+n.dur>piece.starts[k])),top=[...Map.groupBy(near,n=>n.at).values()].map(g=>g.reduce((x,y)=>y.midi>x.midi?y:x));if(top.length<2||top.length>20)continue;const mean=top.reduce((s,n)=>s+n.midi,0)/top.length,move=new Set(top.map(n=>n.midi)).size;
          const mark=dynamicsOf(p)(a)*6+(both?3:0)+Math.min(move,6)*.6+(mean>58?1:0)-(p.inst===me.inst?4:0)-Math.abs(top.length-7)*.12-near.length/top.length*.8;if(!best||mark>best.mark)best={mark,part:p,mean,lane:top.map(n=>({...n,midi:n.midi,cue:n}))};
        }
        if(best){const semi=st.shift.semi,want=st.clef==='f'?50:st.clef==='g'?71:60;let octave=0;while(best.mean+semi+octave*12>want+9)octave--;while(best.mean+semi+octave*12<want-9)octave++;
@@ -144,7 +144,7 @@ export function paper(piece,options,fonts){
  function widths(i,j){let fixed=prefix(i)+tail(j),need=0,like=0;for(let k=i;k<j;k++){const c=cells[k];fixed+=c.lead+c.clefW+(k>i?c.keyW+c.timeW:0);for(const [q,n] of c.need.entries()){need+=n;like+=Math.max(n,c.like[q])}}return {fixed,need,like}}
  function spread(i,j,W){
    const {fixed}=widths(i,j),room=W-fixed,sum=s=>{let v=0;for(let k=i;k<j;k++)for(const [q,n] of cells[k].need.entries())v+=Math.max(n,cells[k].like[q]*s);return v};
-   let lo=0,hi=12;for(let n=0;n<34;n++){const m=(lo+hi)/2;if(sum(m)>room)hi=m;else lo=m}
+   let lo=0,hi=12;for(let n=0;n<22;n++){const m=(lo+hi)/2;if(sum(m)>room)hi=m;else lo=m}
    let s=lo,end=W;if(j===cells.length&&s>1.7){s=1.35;end=fixed+sum(s)}
    // Ends of bars, and the place of every moment inside them.
    let x=prefix(i);const out=[];for(let k=i;k<j;k++){const c=cells[k],from=x;if(k>i)x+=c.keyW+c.timeW;const head=x;x+=c.lead;const at=c.cols.map((t,q)=>{const here=x;x+=Math.max(c.need[q],c.like[q]*s);return here});x+=c.clefW;out.push({c,from:k===i?prefix(i)-.4:from,head,at,end:x})}
@@ -248,7 +248,7 @@ export function paper(piece,options,fonts){
      else{y=up?Math.min(-.6,sky.top(x1,x2)-.55):Math.max(4.6,sky.bottom(x1,x2)+.55)+.72;const m=y-.72;for(const [p,q] of [[x1,mid-w/2-.35],[mid+w/2+.35,x2]])if(q>p)line(p,m,q,m,.13);const f=up?.7:-.7;line(x1,m,x1,m+f,.13);line(x2,m,x2,m+f,.13);sky.add(x1,x2,Math.min(m,m+f),Math.max(m,m+f))}
      let q=mid-w/2;for(const d of t){mark(0xe880+ +d,q,y,k);q+=wide(0xe880+ +d)*k}
    }
-   for(const [k,lane] of st.lanes.entries())for(const [p,q] of slursOf(piece,lane,o.slurs)){
+   for(const [k,list] of (st.slurs??=st.lanes.map(l=>slursOf(piece,l,o.slurs))).entries())for(const [p,q] of list){
      if(q<a||p>=z)continue;const inside=placed.filter(e=>e.voice===k&&e.scale===1&&e.at>=p&&e.at<=q);if(!inside.length)continue;
      const A=p>=a?inside.find(e=>e.at===p):null,Z=q<z?inside.findLast(e=>e.at===q&&e.first)??inside.at(-1):null,s=inside[0].multi?inside[0].up?-1:1:inside.every(e=>e.up)?1:-1;
      const foot=e=>{const x=e.x+e.w/2;return s<0?Math.min(sky.top(x-.35,x+.35),e.hi-.5)-.35:Math.max(sky.bottom(x-.35,x+.35),e.lo+.5)+.35};
@@ -260,13 +260,13 @@ export function paper(piece,options,fonts){
      arc(x1,y1,x2,y2,h,s,.26);for(let t=0;t<=1;t+=.02){const x=x1+(x2-x1)*bez(t,0,c,1-c,1),y=y1+(y2-y1)*bez(t,0,c,1-c,1)+s*h*3*t*(1-t);sky.add(x,x,y-.1,y+.1)}
    }
    for(const L of lay.cells){const q=st.bars[L.c.from]?.cue?.label;if(q&&!L.c.many){const w=tw(q.t,1.5,'italic'),y=Math.min(-.7,sky.top(q.x,q.x+w)-.4);text(q.t,q.x,y,1.5,'italic');sky.add(q.x,q.x+w,y-1.2,y+.2)}}
-   if(st.i===st.all-1||st.all===1){
+   if(st.i===0){ // between the staves for two hands, below the staff for one
      const all=(st.marks??=dynamicMarks(piece,st.part)),here=all.filter(m=>m.sign?m.at>=a&&m.at<z:m.at<z&&m.to>a).map(m=>{
-       if(m.sign){const w=[...m.sign].reduce((s,c)=>s+wide(M.loud[c]),0),e=placed.find(e=>e.at===m.at),x=X(m.at)+(e?.w??1.2)/2-w/2;return {m,x1:x,x2:x+w,up:1.05,dn:.45}}
-       const s=all.find(q=>q.sign&&q.at===m.at),end=all.find(q=>q.sign&&q.at===m.to),x1=m.at<a?prefix(i)-.6:X(m.at)+(s?[...s.sign].reduce((w,c)=>w+wide(M.loud[c]),0)/2+1:.2),raw=m.to>=z?lay.W-.5:X(m.to,true)-(end?[...end.sign].length*.75+.1:.35),bar=m.to<z&&piece.starts[barOf(piece,m.to)]===m.to?X(m.to,true)-.4:Infinity;return {m,x1,x2:Math.min(raw,bar),up:.75,dn:.75,open:[m.at<a,m.to>z]}}).filter(d=>d.m.sign||d.x2-d.x1>=1.3);
+       if(m.sign){const w=[...m.sign].reduce((s,c)=>s+wide(M.loud[c]),0),e=placed.find(e=>e.at===m.at),x=X(m.at)+(e?.w??1.2)/2-w/2;const bs=[...m.sign].map(c=>box(M.loud[c]));return {m,x1:x,x2:x+w,up:Math.max(...bs.map(b=>b[3]))-.35,dn:.35-Math.min(...bs.map(b=>b[1]))}}
+       const s=all.find(q=>q.sign&&q.at===m.at),end=all.find(q=>q.sign&&q.at===m.to),x1=m.at<a?prefix(i)-.6:X(m.at)+(s?[...s.sign].reduce((w,c)=>w+wide(M.loud[c]),0)/2+1:.2),raw=m.to>=z?lay.W-.5:X(m.to,true)-(end?[...end.sign].length*.75+.1:.35),bar=m.to<z&&piece.starts[barOf(piece,m.to)]===m.to?X(m.to,true)-.4:Infinity;const at=t=>.62*(m.way>0?t-m.at:m.to-t)/(m.to-m.at);return {m,x1,x2:Math.min(raw,bar),up:.75,dn:.75,open:[at(Math.max(a,m.at)),at(Math.min(z,m.to))]}}).filter(d=>d.m.sign||d.x2-d.x1>=1.3);
      // Signs that belong together share a line.
-     const rows=[];for(const d of here.sort((p,q)=>p.x1-q.x1)){d.y=Math.max(5.3,sky.bottom(d.x1,d.x2)+.35+d.up);const l=rows.at(-1);if(l&&d.x1-l.x2<6){l.list.push(d);l.x2=Math.max(l.x2,d.x2);l.y=Math.max(l.y,d.y)}else rows.push({list:[d],x2:d.x2,y:d.y})}
-     for(const l of rows)for(const d of l.list){const y=l.y;if(d.m.sign){let x=d.x1;for(const c of d.m.sign){put(M.loud[c],x,y+.35);x+=wide(M.loud[c])}}else{const o1=d.m.way>0?(d.open[0]?.25:0):.62,o2=d.m.way>0?.62:(d.open[1]?.25:0);line(d.x1,y-o1,d.x2,y-o2,.13);line(d.x1,y+o1,d.x2,y+o2,.13)}sky.add(d.x1,d.x2,y-d.up,y+d.dn)}
+     const rows=[];for(const d of here.sort((p,q)=>p.x1-q.x1)){d.y=Math.max(5.3,sky.bottom(d.x1,d.x2)+.35+d.up);const l=rows.at(-1),p=l?.list.at(-1);if(p&&d.m.sign&&p.m.sign&&d.x1<p.x2+.25){const s=Math.min(1.5,p.x2+.25-d.x1);d.x1+=s;d.x2+=s}if(l&&d.x1-l.x2<6){l.list.push(d);l.x2=Math.max(l.x2,d.x2);l.y=Math.max(l.y,d.y)}else rows.push({list:[d],x2:d.x2,y:d.y})}
+     for(const l of rows)for(const d of l.list){const y=l.y;if(d.m.sign){let x=d.x1;for(const c of d.m.sign){put(M.loud[c],x,y+.35);x+=wide(M.loud[c])}}else{const [o1,o2]=d.open;line(d.x1,y-o1,d.x2,y-o2,.13);line(d.x1,y+o1,d.x2,y+o2,.13)}sky.add(d.x1,d.x2,y-d.up,y+d.dn)}
    }
    if(st.i===0){
      for(const w of (st.words??=[...playingWords(st.part),...st.perc?strokeWords(st.part):[]]))if(w.at>=a&&w.at<z){const x=X(w.at),s=1.65,ww=tw(w.text,s,'italic'),y=Math.min(-.9,sky.top(x,x+ww)-.45);text(w.text,x,y,s,'italic');sky.add(x,x+ww,y-1.3,y+.3)}
@@ -277,10 +277,7 @@ export function paper(piece,options,fonts){
  }
  function strokeWords(part){const seen=new Set(),out=[];for(const n of [...part.notes].sort((p,q)=>p.at-q.at)){const t=hits[n.stroke]??n.stroke;if(seen.has(t))continue;seen.add(t);const l=out.at(-1);if(l?.at===n.at)l.text+='・'+t;else out.push({at:n.at,text:t})}return isPart?out:[]}
  // Bar numbers, tempo and rehearsal marks stand over the top staff.
- function speeds(){
-   const out=[];let now=null;for(const t of [...piece.tempos].sort((p,q)=>p.bar-q.bar)){if(t.bar>piece.bars)continue;if(t.from!==now||t.text)out.push({bar:t.bar,bpm:t.from!==now?t.from:null,text:t.text});now=t.from;if(t.ramp&&t.to!==t.from){out.push({bar:t.bar,end:t.end,way:t.to<t.from?'rit.':'accel.'});now=t.to;const n=t.end+1;if(n<=piece.bars&&!piece.tempos.some(q=>q.bar===n))out.push({bar:n,bpm:t.to})}}return out;
- }
- const tempos=speeds();
+ const tempos=tempoMarks(piece);
  function heading(sky,lay,X,text,put,line,rect){
    const b0=lay.cells[0].c.from,big=2.7;
    for(const [n,L] of lay.cells.entries()){const b=L.c.from;if(b===1||n&&o.numbers!=='all')continue;const t=String(b),x=n?L.from+.15:0,y=Math.min(-1,sky.top(x,x+tw(t,1.7))-.4);text(t,x,y,1.7);sky.add(x,x+tw(t,1.7),y-1.25,y)}
@@ -303,9 +300,10 @@ export function paper(piece,options,fonts){
  // Seconds in which the player is not playing around the start of a bar.
  const quietTimes=()=>cells.map((c,i)=>{if(!isPart||!i)return 0;const t=piece.starts[c.from],n=chosen[0].notes,before=n.reduce((m,q)=>q.at<t?Math.max(m,Math.min(t,q.at+q.dur)):m,0),after=n.reduce((m,q)=>q.at>=t?Math.min(m,q.at):q.at+q.dur>t?t:m,piece.end);return sec(t)-sec(before)+.6*(sec(after)-sec(t))}),calm=quietTimes();
  const turnCost=i=>{const s=calm[i];return s>=4?0:s>=2.5?(4-s)*1.5:s>=1?2.25+(2.5-s)*5:9.75+(1-s)*14};
+ const kept=new Map();
  function plan(sp,limit){
-   const unit=sp*mm,W=(PW-2*margin)/unit,indent=indents(unit),top=(PH-2*margin)/unit,cache=new Map(),lead=isPart?2.6:4.2;
-   const sys=(i,j)=>{const k=i*4096+j;if(!cache.has(k))cache.set(k,system(i,j,W-(i?indent[1]:indent[0]),!i));return cache.get(k)};
+   const unit=sp*mm,W=(PW-2*margin)/unit,indent=indents(unit),top=(PH-2*margin)/unit,cache=kept.get(sp)??new Map(),lead=isPart?2.6:4.2;
+   kept.set(sp,cache);const sys=(i,j)=>{const k=i*4096+j;if(!cache.has(k))cache.set(k,system(i,j,W-(i?indent[1]:indent[0]),!i));return cache.get(k)};
    const fill=(i,j)=>{const w=widths(i,j),room=W-(i?indent[1]:indent[0])-w.fixed;if(w.need>room*1.0001)return j-i===1?{r:1,tight:true}:null;return {r:room/w.like}};
    const lineCost=(i,j)=>{const f=fill(i,j);if(!f)return null;if(f.tight)return 400;const {r}=f,last=j===cells.length;let c=r<1?((1-r)*9)**2:last?(r>3?(r-3)*4:0):((r-1)*4.2)**2;if(!isPart&&j-i===1&&!last)c+=2;if(marks.has(cells[i].from))c-=.6;if(cells[j-1].many&&j-i===1)c+=3;return c};
    const cap=p=>top-(p?headLater(unit):headFirst(unit)),keep=2,turn=(p,i)=>limit===2?p>0:o.start==='none'?false:o.start==='left'?p%2===1:p%2===0;
@@ -315,11 +313,11 @@ export function paper(piece,options,fonts){
    for(let i=0;i<cells.length;i++){
      const from=[...best[i].values()].sort((x,y)=>x.cost-y.cost).slice(0,60);if(!from.length)continue;
      for(let j=i+1;j<=cells.length;j++){
-       const c=lineCost(i,j);if(c==null)break;const f=fill(i,j);if(f.r>2.6&&j<cells.length&&fill(i,j+1))continue;const s=sys(i,j);tall=Math.max(tall,s.height);
+       const c=lineCost(i,j);if(c==null)break;const f=fill(i,j);if(f.r>1.9&&j<cells.length&&(fill(i,j+1)?.r??0)>.95)continue;if(f.r<.74&&j-i>1&&best[j].size)break;const s=sys(i,j);tall=Math.max(tall,s.height);
        for(const b of from){
          const used=b.h?b.h+lead:0,room=cap(b.p);
          if(used+s.height<=room||!b.h)offer(j,{cost:b.cost+c+(used+s.height>room?300+(used+s.height-room)*20:0),p:b.p,h:used+s.height,back:b,i,j});
-         if(b.h&&!(limit===2&&b.p>=1)){const left=Math.max(0,1-b.h/room);offer(j,{cost:b.cost+c+left*left*9+(isPart?1.5:.8)+(turn(b.p,i)?turnCost(i):0)+(s.height>cap(b.p+1)?300+(s.height-cap(b.p+1))*20:0),p:b.p+1,h:s.height,back:b,i,j,page:true})}
+         if(b.h&&!(limit===2&&b.p>=1)){const left=Math.max(0,1-b.h/room);offer(j,{cost:b.cost+c+left*left*9+(isPart?3:.8)+(turn(b.p,i)?turnCost(i):0)+(s.height>cap(b.p+1)?300+(s.height-cap(b.p+1))*20:0),p:b.p+1,h:s.height,back:b,i,j,page:true})}
        }
      }
    }
@@ -336,16 +334,18 @@ export function paper(piece,options,fonts){
  let made=null;const least=isPart?6:3;
  if(isPart){
    const want=o.staff?[o.staff]:[7,7.3,6.7,6.4,6.1];let best=null;
-   for(const s of want)for(const lim of o.start==='none'?[0]:[2,0]){const p=plan(s/4,lim);if(!p||p.over&&best&&!best.over)continue;p.cost+=Math.abs(s-7)*(s<7?5:3);if(lim===2&&p.pages.length>2)continue;if(!best||p.cost<best.cost)best=p}
+   for(const s of want){if(best&&!best.over&&best.cost<(best.pages.length>1?3:7))break;for(const lim of o.start==='none'?[0]:[2,0]){const p=plan(s/4,lim);if(!p||p.over&&best&&!best.over)continue;p.cost+=Math.abs(s-7)*(s<7?5:3);if(lim===2&&p.pages.length>2)continue;if(!best||p.cost<best.cost)best=p}}
    for(let s=(want.at(-1))-.4;best.over&&s>=4;s-=.4){const p=plan(s/4,0);if(p&&!p.over)best=p}
    made=best;
  }else{
    let s=o.staff??(staves.length<=6?6.2:staves.length<=14?5.4:4.9);
-   for(let n=0;n<9;n++){made=plan(s/4,0);if(!made.over)break;const need=Math.max(...made.pages.flat().map(q=>q.height));s=Math.max(2.2,Math.min(s*.96,made.cap(1)/need*s*.985));if(n&&s<=2.2)break}
+   // The first system holds every staff: it tells how large the staves can be.
+   {const w=widths(0,1),t=system(0,Math.min(cells.length,Math.max(1,Math.round(((PW-2*margin)/(s/4*mm)-20-w.fixed)/w.like))),(PW-2*margin)/(s/4*mm)-20,true).height,room=(PH-2*margin-headFirst(1))/mm;s=Math.max(2.2,Math.min(s,room/t*4*.99))}
+   for(let n=0;n<9;n++){made=plan(s/4,0);if(!made.over)break;const need=Math.max(...made.pages.flat().map(q=>q.height));s=Math.max(1.8,Math.min(s*.96,made.cap(1)/need*s*.985));if(n&&s<=1.8)break}
  }
  const staff=Math.round(made.sp*40)/10;
  if(o.staff&&staff<o.staff-.05)said.push('五線の高さを '+o.staff+' mm から '+staff+' mm に下げました。この用紙に全部の段が入らないためです。');
- if(!isPart&&staff<3.7)said.push('五線の高さが '+staff+' mm で、譜面台では読みにくい大きさです。'+(size===papers.A3?'パートを分けて書き出すか、同じ動きの楽器を減らしてください。':'A3 か B4 なら大きくなります。'));
+ if(!isPart&&staff<3.7)said.push('五線の高さが '+staff+' mm で、譜面台では読みにくい大きさです。'+(o.wide?'縦向きにすると大きくなります。':size===papers.A3?'パートを選んで分けると大きくなります。':size===papers.B4?'A3 にすると大きくなります。':'A3 か B4 なら大きくなります。'));
  if(made.over)said.push('1ページに入りきらない段があります。');
  // ---- Pages --------------------------------------------------------------------------
  const pages=[],unit=made.unit;
