@@ -8,6 +8,7 @@ import {join} from 'node:path';
 import {articulations,clock,format,headText,parse} from '../engine/notation.mjs';
 import {check,compare,midi,operations,outline,transform,voice} from '../engine/piece.mjs';
 import {pieceFrom,pieceStore} from './pieces.mjs';
+import {addPatch,addSamples,describe,drop,loadMine,mineOf} from './my-sounds.mjs';
 import {renderPiece,wavFile} from './compose.mjs';
 import {reportOf,sound} from './compose-sound.mjs';
 import {ensembles,topics} from './compose-guide.mjs';
@@ -19,7 +20,7 @@ const str=description=>({type:'string',description}),int=description=>({type:'in
 const piece=str('start_piece か list_pieces が返す piece'),base=int('読んだときの version。進んでいたら断られる'),summary=str('何をねらって変えたか。版の一覧に出る'),parts={type:'array',items:{type:'string'},description:'パート名。省略で全部'},from=int('最初の小節'),to=int('最後の小節');
 const tool=(name,description,properties,required=[])=>({name,description,inputSchema:{type:'object',properties,required,additionalProperties:false}});
 const tools=[
- tool('guide','作曲の手引きを1つ読む。初めて書く前に process と text。必要になったら instruments（音域と奏法）orchestration expression mix film。',{topic:{type:'string',enum:Object.keys(topics)}},['topic']),
+ tool('guide','作曲の手引きを1つ読む。初めて書く前に process と text。必要になったら instruments（音域と奏法）orchestration expression mix film electronic（EDM・ロックなど）sounds（音色を作る）。',{topic:{type:'string',enum:Object.keys(topics)}},['topic']),
  tool('start_piece','新しい曲を作る。ensemble か text の part 行で編成を決める。text には key・tempo・section・motif と、書ける所まで音を書ける。',{title:str('曲名'),ensemble:{type:'string',enum:Object.keys(ensembles)},text:str('譜面テキスト')},['title']),
  tool('list_pieces','曲の一覧と、利用者が固定した所。',{}),
  tool('read','曲を読む。parts・from・to で絞る。outline:true は音を出さず、頭の行と、どのパートがどの小節で鳴るかだけ（最初はこれ）。',{piece,parts,from,to,outline:{type:'boolean'},version:int('過去の版')},['piece']),
@@ -32,6 +33,9 @@ const tools=[
  tool('see','曲の画像。overview 全パートの動きと強弱、roll 選んだパートの音の重なり（8小節まで）、spectrum 音の帯域の流れ。',{piece,kind:{type:'string',enum:['overview','roll','spectrum']},parts,from,to},['piece','kind']),
  tool('compare','2つの版の違い。パートごとの小節、強弱、ミックス。両方を listen 済みなら音量の差も返す。',{piece,a:int('古い版'),b:int('新しい版')},['piece','a','b']),
  tool('finish_request','利用者が奏の画面で書いた依頼（read・list_pieces の userRequests／requests）を終えたら、何をしたかを添えて閉じる。画面に返事として出る。',{piece,request:str('依頼の id'),reply:str('したこと。1〜3文')},['piece','request','reply']),
+ tool('make_sound','ない音色を設計図（patch）で作り、奏の楽器に足す。返る id（u_…）を part の inst に使う。sound に id を渡すと作り直す。返る数値（立ち上がり、長さ、低中高の割合、音程のずれ）を見て直す。書き方は guide の sounds。',{name:str('楽器の名前'),patch:{type:'object',description:'osc・filter・amp など'},styles:{type:'object',description:'奏法。名前 → patch に重ねる変更'},range:{type:'array',items:{type:'integer'},minItems:2,maxItems:2,description:'[最低,最高] MIDI 番号'},amp:{type:'string',enum:['clean','drive','lead','bass','none'],description:'楽器全体にかけるアンプ'},sound:str('作り直す音の id')},[]),
+ tool('add_samples','この PC にある WAV を楽器として奏に足す。あなたが計算して書き出した WAV でもよい。音の高さは測って決め、note を書けばそれを使う。権利のある録音だけを使う。',{name:str('楽器の名前'),files:{type:'array',items:{type:'object',properties:{path:str('WAV の絶対パス'),note:str('c4 など'),layer:{type:'integer',description:'強さの段。小さいほど弱い'}},required:['path']},maxItems:64},sustain:{type:'boolean',description:'伸ばせる音なら true（中を継ぎ目なく繰り返す）'},range:{type:'array',items:{type:'integer'},minItems:2,maxItems:2}},['name','files']),
+ tool('my_sounds','足した音の一覧・設計図の読み出し・片付け。',{action:{type:'string',enum:['list','get','remove']},sound:str('音の id')},['action']),
  tool('versions','list 版の一覧／name 版に名前を付ける（節目ごとに）／restore 過去の版を新しい版として戻す／lock 利用者に頼まれたパート（と小節）を固定する。外せるのは利用者だけ。',{piece,action:{type:'string',enum:['list','name','restore','lock']},version:int('対象の版'),name:str('名前'),part:str('固定するパート'),from,to},['piece','action']),
  tool('export','ファイルに書き出す。wav 完成した音、stems パートごとの音、midi、text 譜面テキスト。場所を返す。',{piece,format:{type:'string',enum:['wav','stems','midi','text']}},['piece','format'])
 ];
@@ -45,6 +49,7 @@ const inside=(bars,a,b)=>!bars||String(bars).split(',').some(s=>{const [x,y=x]=s
 const call={
  async guide(x){return say((topics[x.topic]??(()=>{throw Error('topic を確認してください')})())())},
  async start_piece(x){
+   loadMine();
    const band=ensembles[x.ensemble]??[],head='title '+String(x.title).replace(/\s+/g,' ')+'\n'+band.map(p=>'part '+p).join('\n')+'\n',p=pieceFrom(head+(x.text??''));
    if(!p.parts.length)throw Error('編成がありません。ensemble を選ぶか、text に part の行を書いてください');
    const made=await store.create(p,{by:client,summary:'曲を作る'});
@@ -80,6 +85,13 @@ const call={
  async compare(x){
    const [a,b]=[(await store.load(x.piece,x.a)).piece,(await store.load(x.piece,x.b)).piece],get=v=>reportOf(store,x.piece,v),[s,t]=[await get(x.a),await get(x.b)];
    return say({...compare(a,b),...(s&&t?{sections:t.sections.map(k=>{const o=s.sections.find(q=>q.name===k.name);return {name:k.name,bars:k.bars,lufs:[o?.lufs??null,k.lufs]}}),parts_lufs:Object.fromEntries(t.parts.map(k=>[k.id,[s.parts.find(q=>q.id===k.id)?.lufs??null,k.lufs]]).filter(([,[u,v]])=>u==null||Math.abs(u-v)>=.5))}:{sound:'両方を listen すると音の差も出ます'})});
+ },
+ async make_sound(x){const d=await addPatch({...x,by:client});return say({inst:d.id,...describe(d),next:'part 名前 inst='+d.id+' で使える。利用者は「楽器を足す」で試聴できる'})},
+ async add_samples(x){const d=await addSamples({...x,by:client});return say({inst:d.id,range:d.range,...describe(d)})},
+ async my_sounds(x){
+   if(x.action==='list')return say(loadMine().map(d=>({inst:d.id,name:d.name,range:d.range,kind:d.patch?'patch':'recordings',styles:Object.keys(d.styles??{}),state:d.state})));
+   if(x.action==='get'){const {patch,styles,amp,name,range}=mineOf(x.sound);return say({name,range,amp,patch,styles})}
+   await drop(x.sound,store);return say('片付けました。保存先の sounds/trash に残っています。');
  },
  async finish_request(x){
    let hit;await store.requests(x.piece,l=>l.map(r=>r.id===x.request&&(hit=true)?{...r,done:new Date().toISOString(),reply:String(x.reply).slice(0,600)}:r));if(!hit)throw Error('その依頼はありません');return say('返事を画面に出しました。');

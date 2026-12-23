@@ -1,6 +1,6 @@
 """作曲モードを実際の画面で通す。隔離した保存先を使う。npm run build の後に実行。
 KANADE_SHOTS に場所を入れると画面を残す。録音素材がないときは音の確認を省く。"""
-import json, os, pathlib, shutil, socket, subprocess, sys, tempfile, time, traceback, urllib.request
+import json, os, pathlib, shutil, socket, subprocess, sys, tempfile, time, traceback, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from playwright.sync_api import sync_playwright
 
@@ -118,6 +118,17 @@ def flow(size):
                 r = mcp('write', piece=piece, base=state('S.version'), text='@vln1 1 d5:2.', summary='x'); assert r.get('isError') and '固定' in r['content'][0]['text']
                 n = state('S.piece.parts[0].notes.length'); press('part:vln1'); press('view:roll'); page.mouse.click(*spot(3.2, 79)); assert state('S.piece.parts[0].notes.length') == n
                 press('lock:vln1')
+            # A sound sent by the AI: heard, kept, played as a part, and protected while in use.
+            r = mcp('make_sound', name='硝子の鐘', patch=dict(osc=[dict(wave='sine')], fm=[dict(to=0, ratio=3, index=2, decay=.4)], amp=dict(a=.001, d=1, s=0, r=.4)), range=[48, 96]); assert not r.get('isError'), r
+            made = json.loads(r['content'][0]['text'])['inst']
+            if w > 860:
+                press('add'); page.wait_for_selector(f'[data-c="tryIt:{made}"]'); shot('sounds'); press('tryIt:' + made); press('keepIt:' + made); page.wait_for_selector(f'[data-c="keepIt:{made}"]', state='detached')
+                press('addYes:' + made); assert state('S.piece.parts.at(-1).inst') == made or state('S.piece.parts.some(p=>p.inst==="' + made + '")'); saved()
+                try: api(action='dropSound', sound=made); raise AssertionError('使っている音を片付けられた')
+                except urllib.error.HTTPError: pass
+                press('jump:6'); press('addYes:saws'); press('addYes:kitr'); page.locator('#compose dialog .added').nth(2).wait_for(); shot('added'); press('shut'); saved()
+                for view in ('roll', 'score', 'mix'): press('view:' + view)
+                shot('electro')
             # Request to Claude, answered through the tools.
             press('view:form'); 
             if w <= 860 and page.locator('#compose .cside.low').count(): press('low')

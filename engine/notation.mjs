@@ -2,9 +2,10 @@
 // keeps the note:value spelling that the correction tools already use.
 // Errors name the part, the bar and the token, so a writer can fix one bar.
 import {instruments} from './library.mjs';
+import {electronicArts} from './electro.mjs';
 export const Q=10080; // ticks per quarter: exact for 64ths, triplets, 5, 7 and 9
 export const levels={ppp:.08,pp:.18,p:.32,mp:.46,mf:.6,f:.75,ff:.89,fff:1};
-export const articulations={leg:'レガート',sus:'ふつう',nv:'ノンビブラート',vib:'ビブラート',spic:'スピッカート',stac:'スタッカート',pizz:'ピチカート',trem:'トレモロ',mute:'弱音器',roll:'ロール',bow:'弓で弾く',exp:'息を膨らませる',harmon:'ハーマンミュート'};
+export const articulations={leg:'レガート',sus:'ふつう',nv:'ノンビブラート',vib:'ビブラート',spic:'スピッカート',stac:'スタッカート',pizz:'ピチカート',trem:'トレモロ',mute:'弱音器',roll:'ロール',bow:'弓で弾く',exp:'息を膨らませる',harmon:'ハーマンミュート',...electronicArts};
 const step={c:0,d:2,e:4,f:5,g:7,a:9,b:11},order='fcgdaeb';
 export const keyOf=text=>{
  const m=/^([A-G])([#b]?)(m?)$/.exec(text);if(!m)throw Error('調は C、F#m、Bb のように書いてください　'+text);
@@ -198,8 +199,8 @@ export function settle(piece){
  }
  return piece;
 }
-export const mixRange={gain:[-60,24],pan:[-1,1],depth:[0,1],wet:[0,3],width:[0,2],players:[1,12],human:[0,4],attack:[.2,4],tune:[-100,100],pedal:[0,1],cut:[20,2000],low:[-18,18],lowHz:[40,800],mid:[-18,18],midHz:[100,8000],midQ:[.2,8],high:[-18,18],highHz:[1000,14000],comp:[-60,0],ratio:[1,20],drive:[0,8],echo:[0,1],echoTime:[.02,2],echoBack:[0,.9]};
-export const masterRange={target:[-30,-8],hall:[.3,8],wet:[0,3],low:[-12,12],mid:[-12,12],midHz:[100,8000],high:[-12,12],ceiling:[-6,-.1]};
+export const mixRange={gain:[-60,24],pan:[-1,1],depth:[0,1],wet:[0,3],width:[0,2],players:[1,12],human:[0,4],attack:[.2,4],tune:[-100,100],pedal:[0,1],cut:[20,2000],low:[-18,18],lowHz:[40,800],mid:[-18,18],midHz:[100,8000],midQ:[.2,8],high:[-18,18],highHz:[1000,14000],comp:[-60,0],lp:[80,20000],chorus:[0,1],crush:[0,1],duck:[0,1],duckTime:[.05,1.5],ratio:[1,20],drive:[0,8],echo:[0,1],echoTime:[.02,2],echoBack:[0,.9]};
+export const masterRange={target:[-30,-6],drive:[0,8],hall:[.3,8],wet:[0,3],low:[-12,12],mid:[-12,12],midHz:[100,8000],high:[-12,12],ceiling:[-6,-.1]};
 // Seconds at a tick. A ramp changes the tempo linearly in beats, so the time is
 // the exact integral and a bar line never drifts from the click.
 export function clock(piece){

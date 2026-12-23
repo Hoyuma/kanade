@@ -1,0 +1,48 @@
+// 合成の見本曲（この開発のために新しく書いたもの）
+title ネオンの雨
+key Fm
+meter 1 4/4
+tempo 1 140
+bars 36
+section 1-8 雨音 プラックとパッド
+section 9-16 高まり 4つ打ちへ
+section 17-24 ドロップ うなる低音
+section 25-32 ドロップ2 スーパーソーと一緒に
+section 33-36 余韻
+motif hook = f4:8 ab4 c5 f5 eb5 c5 ab4 c5 | db4 f4 ab4 db5 c5 ab4 f4 ab4 | ab3 c4 eb4 ab4 g4 eb4 c4 eb4 | eb4 g4 bb4 eb5 db5 bb4 g4 bb4
+part kitd
+part wobble
+part growl
+part sub
+part saws
+part spad
+part stab
+part fx
+part pluck
+part kitn
+part riser
+mix spad gain=-5 duck=0.7 duckTime=0.3
+mix saws duck=0.65 duckTime=0.25 gain=-1
+mix pluck gain=-3 wet=1 duck=0.4 echo=0.35 echoTime=0.32
+mix sub gain=-1 duck=0.5 duckTime=0.12
+mix wobble gain=8
+mix growl gain=8
+mix kitd gain=2
+mix kitn gain=-3
+mix stab gain=3
+mix fx gain=-3
+mix riser gain=-14
+master target=-9 drive=2 hall=1.3 wet=0.7
+@kitd 1 r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | {ff mf} [crash kick]:4! r snare! r | {mf} kick:8! kick r:4 snare! r:8 kick | {mf} kick:4! r snare! hat:8 hat | {mf} kick:8! r:4 kick:8 snare:4! kick:8 kick | {mf} [crash kick]:4! r snare! r | {mf} kick:8! kick r:4 snare! r:8 kick | {mf} kick:4! r snare! hat:8 hat | kick:8! kick snare! kick snare:16! snare snare snare snare:4! | {ff mf} [crash kick]:4! r:8 kick snare:4! r | {mf} kick:4! r:8 kick snare:4! r:8 kick | {mf} kick:4! r:8 kick snare:4! r | {mf} kick:8! kick r kick snare:4! kick:8 kick | {mf} [crash kick]:4! r:8 kick snare:4! r | {mf} kick:4! r:8 kick snare:4! r:8 kick | {mf} kick:4! r:8 kick snare:4! r | kick:8! r snare! r snare:16! snare snare snare snare snare snare snare | r:1 | r:1 | r:1 | r:1
+@kitd/2 1 r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | (hat:8 hat:16 hat)*4 | % | % | % | % | % | % | r:1 | (r:8 open hat hat)*2 | % | % | % | % | % | % | r:1 | r:1 | r:1 | r:1 | r:1
+@wobble 1 r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | {w8 ff} f1:2 {w8t} f1:4. r:8 | r:2 {w16} ab1:4 {w8} eb1 | {w4} f1:2 r:4 {w16} c2:8 b1 | r:1 | {w8} f1:2 {w8t} f1:4. r:8 | r:2 {w16} db2:4 {w8} c2 | {w4} f1:2 r:4 {w16} ab1:8 bb1 | r:1 | {w8 f} f1:2 {w16} f1:4 {w8t} f1 | {w8} db2:2 {w16} db2:4 {w8t} db2 | {w8} ab1:2 {w4} ab1 | {w8} eb2:2 {w16} c2:4 c2 | {w8} f1:2 {w16} f1:4 {w8t} f1 | {w8} db2:2 {w16} db2:4 {w8t} db2 | {w8} ab1:2 {w4} ab1 | {w16} c2:2. r:4 | r:1 | r:1 | r:1 | r:1
+@growl 1 r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | {yoi ff} f2:4 r:2. | r:2 {wah} f2:8 f2 r:4 | {yoi} f2:4 {wah} ab2:8 r {yoi} c3:4 {wah} b2:8 bb2 | r:1 | {yoi} f2:4 r:2. | r:2 {wah} f2:8 f2 r:4 | {yoi} eb3:8 {wah} db3 c3 r:2 r:8 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1
+@sub 1 r:1 | r:1 | r:1 | r:1 | {mp} f1:1 | db2:1 | ab1:1 | eb2:1 | {mf} f1:1 | db2:1 | ab1:1 | eb2:1 | r:1 | r:1 | r:1 | r:1 | {f} f1:2. r:4 | r:2 ab1:4 eb1 | f1:2 r | (f1:4 r)*2 | f1:2. r:4 | r:2 db2:4 c2 | f1:2 r | f1:4 r:2. | {f} f1:2. f1:4 | db2:2. db2:4 | ab1:2. ab1:4 | eb1:2 c2 | f1:2. f1:4 | db2:2. db2:4 | ab1:2. ab1:4 | c2:2. r:4 | {mp} f1:1 | db2:1 | ab1:1 | {p} f1:1
+@saws 1 r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | {pp <} [f4 ab4 c5]:1 | [f4 ab4 db5]:1 | [e4 g4 c5]:1 | {ff} [e4 g4 bb4 c5]:2. r:4 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | {ff} [f4 ab4 c5 f5]:4. [f4 ab4 c5 f5] [f4 ab4 c5 eb5]:4 | [f4 ab4 db5 f5]:4. [f4 ab4 db5 f5] [f4 ab4 db5 eb5]:4 | [eb4 ab4 c5 eb5]:4. [eb4 ab4 c5 eb5] [eb4 ab4 c5 g5]:4 | [eb4 g4 bb4 eb5]:4. [eb4 g4 bb4 eb5] [e4 g4 c5 e5]:4 | [f4 ab4 c5 f5]:4. [f4 ab4 c5 f5] [f4 ab4 c5 ab5]:4 | [f4 ab4 db5 f5]:4. [f4 ab4 db5 f5] [f4 ab4 db5 eb5]:4 | [eb4 ab4 c5 eb5]:4. [eb4 ab4 c5 eb5] [eb4 ab4 c5 g5]:4 | [e4 g4 bb4 e5]:2. r:4 | r:1 | r:1 | r:1 | r:1
+@spad 1 {pp <} [f3 ab3 c4]:1 | [f3 ab3 db4]:1 | [eb3 ab3 c4]:1 | [eb3 g3 bb3]:1 | {p} [f3 ab3 c4]:1 | [f3 ab3 db4]:1 | [eb3 ab3 c4]:1 | {<} [eb3 g3 bb3]:1 | {pump mf} [f3 ab3 c4]:1 | [f3 ab3 db4]:1 | [eb3 ab3 c4]:1 | [eb3 g3 bb3]:1 | {<} [f3 ab3 c4]:1 | [f3 ab3 db4]:1 | [e3 g3 c4]:1 | {ff} [e3 g3 bb3 c4]:2. r:4 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | {sus mp <} [f3 ab3 c4]:1 | [f3 ab3 db4]:1 | [eb3 ab3 c4]:1 | {pp} [f3 ab3 c4]:1
+@stab 1 r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | {f} r:1 | r:2 r:8 [f4 ab4 c5] r [f4 ab4 c5] | r:1 | r:1 | r:1 | r:2 r:8 [f4 ab4 db5] r [f4 ab4 db5] | r:1 | r:2 [e4 g4 c5]:4! r | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1
+@fx 1 r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:2 {p} down | {mf} impact:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | {ff} impact:1 | r:1 | r:1 | r:2 zap | r:1 | r:1 | r:1 | r:2 {mf} laser | {ff} impact:1 | r:1 | r:1 | r:1 | impact:1 | r:1 | r:1 | r:1 | {mf} down:1 | r:1 | r:1 | r:1
+@pluck 1 {p <} f4:8 ab4 c5 f5 eb5 c5 ab4 c5 | db4:8 f4 ab4 db5 c5 ab4 f4 ab4 | ab3:8 c4 eb4 ab4 g4 eb4 c4 eb4 | eb4:8 g4 bb4 eb5 db5 bb4 g4 bb4 | f4:8 ab4 c5 f5 eb5 c5 ab4 c5 | db4:8 f4 ab4 db5 c5 ab4 f4 ab4 | ab3:8 c4 eb4 ab4 g4 eb4 c4 eb4 | eb4:8 g4 bb4 eb5 db5 bb4 g4 bb4 | {mf <} f5:8 ab5 c6 f6 eb6 c6 ab5 c6 | db5:8 f5 ab5 db6 c6 ab5 f5 ab5 | ab4:8 c5 eb5 ab5 g5 eb5 c5 eb5 | eb5:8 g5 bb5 eb6 db6 bb5 g5 bb5 | {f} f5:8 ab5 c6 f6 eb6 c6 ab5 c6 | db5:8 f5 ab5 db6 c6 ab5 f5 ab5 | ab4:8 c5 eb5 ab5 g5 eb5 c5 eb5 | eb5:8 g5 bb5 eb6 db6 bb5 g5 bb5 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | {f} f5:8 ab5 c6 f6 eb6 c6 ab5 c6 | db5:8 f5 ab5 db6 c6 ab5 f5 ab5 | ab4:8 c5 eb5 ab5 g5 eb5 c5 eb5 | eb5:8 g5 bb5 eb6 db6 bb5 g5 bb5 | f5:8 ab5 c6 f6 eb6 c6 ab5 c6 | db5:8 f5 ab5 db6 c6 ab5 f5 ab5 | ab4:8 c5 eb5 ab5 g5 eb5 c5 eb5 | eb5:8 g5 bb5 eb6 db6 bb5 g5 bb5 | {mp <} f4:8 ab4 c5 f5 eb5 c5 ab4 c5 | db4:8 f4 ab4 db5 c5 ab4 f4 ab4 | ab3:8 c4 eb4 ab4 g4 eb4 c4 eb4 | eb4:8 g4 bb4 eb5 db5 bb4 g4 bb4
+@kitn 1 r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | {mf mf} kick:4 [clap kick] kick [clap kick] | {mf mf} kick:4 [clap kick] kick [clap kick] | {mf mf} kick:4 [clap kick] kick [clap kick] | {mf mf} kick:4 [clap kick] kick [clap kick] | {f <} kick:8 kick kick kick kick kick kick kick | (kick:8)*8 | (snare:16)*16 | {ff} snare:32 snare snare snare snare snare snare snare snare snare snare snare snare snare snare snare snare snare snare snare snare snare snare snare r:4 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1
+@kitn/2 1 r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | (r:8 open)*4 | % | % | % | (hat:16 hat open hat)*4 | % | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1
+@riser 1 r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | {f} c3:1~ | c3:2. r:4 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1 | r:1

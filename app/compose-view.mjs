@@ -2,12 +2,13 @@
 // was touched; nothing here changes the music.
 import {Q,barOf,dynamicsOf,keyAt,layersOf,meterAt,nameIn,nameOf,segments} from './engine-notation.mjs';
 import {instruments} from './engine-library.mjs';
+import {strokeNames} from './engine-electro.mjs';
 export const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
-const tint={'弦':'#a2562a','木管':'#2d7a5b','金管':'#b07a12','撥弦・鍵盤':'#3f68b0','打楽器':'#8a4a86','自作の音':'#4d5a68'};
+const tint={'弦':'#a2562a','木管':'#2d7a5b','金管':'#b07a12','撥弦・鍵盤':'#3f68b0','打楽器':'#8a4a86','自作の音':'#4d5a68','シンセ':'#1f7f97','鍵盤・オルガン':'#3f68b0','エレキ・ギター':'#b3472f','ドラムセット・電子ドラム':'#6f4a9c','送られた音':'#5b6b2f'};
 export const colorOf=p=>tint[instruments[p.inst].family];
-export const strokes={bd:'大太鼓',bdroll:'大太鼓ロール',crash:'合わせシンバル',swell:'シンバル cresc.',sus:'吊りシンバル',gong:'銅鑼',sd:'小太鼓',tom:'トム',tomstick:'トム（棒）',anvil:'金床',tri:'トライアングル',tree:'ウィンドチャイム'};
+export const strokes={...strokeNames,bd:'大太鼓',bdroll:'大太鼓ロール',crash:'合わせシンバル',swell:'シンバル cresc.',sus:'吊りシンバル',gong:'銅鑼',sd:'小太鼓',tom:'トム',tomstick:'トム（棒）',anvil:'金床',tri:'トライアングル',tree:'ウィンドチャイム'};
 const kana=['ド','ド♯','レ','ミ♭','ミ','ファ','ファ♯','ソ','ソ♯','ラ','シ♭','シ'];
-export const pitchName=n=>n.stroke?strokes[n.stroke]:kana[n.midi%12]+(Math.floor(n.midi/12)-1);
+export const pitchName=n=>n.stroke?strokes[n.stroke]??n.stroke:kana[n.midi%12]+(Math.floor(n.midi/12)-1);
 const FONT='"Yu Gothic UI",system-ui',phone=()=>innerWidth<=860;
 export function canvas(w,h,draw,label){
  const c=document.createElement('canvas'),r=devicePixelRatio||1;c.width=Math.ceil(w*r);c.height=Math.ceil(h*r);c.style.width=w+'px';c.style.height=h+'px';c.setAttribute('role','img');c.setAttribute('aria-label',label);
@@ -39,16 +40,16 @@ export function form(v,S,on){
 }
 // ---- Staves
 const G={g:'\uE050',f:'\uE062',c:'\uE05C',perc:'\uE069','#':'\uE262','##':'\uE263',b:'\uE260',bb:'\uE264',n:'\uE261',1:'\uE0A2',2:'\uE0A3',4:'\uE0A4',x:'\uE0A9'},R={1:'\uE4E3',2:'\uE4E4',4:'\uE4E5',8:'\uE4E6',16:'\uE4E7',32:'\uE4E8',64:'\uE4E9'},flagUp={8:'\uE240',16:'\uE242',32:'\uE244',64:'\uE246'},flagDown={8:'\uE241',16:'\uE243',32:'\uE245',64:'\uE247'};
-const base={g:30,f:18,c:24,perc:30},drumLine={bd:31,bdroll:31,crash:40,swell:40,sus:39,gong:29,sd:35,tom:37,tomstick:37,anvil:36,tri:41,tree:42},letters='CDEFGAB';
+const base={g:30,f:18,c:24,perc:30},drumLine={bd:31,bdroll:31,crash:40,swell:40,sus:39,gong:29,sd:35,tom:37,tomstick:37,anvil:36,tri:41,tree:42,kick:31,snare:35,clap:36,rim:35,cross:35,hat:39,open:39,ride:38,bellr:38,splash:41,low:33,mid:36,high:37,shaker:40,cow:38,tamb:40,impact:29,down:30,zap:37,siren:38,laser:39,crackle:34},letters='CDEFGAB';
 // In flat keys a dark note that climbs a semitone is a sharp; any other is a flat.
 const spelled=(n,fifths,next)=>{const own={8:-3,1:-4,6:-5}[n.midi%12]>=fifths,raise=fifths<0&&!own&&[1,6,8].includes(n.midi%12)&&next&&next.some(q=>q.midi===n.midi+1),m=/^([a-g])(#|b)?(-?\d)$/.exec(fifths<0&&[1,6,8].includes(n.midi%12)&&next?nameOf(n.midi,!raise):nameIn(fifths,n.midi));return {step:(+m[3])*7+letters.indexOf(m[1].toUpperCase()),letter:m[1],acc:m[2]??''}};
 const sharps='fcgdaeb',inKey=(f,l)=>f>0?sharps.indexOf(l)<f?'#':'':f<0&&[...sharps].reverse().indexOf(l)<-f?'b':'';
 const signs={'#':[38,35,39,36,33,37,34],b:[34,37,33,36,32,35,31]},shift={g:0,f:-14,c:-7};
 function staves(p){
  const d=instruments[p.inst];if(d.strokes)return [{clef:'perc',notes:p.notes}];
- if(d.keys||p.inst==='harp')return [{clef:'g',notes:p.notes.filter(n=>n.midi>=60)},{clef:'f',notes:p.notes.filter(n=>n.midi<60)}];
+ if(d.keys||['harp','epiano','organ'].includes(p.inst))return [{clef:'g',notes:p.notes.filter(n=>n.midi>=60)},{clef:'f',notes:p.notes.filter(n=>n.midi<60)}];
  if(p.inst==='vla')return [{clef:'c',notes:p.notes}];
- if(['tb','tu','euph','bn','bsax','bcl','cbcl','vc','cb','timp','boom','braam','pulse'].includes(p.inst))return [{clef:'f',notes:p.notes}];
+ if(['tb','tu','euph','bn','bsax','bcl','cbcl','vc','cb','timp','boom','braam','pulse','sbass','sub','b808','reese','wobble','growl','ebass','eslap'].includes(p.inst))return [{clef:'f',notes:p.notes}];
  const mean=p.notes.length?p.notes.reduce((s,n)=>s+n.midi,0)/p.notes.length:(d.range[0]+d.range[1])/2;return [{clef:mean<56?'f':'g',notes:p.notes}];
 }
 // Two readings of the same music. "full" is a conductor's score: every
@@ -59,7 +60,7 @@ export function score(v,S,on){
  const shown=one?[me]:P.parts.filter(p=>!S.sounding||p.id===S.part||p.notes.some(n=>n.at<P.starts[last+1]&&n.at+n.dur>P.starts[first]));
  const lines=shown.flatMap(p=>staves(p).map((s,i,all)=>({...s,p,i,all:all.length}))),hits=[],top0=one||first===1?102:54;
  // A staff takes the height its own notes need, so nothing runs into its neighbour.
- let sum0=0;for(const l of lines){let hi=base[l.clef]+8,lo=base[l.clef];for(const n of l.notes){if(!one&&(n.at>=P.starts[last+1]||n.at+n.dur<=P.starts[first]))continue;const k=l.clef==='perc'?drumLine[n.stroke]:spelled(n,0).step;hi=Math.max(hi,k);lo=Math.min(lo,k)}
+ let sum0=0;for(const l of lines){let hi=base[l.clef]+8,lo=base[l.clef];for(const n of l.notes){if(!one&&(n.at>=P.starts[last+1]||n.at+n.dur<=P.starts[first]))continue;const k=l.clef==='perc'?(drumLine[n.stroke]??35):spelled(n,0).step;hi=Math.max(hi,k);lo=Math.min(lo,k)}
    l.above=sp*Math.max(3.4,(hi-base[l.clef]-8)/2+(one?3.4:2.8));l.below=sp*Math.max(one?5:3.6,(base[l.clef]-lo)/2+(one?5:4));l.low=sp*Math.max(3.1,(base[l.clef]-lo)/2+2.9);l.y=sum0+l.above;sum0+=l.above+sp*4+l.below}
  // Cells: one bar, or a run of empty ones on a player's sheet.
  const cells=[];
@@ -105,10 +106,10 @@ export function score(v,S,on){
          for(const [k,lane] of rows.entries())for(const s of segments(P,lane,b)){
            any=true;const x=at(s.at);
            if(!s.notes.length){if(!k){const bar=s.ticks===P.starts[b+1]-P.starts[b];put(bar?R[1]:R[s.value]??R[8],bar?(l+r1)/2-sp*.6:x,bar||s.value===1?top+sp:top+sp*2);if(!bar)for(let d=0;d<s.dots;d++){g.beginPath();g.arc(x+sp*(1.5+d*.5),top+sp*1.5,sp*.19,0,7);g.fill()}}continue}
-           const ns=s.notes.map(n=>({n,...(clef==='perc'?{step:drumLine[n.stroke],acc:'',letter:''}:spelled(n,fk,after(lane,n)))})).sort((a,b)=>a.step-b.step),mid=(ns[0].step+ns.at(-1).step)/2,up=rows.length>1?k%2===0:mid<B+4,nw=sp*1.18,head=s.value<=2?s.value:4;
+           const ns=s.notes.map(n=>({n,...(clef==='perc'?{step:(drumLine[n.stroke]??35),acc:'',letter:''}:spelled(n,fk,after(lane,n)))})).sort((a,b)=>a.step-b.step),mid=(ns[0].step+ns.at(-1).step)/2,up=rows.length>1?k%2===0:mid<B+4,nw=sp*1.18,head=s.value<=2?s.value:4;
            ns.forEach((q,j)=>{
              const y=Y(q.step),lit=S.sel.has(q.n.id);if(lit){g.fillStyle='#ffb52a66';g.beginPath();g.arc(x+nw/2,y,sp*1.3,0,7);g.fill()}g.lineWidth=.9;for(let l=B-2;l>=q.step;l-=2)line(x-sp*.35,Y(l),x+sp*1.5,Y(l));for(let l=B+10;l<=q.step;l+=2)line(x-sp*.35,Y(l),x+sp*1.5,Y(l));
-             g.fillStyle=lit?'#c43d2b':col;const side=j&&q.step-ns[j-1].step===1&&!ns[j-1].side?nw*(up?1:-1):0;q.side=side;put(clef==='perc'&&['crash','swell','sus','tri','tree','gong'].includes(q.n.stroke)?G.x:G[head],x+side,y);
+             g.fillStyle=lit?'#c43d2b':col;const side=j&&q.step-ns[j-1].step===1&&!ns[j-1].side?nw*(up?1:-1):0;q.side=side;put(clef==='perc'&&['crash','swell','sus','tri','tree','gong','hat','open','ride','bellr','splash','tamb','shaker'].includes(q.n.stroke)?G.x:G[head],x+side,y);
              if(q.letter&&s.first){const seen=state.get(q.step)??inKey(fk,q.letter);if(q.acc!==seen){put(G[q.acc||'n'],x-sp*1.2+Math.min(0,side),y,3.8);state.set(q.step,q.acc)}}
              for(let d=0;d<s.dots;d++){g.beginPath();g.arc(x+nw+sp*(.5+d*.5),y-(q.step%2===B%2?sp*.45:0),sp*.19,0,7);g.fill()}
              if(s.tied)tie(x+nw,s.at+s.ticks>=P.starts[b+1]?r1+sp*1.2:at(s.at+s.ticks),y+(up?1:-1)*sp*.7,up?1:-1);
@@ -159,7 +160,7 @@ export function roll(v,S,on){
  let ghost=null,area=null;
  const paint=g=>{
    g.fillStyle='#fffefb';g.fillRect(0,0,w,top+gh);
-   for(let m=lo;m<=hi;m++){const black=!keys&&[1,3,6,8,10].includes(m%12);g.fillStyle=black?'#f4f1ea':'#fffefb';g.fillRect(kw,ny(m),W,rh);g.strokeStyle=!keys&&m%12===0?'#d8d1c2':'#eee9de';g.lineWidth=1;g.beginPath();g.moveTo(kw,ny(m)+rh);g.lineTo(w,ny(m)+rh);g.stroke();g.fillStyle=black?'#3a362f':'#fff';g.fillRect(0,ny(m),kw-2,rh-1);if(keys||!black&&rh>=13||m%12===0){g.fillStyle='#4b463d';g.font=Math.min(12,rh-2)+'px '+FONT;g.fillText(keys?strokes[keys[keys.length-1-m]]:kana[m%12]+(Math.floor(m/12)-1),keys?6:kw-36,ny(m)+rh-(rh>18?7:3))}}
+   for(let m=lo;m<=hi;m++){const black=!keys&&[1,3,6,8,10].includes(m%12);g.fillStyle=black?'#f4f1ea':'#fffefb';g.fillRect(kw,ny(m),W,rh);g.strokeStyle=!keys&&m%12===0?'#d8d1c2':'#eee9de';g.lineWidth=1;g.beginPath();g.moveTo(kw,ny(m)+rh);g.lineTo(w,ny(m)+rh);g.stroke();g.fillStyle=black?'#3a362f':'#fff';g.fillRect(0,ny(m),kw-2,rh-1);if(keys||!black&&rh>=13||m%12===0){g.fillStyle='#4b463d';g.font=Math.min(12,rh-2)+'px '+FONT;g.fillText(keys?strokes[keys[keys.length-1-m]]??keys[keys.length-1-m]:kana[m%12]+(Math.floor(m/12)-1),keys?6:kw-36,ny(m)+rh-(rh>18?7:3))}}
    for(let b=first;b<=last;b++)for(let t=P.starts[b];t<P.starts[b+1];t+=S.step){const bar=t===P.starts[b];g.strokeStyle=bar?'#a9a294':(t-P.starts[b])%Q===0?'#ddd7ca':'#f0ece3';g.beginPath();g.moveTo(bx(t),top);g.lineTo(bx(t),top+gh);g.stroke();if(bar){g.fillStyle='#6c665c';g.font='12px '+FONT;g.fillText(b,bx(t)+4,14)}}
    if(!keys)for(const o of P.parts)if(o!==p&&!instruments[o.inst].strokes&&on.heard(o.id)){g.globalAlpha=.1;g.fillStyle=colorOf(o);for(const n of o.notes)if(n.at<z&&n.at+n.dur>a&&n.midi>=lo&&n.midi<=hi)g.fillRect(Math.max(kw,bx(n.at)),ny(n.midi)+1,bx(n.at+n.dur)-Math.max(kw,bx(n.at))-1,rh-2)}
    g.globalAlpha=1;g.save();g.beginPath();g.rect(kw,0,W,top+gh);g.clip();

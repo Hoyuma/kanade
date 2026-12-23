@@ -1,11 +1,12 @@
 // The player. Turns written notes into takes: which recording, when it starts,
 // how it joins the previous note, and how loud it is at every moment.
 import {instruments} from './library.mjs';
+import {mergePatch} from './patch.mjs';
 import {clock,dynamicsOf,articulations} from './notation.mjs';
 import {random} from './dsp.mjs';
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x)),smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
 const hash=s=>{let h=2166136261;for(const c of s)h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0};
-const family={'弦':{range:20,top:3,release:.2},'木管':{range:17,top:0,release:.09},'金管':{range:25,top:1.5,release:.13},'撥弦・鍵盤':{range:22,top:1,release:.2},'打楽器':{range:28,top:3,release:.5},'自作の音':{range:22,top:0,release:.3}};
+const family={'弦':{range:20,top:3,release:.2},'木管':{range:17,top:0,release:.09},'金管':{range:25,top:1.5,release:.13},'撥弦・鍵盤':{range:22,top:1,release:.2},'打楽器':{range:28,top:3,release:.5},'自作の音':{range:22,top:0,release:.3},'シンセ':{range:15,top:0,release:.2},'鍵盤・オルガン':{range:18,top:0,release:.2},'エレキ・ギター':{range:14,top:0,release:.1},'ドラムセット・電子ドラム':{range:20,top:2,release:.1},'送られた音':{range:18,top:0,release:.2}};
 export const oneShot=new Set(['spic','stac','pizz']);
 export function takesOf(group,light){
  if(!light)return group.takes;
@@ -39,8 +40,16 @@ export function perform(piece,part,index,{light=false}={}){
    if(n.short&&!oneShot.has(art))art=def.arts?.stac?'stac':def.arts?.spic?'spic':art;
    const human=(def.hit||oneShot.has(art)?.005:.009)*(mix.human??1);
    const when=Math.max(0,t+group0.late*human+gauss()*human*.5+(n.play?.push??0)/1000);
+   const own=def.strokes?.[n.stroke],patch=def.patch?mergePatch(def.patch,def.styles?.[art]??def.styles?.sus):own?.patch;
+   if(patch){
+     // Electronic timing is tight; a strummed chord opens from its lowest string.
+     const lane=n.layer??1,before=ends.get(lane),tied=art==='leg'&&!chordTop&&before&&Math.abs(before.off-t)<.03,chord=notes.filter(m=>m.at===n.at&&(m.layer??1)===lane),strum=(def.strum??0)*(chord.length>1?chord.findIndex(m=>m===n):0);
+     const short=n.short&&!def.styles?.stac?dur*.45:dur;
+     voices.push({synth:'patch',patch,key:part.inst+'.'+(n.stroke??art),when:t+group0.late*.0025*(mix.human??1)+strum+(n.play?.push??0)/1000,dur:Math.max(.03,short),midi:n.midi,curve,from:tied?before.midi:null,beat:sec(n.at+10080)-t,release:.1,gain:fam.top+(def.gain??0),range:fam.range,seed:hash(n.id)});
+     if(!chordTop)ends.set(lane,{off,midi:n.midi});continue;
+   }
    if(def.synth){voices.push({synth:def.synth,when,dur,midi:n.midi,curve,release:def.synth==='choir'||def.synth==='pad'?.7:.3,gain:fam.top+def.gain,range:fam.range,seed:hash(n.id)});continue}
-   let g=index.groups[def.strokes?part.inst+'/'+n.stroke:def.arts[art==='leg'?'sus':art]??def.arts.sus];
+   let g=index.groups[def.strokes?typeof own==='string'?own:part.inst+'/'+n.stroke:def.arts[art==='leg'?'sus':art]??def.arts.sus];
    if(!def.strokes&&!def.arts[art==='leg'?'sus':art]&&art!=='leg'&&n.id&&!oneShot.has(art))art='sus';
    if(!g)throw Error(def.name+' の音がありません。音源の準備を確かめてください');
    const looped=g.takes.some(x=>x.loop),short=!looped,takes=takesOf(g,light),ring=def.hit||def.ring||short;

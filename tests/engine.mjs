@@ -103,6 +103,7 @@ test('the sample piece is valid and stays in every range',()=>{
  const p=parse(readFileSync(new URL('../engine/pieces/dawn-fleet.txt',import.meta.url),'utf8'));
  assert.equal(p.bars,38);assert.equal(p.parts.length,24);
  for(const x of p.parts)assert.ok(x.notes.length,x.id);
+ for(const [name,bars,parts] of [['neon-rain',36,11],['afternoon-highway',30,7]]){const q=parse(readFileSync(new URL('../engine/pieces/'+name+'.txt',import.meta.url),'utf8'));assert.equal(q.bars,bars);assert.equal(q.parts.length,parts);assert.deepEqual(q.parts.filter(x=>!x.notes.length).map(x=>x.id),[])}
 });
 test('an instrument made from a relative takes its notes from the shifted place',()=>{
  const {index}=fake(),at=(inst,note)=>{const p=parse('part x inst='+inst+'\n@x 1 '+note+':1');return perform(p,p.parts[0],index,{light:true})[0]};

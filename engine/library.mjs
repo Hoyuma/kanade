@@ -1,5 +1,6 @@
 // The instrument catalogue. Recordings come from two CC0 libraries, pinned to
 // one commit each. Nothing here touches audio, so the UI and MCP can import it.
+import {electronic} from './electro.mjs';
 export const sources={
  vsco:{repo:'sgossner/VSCO-2-CE',commit:'440300901dfe9275fd84e0b7763af1f8443ae62e',license:'CC0-1.0'},
  vcsl:{repo:'sgossner/VCSL',commit:'c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e',license:'CC0-1.0'}
@@ -64,13 +65,22 @@ export const instruments={
  pulse:{name:'脈打つ低音シンセ',family:'自作の音',range:[24,72],seat:[0,.1],players:1,gain:0,synth:'pulse'},
  braam:{name:'ブラーム',family:'自作の音',range:[24,60],seat:[0,.4],players:1,gain:0,synth:'braam'},
  boom:{name:'サブブーム',family:'自作の音',range:[20,50],seat:[0,.2],players:1,gain:0,synth:'boom'},
- riser:{name:'ライザー',family:'自作の音',range:[24,96],seat:[0,.3],players:1,gain:0,synth:'riser'}
+ riser:{name:'ライザー',family:'自作の音',range:[24,96],seat:[0,.3],players:1,gain:0,synth:'riser'},
+ ...electronic
 };
+/** The ways of playing an instrument has, as the score names them. */
+export const artsOf=def=>def.patch?Object.keys(def.styles??{sus:{}}):def.arts?[...Object.keys(def.arts),...(def.hit||def.ring||def.keys?[]:['leg'])]:['sus'];
+// ---- Sounds that were sent in. They join the catalogue under names with u_.
+export function register(list){
+ for(const k of Object.keys(instruments))if(k.startsWith('u_'))delete instruments[k];
+ for(const d of list)instruments[d.id]=d;
+}
+const built=()=>Object.entries(instruments).filter(([k])=>!k.startsWith('u_'));
 /** Every group of takes the catalogue plays from, by the name the index uses. */
-export const needed=()=>[...new Set(Object.entries(instruments).flatMap(([id,i])=>[...Object.values(i.arts??{}),...Object.keys(i.strokes??{}).map(k=>id+'/'+k)]))];
+export const needed=()=>[...new Set(built().flatMap(([id,i])=>[...Object.values(i.arts??{}),...Object.entries(i.strokes??{}).filter(([,v])=>Array.isArray(v)).map(([k])=>id+'/'+k)]))];
 // Only the strokes in use are fetched from folders that hold many others.
 export const folders=new Map();
-for(const i of Object.values(instruments)){
+for(const [,i] of built()){
  for(const f of Object.values(i.arts??{}))folders.set(f,null);
- for(const [f,match] of Object.values(i.strokes??{}))folders.set(f,[...folders.get(f)??[],match]);
+ for(const v of Object.values(i.strokes??{}))if(Array.isArray(v))folders.set(v[0],[...folders.get(v[0])??[],v[1]]);
 }

@@ -4,6 +4,7 @@ import {instruments} from './library.mjs';
 import {amp,biquad,convolve,db,filter,loudness,random} from './dsp.mjs';
 import {synth} from './synth.mjs';
 import {perform} from './perform.mjs';
+import {clock} from './notation.mjs';
 export const RATE=48000;
 // A concert hall built from geometry: the first echoes depend on the chair,
 // the tail is shared and loses its highs first.
@@ -64,25 +65,44 @@ export function stem(piece,part,index,load,seconds,options={}){
      for(let i=0;i<a.length&&at+i<n;i++){const x=Math.min(1,i/RATE/v.dur)*(v.curve.length-1),k=Math.min(v.curve.length-2,x|0),g=(i&63)?stem.g:stem.g=amp(v.gain-v.range*(1-(v.curve[k]+(v.curve[k+1]-v.curve[k])*(x-k))));L[at+i]+=a[i]*g;R[at+i]+=b[i]*g}
    }else play(v,load(v.file),L,R,RATE);
  }
+ // The amplifier hears the whole part at once: that is what makes a chord growl.
+ if(def.amp)amplify(L,R,def.amp);
  // Part effects, in the order of a console strip.
  const both=(...f)=>{for(const x of [L,R])filter(x,biquad(...f))};
- if(!mix.cut&&!['cb','tu','timp','perc','boom','braam','pulse','piano','harp'].includes(part.inst))both('high',Math.max(30,440*2**((def.range[0]-69-5)/12)),RATE);
+ if(!mix.cut&&!def.patch&&!def.strokes&&!['cb','tu','timp','perc','boom','braam','pulse','piano','harp'].includes(part.inst))both('high',Math.max(30,440*2**((def.range[0]-69-5)/12)),RATE);
  if(mix.cut)both('high',mix.cut,RATE);
  if(mix.low)both('lowshelf',mix.lowHz??220,RATE,.7,mix.low);
  if(mix.mid)both('peak',mix.midHz??1200,RATE,mix.midQ??.9,mix.mid);
  if(mix.high)both('highshelf',mix.highHz??5000,RATE,.7,mix.high);
  if(mix.comp)compress(L,R,{threshold:mix.comp,ratio:mix.ratio??2.5});
+ if(mix.lp)both('low',mix.lp,RATE,.8);
+ if(mix.crush){const q=2**(12-9*mix.crush),every=1+Math.floor(mix.crush*12);for(const x of [L,R])for(let i=0,h=0;i<n;i++){if(i%every===0)h=Math.round(x[i]*q)/q;x[i]=h}}
  if(mix.drive){const d=1+mix.drive;for(const x of [L,R])for(let i=0;i<n;i++)x[i]=Math.tanh(x[i]*d*2)/2/Math.sqrt(d)}
  if(mix.echo){const d=Math.round((mix.echoTime??.375)*RATE),fb=mix.echoBack??.35,g=mix.echo;for(let i=d;i<n;i++){const a=L[i-d],b=R[i-d];L[i]+=b*fb*g*2;R[i]+=a*fb*g*2}}
+ if(mix.chorus){const wetL=new Float32Array(L),wetR=new Float32Array(R),at=(x,p)=>{const i=p|0,f=p-i;return i>=0?x[i]+(x[i+1]-x[i])*f:0};for(let i=0;i<n;i++){const t=i/RATE,a=.012+.0035*Math.sin(t*4.1),b=.015+.0035*Math.sin(t*3.3+2);L[i]=wetL[i]*(1-.4*mix.chorus)+at(wetR,i-a*RATE)*.7*mix.chorus;R[i]=wetR[i]*(1-.4*mix.chorus)+at(wetL,i-b*RATE)*.7*mix.chorus}}
+ if(mix.duck)duck(piece,L,R,mix.duck,mix.duckTime??.28);
  // Seat: farther chairs are darker, quieter and reach the ears later.
- const seat=[Math.max(-1,Math.min(1,mix.pan??def.seat[0])),mix.depth??def.seat[1]],g=amp((mix.gain??0)-seat[1]*2.5),width=mix.width??(def.own?.75:.45);
+ const seat=[Math.max(-1,Math.min(1,mix.pan??def.seat[0])),mix.depth??def.seat[1]],g=amp((mix.gain??0)-seat[1]*2.5),width=mix.width??(def.patch||def.strokes?.95:def.own?.75:.45);
  const gl=Math.cos((seat[0]*.8+1)*Math.PI/4)*1.414,gr=Math.sin((seat[0]*.8+1)*Math.PI/4)*1.414;
  for(let i=0;i<n;i++){const m=(L[i]+R[i])/2,s=(L[i]-R[i])/2*width;L[i]=(m+s)*g*gl;R[i]=(m-s)*g*gr}
  if(seat[1]>.3)both('low',17000-seat[1]*7000,RATE);
- const wet=mix.wet??1,[eL,eR]=convolve(L,R,...early(seat));
+ const wet=mix.wet??def.wet??1,[eL,eR]=convolve(L,R,...early(seat));
  const send=(.2+.34*seat[1])*wet;
  for(let i=0;i<n;i++){L[i]+=eL[i]*.55*wet;R[i]+=eR[i]*.55*wet}
  return {L,R,send,voices:voices.length};
+}
+/** Every kick in the piece, in seconds: what a ducked part makes room for. */
+export const kicks=piece=>{const sec=clock(piece);return [...new Set(piece.parts.flatMap(p=>p.notes.filter(n=>n.stroke==='kick').map(n=>n.at)))].sort((a,b)=>a-b).map(sec)};
+function duck(piece,L,R,amount,time){
+ const at=kicks(piece);let k=-1;
+ for(let i=0;i<L.length;i++){const t=i/RATE;while(k+1<at.length&&at[k+1]<=t+.004)k++;if(k<0)continue;const x=(t-at[k]+.004)/time;if(x>=1)continue;const dip=x<.03?x/.03:1-((x-.03)/.97)**1.6,g=1-amount*dip;L[i]*=g;R[i]*=g}
+}
+const amps={clean:{pre:1.2,hp:90,tone:[2200,2.5],lp:6500,asym:0},drive:{pre:38,hp:130,tone:[1700,3.5],lp:4700,asym:.12},lead:{pre:26,hp:160,tone:[1400,4],lp:5200,asym:.08},bass:{pre:2.4,hp:32,tone:[900,2.5],lp:4200,asym:.05}};
+/** Preamp, soft clipping, then a loudspeaker that has no highs. */
+function amplify(L,R,kind){
+ const a=amps[kind],rms=x=>{let s=0,c=0;for(let i=0;i<x.length;i+=7)if(x[i]){s+=x[i]*x[i];c++}return Math.sqrt(s/Math.max(1,c))},before=Math.max(rms(L),1e-6);
+ for(const x of [L,R]){filter(x,biquad('high',a.hp,RATE));let dc=0;for(let i=0;i<x.length;i++){let v=Math.tanh(x[i]*a.pre*2.2+a.asym)-Math.tanh(a.asym);if(a.pre>10)v=Math.tanh(v*2.2);dc+=.0006*(v-dc);x[i]=v-dc}filter(x,biquad('peak',a.tone[0],RATE,.8,a.tone[1]));filter(x,biquad('peak',420,RATE,.9,a.pre>10?-3:0));filter(x,biquad('low',a.lp,RATE,.8));filter(x,biquad('low',a.lp*1.15,RATE,.6))}
+ const g=before/Math.max(rms(L),1e-6)*(a.pre>10?1.1:1);for(const x of [L,R])for(let i=0;i<x.length;i++)x[i]*=g;
 }
 export function compress(L,R,{threshold=-20,ratio=2,attack=.02,release=.18,knee=6}){
  const a=Math.exp(-1/(attack*RATE)),r=Math.exp(-1/(release*RATE));let env=0;
@@ -117,6 +137,7 @@ export function finish({L,R,wL,wR},piece){
  for(let i=0;i<n;i++){L[i]*=g;R[i]*=g}
  compress(L,R,{threshold:-14,ratio:1.6,attack:.03,release:.25});
  const now=loudness(L,R,RATE).integrated;g=amp(target-now);for(let i=0;i<n;i++){L[i]*=g;R[i]*=g}
+ if(m.drive){const d=1+m.drive*.6,t=Math.tanh(d);for(const x of [L,R])for(let i=0;i<n;i++)x[i]=Math.tanh(x[i]*d)/t;const l=loudness(L,R,RATE).integrated,h=amp(target-l);for(const x of [L,R])for(let i=0;i<n;i++)x[i]*=h}
  limit(L,R,amp(m.ceiling??-1.2));
  return {L,R};
 }
