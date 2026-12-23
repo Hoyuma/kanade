@@ -29,7 +29,7 @@ const openStem=file=>{const b=readFileSync(file),head=b.readUInt32LE(0),meta=JSO
 export const soundsReady=()=>existsSync(join(soundHome,'ready','index.json'));
 // each(part,stem) sees every finished stem once; only its description is kept.
 export async function renderPiece(piece,options={},each,mute=[]){
- if(!soundsReady())throw Error('音源の準備がまだです。奏のフォルダーで node tools/sounds.mjs（約1.8GBを取得）と node tools/sounds-prepare.mjs を実行してください。');
+ if(!soundsReady())throw Error('音源の準備がまだです。奏の「作曲」→「音源を準備する」で取得します（約1.8GB）。');
  if(!piece.parts.length)throw Error('パートがありません');
  const seconds=clock(piece)(piece.end)+4.5,files=[],order=[];let next=0;
  if(seconds>1800)throw Error('30分を超える曲は生成できません');

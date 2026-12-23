@@ -167,7 +167,7 @@ mix hn gain=2.5 wet=1.1
 
 ## 8. 音源の取得と利用条件
 
-- `node tools/sounds.mjs` で取得、`node tools/sounds-prepare.mjs` で整備。保存先は `~/KanadeSounds`（`KANADE_SOUNDS` で変更可）。Git・配布物・CI に入れない。
+- 画面の「音源を準備する」で取得と整備を行う。コマンドなら `node tools/sounds.mjs` で取得、`node tools/sounds-prepare.mjs` で整備。保存先は `~/KanadeSounds`（`KANADE_SOUNDS` で変更可）。Git・配布物・CI に入れない。
 - 版（コミット）を固定し、1ファイルずつ Git のハッシュと照合する。WAV は自前で読み、壊れたファイルは断る。
 - VSCO 2 Community Edition と VCSL は、どちらもリポジトリで CC0-1.0 と表示。作った曲の公開・販売に制約はない。
 - 生成の例　`node tools/compose.mjs engine/pieces/dawn-fleet.txt out.wav`（`--light` で軽い音源、`--stems 場所` でパートごと）

@@ -1,7 +1,7 @@
 // What the 作曲 screen asks of this computer. Same store as the MCP server.
 import {spawn} from 'node:child_process';
 import {existsSync} from 'node:fs';
-import {copyFile,mkdir,open,readFile,writeFile} from 'node:fs/promises';
+import {copyFile,mkdir,open,readFile,statfs,writeFile} from 'node:fs/promises';
 import {homedir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -27,8 +27,20 @@ function render(id,version,mute){
    c.on('error',x=>e+=x.message);c.on('close',n=>{running--;j.state=n?'error':'ready';j.error=e.slice(0,400);if(!n)jobs.delete(key);while(waiting.length&&running<1){const w=waiting.shift();if(w.state==='waiting')w.start()}})}});
  if(running<1)j.start();else waiting.push(j);return j;
 }
+// The recordings are fetched only when the user presses the button. A stopped
+// download goes on from the files that are already there.
+let setup={state:'none'};
+async function prepareSounds(){
+ if(setup.state==='working')return;
+ await mkdir(soundHome,{recursive:true});const disk=await statfs(soundHome);
+ if(disk.bavail*disk.bsize<3.5e9)throw Error('空きが足りません。録音の取得と準備に約3.5GBの空きが必要です');
+ setup={state:'working',line:'取得する録音を確かめています'};const mine=setup;
+ const run=file=>new Promise((ok,no)=>{let e='';const c=spawn(process.execPath,[join(here,file)],{stdio:['ignore','pipe','pipe'],windowsHide:true});c.stdout.on('data',d=>{const l=d.toString().trim().split('\n').at(-1);if(l)mine.line=file==='sounds.mjs'?'録音を取得しています　'+l:'演奏できる形に整えています　'+l});c.stderr.on('data',d=>e+=d);c.on('error',no);c.on('close',n=>n?no(Error(e.match(/Error: ([^\n]+)/)?.[1]??'準備できませんでした')):ok())});
+ (async()=>{await run('sounds.mjs');await run('sounds-prepare.mjs');index=undefined;mine.state='ready'})().catch(e=>{mine.state='error';mine.error=e.message});
+}
 async function answer({action,piece:id,...x}){
  if(action==='home')return {pieces:await store.list(),sounds:soundsReady(),place:store.home,ensembles:Object.keys(ensembles)};
+ if(action==='sounds'){if(x.start)await prepareSounds();return {ready:soundsReady(),place:soundHome,...setup}}
  if(action==='create'){const made=await store.create(x.next?accept(x.next):pieceFrom((ensembles[x.ensemble]??[]).map(p=>'part '+p).join('\n')),{by:me,summary:'曲を作る'});return {piece:made.id,version:made.version}}
  if(action==='load'){const {meta,piece}=await store.load(id,x.version);return {meta,piece,sounds:soundsReady()}}
  if(action==='head'){const m=await store.meta(id),v=m.versions.at(-1);return {version:m.version,by:v.by,summary:v.summary,locks:m.locks,requests:m.requests??[]}}
