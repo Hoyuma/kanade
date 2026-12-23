@@ -16,6 +16,7 @@ import {reportOf,soundFile} from './compose-sound.mjs';
 import {ensembles} from './compose-guide.mjs';
 import {renderPiece,soundsReady,wavFile} from './compose.mjs';
 import {plan,soundHome} from './sounds.mjs';
+import {phone} from './compose-phone.mjs';
 const here=dirname(fileURLToPath(import.meta.url)),store=pieceStore(),jobs=new Map(),me='あなた';
 const server={name:'kanade-compose',command:process.execPath,args:[join(here,'compose-mcp.mjs')]};
 const list=x=>{if(!Array.isArray(x)||x.length>64||x.some(p=>!/^\w{1,24}$/.test(p)))throw Error('パートを確認してください');return x};
@@ -57,14 +58,15 @@ async function answer({action,piece:id,...x}){
  if(action==='sounds'){if(x.start)await prepareSounds();return {ready:soundsReady(),more:await newSounds(),place:soundHome,...setup}}
  if(action==='create'){const made=await store.create(x.next?accept(x.next):pieceFrom((ensembles[x.ensemble]??[]).map(p=>'part '+p).join('\n')),{by:me,summary:String(x.summary??'曲を作る').slice(0,200)});return {piece:made.id,version:made.version}}
  if(action==='load'){const {meta,piece}=await store.load(id,x.version);return {meta,piece,sounds:soundsReady(),mine:catalogue()}}
- if(action==='head'){const m=await store.meta(id),v=m.versions.at(-1);return {version:m.version,by:v.by,summary:v.summary,locks:m.locks,requests:m.requests??[]}}
+ if(action==='head'){const m=await store.meta(id),v=m.versions.at(-1);return {version:m.version,by:v.by,summary:v.summary,locks:m.locks,requests:m.requests??[],phone:m.phone??null}}
  if(action==='save')return store.save(id,x.base,accept(x.next),{by:me,summary:String(x.summary??'').slice(0,200)});
  if(action==='lock')return {locks:await store.lock(id,{part:x.part})};
  if(action==='unlock')return {locks:await store.unlock(id,x.part)};
  if(action==='name'){await store.name(id,x.version,x.name);return {ok:true}}
  if(action==='restore'){const m=await store.meta(id),old=(await store.load(id,x.version)).piece;return {version:(await store.edit(id,m.version,()=>old,{by:me,user:true,summary:'第'+x.version+'版に戻す',from:x.version})).version}}
  if(action==='ask'){if(typeof x.text!=='string'||!x.text.trim()||x.text.length>2000)throw Error('依頼を2000字以内で書いてください');return {requests:await store.requests(id,l=>[...l,{id:Date.now().toString(36),text:x.text.trim(),...(Number.isInteger(x.from)&&Number.isInteger(x.to)?{from:x.from,to:x.to}:{}),at:new Date().toISOString()}])}}
- if(action==='unask')return {requests:await store.requests(id,l=>l.filter(r=>r.id!==x.request))};
+ if(action==='unask')return {requests:await store.requests(id,l=>l.flatMap(r=>r.id!==x.request?[r]:r.phone?[{...r,done:new Date().toISOString(),reply:'PC で取り下げました。'}]:[]))};
+ if(action.startsWith('phone'))return phone(store,action,id,x);
  if(action==='trash'){await store.trash(id);return {ok:true}}
  if(action==='render'){const mute=list(x.mute??[]),f=soundFile(store,id,x.version,mute);await store.load(id,x.version);if(existsSync(f.wav))return {state:'ready'};const j=render(id,x.version,mute);return {state:j.state,error:j.error}}
  if(action==='report')return {report:await reportOf(store,id,x.version)};

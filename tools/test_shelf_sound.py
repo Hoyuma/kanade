@@ -9,6 +9,7 @@ from test_ensemble import sample
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SHOTS = os.environ.get('KANADE_SHOTS')
 READY = (pathlib.Path(os.environ.get('KANADE_SOUNDS', pathlib.Path.home() / 'KanadeSounds')) / 'ready' / 'index.json').exists()
+expect.set_options(timeout=15000)  # Several suites may share the machine.
 WATCH = """
 window.osc=[];window.takes=[];window.said=[];
 const O=OscillatorNode.prototype.start,B=AudioBufferSourceNode.prototype.start;

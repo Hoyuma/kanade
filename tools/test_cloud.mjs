@@ -30,7 +30,7 @@ const fixture=()=>new Miniflare(convertV4MiniflareOptions({cf:false,
  host:'127.0.0.1',workers:[{name:'kanade',compatibilityDate:'2026-05-01',
  // Keep the entry first. The browser and Worker share the complete score
  // validator, whose transitive imports change as notation is extended.
- modules:['cloud/worker.mjs','cloud/removal.mjs','cloud/registry.mjs','cloud/auth.mjs','cloud/editions.mjs','cloud/jobs.mjs',
+ modules:['cloud/worker.mjs','cloud/removal.mjs','cloud/registry.mjs','cloud/auth.mjs','cloud/editions.mjs','cloud/jobs.mjs','cloud/sounds.mjs',
    ...readdirSync('app').filter(name=>name.endsWith('.mjs')).map(name=>'app/'+name)].map(path=>({path,type:'ESModule',contents:readFileSync(path,'utf8')})),
  bindings:{FIREBASE_PROJECT_ID:'fixture',FIREBASE_WEB_API_KEY:'fixture',OWNER_UID:'fixture',
    DEVICES:JSON.stringify({[hash(a)]:'mobile',[hash(b)]:'mobile',[hash(pc)]:'pc'})},
@@ -147,6 +147,10 @@ try{
  }
  if(process.argv.includes('--jobs')){
    const child=spawn('python',['tools/test_k06.py'],{stdio:'inherit',env:{...process.env,PYTHONUTF8:'1',KANADE_CLOUD:url,TEST_MOBILE:a,TEST_PC:pc,TEST_JWT:token}});
+   assert.equal(await new Promise((ok,fail)=>{child.on('exit',ok);child.on('error',fail)}),0);
+ }
+ if(process.argv.includes('--listen')){
+   const child=spawn('python',['tools/test_listen.py'],{stdio:'inherit',env:{...process.env,PYTHONUTF8:'1',KANADE_CLOUD:url,TEST_MOBILE:a,TEST_PC:pc,TEST_JWT:token}});
    assert.equal(await new Promise((ok,fail)=>{child.on('exit',ok);child.on('error',fail)}),0);
  }
  if(process.argv.includes('--browser')){

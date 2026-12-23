@@ -1201,6 +1201,7 @@ async function compose(id){
 async function act(key){
  const [op,v,i]=key.split(':'),x=items.find(t=>t.id===v);
  if(op==='compose')return compose();
+ if(op==='listen'){stop();const {openListen}=await import('./listen.mjs');return openListen(db,()=>render())}
  if(op==='arrange'){if(!desktop())return notice('作曲モードは PC の奏で使えます。');const {arrangeDialog}=await import('./arrange-ui.mjs');return arrangeDialog({c,io,originals,dialog,dlg,bpm,open:compose})}
  if(opening&&!['open','recent','library','close','recall','request'].includes(op))return;
  if(u.stand&&!['unlock','leaveStand','keepStand','turn','prev','next','flip','standInk','close'].includes(op)&&
@@ -2223,7 +2224,9 @@ async function init(){
    addEventListener('online',reconnect);
    document.addEventListener('visibilitychange',()=>{if(!document.hidden)reconnect()});
    setInterval(()=>{if(tab==='shelf'||dlg.open&&dlg.now?.op==='jobs')refreshJobLabels(items,originals)},20000);
-   if(desktop()){setInterval(()=>shareJobs(db,items,originals),20000);onLogin(()=>setTimeout(()=>shareJobs(db,items,originals),4000))}
+   if(desktop()){setInterval(()=>shareJobs(db,items,originals),20000);onLogin(()=>setTimeout(()=>shareJobs(db,items,originals),4000));
+     const pass=()=>import('./sound-send.mjs').then(m=>m.relay()).catch(()=>{});setInterval(pass,20000);onLogin(()=>setTimeout(pass,3000))}
+   if(!desktop()){const pass=()=>import('./listen-store.mjs').then(m=>m.sync(db)).catch(()=>{});onLogin(()=>setTimeout(pass,1500));addEventListener('online',()=>setTimeout(pass,1500));document.addEventListener('visibilitychange',()=>{if(!document.hidden)pass()});setInterval(()=>{if(!document.hidden)pass()},30000)}
    if(!desktop())mobileProfile(db).catch(()=>notice('ログインを復元できません。接続後に再試行するか、設定からログインしてください。'));
  }
  if(db)watchAI({items:()=>items});

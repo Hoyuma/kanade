@@ -10,6 +10,11 @@ mkdirSync(dir+'p14',{recursive:true});
 cpSync('docs/design/UX04.html',dir+'p14/index.html');
 cpSync('docs/design/UX04.js',dir+'p14/UX04.js');
 const app=readdirSync('app').filter(s=>/\.(css|mjs|html|txt|woff2)$/.test(s));
+// Of the sound engine a phone gets only what the staves of a piece are drawn with.
+for(const list=['compose-view.mjs'],seen=new Set();list.length;){
+ const file=list.pop();if(seen.has(file))continue;seen.add(file);if(file.startsWith('engine-'))app.push(file);
+ for(const [,next] of readFileSync(output+'/'+file,'utf8').matchAll(/from '\.\/(engine-[a-z-]+\.mjs)'/g))list.push(next);
+}
 app.push('catalog.mjs','jbig2_nowasm_fallback.js','openjpeg_nowasm_fallback.js',...['JBIG2','OPENJPEG'].flatMap(c=>['LICENSE_'+c+'.txt','LICENSE_PDFJS_'+c+'.txt']));
 const icon=size=>`kanade-${size}.png`;
 app.push(...[32,180,192,512].map(icon));

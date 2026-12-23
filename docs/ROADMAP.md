@@ -1,5 +1,16 @@
 # 奏 - Kanade - 開発ロードマップ
 
+## 開発中　スマホで聴いて指示を残す（C4 の最初）
+
+- できたもの　PC の「スマホへ」（`app/sound-send.mjs`・`app/sound-send-ui.mjs`・`app/aac.mjs`）、中継（`cloud/sounds.mjs`）、スマホの「聴く」（`app/listen*.mjs`）、依頼の受け渡し（`tools/compose-phone.mjs` と `kanade-compose`）。
+- 確認　`tests/sounds-relay.mjs`（中断・再送・応答の喪失・上限・期限・置き換え・書き直し）、`tests/compose.mjs`、`node tools/test_cloud.mjs --listen`（ローカルの Worker と Edge で、送信から圏外の試聴・指示・MCP の返事・新しい音まで）。圧縮による位置のずれは0。39 パートの譜面のめくりは、CPU を4分の1に落として約0.2秒。
+- 公開していない　Cloudflare には未反映。反映には利用者の確認が要る。順番は、クラウドとスマホ版、次に Windows 版。
+- 未確認　実機のスマホ、画面ロック、イヤホン、実際の回線、人が聴いた評価。
+- 入れていない　パートごとの消音、軽い音源、スマホでの音符の編集。
+- もとからの失敗　`test_cloud.mjs` の `--edits`・`--browser`・`--jobs` は 0.17.0 でも同じ行で失敗する。画面の変更に試験が追いついていない。
+
+次の一手　聴いた感想で音を直す。実機で確かめてから公開する。
+
 ## 開発中　棚の楽譜を新しい音で鳴らす・作曲で開く（C5）
 
 - できたもの　`engine/live.mjs`（決まった時刻・高さ・長さの演奏をエンジンの音へ）、`app/sound-names.mjs`（楽器名の対応表）、`app/sound-choice.mjs`・`app/sound-ui.mjs`（新旧の切り替えと代用の表示）、`app/shelf-sound.mjs`、`app/sound-voices.mjs`（作曲の仮の音と共用）、`app/arrange.mjs`・`app/arrange-ui.mjs`（作曲で開く）。
@@ -8,7 +19,6 @@
 - 違い　細かいトレモロは録音のトレモロに替えず、今までどおり1打ずつ鳴らす。
 - 未確認　人が聴いた評価、実機のタブレット、実在の楽譜、Windows 版の配布物。
 
-次の一手　COMPOSE・DESIGN の更新、段階2（C4。PC で仕上げた音をスマホへ中継）。未着手。
 
 ## 2026-12-24　0.17.0　吹奏楽・電子音・AI が送る音
 
