@@ -5,7 +5,7 @@ export const help=(name,text)=>'<details class="why"><summary aria-label="'+name
 const row=(title,summary,actions,tip)=>'<section class="pref-row"><div><h3>'+title+'</h3><p>'+summary+'</p></div>'+
   (tip?help(title,tip):'')+'<div class="row">'+actions+'</div></section>';
 export const tabs=sync=>'<nav class="pref-tabs" aria-label="設定の分類">'+
-  b('preferences','この端末',!sync)+b('sync','保存と同期',sync)+'</nav>';
+  b('preferences','この端末',!sync)+b('syncList','保存と同期',sync)+'</nav>';
 
 export function preferences(u){
  return tabs(false)+'<div class="pref-columns"><nav aria-label="この端末の項目">'+
@@ -23,9 +23,9 @@ export function preferences(u){
 }
 export function songTools(){
  return '<p class="hint">開いている楽譜だけを対象にします。</p>'+
-   row('曲と原譜','曲名・パートを直す、原譜を追加する、別版を作る。',b('meta','曲の情報')+b('file','この曲に原譜を追加（PDF・画像）')+b('replaceSource','別版の原譜を追加'),
+   row('曲と原譜','曲名・パートを直す、原譜を追加する、別版を作る。',b('meta','楽曲情報')+b('file','この曲に原譜を追加（PDF・画像）')+b('replaceSource','別版の原譜を追加'),
    '別版は原本を残して作ります。枠がずれた場合は原譜と小節の対応を確認してください。')+
-   row('打ち込みと校訂','結の結果や確認待ちの小節を開きます。',b('yui','結に依頼',false, '', 'prime')+b('checks','確認リスト')+b('scan','枠を検出'),
+   row('打ち込みと校訂','結の結果や確認待ちの小節を開きます。',b('yui','結に依頼',false, '', 'prime')+b('checks','確認リスト')+b('scan','枠を検出')+b('upright','原譜の向きを直す')+b('claude','Claude と校正'),
    '枠は原譜上で小節が占める範囲です。検出結果は候補として表示します。')+
    row('小節と書き込み','小節の構成や、この曲の書き込みを確認します。',b('bars','小節を編集')+b('append','小節追加')+b('marks:current','書き込み一覧'))+
    row('練習','繰り返す区間を決めたり、譜めくりに集中したりできます。',b('practicePlan','反復範囲とテンポ段階')+b('stand','譜面台'))+

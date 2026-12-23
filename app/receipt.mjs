@@ -1,6 +1,6 @@
 import {edition} from './edition.mjs';
 import {musicText} from './mxl.mjs';
-import {journal,draftKey,shelf,rescuePC} from './editions.mjs';
+import {journal,draftKey,shelf,rescuePC,fetchEdition} from './editions.mjs';
 import {controls,historyView} from './history-view.mjs';
 import {isMusic,asset,same} from './asset.mjs';
 import {io,transfers,transferKey,fileKey} from './storage.mjs';
@@ -13,7 +13,7 @@ import * as sync from './sync.mjs';
 import {button as b} from './ui.mjs';
 
 import {help,tabs} from './preferences.mjs';
-export function receipts({db,items,dialog,render,notice,activate,eraseCloud}){
+export function receipts({db,items,dialog,render,notice,activate,eraseCloud,opened=()=>null,trashed=()=>false,preview,peek}){
  const data=new Map(),drafts=new Map();
  const edits=journal(db,notice,(m,d)=>{
    drafts.set(m.version,d);
@@ -285,20 +285,23 @@ export function receipts({db,items,dialog,render,notice,activate,eraseCloud}){
    });
  }
  const footer='<div id="access"></div><p role="status" id="receiptMsg"></p>';
+ // K01 imports stay local. Merely viewing the dialog must not copy them out.
+ async function register(x){
+   if(!x?.file||list(x).some(m=>!isMusic(m.kind)))return;
+   const m=await sync.original(x,await io(db(),(s,f)=>f.get(x.id)));
+   await io(db(),(s,f,t)=>t.add(m,transferKey(m)));
+   data.set(key(m),m);edits.remember(x);
+ }
  async function show(x,fromPicker){
    if(!db())throw Error('一時モードです。');
-   if(x?.file&&!list(x).some(m=>!isMusic(m.kind))){
-     // K01 imports stay local. Merely viewing the dialog must not copy them out.
-     const m=await sync.original(x,await io(db(),(s,f)=>f.get(x.id)));
-     await io(db(),(s,f,t)=>t.add(m,transferKey(m)));
-     data.set(key(m),m);edits.remember(x);
-   }
+   await register(x);
    const records=x?list(x):[],target=x&&primary(x),draft=target&&await edits.state(target);
    if(fromPicker&&(!fromPicker.isConnected||!$('modal').open))return;
    dialog('設定',tabs(true)+'<div class="sync-scroll">'+
      '<section class="pref-row"><div><h3>アカウントと受け取り</h3><p>この端末の登録や、ほかの端末で保存した曲の取得はこちらです。</p></div>'+
      help('保存先','クラウド受付は自宅 PC への保存待ちです。PC 保存済みになるまで、手元のデータを残してください。')+
      footer+'<div class="row">'+b('cloud','クラウドから取得')+(sync.desktop()?b('vault','PC 保管庫を見る')+b('pcSettings','この PC の設定・接続診断'):'')+'</div></section>'+
+     '<div class="row">'+b('syncList','‹ すべての楽譜の一覧')+'</div>'+
      (x?'<label class="song-picker">同期する楽譜<select id="syncSong">'+items().map(y=>'<option value="'+esc(y.id)+'" '+(x.id===y.id?'selected':'')+'>'+esc(y.title)+' ・ '+esc(y.part)+'</option>').join('')+'</select></label>':'<p>楽譜を取り込むと、この下で曲ごとに同期を許可できます。</p>')+
      (x?'<section class="pref-row"><div><h3>原本</h3><p>元のファイルと曲名、パート、版情報を送ります。編集譜の送受信は下で別に許可します。</p></div>'+
      help('原本','PC 保管庫への保存・検証はこの PC 内で行います。クラウドに送ると、許可したほかの端末でも取得できます。再送では保存状況も確認します。')+
@@ -399,6 +402,142 @@ export function receipts({db,items,dialog,render,notice,activate,eraseCloud}){
      if(m.allowed)run($('cancel'+i),async()=>{await update(m,{allowed:false});await edits.update(m,d=>({...d,grant:false}));await show(x)});
    });
  }
+ // What another device would see: compare every cloud original and the newest
+ // edit with this device. Used by both the song list and the download list.
+ async function cloudState(rows,heads){
+   const songs=new Map();
+   for(const row of rows){
+     if(!songs.has(row.song))songs.set(row.song,{song:row.song,versions:[],heads:heads.filter(h=>h.song===row.song)});
+     songs.get(row.song).versions.push(row);
+   }
+   for(const item of songs.values()){
+     const here=items().some(x=>x.id===item.song);
+     item.missing=[];
+     for(const row of item.versions){
+       const m=asset(row);
+       if(!same(data.get(key(m)),m)||(await read(m))?.size!==m.size)item.missing.push(row);
+     }
+     const live=item.heads.filter(h=>!h.deleted),x=items().find(x=>x.id===item.song),m=x&&primary(x),d=m?await edits.state(m):{};
+     item.saved=item.versions.every(v=>v.saved)&&item.heads.every(h=>h.saved);
+     item.title=live[0]?.title||item.versions[0].title;item.part=live[0]?.part||item.versions[0].part;
+     item.state=trashed(item.song)?'trash':!here?'missing':d.conflict||live.length>1?'conflict':
+       item.missing.length||live.length===1&&d.base!==live[0].id?'update':d.dirty||d.pending?'waiting':'current';
+   }
+   return songs;
+ }
+ const badges={missing:['↓ 未取得','missing'],update:['⟳ 更新あり','update'],conflict:['! 競合','conflict'],waiting:['↑ 送信待ち','waiting'],current:['✓ 取得済み・最新','current'],trash:['この端末のごみ箱','off'],local:['この端末だけ','off'],off:['同期オフ','off'],check:['クラウド未確認','off']};
+ const badge=(state,label)=>'<span class="sync-badge '+badges[state][1]+'">'+(label??badges[state][0])+'</span>';
+ const enabled=x=>{const all=list(x),d=drafts.get(primary(x)?.version);return all.length>0&&all.every(m=>m.allowed)&&!!d?.grant};
+ async function turnOn(x){
+   if(!sync.signedIn())throw Error('先にログインしてください。');
+   await register(x);
+   for(const m of list(x))if(!m.allowed||!m.accepted)await send(m);
+   const target=primary(x);
+   if(!target)throw Error('同期できる原本がありません。');
+   await edits.update(target,d=>({...d,grant:true}));
+   await renew(x);
+ }
+ async function turnOff(x){
+   for(const m of list(x)){await update(m,{allowed:false});await edits.update(m,d=>({...d,grant:false}))}
+ }
+ async function renew(x,item){
+   for(const row of (item?.missing??[]).toSorted((a,b)=>Number(isMusic(b.kind))-Number(isMusic(a.kind))))await receive(row,false,false);
+   await prepare(x,true);
+   if(opened()===x)await activate(x);
+ }
+ async function obtain(item){
+   for(const row of item.versions.toSorted((a,b)=>Number(isMusic(b.kind))-Number(isMusic(a.kind))))await receive(row,false,false);
+ }
+ async function remotePreview(item,parent){
+   const scan=item.versions.find(v=>!isMusic(v.kind)),head=item.heads.find(h=>!h.deleted);
+   const file=scan?await sync.retrieve(asset(scan)):null;
+   const source=head&&item.versions.find(v=>v.version===head.version);
+   const score=source?readRecord((await fetchEdition(asset(source),head)).score):null;
+   if(!file&&!score)throw Error('この曲は取得すると表示できます。');
+   return preview({title:item.title,part:item.part+'　·　クラウドの内容（端末には保存していません）',file,score},parent);
+ }
+ let remote=null;
+ // One list decides what is kept in the cloud, song by song.
+ async function overview(filter='all'){
+   if(!db())throw Error('一時モードです。');
+   dialog('設定',tabs(true)+'<div class="sync-scroll"><section class="pref-row"><div><h3>アカウント</h3></div>'+footer+'</section>'+
+     '<p class="hint">オンにした曲だけ、原本・編集譜・書き込みをクラウドに送り、ほかの端末で開けるようにします。オフにすると以後の送受信が止まり、クラウドの複製は残ります。</p>'+
+     '<div class="sync-filters" role="group" aria-label="表示する楽譜"></div><div class="row sync-bulk"></div><div class="sync-list" aria-live="polite"></div>'+
+     '<div class="row">'+(sync.desktop()?b('vault','PC 保管庫を見る')+b('pcSettings','この PC の設定・接続診断'):'')+b('cloud','版ごとに取得・削除')+'</div></div>');
+   $('modal').className='preferences';
+   access(()=>overview(filter));
+   const pane=$('modal').querySelector('.sync-list'),chips=$('modal').querySelector('.sync-filters'),bulk=$('modal').querySelector('.sync-bulk'),msg=$('receiptMsg');
+   const alive=()=>pane.isConnected&&$('modal').open;
+   let busy=false;
+   async function work(label,fn){
+     if(busy)return;
+     busy=true;pane.inert=bulk.inert=true;msg.textContent=label;
+     let error='';
+     try{await fn()}catch(e){error='失敗・再試行できます　'+e.message}
+     busy=false;
+     render();
+     if(!alive()){if(error)notice(error);return}
+     pane.inert=bulk.inert=false;
+     await refresh(error);
+   }
+   async function refresh(error=''){
+     if(sync.signedIn())try{
+       const [rows,heads]=[await sync.cloudList(),await shelf()];
+       remote={rows,heads};await io(db(),(s,f,t)=>t.put(remote,'shelf'));
+     }catch(e){error||='クラウドを確認できません。'+e.message}
+     else remote=await io(db(),(s,f,t)=>t.get('shelf')).catch(()=>null);
+     if(!alive())return;
+     await paint();
+     msg.textContent=error;
+   }
+   async function paint(){
+     const cloud=remote?await cloudState(remote.rows,remote.heads):new Map(),rows=[];
+     for(const x of items()){
+       const item=cloud.get(x.id),on=enabled(x);
+       const state=!item?(on?(sync.signedIn()?'waiting':'check'):'local'):!on&&!['update','conflict','missing'].includes(item.state)?'off':item.state;
+       rows.push({x,item,on,state,title:x.title,part:x.part});
+     }
+     for(const item of cloud.values())if(!items().some(x=>x.id===item.song))rows.push({item,on:false,state:item.state,title:item.title,part:item.part});
+     if(!alive())return;
+     const kinds={all:['すべて',()=>true],on:['同期中',r=>r.on],need:['取得・更新が必要',r=>['missing','update','conflict','waiting'].includes(r.state)],local:['この端末だけ',r=>r.x&&!r.item]};
+     if(!kinds[filter])filter='all';
+     chips.innerHTML=Object.entries(kinds).map(([k,[label,test]])=>'<button type="button" data-filter="'+k+'" aria-pressed="'+(k===filter)+'" class="'+(k===filter?'on':'')+'">'+label+' '+rows.filter(test).length+'</button>').join('');
+     for(const el of chips.children)el.onclick=()=>{filter=el.dataset.filter;paint()};
+     const missing=rows.filter(r=>r.state==='missing'),stale=rows.filter(r=>r.x&&r.on&&['update','waiting'].includes(r.state));
+     bulk.innerHTML=(missing.length?'<button type="button" id="getAll">未取得 '+missing.length+' 曲をまとめて取得</button>':'')+(stale.length?'<button type="button" id="renewAll">'+stale.length+' 曲を最新にする</button>':'')+'<button type="button" id="recheck">状態を確認し直す</button>';
+     const many=(list,fn)=>async()=>{
+       const failed=[];
+       for(const [i,r] of list.entries()){msg.textContent=(i+1)+' / '+list.length+'　'+r.title;try{await fn(r)}catch(e){failed.push(r.title+'（'+e.message+'）')}}
+       if(failed.length)throw Error(failed.join('、'));
+     };
+     if($('getAll'))$('getAll').onclick=()=>work('取得しています…',many(missing,r=>obtain(r.item)));
+     if($('renewAll'))$('renewAll').onclick=()=>work('同期しています…',many(stale,r=>renew(r.x,r.item)));
+     $('recheck').onclick=()=>work('確認しています…',async()=>{});
+     const shown=rows.filter(kinds[filter][1]);
+     pane.innerHTML=shown.map(r=>'<article class="sync-row'+(r.x&&r.x===opened()?' current':'')+'"><div class="sync-name"><strong>'+esc(r.title)+'</strong><small>'+esc(r.part)+(r.x&&r.x===opened()?'　·　開いている楽譜':'')+'</small></div>'+
+       '<div class="sync-state">'+badge(r.state)+(r.item?'<small>'+(r.item.saved?'自宅 PC に保存済み':'自宅 PC への保存待ち')+'</small>':'')+'</div>'+
+       '<label class="switch">'+(r.x?'<input type="checkbox" role="switch" aria-label="'+esc(r.title)+'を同期する"'+(r.on?' checked':'')+'><span>'+(r.on?'同期する':'同期しない')+'</span>':'<span>端末にありません</span>')+'</label>'+
+       '<div class="row"><button type="button" class="look">プレビュー</button>'+
+       (r.state==='missing'?'<button type="button" class="get prime">取得する</button>':r.x&&r.on&&['update','waiting'].includes(r.state)?'<button type="button" class="renew prime">'+(r.state==='update'?'更新を取得':'今すぐ同期')+'</button>':'')+
+       (r.x?b('sync:'+r.x.id,'詳細・履歴'):'')+'</div></article>').join('')||'<p>該当する楽譜はありません。</p>';
+     [...pane.querySelectorAll('.sync-row')].forEach((el,i)=>{
+       const r=shown[i],box=el.querySelector('input');
+       if(box)box.onchange=()=>{
+         const on=box.checked;
+         if(on&&!sync.signedIn()){box.checked=false;msg.textContent='クラウドにログインすると同期できます。';return}
+         work(r.title+(on?' を送っています…':' の同期を止めています…'),()=>on?turnOn(r.x):turnOff(r.x));
+       };
+       el.querySelector('.look').onclick=()=>{
+         if(r.x)return peek(r.x,'syncList:'+filter);
+         work('読み込んでいます…',()=>remotePreview(r.item,'syncList:'+filter));
+       };
+       if(el.querySelector('.get'))el.querySelector('.get').onclick=()=>work(r.title+' を取得しています…',()=>obtain(r.item));
+       if(el.querySelector('.renew'))el.querySelector('.renew').onclick=()=>work(r.title+' を同期しています…',()=>renew(r.x,r.item));
+     });
+   }
+   await paint();
+   await refresh();
+ }
  function browse(fromPC){
    dialog(fromPC?'PC 保管庫':'クラウドから取得','<p>曲または演奏会を選んで原本と編集譜を保存します。未送信の編集は端末に残します。</p>'+footer+
      '<button id="refresh">一覧を更新</button><p id="space"></p><div id="concerts"></div><div id="versions"></div>');
@@ -448,8 +587,17 @@ export function receipts({db,items,dialog,render,notice,activate,eraseCloud}){
          browse(fromPC);
        });
      }
+     const stateOf=row=>ready.has(row.version)?'current':items().some(x=>x.id===row.song)?'update':trashed(row.song)?'trash':'missing';
+     const order=['missing','update','trash','current'],titles={missing:'まだ取得していません',update:'取得済み・新しい内容があります',trash:'この端末のごみ箱にあります',current:'取得済み'};
+     rows.sort((a,b)=>order.indexOf(stateOf(a))-order.indexOf(stateOf(b)));
+     let section;
      for(const row of rows){
-       const m=asset(row);
+       const m=asset(row),state=stateOf(row);
+       if(state!==section){
+         section=state;
+         const heading=document.createElement('h3');heading.className='version-heading '+state;
+         heading.textContent=titles[state]+'　'+rows.filter(r=>stateOf(r)===state).length+' 件';target.append(heading);
+       }
        if(!fromPC&&same(data.get(key(m)),m))await update(m,{accepted:true,saved:!!row.saved});
        const button=document.createElement('button');
        const lead=heads.find(h=>h.version===m.version);
@@ -457,7 +605,8 @@ export function receipts({db,items,dialog,render,notice,activate,eraseCloud}){
        const editState=editsForSong.length?' · 編集 '+(editsForSong.length>1?'競合・':'')+
          (editsForSong.every(h=>h.saved)?'PC 保存済み':'PC 未反映'):'';
        button.textContent=(lead?.title||m.title)+' · '+(lead?.part||m.part)+' · '+m.kind+' · '+size({size:amount.get(m.version)})+
-         (ready.has(m.version)?' · 端末に保存済み':'')+(lead?.deleted?' · 編集は削除済み':'')+'　'+'原本 '+(fromPC||row.saved?'PC 保存済み':'クラウド受付済み・PC 未反映')+editState+'　取得';
+         (ready.has(m.version)?' · 端末に保存済み':'')+(lead?.deleted?' · 編集は削除済み':'')+'　'+'原本 '+(fromPC||row.saved?'PC 保存済み':'クラウド受付済み・PC 未反映')+editState+(state==='current'?'　もう一度取得':'　取得');
+       button.classList.add('version-row',state);button.insertAdjacentHTML('afterbegin',badge(state==='current'&&fromPC?'current':state,state==='current'?'✓ 取得済み':undefined));
        if(!isMusic(m.kind)&&!items().some(x=>x.id===m.song)&&rows.some(r=>r.song===m.song&&isMusic(r.kind))){
          button.disabled=true;
          button.textContent+='（先に MusicXML を取得）';
@@ -486,7 +635,7 @@ export function receipts({db,items,dialog,render,notice,activate,eraseCloud}){
    if(!db()||document.querySelector('.record-bar'))throw Error('録音を終了し、端末への保存を確認してください。');
    await edits.beforeUpgrade();
  }
- return {beforeUpgrade,access,suspend,republish,
+ return {beforeUpgrade,overview,access,suspend,republish,
    async enableJob(x){
      const m=primary(x);
      if(!sync.signedIn()||!m)throw Error('「設定」→「保存と同期」でログインしてください。');

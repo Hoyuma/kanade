@@ -10,18 +10,45 @@ export function drop(){
  for(const canvas of cache.values())release(canvas);
  cache.clear();
 }
-export async function openFile(file){
- if(!file||file.size>96*1024*1024)throw Error('PDF・画像は96 MiB以内です');
- const id=++epoch;
- if(file.type==='application/pdf'||/\.pdf$/i.test(file.name)){
+const isPdf=file=>file.type==='application/pdf'||/\.pdf$/i.test(file.name);
+async function readPdf(data){
  const lib=await import('./pdf.min.mjs');
- if(id!==epoch)return false;
  lib.GlobalWorkerOptions.workerSrc=new URL('./pdf.worker.min.mjs',import.meta.url).href;
- const data=new Uint8Array(await file.arrayBuffer());
- if(id!==epoch)return false;
- const next=await lib.getDocument({data,isEvalSupported:false,enableXfa:false,useWasm:false,wasmUrl:new URL("./",import.meta.url).href,useWorkerFetch:false,
+ return lib.getDocument({data,isEvalSupported:false,enableXfa:false,useWasm:false,wasmUrl:new URL("./",import.meta.url).href,useWorkerFetch:false,
  standardFontDataUrl:new URL('./standard_fonts/',import.meta.url).href,
  cMapUrl:new URL('./cmaps/',import.meta.url).href,cMapPacked:true,maxImageSize:25000000}).promise;
+}
+function checkSize(file){if(!file||file.size>96*1024*1024)throw Error('PDF・画像は96 MiB以内です')}
+// A second, short-lived reader beside the open song, closed by its caller.
+export async function openDocument(file){
+ checkSize(file);
+ if(isPdf(file)){
+   const pdf=await readPdf(new Uint8Array(await file.arrayBuffer()));
+   return {pages:pdf.numPages,close:()=>pdf.loadingTask.destroy().catch(()=>{}),async render(page,longest,turn=0){
+     const p=await pdf.getPage(page),base=p.getViewport({scale:1}),rotation=(p.rotate+turn)%360;
+     const viewport=p.getViewport({scale:longest/Math.max(base.width,base.height),rotation});
+     const canvas=document.createElement('canvas');canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
+     try{await p.render({canvasContext:canvas.getContext('2d'),viewport}).promise}finally{p.cleanup()}
+     return canvas;
+   }};
+ }
+ const image=await createImageBitmap(file);
+ if(image.width*image.height>25000000){image.close();throw Error('画像は2500万画素以内です')}
+ return {pages:1,close:()=>image.close(),async render(page,longest,turn=0){
+   const k=Math.min(1,longest/Math.max(image.width,image.height)),w=Math.round(image.width*k),h=Math.round(image.height*k),side=turn%180!==0;
+   const canvas=document.createElement('canvas');canvas.width=side?h:w;canvas.height=side?w:h;
+   const ctx=canvas.getContext('2d');ctx.translate(canvas.width/2,canvas.height/2);ctx.rotate(turn*Math.PI/180);
+   ctx.drawImage(image,-w/2,-h/2,w,h);
+   return canvas;
+ }};
+}
+export async function openFile(file){
+ checkSize(file);
+ const id=++epoch;
+ if(isPdf(file)){
+ const data=new Uint8Array(await file.arrayBuffer());
+ if(id!==epoch)return false;
+ const next=await readPdf(data);
  if(id!==epoch){await next.destroy().catch(()=>{});return false}
  drop();doc=next;
  }else{
