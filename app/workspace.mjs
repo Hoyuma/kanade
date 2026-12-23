@@ -12,14 +12,15 @@ import {staff} from './staff.mjs';
 import {spread} from './reader.mjs';
 import {strokeStyle} from './ink.mjs';
 
+import {desktop} from './sync.mjs';
 const modes=[['practice','練習'],['correct','校訂'],['ink','書き込み']];
 const nav=(active,phone=false)=>'<nav class="'+(phone?'bottom':'modes')+'">'+(phone?b('recent','棚'):'')+
- modes.map(([k,t])=>b('workspace:'+k,phone&&k==='ink'?'書く':t,k===active)).join('')+'</nav>';
+ modes.map(([k,t])=>b('workspace:'+k,phone&&k==='ink'?'書く':t,k===active)).join('')+(desktop()&&!phone?b('compose','作曲'):'')+'</nav>';
 const brand=b('recent','奏',false,'最近開いた楽譜','seal');
 
 export function top(c,u,at,tab,status){
  if(tab!=='desk')return brand+'<strong>棚</strong><div class="push"></div>'+
-   (c?b('back','‹ '+esc(c.title)+'に戻る'):'')+b('library','音楽棚')+b('marks','書き込み一覧')+b('preferences','設定');
+   (c?b('back','‹ '+esc(c.title)+'に戻る'):'')+(desktop()?b('compose','作曲'):'')+b('library','音楽棚')+b('marks','書き込み一覧')+b('preferences','設定');
  return brand+'<div class="song"><strong>'+esc(c.title)+'</strong><small>'+esc(c.part)+' · 第 '+(at+1)+' 小節</small></div>'+
    nav(u.workspace)+'<div class="actions">'+b('checks','要確認 '+reviews(c).length,false,'確認リスト','checks')+
    '<small class="state">'+esc(status)+'</small>'+b('commands','⌕ <span>コマンド</span>',false,'コマンド Ctrl+Shift+K')+b('preferences','設定')+'</div>';
@@ -120,7 +121,7 @@ export function transpose(n,delta){
 }
 const shortcuts={
  Insert:'insert',Ins:'insert','Ctrl+C':'copy','Ctrl+V':'paste',
- 'Alt+Shift+1':'workspace:practice','Alt+Shift+2':'workspace:correct','Alt+Shift+3':'workspace:ink',
+ 'Alt+Shift+1':'workspace:practice','Alt+Shift+2':'workspace:correct','Alt+Shift+3':'workspace:ink','Alt+Shift+4':'compose',
  '[':'check:-1',']':'check:1','↑':'semi:1','↓':'semi:-1','Alt+Shift+↑':'pitch:1','Alt+Shift+↓':'pitch:-1',
  'Ctrl+↑':'pitch:7','Ctrl+↓':'pitch:-7',J:'respell','-':'alt:-1','=':'alt:0','+':'alt:1',
  1:'dur:0.125',2:'dur:0.25',3:'dur:0.5',4:'dur:1',5:'dur:2',6:'dur:4',7:'dur:8',0:'rest','.':'dot',N:'mode:input',
@@ -131,7 +132,7 @@ const shortcuts={
 export function shortcut(e){
  if(e.altKey&&!e.shiftKey&&!e.ctrlKey&&!e.metaKey&&/^[2-8]$/.test(e.key))return 'chord:'+e.key;
  if(e.shiftKey&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&/^[a-g]$/i.test(e.key))return 'chord:'+e.key.toLowerCase();
- if(e.altKey&&e.shiftKey&&!e.ctrlKey&&!e.metaKey&&/^Digit[123]$/.test(e.code))return shortcuts['Alt+Shift+'+e.code.at(-1)];
+ if(e.altKey&&e.shiftKey&&!e.ctrlKey&&!e.metaKey&&/^Digit[1234]$/.test(e.code))return shortcuts['Alt+Shift+'+e.code.at(-1)];
  const k=({ArrowUp:'↑',ArrowDown:'↓',' ':'Space'})[e.key]??(e.key.length===1?e.key.toUpperCase():e.key);
  return shortcuts[(e.metaKey||e.ctrlKey?'Ctrl+':'')+(e.altKey?'Alt+':'')+(e.shiftKey&&!['+','<','>'].includes(k)?'Shift+':'')+k];
 }

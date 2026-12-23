@@ -1,0 +1,272 @@
+// 作曲モード. Holds one open piece, its edits, and what is heard. The music and
+// its rules live in engine/; the views only draw; this file joins them.
+import {Q,articulations,barOf,clock,dynamicsOf,noteId,parse,settle} from './engine-notation.mjs';
+import {accept,merge,transform} from './engine-piece.mjs';
+import {instruments} from './engine-library.mjs';
+import {colorOf,esc,form,mixer,pitchName,roll,score} from './compose-view.mjs';
+import {player} from './compose-player.mjs';
+const views=[['form','構成','▤'],['score','スコア','𝄞'],['roll','打ち込み','▦'],['mix','ミキサー','⫶']],lengths=[[4*Q,'全'],[2*Q,'2分'],[Q,'4分'],[Q/2,'8分'],[Q/4,'16分'],[Q/3,'3連']];
+const artHint={leg:'音をつなぐ',sus:'弓・息のまま',nv:'揺らさない',vib:'歌うように揺らす',spic:'弾ませる刻み',stac:'短く切る',pizz:'指ではじく',trem:'細かく震わせる',mute:'くぐもった音',roll:'連打',bow:'弓でこする'};
+const post=async(url,body,raw)=>{const r=await fetch(url,{method:'POST',headers:{'x-kanade':'1'},body:JSON.stringify(body)});if(!r.ok)throw Error((await r.json().catch(()=>({}))).error||'この PC の保存先につながりません');return raw?new Uint8Array(await r.arrayBuffer()):r.json()};
+const api=(action,data)=>post('/vault/compose',{action,...data});
+let root,S=null,leave,drawn=null,toastTimer,poll,home=null;
+const $=s=>root.querySelector(s),part=()=>S.piece.parts.find(p=>p.id===S.part),isLocked=id=>S.meta.locks.some(l=>l.part===id),heard=id=>S.solo.size?S.solo.has(id):!S.mute.has(id),silenced=()=>S.piece.parts.filter(p=>!heard(p.id)).map(p=>p.id),chosen=()=>part()?.notes.filter(n=>S.sel.has(n.id))??[];
+const toast=(t,ms=3200)=>{const el=$('.toast');clearTimeout(toastTimer);el.textContent=t;el.hidden=false;toastTimer=setTimeout(()=>el.hidden=true,ms)},fail=e=>toast(e.message||'処理できませんでした',6000);
+const guard=f=>(...a)=>{try{const r=f(...a);return r?.catch?r.catch(fail):r}catch(e){fail(e)}};
+const sound=player({fetchSound:async(v,mute)=>new Blob([await post('/vault/compose-sound',{piece:S.id,version:v,mute},true)],{type:'audio/wav'}),fetchKit:inst=>post('/vault/compose-kit',{inst},true),askRender:(version,mute)=>api('render',{piece:S.id,version,mute}),onstate:error=>{if(error)toast('仕上げの音を作れませんでした　'+error,6000);if(S){if(!sound.playing()&&S.rec)finishTake();bar()}}});
+// ---- Music changes --------------------------------------------------------------------
+// Every change makes a new piece, so undo is a step back to an older one. When
+// someone else has written meanwhile, the step is applied to what is there now.
+function edit(summary,change,{id=S.part,free=false}={}){
+ if(!free&&isLocked(id)){refuse();return false}
+ const next=structuredClone(S.piece);let kept;
+ try{kept=change(next,next.parts.find(p=>p.id===id));settle(next);accept(next)}catch(e){fail(e);draw();return false}
+ if(Array.isArray(kept))S.sel=new Set(kept.map(n=>noteId(id,n)));
+ S.undo.push({before:S.piece,after:next,summary});if(S.undo.length>200)S.undo.shift();S.redo=[];S.piece=next;touched(summary);draw();return true;
+}
+function step(from,to,back){
+ const s=from.pop();if(!s)return;const [a,b]=back?[s.after,s.before]:[s.before,s.after],r=merge(a,b,S.piece);
+ if(r.conflicts.length)return toast('その後に別の変更が入った所なので、戻せません（'+r.conflicts.join('、')+'）。「Claude と」の版から戻せます');
+ to.push({...s,...(back?{before:r.piece,after:S.piece}:{before:S.piece,after:r.piece})});S.piece=r.piece;S.sel=new Set();if(!part())S.part=S.piece.parts[0]?.id;touched((back?'取り消し　':'やり直し　')+s.summary);draw();
+}
+const undo=()=>step(S.undo,S.redo,true),redo=()=>step(S.redo,S.undo,false),refuse=()=>toast('固定したパートです。左の「固」で外せます');
+function touched(summary){S.dirty=true;S.summary=summary;if(sound.kind()==='final')sound.stop();clearTimeout(S.timer);S.timer=setTimeout(save,700);mark()}
+async function save(){
+ clearTimeout(S.timer);if(!S.dirty)return;if(S.saving)return S.saving;const s=S,sent=s.piece;
+ s.saving=(async()=>{try{
+   s.dirty=false;const r=await api('save',{piece:s.id,base:s.version,next:sent,summary:s.summary});
+   if(r.conflict){s.dirty=true;clash(r);return}
+   s.version=r.version;s.offline=false;
+   if(r.piece){const m=merge(sent,s.piece,settle(r.piece));if(m.piece){s.piece=m.piece;if(s.dirty===false&&JSON.stringify(m.piece)!==JSON.stringify(r.piece))s.dirty=true;if(s===S){toast('Claude の変更と合わせました');draw()}}}
+ }catch(e){s.dirty=true;if(!s.offline)fail(Error('まだ保存できていません。編集は画面に残っています　'+e.message));s.offline=true;s.timer=setTimeout(save,4000)}
+ finally{s.saving=null;if(s===S)mark();if(s.dirty&&!s.offline&&!s.clash)s.timer=setTimeout(save,400)}})();
+ mark();return s.saving;
+}
+function clash(r){
+ S.clash=true;const names=r.conflict.map(id=>S.piece.parts.find(p=>p.id===id)?.name??({tempos:'テンポ',sections:'区間',meters:'拍子',master:'全体の音',title:'曲名',motifs:'動機',key:'調',keys:'調'}[id]??id));
+ dialog('<h2>同じ所が別々に変わりました</h2><p>'+esc(names.join('、'))+'　を、あなたと Claude の両方が変えています。どちらを残しますか？　残さない方も版の一覧から取り出せます。</p><div class="row"><button class="prime" data-c="keepMine">自分の変更を残す</button><button data-c="keepTheirs">Claude の変更を残す</button></div>');S.conflict=r;
+}
+async function settleClash(mine){
+ const r=S.conflict,{piece:theirs}=await api('load',{piece:S.id}),{piece:base}=await api('load',{piece:S.id,version:S.version}),t=settle(theirs),b=settle(base);let next;
+ if(mine){next=structuredClone(S.piece);for(const p of t.parts)if(!r.conflict.includes(p.id)){const i=next.parts.findIndex(q=>q.id===p.id),same=JSON.stringify(next.parts[i])===JSON.stringify(b.parts.find(q=>q.id===p.id));if(i<0)next.parts.push(p);else if(same){next.parts[i]=p;if(t.mix[p.id])next.mix[p.id]=t.mix[p.id]}}}
+ else{const v=await api('save',{piece:S.id,base:r.version,next:S.piece,summary:'控え　あなたの変更'});await api('name',{piece:S.id,version:v.version,name:'あなたの変更の控え'});r.version=v.version;next=t}
+ S.version=r.version;S.piece=settle(next);S.undo=[];S.redo=[];S.clash=false;S.conflict=null;S.dirty=true;$('dialog').close();await save();draw();
+}
+const mark=()=>{const el=$('.state');if(el)el.textContent=S.offline?'未保存':S.saving||S.dirty?'保存中…':'保存済み　第'+S.version+'版'};
+async function watch(){
+ if(!S||document.hidden||S.dirty||S.saving||S.clash)return;
+ const s=S,h=await api('head',{piece:s.id}).catch(()=>null);if(!h||s!==S||s.dirty||s.saving)return;
+ const news=JSON.stringify([h.locks,h.requests])!==JSON.stringify([s.meta.locks,s.meta.requests??[]]);
+ if(h.version!==s.version){await reload();toast(h.by+' が第'+h.version+'版を書きました　'+h.summary)}
+ else if(news){s.meta.locks=h.locks;s.meta.requests=h.requests;sides();partsList()}
+}
+async function reload(){const {meta,piece}=await api('load',{piece:S.id});S.meta=meta;S.piece=settle(piece);S.version=meta.version;S.sel=new Set([...S.sel].filter(id=>part()?.notes.some(n=>n.id===id)));if(!part())S.part=S.piece.parts[0]?.id;if(sound.kind()==='final')sound.stop();S.bar=Math.min(S.bar,S.piece.bars);S.report=null;draw();report()}
+async function report(){const s=S,{report:r}=await api('report',{piece:s.id,version:s.version}).catch(()=>({}));if(s===S&&r){s.report={...r,version:s.version};sides()}}
+// ---- Opening --------------------------------------------------------------------------
+export async function openCompose(host,back){
+ root=host;leave=back;document.body.classList.add('composing');
+ if(!root.dataset.ready){root.dataset.ready=1;root.addEventListener('click',guard(press));root.addEventListener('input',guard(slide));root.addEventListener('change',guard(changed));document.addEventListener('keydown',e=>{if(!root.hidden)keys(e)},true);document.addEventListener('keyup',e=>{if(!root.hidden)keyUp(e)},true);addEventListener('resize',()=>{if(!root.hidden&&S){clearTimeout(openCompose.t);openCompose.t=setTimeout(draw,90)}});addEventListener('beforeunload',e=>{if(S?.dirty){save();e.preventDefault()}});requestAnimationFrame(tick);midiKeys()}
+ root.hidden=false;clearInterval(poll);poll=setInterval(()=>watch().catch(()=>{}),2500);
+ const last=localStorage.getItem('kanade-compose');if(S)return draw();if(last)try{return await openPiece(last)}catch{}
+ await showHome();
+}
+async function close(to){sound.stop();if(S)await save();clearInterval(poll);root.hidden=true;document.body.classList.remove('composing');leave(to)}
+async function openPiece(id){
+ const {meta,piece,sounds}=await api('load',{piece:id});sound.stop();
+ S={id,meta,piece:settle(piece),version:meta.version,view:'form',part:piece.parts[0]?.id,sel:new Set(),bar:1,span:4,tool:'draw',step:Q/2,pen:'sus',layout:'full',sounding:false,mute:new Set(),solo:new Set(),at:0,range:null,loop:false,side:'ai',low:innerWidth<=860,undo:[],redo:[],sounds};
+ const p=part();if(p)S.pen=arts(p)[0];localStorage.setItem('kanade-compose',id);draw();report();
+}
+async function showHome(){
+ if(S){await save();sound.stop();S=null}home=await api('home');drawn=null;
+ root.innerHTML='<header class="ctop"><button class="seal" data-c="leave:shelf" aria-label="棚へ">奏</button><div class="csong"><b>作曲</b><small>'+esc(home.place)+'</small></div><button data-c="leave:back">練習・校訂へ戻る</button></header><div class="home"><h2>新しい曲</h2><div class="fields"><label>曲名<input id="nTitle" value="無題" maxlength="120"></label><label>調<select id="nKey">'+keyOptions('C')+'</select></label><label>拍子<select id="nMeter">'+['4/4','3/4','2/4','6/8','12/8','5/4','2/2'].map(x=>'<option>'+x+'</option>').join('')+'</select></label><label>テンポ<input id="nTempo" type="number" min="10" max="400" value="100"></label><label>小節数<input id="nBars" type="number" min="1" max="999" value="32"></label></div><div class="big" id="nBand">'+home.ensembles.map((e,i)=>'<button data-c="band:'+esc(e)+'" class="'+(i?'':'on')+'"><b>'+esc(e)+'</b></button>').join('')+'</div><div class="ask"><textarea id="nAsk" maxlength="2000" placeholder="Claude に頼むとき　例　映画のような壮大な曲。2分くらい。静かに始まって、後半で全員で盛り上がる" aria-label="Claude への作曲の依頼"></textarea><small>書いておくと、曲ができた後に Claude Code で「奏の依頼を進めて」と頼めます。空でもかまいません。</small></div><div class="row"><button class="prime" data-c="create">この内容で作る</button>'+(home.sounds?'':'<small>音源の準備がまだです。譜面は作れますが、音は鳴りません。</small>')+'</div>'+(home.pieces.length?'<h2>作った曲</h2><div class="pcs">'+home.pieces.map(p=>'<article class="pc"><b>'+esc(p.title)+'</b><small>第'+p.version+'版　'+new Date(p.changed).toLocaleString('ja-JP',{dateStyle:'short',timeStyle:'short'})+(p.requests.length?'　依頼 '+p.requests.length+' 件':'')+'</small><div class="row"><button class="prime" data-c="open:'+p.piece+'">開く</button><button data-c="trash:'+p.piece+'">片付ける</button></div></article>').join('')+'</div>':'')+'</div><dialog></dialog><div class="toast" role="status" hidden></div>';
+}
+const minorKeys=['Am','Em','Bm','F#m','C#m','G#m','Dm','Gm','Cm','Fm','Bbm','Ebm'],majorKeys=['C','G','D','A','E','B','F#','F','Bb','Eb','Ab','Db'],keyName=k=>{const [,l,s,m]=/^([A-G])([#b]?)(m?)$/.exec(k);return ({'#':'嬰','b':'変'}[s]??'')+{C:'ハ',D:'ニ',E:'ホ',F:'ヘ',G:'ト',A:'イ',B:'ロ'}[l]+(m?'短調':'長調')},keyOptions=now=>[...majorKeys,...minorKeys].map(k=>'<option value="'+k+'"'+(k===now?' selected':'')+'>'+keyName(k)+' '+k+'</option>').join('');
+// ---- Drawing --------------------------------------------------------------------------
+const arts=p=>{const d=instruments[p.inst];return d.arts?[...Object.keys(d.arts),...(d.hit||d.ring||d.keys?[]:['leg'])]:['sus']};
+function draw(){
+ if(!S)return;if(!root.querySelector('.cbody'))root.innerHTML='<header class="ctop"></header><div class="csub"></div><div class="cbody"><nav class="cparts" aria-label="パート"></nav><main class="cview" tabindex="-1"></main><aside class="cside"></aside></div><div class="cplay"></div><nav class="ctabs"></nav><dialog></dialog><div class="toast" role="status" hidden></div>';
+ $('.ctop').innerHTML='<button class="seal" data-c="home" aria-label="曲の一覧">奏</button><div class="csong"><b>'+esc(S.piece.title)+'</b><small>作曲　'+keyName(S.piece.key.name)+'　'+S.piece.meters[0].meter+'　'+S.piece.bars+' 小節　<span class="state"></span></small></div><div class="seg modes">'+[['practice','練習'],['correct','校訂'],['ink','書き込み']].map(([k,t])=>'<button data-c="leave:'+k+'">'+t+'</button>').join('')+'<button class="on">作曲</button></div><div class="grow"></div><button data-c="settings">曲の設定</button><button data-c="export">書き出す</button>';mark();
+ partsList();toolbar();sides();bar();const v=$('.cview'),y=drawn===S.view&&S.view!=='roll'?v.scrollTop:0;v.textContent='';v.style.overflow=S.view==='roll'?'hidden':'auto';
+ if(!S.piece.parts.length)v.innerHTML='<div class="form"><h2>まだ楽器がありません</h2><p>左の「＋ 楽器を足す」から始めます。</p></div>',S.follow=()=>{};
+ else{const r={form,score,roll,mix:mixer}[S.view](v,S,on);S.follow=r.x;v.scrollTop=y;S.follow(S.at)}
+ drawn=S.view;
+}
+function partsList(){let last='';$('.cparts').innerHTML=S.piece.parts.map(p=>{const f=instruments[p.inst].family,l=isLocked(p.id);return (f!==last?'<div class="fam" style="--c:'+colorOf(p)+'">'+(last=f)+'</div>':'')+'<div class="part '+(p.id===S.part?'sel ':'')+(heard(p.id)?'':'off')+'" style="--c:'+colorOf(p)+'"><button class="nm" data-c="part:'+p.id+'">'+esc(p.name)+'</button><button class="m '+(S.mute.has(p.id)?'act':'')+'" data-c="mute:'+p.id+'" aria-pressed="'+S.mute.has(p.id)+'" title="消音" aria-label="'+esc(p.name)+'を消音">消</button><button class="'+(S.solo.has(p.id)?'act':'')+'" data-c="solo:'+p.id+'" aria-pressed="'+S.solo.has(p.id)+'" title="このパートだけ聴く" aria-label="'+esc(p.name)+'だけ聴く">独</button><button class="l '+(l?'act':'')+'" data-c="lock:'+p.id+'" aria-pressed="'+l+'" title="固定。Claude は変えられない" aria-label="'+esc(p.name)+'を固定">固</button></div>'}).join('')+'<div class="row" style="padding:9px 4px"><button data-c="add" class="grow">＋ 楽器を足す</button></div>'}
+const seg=(k,list)=>'<div class="seg" role="group">'+list.map(([v,t])=>'<button data-c="set:'+k+':'+v+'" class="'+(String(S[k])===String(v)?'on':'')+'" aria-pressed="'+(String(S[k])===String(v))+'">'+t+'</button>').join('')+'</div>';
+function toolbar(){
+ const tabs=cls=>views.map(([k,t,i])=>'<button data-c="view:'+k+'" class="'+(S.view===k?'on':'')+'">'+(cls?'<span style="display:block;font-size:17px">'+i+'</span>':'')+t+'</button>').join('');$('.ctabs').innerHTML=tabs(1)+'<button data-c="home"><span style="display:block;font-size:17px">☰</span>曲の一覧</button>';
+ const history='<button data-c="undo"'+(S.undo.length?'':' disabled')+' aria-label="取り消す">↶ 取消</button><button data-c="redo"'+(S.redo.length?'':' disabled')+' aria-label="やり直す">↷</button>',write=seg('tool',[['draw','✎ 置く'],['pick','選ぶ'],['erase','消す']].slice(0,S.view==='score'?2:3))+seg('step',lengths.filter(([v])=>v<=2*Q)),pages='<button data-c="page:-1" aria-label="前の小節">‹</button><button data-c="page:1" aria-label="次の小節">›</button>',span=seg('span',[[2,'2小節'],[4,'4小節'],[8,'8小節']]);
+ $('.csub').innerHTML='<div class="seg views">'+tabs()+'</div><div class="tools">'+(S.view==='roll'?write+history+'<button data-c="record">● 弾いて入れる</button>'+pages+span:S.view==='score'?seg('layout',[['full','スコア譜'],['part','パート譜']])+(S.layout==='full'?'<button data-c="sounding" class="'+(S.sounding?'on':'')+'" aria-pressed="'+S.sounding+'">鳴る楽器だけ</button>'+pages+span:'<button data-c="turn:-1">‹ 前の楽器</button><button data-c="turn:1">次の楽器 ›</button>')+write+history:'<span class="dim">範囲　'+(S.range?'第'+S.range[0]+'〜'+S.range[1]+'小節':'曲全体')+'</span>'+(S.range?'<button data-c="whole">曲全体に戻す</button>':'')+history)+'</div>';
+}
+function bar(){
+ const k=sound.kind(),el=$('.cplay');if(!el)return;const t=clock(S.piece)(S.at);
+ el.innerHTML='<button class="play prime" data-c="play" aria-label="'+(k?'停止':'再生')+'">'+(k?'■':'▶')+'</button><span class="ctime">'+timeText(t)+'</span><input class="seek" type="range" min="0" max="'+(S.piece.end-1)+'" step="1" value="'+S.at+'" aria-label="再生位置"><button data-c="loop" class="'+(S.loop?'on':'')+'" aria-pressed="'+S.loop+'">↻ くり返し</button><span class="ckind '+(k??'')+'">'+(!S.sounds?'音源の準備がまだです':k==='final'?'仕上げの音':k==='draft'?(S.rec?'録音中':'仮の音　仕上げを準備中'):'停止中')+'</span>';
+}
+const timeText=t=>barOf(S.piece,S.at)+' 小節　'+(t/60|0)+':'+String(Math.floor(t%60)).padStart(2,'0');
+const slider=(name,key,v,lo,hi,stepBy,unit='')=>'<label class="sl">'+name+'<input type="range" data-s="'+key+'" min="'+lo+'" max="'+hi+'" step="'+stepBy+'" value="'+v+'"><output>'+Math.round(v*100)/100+unit+'</output></label>';
+function sides(){
+ const el=$('.cside');if(!el||!S)return;const p=part(),y=el.scrollTop,had=$('#say')?.value??S.say??'';el.classList.toggle('low',S.low&&innerWidth<=860);
+ const head='<button class="grab" data-c="low" aria-expanded="'+!S.low+'">'+(S.low?'▲ 開く':'▼ たたむ')+'</button><div class="seg">'+[['ai','Claude と'],['note','音'],['fx','音色・効果']].map(([k,t])=>'<button data-c="side:'+k+'" class="grow '+(S.side===k?'on':'')+'">'+t+'</button>').join('')+'</div>';
+ if(S.side==='ai'){
+   const asks=S.meta.requests??[],groups=[];for(const v of [...S.meta.versions].reverse()){const g=groups.at(-1);if(g&&!v.name&&!g[0].name&&g[0].by===v.by&&g.length<40)g.push(v);else groups.push([v])}
+   const r=S.report,marks=r?[...r.remarks,...r.checks??[]].filter(m=>!S.range||!m.bars||String(m.bars).split(',').some(b=>{const [a,z=a]=b.split('-').map(Number);return a<=S.range[1]&&z>=S.range[0]})):[];
+   el.innerHTML=head+'<div class="ask"><textarea id="say" maxlength="2000" placeholder="例　頂点をもっと壮大に。ホルンを厚くして、最後は静かに終わって" aria-label="Claude への依頼"></textarea><div class="row"><small class="grow">範囲　<b>'+(S.range?'第'+S.range[0]+'〜'+S.range[1]+'小節':'曲全体')+'</b></small><button class="prime" data-c="ask">依頼に入れる</button></div></div>'+asks.slice(-6).reverse().map(a=>'<div class="hint '+(a.done?'done':'')+'"><b>'+(a.done?'✓ ':'依頼　')+(a.from?'第'+a.from+'〜'+a.to+'小節　':'')+'</b>'+esc(a.text)+(a.reply?'<br>'+esc(a.reply):'')+(a.done?'':'<br><button data-c="unask:'+a.id+'">取り下げる</button>')+'</div>').join('')+(asks.some(a=>!a.done)?'<div class="row"><small class="grow">Claude Code で次のように頼むと始まります。</small><button data-c="copyAsk">「奏の依頼を進めて」をコピー</button></div>':'')+
+   '<h3>版</h3><div>'+groups.slice(0,S.more?200:8).map((g,i)=>'<div class="ver '+(i?'':'on')+'"><b>'+esc(g[0].name??g[0].summary??'')+'</b><small>'+(g.length>1?'第'+g.at(-1).version+'〜':'第')+g[0].version+'版　'+esc(g[0].by)+(g.length>1?'　'+g.length+' 回の変更':'')+'　'+new Date(g[0].at).toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'})+'</small><div class="row">'+(i?'<button data-c="restore:'+g[0].version+'">この版に戻す</button>':'')+'<button data-c="nameIt:'+g[0].version+'">名前</button></div></div>').join('')+(groups.length>8&&!S.more?'<button data-c="more">前の版も見る</button>':'')+'</div><h3>聴き取り</h3>'+(r?'<small>第'+r.version+'版　音量 '+r.loudness.integrated+' LUFS　静かな所との差 '+r.loudness.range+'　長さ '+(r.seconds/60|0)+':'+String(Math.round(r.seconds%60)).padStart(2,'0')+'</small>'+marks.slice(0,8).map(m=>'<div class="hint"><b>'+(m.bars?'第'+m.bars+'小節　':'')+esc(m.kind)+'</b>　'+esc((m.part?(S.piece.parts.find(p=>p.id===m.part)?.name??m.part)+'　':'')+(m.notes??m.hint))+(m.bars?'<br><button data-c="see:'+parseInt(m.bars)+':'+(m.part??'')+'">スコアで見る</button>':'')+'</div>').join(''):'<small>再生して仕上げの音ができると、音量の釣り合いや息継ぎの指摘が出ます。</small>')+'<details class="setup"><summary>AI アプリの設定</summary><div class="setupBody"><small>確認中…</small></div></details>';
+   $('#say').value=had;$('.setup').ontoggle=e=>{if(e.target.open)guard(setup)()};
+ }else if(!p)el.innerHTML=head;
+ else if(S.side==='note'){
+   const ns=chosen(),n=ns[0],now=a=>ns.length?ns.every(n=>n.art===a):S.pen===a,has=k=>ns.length&&ns.every(n=>({accent:n.accent===1,marcato:n.accent===2,short:n.short,tenuto:n.tenuto,swell:n.swell===2,crescendo:n.swell===1,diminuendo:n.swell===-1})[k]),play=(k,d)=>n.play?.[k]??d;
+   el.innerHTML=head+(n?'<div><h2>'+esc(p.name)+'　'+(ns.length>1?ns.length+' 個の音':esc(pitchName(n)))+'</h2><small>第'+barOf(S.piece,n.at)+'小節 '+Math.round(((n.at-S.piece.starts[barOf(S.piece,n.at)])/Q+1)*100)/100+'拍目　長さ '+Math.round(n.dur/Q*100)/100+' 拍</small></div>':'<div><h2>'+esc(p.name)+'</h2><small>音を選ぶと、その音を変えられます。選んでいない間は、次に置く音の奏法です。</small></div>')+'<h3>奏法</h3><div class="arts">'+arts(p).map(a=>'<button data-c="art:'+a+'" class="'+(now(a)?'on':'')+'">'+articulations[a]+'<small>'+(artHint[a]??'')+'</small></button>').join('')+'</div>'+(n?'<h3>記号</h3><div class="arts">'+[['accent','アクセント','＞'],['marcato','強いアクセント','＾'],['short','短く','・'],['tenuto','十分に保つ','－'],['swell','膨らませる','＜＞'],['crescendo','だんだん強く','＜'],['diminuendo','だんだん弱く','＞']].map(([k,t,g])=>'<button data-c="sign:'+k+'" class="'+(has(k)?'on':'')+'">'+t+'<small>'+g+'</small></button>').join('')+'</div><h3>この音の演奏</h3>'+slider('強さ','play.vel',Math.round(play('vel',dynamicsOf(p)(n.at)*100)),1,100,1)+slider('タイミング','play.push',play('push',0),-60,60,1,' ms')+slider('立ち上がり','play.atk',play('atk',50),0,100,1)+slider('つなぎの滑り','play.glide',play('glide',30),0,100,1)+slider('ビブラート','play.vib',play('vib',50),0,100,1)+'<div class="row"><button data-c="plain">演奏を元に戻す</button><button data-c="dup">次へ複製</button><button data-c="del">消す</button></div>':'');
+ }else{
+   const d=instruments[p.inst],m=S.piece.mix[p.id]??{},l=isLocked(p.id);
+   el.innerHTML=head+'<div><h2>'+esc(p.name)+'</h2><small>'+(d.synth?'奏のエンジンが合成する音':'奏者の録音をもとに演奏')+(l?'　固定中':'')+'</small></div><fieldset style="border:0;padding:0;margin:0;display:grid;gap:10px"'+(l?' disabled':'')+'><h3>演奏</h3>'+(d.synth?'':slider('人数','mix.players',m.players??d.players,1,8,1,' 人'))+slider('人らしさ','mix.human',m.human??1,0,3,.1)+slider('立ち上がり','mix.attack',m.attack??1,.2,4,.1)+(d.keys||d.ring?slider('ペダル','mix.pedal',m.pedal??0,0,1,1):'')+'<h3>席と響き</h3>'+slider('音量','mix.gain',m.gain??0,-24,12,.5,' dB')+slider('左右','mix.pan',m.pan??d.seat[0],-1,1,.02)+slider('奥行き','mix.depth',m.depth??d.seat[1],0,1,.02)+slider('残響','mix.wet',m.wet??1,0,3,.05)+slider('広がり','mix.width',m.width??(d.own?.75:.45),0,2,.05)+'<h3>音作り</h3>'+slider('低域','mix.low',m.low??0,-12,12,.5,' dB')+slider('中域','mix.mid',m.mid??0,-12,12,.5,' dB')+slider('高域','mix.high',m.high??0,-12,12,.5,' dB')+slider('まとまり','mix.comp',m.comp??0,-40,0,1,' dB')+slider('ひずみ','mix.drive',m.drive??0,0,6,.1)+slider('こだま','mix.echo',m.echo??0,0,1,.05)+'<div class="row"><button data-c="mixPlain">初めの設定に戻す</button><button data-c="rename">名前</button><button data-c="dropPart">楽器を外す</button></div></fieldset><h3>全体</h3>'+slider('残響の長さ','master.hall',S.piece.master.hall??2.3,.4,6,.1,' 秒')+slider('残響の量','master.wet',S.piece.master.wet??1,0,2.5,.05)+slider('仕上げ音量','master.target',S.piece.master.target??-16,-24,-9,.5,' LUFS');
+ }
+ el.scrollTop=y;
+}
+async function setup(){const s=await api('setup'),label={none:'未設定',ready:'使えます',other:'別の場所の奏を指しています',off:'止められています',absent:'見つかりません'};const b=root.querySelector('.setupBody');if(b)b.innerHTML='<p class="dim">使うアプリの「追加」を押し、そのアプリを開き直します。元の設定は同じ場所に控えを残します。</p>'+[['claude','Claude Code'],['codex','Codex']].map(([k,t])=>'<div class="row"><span class="grow"><b>'+t+'</b>　<small>'+label[s[k]]+'</small></span>'+(s[k]==='ready'||s[k]==='absent'?'':'<button data-c="register:'+k+'">'+(s[k]==='none'?'追加':'この奏に直す')+'</button>')+'</div>').join('')}
+// ---- What the views report -------------------------------------------------------------
+const on={heard,locked:isLocked,refuse,redraw:()=>draw(),
+ view:v=>{S.view=v;S.low=innerWidth<=860;S.side=v==='roll'?'note':v==='mix'?'fx':v==='form'?'ai':S.side;page(S.at);draw()},
+ part:(id,quiet)=>{if(id===S.part)return;S.part=id;S.sel=new Set();S.scroll=null;const p=part();if(!arts(p).includes(S.pen))S.pen=arts(p)[0];if(S.side==='ai'&&S.view==='mix')S.side='fx';if(quiet){partsList();sides()}else draw()},
+ seek:t=>{S.at=Math.max(0,Math.min(S.piece.end-1,Math.round(t)));S.follow?.(S.at);bar();if(sound.playing())guard(start)()},
+ range:(r,name)=>{S.range=r;toast(name+'（第'+r[0]+'〜'+r[1]+'小節）を選びました');draw()},
+ pick:(id,n,more)=>{S.part=id;S.sel=new Set(more?[...S.sel,n.id]:[n.id]);S.side='note';S.at=n.at;sound.note(S.piece,part(),n);draw()},
+ select:(ids,full)=>{S.sel=new Set(ids);if(ids.length)S.side='note';if(full)draw();else sides()},
+ audition:n=>sound.note(S.piece,part(),{art:S.pen,dur:Q/2,...n}),
+ add:(at,midi,stroke,dur=S.step,quiet)=>edit('音を置く',(P,p)=>{const d=instruments[p.inst];if(!d.strokes&&(midi<d.range[0]||midi>d.range[1]))throw Error(p.name+'の音域の外です');const b=barOf(P,at),n={at,dur:Math.min(dur,P.end-at),midi:stroke?60:midi,...(stroke?{stroke}:{}),art:S.pen};if(p.notes.some(x=>x.at===at&&x.midi===n.midi&&x.stroke===stroke))throw Error('同じ場所に同じ音があります');void b;p.notes.push(n);if(!quiet)sound.note(P,p,n);return [n]}),
+ move:({dt=0,dm=0,len=0})=>edit(len?'音の長さを変える':'音を動かす',(P,p)=>{const d=instruments[p.inst],ns=p.notes.filter(n=>S.sel.has(n.id)),low=Math.min(...ns.map(n=>n.at));for(const n of ns){n.at+=Math.max(dt,-low);n.midi+=dm;n.dur=Math.max(Q/8,n.dur+len);if(!d.strokes&&(n.midi<d.range[0]||n.midi>d.range[1]))throw Error(p.name+'の音域の外です');if(n.at>=P.end)throw Error('曲の終わりを越えます')}return ns}),
+ erase:ids=>edit('音を消す',(P,p)=>{const x=new Set(ids);p.notes=p.notes.filter(n=>!x.has(n.id));return []}),
+ curve:pts=>edit('強弱の曲線',(P,p)=>{
+   // A drawn line becomes points a sixteenth apart at most, then only those that bend it.
+   const grid=Q/2,by=new Map();for(const [t,v] of pts)by.set(Math.max(0,Math.min(P.end-1,Math.round(t/grid)*grid)),v);const keys=[...by.keys()].sort((a,b)=>a-b);if(keys.length>1)for(let i=1;i<keys.length;i++)for(let t=keys[i-1]+grid;t<keys[i];t+=grid)by.set(t,by.get(keys[i-1])+(by.get(keys[i])-by.get(keys[i-1]))*(t-keys[i-1])/(keys[i]-keys[i-1]));
+   let line=[...by].sort((a,b)=>a[0]-b[0]);line=line.filter((q,i)=>{const a=line[i-1],b=line[i+1];return !a||!b||Math.abs(a[1]+(b[1]-a[1])*(q[0]-a[0])/(b[0]-a[0])-q[1])>.02});
+   const a=line[0][0],z=line.at(-1)[0]+grid,lev=dynamicsOf(p),after=lev(Math.min(z,P.end-1)),run=p.dynamics.findLast(d=>d.at<=z),old=p.dynamics.filter(d=>d.at<a||d.at>=z);
+   const made=line.flatMap(([at,v],i)=>[{at,level:Math.round(v*100)/100},...(i<line.length-1?[{at,ramp:true}]:[])]);if(z<P.end&&!old.some(d=>d.at===z&&!d.ramp)){made.push({at:z,level:Math.round(after*100)/100});if(run?.ramp&&run.at<z)made.push({at:z,ramp:true})}
+   if(a>0&&!old.some(d=>d.at<a))old.push({at:0,level:Math.round(lev(0)*100)/100});p.dynamics=[...old,...made].sort((x,y)=>x.at-y.at||(x.ramp?1:0)-(y.ramp?1:0))}),
+ mix:(id,m)=>edit('音の調整',P=>{P.mix[id]={...P.mix[id],...m}},{id})
+};
+const page=t=>{S.bar=Math.max(1,Math.floor((barOf(S.piece,t)-1)/S.span)*S.span+1)};
+// ---- Listening ------------------------------------------------------------------------
+async function start(extra={}){
+ if(!S.piece.parts.some(p=>p.notes.length)&&!extra.click)return toast('まだ音がありません。「打ち込み」で音を置いてください');
+ if(!S.sounds)throw Error('音源の準備がまだです。奏のフォルダーで tools/sounds.mjs と tools/sounds-prepare.mjs を実行してください');
+ const s=S;S.opening=true;bar();await sound.play({piece:s.piece,version:s.dirty||s.saving?null:s.version,mute:silenced(),...extra},clock(s.piece)(s.at));s.opening=false;if(s!==S)return;S.sec=clock(S.piece);
+ // An unsaved edit is saved while the draft plays, and its finished sound follows.
+ if(s.dirty||s.saving){await save();if(s===S&&sound.kind()==='draft'&&!s.dirty&&!extra.click)await sound.play({piece:s.piece,version:s.version,mute:silenced()},Math.max(0,sound.position()))}
+}
+function tick(){
+ requestAnimationFrame(tick);if(!S||root.hidden)return;const p=sound.position();if(p==null)return;
+ const sec=clock(S.piece);let lo=0,hi=S.piece.end;for(let i=0;i<26;i++){const m=(lo+hi)/2;if(sec(m)<p)lo=m;else hi=m}
+ if(S.loop&&S.range){const a=S.piece.starts[S.range[0]],z=S.piece.starts[Math.min(S.piece.bars,S.range[1])+1];if(lo>=z-1){S.at=a;guard(start)();return}}
+ S.at=Math.min(S.piece.end-1,lo);const text=$('.ctime'),seek=$('.seek');if(text)text.textContent=timeText(Math.max(0,p));if(seek)seek.value=S.at;
+ if(S.view==='roll'||S.view==='score'&&S.layout==='full'){const b=barOf(S.piece,S.at);if(b<S.bar||b>=S.bar+S.span){page(S.at);draw();return}}
+ S.follow?.(S.at,true);
+}
+// ---- Playing notes in ------------------------------------------------------------------
+const board='awsedftgyhujkolp',held=new Map();
+function takeKey(id,midi,down,vel){
+ const p=part();if(!p||!S.input)return false;const d=instruments[p.inst],stroke=d.strokes?Object.keys(d.strokes)[midi%Object.keys(d.strokes).length]:undefined,m=stroke?60:midi;if(!stroke&&(m<d.range[0]||m>d.range[1])){if(down)toast(p.name+'の音域の外です。Z・X でオクターブを変えられます');return true}
+ if(down&&held.has(id))return true;
+ if(S.rec){const now=sound.position()??0;if(down){held.set(id,now);sound.note(S.piece,p,{midi:m,stroke,art:S.pen,dur:Q/2})}else{const a=held.get(id);held.delete(id);if(a!=null)S.rec.push({a,z:now,midi:m,stroke,vel})}return true}
+ if(down){held.set(id,1);const chord=held.size>1&&S.chordAt!=null,at=chord?S.chordAt:S.at;if(on.add(at,m,stroke,S.step)){if(!chord)S.chordAt=at;S.at=Math.min(S.piece.end-1,at+S.step);page(S.at);draw()}}else{held.delete(id);if(!held.size)S.chordAt=null}
+ return true;
+}
+function finishTake(){
+ const takes=S.rec;S.rec=null;held.clear();if(!takes?.length)return;const sec=clock(S.piece),tickAt=x=>{let lo=0,hi=S.piece.end;for(let i=0;i<30;i++){const m=(lo+hi)/2;if(sec(m)<x)lo=m;else hi=m}return lo},snap=x=>Math.round(x/S.step)*S.step;
+ edit('弾いて入れる',(P,p)=>{const made=[];for(const t of takes){if(t.z<0)continue;const at=snap(tickAt(Math.max(0,t.a))),dur=Math.max(S.step,snap(tickAt(t.z))-at);if(at>=P.end||p.notes.some(n=>n.at===at&&n.midi===t.midi&&n.stroke===t.stroke)||made.some(n=>n.at===at&&n.midi===t.midi&&n.stroke===t.stroke))continue;const n={at,dur,midi:t.midi,...(t.stroke?{stroke:t.stroke}:{}),art:S.pen,...(t.vel?{play:{vel:Math.max(1,Math.round(t.vel/1.27))}}:{})};made.push(n);p.notes.push(n)}
+   // A held note ends where the next one of the line begins.
+   made.sort((a,b)=>a.at-b.at);for(const [i,n] of made.entries()){const next=made.slice(i+1).find(m=>m.at>n.at);if(next&&n.at+n.dur>next.at)n.dur=next.at-n.at}const by=Map.groupBy(made,n=>n.at);for(const g of by.values()){const d=Math.max(...g.map(n=>n.dur));for(const n of g)n.dur=d}return made});
+}
+async function midiKeys(){if(!navigator.requestMIDIAccess)return;openCompose.midi=async()=>{const m=await navigator.requestMIDIAccess(),bind=()=>{for(const i of m.inputs.values())i.onmidimessage=e=>{const [s,k,v]=e.data;if(root.hidden||!S)return;if((s&240)===144&&v)takeKey('m'+k,k,true,v);else if((s&240)===128||(s&240)===144)takeKey('m'+k,k,false,v)}};bind();m.onstatechange=bind;return m.inputs.size}}
+function keyUp(e){const i=board.indexOf(e.key.toLowerCase());if(S?.input&&i>=0&&held.has('k'+i))takeKey('k'+i,S.octave+i,false)}
+function keys(e){
+ if(e.isComposing||e.target.closest?.('input:not([type=range]),textarea,select')||$('dialog')?.open||!S){if(!S||$('dialog')?.open)e.stopPropagation();return}
+ e.stopPropagation();const mod=e.ctrlKey||e.metaKey,k=e.key.toLowerCase(),done=()=>e.preventDefault();
+ if(e.target.matches?.('button')&&['Enter',' '].includes(e.key))return;if(e.target.matches?.('input[type=range]')&&e.key.startsWith('Arrow'))return;
+ if(S.input&&!mod){if(k==='z'||k==='x'){S.octave=Math.max(24,Math.min(96,S.octave+(k==='z'?-12:12)));done();return toast('鍵盤の左端　'+pitchName({midi:S.octave}))}const i=board.indexOf(k);if(i>=0){done();if(!e.repeat)takeKey('k'+i,S.octave+i,true);return}if(k==='backspace'&&!S.sel.size){done();return}if(e.key===' '&&!S.rec){done();return guard(()=>{S.at=Math.min(S.piece.end-1,S.at+S.step);page(S.at);draw()})()}}
+ if(e.key===' '){done();return guard(press)({target:$('.play')})}
+ if(mod&&k==='z'){done();return e.shiftKey?redo():undo()}if(mod&&k==='y'){done();return redo()}
+ if(mod&&k==='a'&&part()){done();return on.select(part().notes.filter(n=>n.at>=S.piece.starts[S.bar]&&n.at<S.piece.starts[Math.min(S.piece.bars,S.bar+S.span-1)+1]).map(n=>n.id),true)}
+ if(mod&&k==='c'&&S.sel.size){done();S.clip={notes:structuredClone(chosen()),from:Math.min(...chosen().map(n=>n.at))};return toast(S.clip.notes.length+' 個の音を控えました')}
+ if(mod&&k==='v'&&S.clip){done();return edit('貼り付け',(P,p)=>{const d=instruments[p.inst],made=S.clip.notes.map(({id,...n})=>({...n,at:n.at-S.clip.from+S.at})).filter(n=>n.at<P.end&&!!n.stroke===!!d.strokes&&(n.stroke||n.midi>=d.range[0]&&n.midi<=d.range[1])&&!p.notes.some(x=>x.at===n.at&&x.midi===n.midi&&x.stroke===n.stroke));if(!made.length)throw Error('ここには貼り付けられません');p.notes.push(...made);return made})}
+ if(e.key==='Escape'){if(S.input){S.input=false;toast('弾いて入れるのを終わりました')}S.sel=new Set();return draw()}
+ if(S.sel.size){const move={ArrowUp:{dm:mod?12:1},ArrowDown:{dm:mod?-12:-1},ArrowLeft:{dt:-S.step},ArrowRight:{dt:S.step}}[e.key];if(move){done();if(e.shiftKey&&move.dt)return on.move({len:move.dt});if(on.move(move)&&move.dm&&chosen().length)sound.note(S.piece,part(),chosen()[0]);return}if(['Delete','Backspace'].includes(e.key)){done();return on.erase([...S.sel])}}
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight'){done();return on.seek(S.at+(e.key==='ArrowLeft'?-1:1)*S.step)}if(e.key==='PageUp'||e.key==='PageDown'){done();return act('page:'+(e.key==='PageUp'?-1:1))}
+}
+// ---- Buttons ---------------------------------------------------------------------------
+function dialog(html){const d=$('dialog');d.innerHTML='<div>'+html+'</div>';if(!d.open)d.showModal();d.onclick=e=>{if(e.target===d&&!S?.clash)d.close()};d.oncancel=e=>{if(S?.clash)e.preventDefault()}}
+const press=e=>{const b=e.target.closest('[data-c]');if(b&&!b.disabled)return act(b.dataset.c,b)};
+function slide(e){
+ if(e.target.classList.contains('seek')){S.at=+e.target.value;$('.ctime').textContent=timeText(clock(S.piece)(S.at));S.follow?.(S.at);return}
+ if(e.target.id==='say'){S.say=e.target.value;return}
+ if(e.target.dataset.s){const o=e.target.nextElementSibling;o.textContent=Math.round(e.target.value*100)/100+(o.textContent.match(/[^\d.\-]*$/)?.[0]??'')}
+}
+function changed(e){
+ if(e.target.classList.contains('seek')){if(S.view==='roll'||S.view==='score'){page(S.at);draw()}if(sound.playing())return start();return}
+ const s=e.target.dataset.s;if(!s)return;const [kind,k]=s.split('.'),v=+e.target.value;
+ if(kind==='mix')return on.mix(S.part,{[k]:v});
+ if(kind==='master')return edit('全体の音',P=>{P.master[k]=v},{free:true});
+ return edit('1音の演奏',(P,p)=>{const ns=p.notes.filter(n=>S.sel.has(n.id));for(const n of ns)n.play={...n.play,[k]:v};return ns}),chosen()[0]&&sound.note(S.piece,part(),chosen()[0]);
+}
+const change=(op,args,summary)=>{const ids=new Set(S.sel);return edit(summary,(P,p)=>{const keep=p.notes.filter(n=>!ids.has(n.id)),one={...P,parts:[{...p,notes:p.notes.filter(n=>ids.has(n.id))}]},r=transform(one,{op,select:{parts:[p.id]},...args}).piece.parts[0];p.notes=[...keep,...r.notes];return r.notes})};
+async function act(key,b){
+ const [op,v,x]=key.split(':');
+ if(op==='leave')return close(v);if(op==='home')return showHome();if(op==='open')return openPiece(v);
+ if(op==='band'){for(const q of root.querySelectorAll('#nBand button'))q.classList.toggle('on',q===b);return}
+ if(op==='create'){
+   const g=id=>$('#'+id).value,text='title '+g('nTitle').replace(/\s+/g,' ')+'\nkey '+g('nKey')+'\nmeter 1 '+g('nMeter')+'\ntempo 1 '+g('nTempo')+'\nbars '+g('nBars');
+   const made=await api('create',{ensemble:root.querySelector('#nBand .on').dataset.c.slice(5)}),{piece}=await api('load',{piece:made.piece}),next=parse(text,settle(piece));delete next.written;
+   await api('save',{piece:made.piece,base:made.version,next,summary:'曲の枠を決める'});const ask=g('nAsk').trim();if(ask)await api('ask',{piece:made.piece,text:ask});await openPiece(made.piece);if(!ask)on.view('roll');return}
+ if(op==='trash'){const p=home.pieces.find(p=>p.piece===v);return dialog('<h2>「'+esc(p.title)+'」を片付けますか？</h2><p>一覧から外し、保存先の trash フォルダーへ移します。消しません。</p><div class="row"><button class="prime" data-c="trashYes:'+v+'">片付ける</button><button data-c="shut">やめる</button></div>')}
+ if(op==='trashYes'){await api('trash',{piece:v});if(localStorage.getItem('kanade-compose')===v)localStorage.removeItem('kanade-compose');return showHome()}
+ if(op==='shut')return $('dialog').close();if(!S)return;
+ if(op==='keepMine'||op==='keepTheirs')return settleClash(op==='keepMine');
+ if(op==='view')return on.view(v);if(op==='part'){on.part(v);return}
+ if(op==='set'){S[v]=v==='step'||v==='span'?+x:x;if(v==='span')page(S.at);if(v==='layout')drawn=null;return draw()}
+ if(op==='sounding'){S.sounding=!S.sounding;return draw()}
+ if(op==='turn'){const i=S.piece.parts.findIndex(p=>p.id===S.part),n=S.piece.parts.length;drawn=null;return on.part(S.piece.parts[(i+ +v+n)%n].id)}
+ if(op==='page'){S.bar=Math.max(1,Math.min(Math.floor((S.piece.bars-1)/S.span)*S.span+1,S.bar+v*S.span));S.at=S.piece.starts[S.bar];if(sound.playing())await start();return draw()}
+ if(op==='mute'||op==='solo'){const s=S[op];s.has(v)?s.delete(v):s.add(v);if(sound.kind()==='draft')sound.mute(silenced());else if(sound.playing())start().catch(fail);return draw()}
+ if(op==='lock'){await save();S.meta.locks=(await api(isLocked(v)?'unlock':'lock',{piece:S.id,part:v})).locks;toast(isLocked(v)?'固定しました。Claude はこのパートを変えられません':'固定を外しました');return draw()}
+ if(op==='undo')return undo();if(op==='redo')return redo();if(op==='whole'){S.range=null;return draw()}
+ if(op==='low'){S.low=!S.low;return sides()}if(op==='side'){S.side=v;S.low=false;return sides()}if(op==='more'){S.more=true;return sides()}
+ if(op==='play'){if(sound.playing()||S.opening){S.opening=false;return sound.stop()}return start()}
+ if(op==='loop'){S.loop=!S.loop;if(S.loop&&!S.range){const b=barOf(S.piece,S.at),s=S.piece.sections.find(s=>b>=s.from&&b<=s.to);S.range=s?[s.from,Math.min(s.to,S.piece.bars)]:[S.bar,Math.min(S.piece.bars,S.bar+S.span-1)];toast('第'+S.range[0]+'〜'+S.range[1]+'小節をくり返します')}return draw()}
+ if(op==='art'){if(!S.sel.size){S.pen=v;return sides()}return change('art',{art:v},'奏法を変える')}
+ if(op==='sign'){const lit=b.classList.contains('on');return change('marks',lit?{remove:[v]}:{add:[v]},'記号を変える')}
+ if(op==='plain')return edit('演奏を元に戻す',(P,p)=>{const ns=p.notes.filter(n=>S.sel.has(n.id));for(const n of ns)delete n.play;return ns});
+ if(op==='del')return on.erase([...S.sel]);
+ if(op==='dup')return edit('次へ複製',(P,p)=>{const ns=p.notes.filter(n=>S.sel.has(n.id)),a=Math.min(...ns.map(n=>n.at)),z=Math.max(...ns.map(n=>n.at+n.dur)),made=ns.map(({id,...n})=>({...structuredClone(n),at:n.at+z-a})).filter(n=>n.at<P.end);if(!made.length)throw Error('曲の終わりを越えます');p.notes.push(...made);return made});
+ if(op==='see'){const t=S.piece.starts[Math.min(S.piece.bars,+v)];if(x)S.part=x;S.at=t;S.layout='full';return on.view('score')}
+ if(op==='ask'){const t=$('#say').value.trim();if(!t)return $('#say').focus();await save();S.meta.requests=(await api('ask',{piece:S.id,text:t,...(S.range?{from:S.range[0],to:S.range[1]}:{})})).requests;S.say='';$('#say').value='';toast('依頼に入れました。Claude Code で「奏の依頼を進めて」と頼んでください');return sides()}
+ if(op==='unask'){S.meta.requests=(await api('unask',{piece:S.id,request:v})).requests;return sides()}
+ if(op==='copyAsk'){await navigator.clipboard.writeText('奏の作曲「'+S.piece.title+'」の依頼を進めて');return toast('コピーしました。Claude Code に貼り付けてください')}
+ if(op==='register'){const r=await api('register',{app:v});if(r.error)throw Error(r.error);toast('追加しました。'+(v==='claude'?'Claude Code':'Codex')+' を開き直してください');return setup()}
+ if(op==='restore'){await save();await api('restore',{piece:S.id,version:+v});S.undo=[];S.redo=[];await reload();return toast('第'+v+'版に戻しました。直前の版も残っています')}
+ if(op==='nameIt'){const now=S.meta.versions.find(q=>q.version===+v)?.name??'';return dialog('<h2>第'+v+'版の名前</h2><input id="vName" maxlength="60" value="'+esc(now)+'" aria-label="版の名前"><div class="row"><button class="prime" data-c="nameYes:'+v+'">付ける</button><button data-c="shut">やめる</button></div>')}
+ if(op==='nameYes'){const n=$('#vName').value.trim();if(!n)return;await save();await api('name',{piece:S.id,version:+v,name:n});$('dialog').close();S.meta=(await api('load',{piece:S.id})).meta;return sides()}
+ if(op==='add')return dialog('<h2>楽器を足す</h2>'+Object.entries(Object.groupBy(Object.entries(instruments),([,i])=>i.family)).map(([f,l])=>'<h3>'+f+'</h3><div class="big">'+l.map(([id,i])=>'<button data-c="addYes:'+id+'"><b>'+i.name+'</b><small>'+(i.synth?'合成の音':i.strokes?Object.keys(i.strokes).length+' 種の打楽器':'音域 '+pitchName({midi:i.range[0]})+'〜'+pitchName({midi:i.range[1]}))+'</small></button>').join('')+'</div>').join('')+'<div class="row"><button data-c="shut">閉じる</button></div>');
+ if(op==='addYes'){let id=v,n=1;while(S.piece.parts.some(p=>p.id===id))id=v+(++n);if(edit('楽器を足す',P=>{const order=Object.keys(instruments),made={id,inst:v,name:instruments[v].name+(n>1?' '+n:''),notes:[],dynamics:[]},at=P.parts.findIndex(p=>order.indexOf(p.inst)>order.indexOf(v)&&instruments[p.inst].family===instruments[v].family),end=P.parts.findLastIndex(p=>instruments[p.inst].family===instruments[v].family);P.parts.splice(at>=0?at:end>=0?end+1:P.parts.length,0,made)},{free:true})){on.part(id);toast(instruments[v].name+' を足しました')}return}
+ if(op==='rename')return dialog('<h2>楽器の名前</h2><input id="pName" maxlength="40" value="'+esc(part().name)+'" aria-label="楽器の名前"><div class="row"><button class="prime" data-c="renameYes">変える</button><button data-c="shut">やめる</button></div>');
+ if(op==='renameYes'){const n=$('#pName').value.trim();$('dialog').close();return n&&edit('楽器の名前',(P,p)=>{p.name=n})}
+ if(op==='dropPart')return dialog('<h2>「'+esc(part().name)+'」を外しますか？</h2><p>'+part().notes.length+' 個の音も外れます。「取消」で戻せます。</p><div class="row"><button class="prime" data-c="dropYes">外す</button><button data-c="shut">やめる</button></div>');
+ if(op==='dropYes'){$('dialog').close();const id=S.part;S.sel=new Set();if(edit('楽器を外す',P=>{P.parts=P.parts.filter(p=>p.id!==id);delete P.mix[id]})){S.part=S.piece.parts[0]?.id;draw()}return}
+ if(op==='mixPlain')return edit('音の調整を戻す',P=>{delete P.mix[S.part]});
+ if(op==='settings')return settings();if(op==='settingsYes')return applySettings();if(op==='row'){const box=$('#'+v+'Rows');box.insertAdjacentHTML('beforeend',v==='tempo'?tempoRow():sectionRow());return}if(op==='gone')return b.closest('.line').remove();
+ if(op==='textYes'){const t=$('#text').value;const next=parse(t,S.piece);delete next.written;$('dialog').close();const locks=S.meta.locks.map(l=>l.part);if(locks.some(id=>JSON.stringify(next.parts.find(p=>p.id===id))!==JSON.stringify(S.piece.parts.find(p=>p.id===id))))return refuse();return edit('譜面テキストで書く',P=>{for(const k of Object.keys(P))delete P[k];Object.assign(P,next)},{free:true})}
+ if(op==='export')return dialog('<h2>書き出す</h2><div class="big">'+[['wav','完成した音','WAV。ホールの響きと仕上げ込み'],['stems','パートごとの音','ほかの DAW でミックスする用'],['midi','MIDI','全パート。強弱の曲線つき'],['text','譜面テキスト','Claude と同じ書き方']].map(([k,t,h])=>'<button data-c="exportYes:'+k+'"><b>'+t+'</b><small>'+h+'</small></button>').join('')+'</div><p id="exported" role="status" class="dim">「ミュージック」の「奏」フォルダーに保存します。</p><div class="row"><button data-c="shut">閉じる</button></div>');
+ if(op==='exportYes'){await save();const out=$('#exported');out.textContent='作っています…';for(let n=0;n<400;n++){const r=await api('export',{piece:S.id,format:v});if(r.file){out.textContent='保存しました　'+r.file;return}if(r.state==='error')throw Error(r.error);await new Promise(ok=>setTimeout(ok,800))}return}
+ if(op==='record')return dialog('<h2>弾いて入れる</h2><p>MIDI 鍵盤か、PC のキーボードで弾きます。A S D F G H J K が白鍵、W E T Y U が黒鍵、Z・X でオクターブを変えます。入れる先は <b>'+esc(part().name)+'</b>、奏法は '+articulations[S.pen]+' です。</p><div class="big"><button data-c="recStep"><b>1音ずつ</b><small>拍を止めて、選んだ長さで順に入れる。スペースで休符</small></button><button data-c="recLive"><b>拍に合わせて</b><small>1小節の合図のあと、今の位置から録る。選んだ音価にそろえる</small></button></div><p id="midiState" class="dim">MIDI 鍵盤　未確認</p><div class="row"><button data-c="midi">MIDI 鍵盤を使う</button><button data-c="shut">やめる</button></div>');
+ if(op==='midi'){if(!openCompose.midi)throw Error('この画面では MIDI 鍵盤を使えません');const n=await openCompose.midi();$('#midiState').textContent=n?'MIDI 鍵盤　'+n+' 台につながりました':'MIDI 鍵盤が見つかりません。つなぐと自動で使えます';return}
+ if(op==='recStep'||op==='recLive'){if(isLocked(S.part))return refuse();$('dialog').close();S.input=true;S.octave??=Math.max(36,Math.min(72,Math.ceil(instruments[part().inst].range[0]/12)*12+(instruments[part().inst].range[0]<48?0:0)));if(S.octave<48&&instruments[part().inst].range[1]>76)S.octave=60;$('.cview').focus();if(op==='recStep')return toast('1音ずつ入れます。Esc で終わり。鍵盤の左端は '+pitchName({midi:S.octave}),5000);S.at=S.piece.starts[barOf(S.piece,S.at)];await start({click:true,count:true,silent:true});S.rec=[];bar();return toast('合図のあとに弾いてください。■ で止めると入ります',5000)}
+}
+const tempoRow=(t={bar:1,end:1,from:100,to:100})=>'<div class="line tempo"><input type="number" min="1" value="'+t.bar+'" aria-label="始まりの小節"><input type="number" min="1" value="'+t.end+'" aria-label="終わりの小節"><input type="number" min="10" max="400" value="'+t.from+'" aria-label="速さ"><input type="number" min="10" max="400" value="'+t.to+'" aria-label="終わりの速さ"><button data-c="gone" aria-label="消す">×</button></div>',sectionRow=(s={from:1,to:8,name:'',note:''})=>'<div class="line section"><input type="number" min="1" value="'+s.from+'" aria-label="最初の小節"><input type="number" min="1" value="'+s.to+'" aria-label="最後の小節"><input maxlength="40" value="'+esc(s.name)+'" placeholder="名前" aria-label="区間の名前"><input maxlength="200" value="'+esc(s.note??'')+'" placeholder="ねらい" aria-label="ねらい"><button data-c="gone" aria-label="消す">×</button></div>';
+function settings(){const P=S.piece,m=P.meters[0].meter;dialog('<h2>曲の設定</h2><div class="fields"><label>曲名<input id="sTitle" maxlength="120" value="'+esc(P.title)+'"></label><label>調<select id="sKey">'+keyOptions(P.key.name)+'</select></label><label>最初の拍子<input id="sMeter" value="'+m+'"></label><label>小節数<input id="sBars" type="number" min="1" max="2000" value="'+P.bars+'"></label></div><h3>テンポ　<small>始まり・終わりの小節、速さ、終わりの速さ</small></h3><div id="tempoRows" style="display:grid;gap:5px">'+P.tempos.map(tempoRow).join('')+'</div><button data-c="row:tempo">＋ テンポを足す</button><h3>区間</h3><div id="sectionRows" style="display:grid;gap:5px">'+P.sections.map(sectionRow).join('')+'</div><button data-c="row:section">＋ 区間を足す</button><div class="row"><button class="prime" data-c="settingsYes">変える</button><button data-c="shut">やめる</button></div><details><summary>譜面テキストで書く・途中の拍子や調を変える</summary><p class="dim">Claude と同じ書き方です。例　meter 9 3/4　／　key 17 F　／　@'+(P.parts[0]?.id??'vln1')+' 1 {leg mf} d5:4 e5 f5 g5</p><textarea id="text" aria-label="譜面テキスト" spellcheck="false"></textarea><div class="row"><button data-c="textYes">書き込む</button></div></details>')}
+function applySettings(){
+ const g=id=>$('#'+id).value.trim(),rows=c=>[...root.querySelectorAll('dialog .line.'+c)].map(l=>[...l.querySelectorAll('input')].map(i=>i.value.trim())),bars=+g('sBars'),P=S.piece;
+ if(!(Number.isInteger(bars)&&bars>=1&&bars<=2000))throw Error('小節数を確認してください');const lastNote=Math.max(0,...P.parts.flatMap(p=>p.notes.map(n=>barOf(P,n.at))));if(bars<lastNote)throw Error('第'+lastNote+'小節まで音があります。先に音を消してください');
+ const tempo=rows('tempo').map(([a,b,x,y])=>'tempo '+a+(+b>+a?'-'+b:'')+' '+x+(+b>+a?'>'+y:'')).join('\n'),sections=rows('section').map(([a,b,n,t])=>'section '+a+'-'+Math.max(a,b)+' '+(n.replace(/\s+/g,'')||'区間')+(t?' '+t:'')).join('\n');
+ const next=parse('title '+(g('sTitle')||'無題')+'\nkey '+g('sKey')+'\nmeter 1 '+g('sMeter')+'\n'+tempo+'\n'+sections,{...structuredClone(P),tempos:[],sections:[],bars});delete next.written;$('dialog').close();
+ return edit('曲の設定',Q=>{for(const k of Object.keys(Q))delete Q[k];Object.assign(Q,next)},{free:true});
+}
+export const inspect=()=>S; // For tests in the real page.

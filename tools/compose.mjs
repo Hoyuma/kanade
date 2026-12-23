@@ -28,7 +28,7 @@ const keyOf=(piece,i,seconds,options)=>createHash('sha1').update(JSON.stringify(
 const openStem=file=>{const b=readFileSync(file),head=b.readUInt32LE(0),meta=JSON.parse(b.toString('utf8',4,4+head)),n=meta.length,at=4+head+(4-(4+head)%4)%4,f=new Float32Array(b.buffer.slice(b.byteOffset+at,b.byteOffset+at+n*8));return {...meta,L:f.subarray(0,n),R:f.subarray(n)}};
 export const soundsReady=()=>existsSync(join(soundHome,'ready','index.json'));
 // each(part,stem) sees every finished stem once; only its description is kept.
-export async function renderPiece(piece,options={},each){
+export async function renderPiece(piece,options={},each,mute=[]){
  if(!soundsReady())throw Error('音源の準備がまだです。奏のフォルダーで node tools/sounds.mjs（約1.8GBを取得）と node tools/sounds-prepare.mjs を実行してください。');
  if(!piece.parts.length)throw Error('パートがありません');
  const seconds=clock(piece)(piece.end)+4.5,files=[],order=[];let next=0;
@@ -42,7 +42,7 @@ export async function renderPiece(piece,options={},each){
    w.on('message',m=>{if(m.error){w.terminate();no(Error(m.error))}else give()});w.on('error',no);give();
  })));
  const mix=mixer(Math.ceil(seconds*RATE)),stems=[];
- for(const [i,file] of files.entries()){const {L,R,...meta}=openStem(file);mix.add({...meta,L,R});each?.(piece.parts[i],{L,R});stems.push(meta)}
+ for(const [i,file] of files.entries()){const {L,R,...meta}=openStem(file);if(!mute.includes(piece.parts[i].id))mix.add({...meta,L,R});each?.(piece.parts[i],{L,R});stems.push(meta)}
  // Keep the newest few gigabytes, and never what this piece just used.
  let total=0;for(const f of readdirSync(cache()).map(f=>({f:join(cache(),f),s:statSync(join(cache(),f))})).sort((a,b)=>b.s.mtimeMs-a.s.mtimeMs)){total+=f.s.size;if(total>4e9&&!files.includes(f.f))rmSync(f.f)}
  return {stems,out:finish(mix,piece),seconds,reused:files.length-order.length};

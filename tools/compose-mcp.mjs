@@ -2,14 +2,14 @@
 // correction server on purpose: here the AI owns a draft and writes to it
 // directly, there it may only propose changes to the user's own scores.
 import {createInterface} from 'node:readline';
-import {existsSync,readFileSync} from 'node:fs';
-import {mkdir,readFile,readdir,rm,stat,writeFile} from 'node:fs/promises';
+import {readFileSync} from 'node:fs';
+import {mkdir,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {articulations,clock,format,headText,parse} from '../engine/notation.mjs';
 import {check,compare,midi,operations,outline,transform,voice} from '../engine/piece.mjs';
-import {listen} from '../engine/listen.mjs';
 import {pieceFrom,pieceStore} from './pieces.mjs';
 import {renderPiece,wavFile} from './compose.mjs';
+import {reportOf,sound} from './compose-sound.mjs';
 import {ensembles,topics} from './compose-guide.mjs';
 import {overview,roll,spectrum} from './compose-picture.mjs';
 
@@ -31,6 +31,7 @@ const tools=[
  tool('listen','曲を音にして、区間ごとの音量と帯域、パートの音量、埋もれ・こもり・息継ぎ・ぶつかりを返す。WAV も作り、場所を返す（利用者に聴いてもらう）。変えたパートだけ作り直すので速い。from・to は報告を絞るだけ。',{piece,from,to,version:int('過去の版')},['piece']),
  tool('see','曲の画像。overview 全パートの動きと強弱、roll 選んだパートの音の重なり（8小節まで）、spectrum 音の帯域の流れ。',{piece,kind:{type:'string',enum:['overview','roll','spectrum']},parts,from,to},['piece','kind']),
  tool('compare','2つの版の違い。パートごとの小節、強弱、ミックス。両方を listen 済みなら音量の差も返す。',{piece,a:int('古い版'),b:int('新しい版')},['piece','a','b']),
+ tool('finish_request','利用者が奏の画面で書いた依頼（read・list_pieces の userRequests／requests）を終えたら、何をしたかを添えて閉じる。画面に返事として出る。',{piece,request:str('依頼の id'),reply:str('したこと。1〜3文')},['piece','request','reply']),
  tool('versions','list 版の一覧／name 版に名前を付ける（節目ごとに）／restore 過去の版を新しい版として戻す／lock 利用者に頼まれたパート（と小節）を固定する。外せるのは利用者だけ。',{piece,action:{type:'string',enum:['list','name','restore','lock']},version:int('対象の版'),name:str('名前'),part:str('固定するパート'),from,to},['piece','action']),
  tool('export','ファイルに書き出す。wav 完成した音、stems パートごとの音、midi、text 譜面テキスト。場所を返す。',{piece,format:{type:'string',enum:['wav','stems','midi','text']}},['piece','format'])
 ];
@@ -39,14 +40,7 @@ const range=(p,x)=>{const a=x.from??1,b=Math.min(x.to??p.bars,p.bars);if(!(a>=1&
 const known=(p,list)=>{for(const id of list??[])if(!p.parts.some(q=>q.id===id))throw Error('パート '+id+' がありません。あるパート　'+p.parts.map(q=>q.id).join(' '))};
 const near=(p,list)=>{const bars=Object.values(p.written??{}).flat();return bars.length?check(p,{from:Math.min(...bars),to:Math.max(...bars)}).slice(0,12):list??[]};
 async function space(id,name){const d=join(store.dir(id),name);await mkdir(d,{recursive:true});return d}
-async function sound(id,v){
- const {meta,piece:p}=await store.load(id,v),n=v??meta.version,dir=await space(id,'audio'),path=join(dir,'v'+String(n).padStart(5,'0')+'.wav'),r=await renderPiece(p);
- await writeFile(path,wavFile(r.out.L,r.out.R));
- const files=(await Promise.all((await readdir(dir)).filter(f=>/^v\d+\.wav$/.test(f)).map(async f=>({f,t:(await stat(join(dir,f))).mtimeMs})))).sort((a,b)=>b.t-a.t);
- for(const {f} of files.slice(12))await rm(join(dir,f),{force:true});
- const report=listen(p,r.out,r.stems);await writeFile(join(dir,'v'+String(n).padStart(5,'0')+'.json'),JSON.stringify(report));
- return {p,n,path,r,report};
-}
+const open=m=>(m.requests??[]).filter(r=>!r.done).map(({at,...r})=>r);
 const inside=(bars,a,b)=>!bars||String(bars).split(',').some(s=>{const [x,y=x]=s.split('-').map(Number);return x<=b&&y>=a});
 const call={
  async guide(x){return say((topics[x.topic]??(()=>{throw Error('topic を確認してください')})())())},
@@ -59,7 +53,7 @@ const call={
  async list_pieces(){const l=await store.list();return say(l.length?l:'まだ曲がありません。start_piece で作ります。')},
  async read(x){
    const {meta,piece:p}=await store.load(x.piece,x.version);known(p,x.parts);const [a,b]=range(p,x);
-   const info={version:meta.version,...(x.version&&x.version!==meta.version?{reading:x.version}:{}),bars:p.bars,seconds:Math.round(clock(p)(p.end)),locks:meta.locks};
+   const info={version:meta.version,...(x.version&&x.version!==meta.version?{reading:x.version}:{}),bars:p.bars,seconds:Math.round(clock(p)(p.end)),locks:meta.locks,...(open(meta).length?{userRequests:open(meta)}:{})};
    if(x.outline)return say(info,headText(p),outline(p).map(o=>o.id+' '+o.name+'　'+o.notes+'音　'+(o.bars||'まだ空')).join('\n'));
    const t=format(p,{parts:x.parts,from:a,to:b,head:false});if(t.length>60000)throw Error('長すぎます（'+t.length+'字）。parts か from・to で絞ってください');
    return say(info,t||'その範囲に音はありません');
@@ -74,18 +68,21 @@ const call={
  },
  async voice(x){const {piece:p}=await store.load(x.piece);return say(voice(p,x))},
  async listen(x){
-   const {p,n,path,r,report}=await sound(x.piece,x.version),[a,b]=range(p,x);
-   return say({version:n,file:path,rebuiltParts:p.parts.length-r.reused,...report,sections:report.sections.filter(s=>inside(s.bars,a,b)),remarks:undefined},
-     {remarks:[...report.remarks,...check(p)].filter(m=>inside(m.bars,a,b)).slice(0,25),note:'file は利用者が聴ける WAV。良し悪しは利用者に聴いてもらって決める'});
+   const {piece:p,version:n,path,r,report}=await sound(store,x.piece,x.version),[a,b]=range(p,x);
+   return say({version:n,file:path,rebuiltParts:p.parts.length-r.reused,...report,checks:undefined,sections:report.sections.filter(s=>inside(s.bars,a,b)),remarks:undefined},
+     {remarks:[...report.remarks,...report.checks].filter(m=>inside(m.bars,a,b)).slice(0,25),note:'file は利用者が聴ける WAV。良し悪しは利用者に聴いてもらって決める'});
  },
  async see(x){
    const {piece:p}=await store.load(x.piece);known(p,x.parts);
-   if(x.kind==='spectrum'){const s=await sound(x.piece);return {content:[picture(spectrum(s.p,s.r.out,clock(s.p)))]}}
+   if(x.kind==='spectrum'){const s=await sound(store,x.piece);return {content:[picture(spectrum(s.piece,s.r.out,clock(s.piece)))]}}
    const [a,b]=range(p,x);return {content:[picture(x.kind==='roll'?roll(p,{from:a,to:Math.min(b,a+7),parts:x.parts}):overview(p,{from:a,to:b,parts:x.parts}))]};
  },
  async compare(x){
-   const [a,b]=[(await store.load(x.piece,x.a)).piece,(await store.load(x.piece,x.b)).piece],get=async v=>{const f=join(store.dir(x.piece),'audio','v'+String(v).padStart(5,'0')+'.json');return existsSync(f)?JSON.parse(await readFile(f,'utf8')):null},[s,t]=[await get(x.a),await get(x.b)];
+   const [a,b]=[(await store.load(x.piece,x.a)).piece,(await store.load(x.piece,x.b)).piece],get=v=>reportOf(store,x.piece,v),[s,t]=[await get(x.a),await get(x.b)];
    return say({...compare(a,b),...(s&&t?{sections:t.sections.map(k=>{const o=s.sections.find(q=>q.name===k.name);return {name:k.name,bars:k.bars,lufs:[o?.lufs??null,k.lufs]}}),parts_lufs:Object.fromEntries(t.parts.map(k=>[k.id,[s.parts.find(q=>q.id===k.id)?.lufs??null,k.lufs]]).filter(([,[u,v]])=>u==null||Math.abs(u-v)>=.5))}:{sound:'両方を listen すると音の差も出ます'})});
+ },
+ async finish_request(x){
+   let hit;await store.requests(x.piece,l=>l.map(r=>r.id===x.request&&(hit=true)?{...r,done:new Date().toISOString(),reply:String(x.reply).slice(0,600)}:r));if(!hit)throw Error('その依頼はありません');return say('返事を画面に出しました。');
  },
  async versions(x){
    if(x.action==='list'){const m=await store.meta(x.piece);return say({version:m.version,locks:m.locks,versions:m.versions.slice(-60).reverse()})}
@@ -108,7 +105,7 @@ async function answer({method,params}){
  if(method==='initialize'){
    client=String(params?.clientInfo?.title??params?.clientInfo?.name??'AI').slice(0,60);
    return {protocolVersion:supported.includes(params?.protocolVersion)?params.protocolVersion:supported[0],capabilities:{tools:{}},serverInfo:{name:'kanade-compose',title:'奏　作曲',version},
-     instructions:'奏の作曲の道具。「曲を作って」「映画のような壮大な曲を」などと頼まれたら、guide の process と text を読み、start_piece で始め、骨格 → 重ね方 → 表情 → 聴き取りと直しの順に、listen で確かめながら仕上げる。頼まれたら最後まで書き、途中で細かく許可を求めない。版が残るので、大きく変えてよい。終わったら WAV の場所と、ねらい、聴いて確かめてほしい所を短く伝える。音は聴けないので、聴いたように言わない。利用者の楽譜の校訂は別のサーバー kanade で行う。'};
+     instructions:'奏の作曲の道具。「曲を作って」「映画のような壮大な曲を」などと頼まれたら、guide の process と text を読み、start_piece で始め、骨格 → 重ね方 → 表情 → 聴き取りと直しの順に、listen で確かめながら仕上げる。頼まれたら最後まで書き、途中で細かく許可を求めない。版が残るので、大きく変えてよい。終わったら WAV の場所と、ねらい、聴いて確かめてほしい所を短く伝える。「奏の依頼を進めて」と言われたら list_pieces の requests を読んで直し、finish_request で返事をする。音は聴けないので、聴いたように言わない。利用者の楽譜の校訂は別のサーバー kanade で行う。'};
  }
  if(method==='ping')return {};
  if(method==='tools/list')return {tools};

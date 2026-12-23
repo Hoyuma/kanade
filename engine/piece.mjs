@@ -1,7 +1,7 @@
 // Work on a whole piece: choose notes, change them together, voice chords,
 // check the writing, compare two versions, write MIDI. No sound, no files.
 import {instruments} from './library.mjs';
-import {Q,articulations,barOf,clock,diatonic,dynamicsOf,keyAt,levels,nameIn,nameOf,settle} from './notation.mjs';
+import {Q,articulations,barOf,clock,diatonic,dynamicsOf,format,keyAt,keyOf,levels,masterRange,mixRange,nameIn,nameOf,settle} from './notation.mjs';
 const fail=m=>{throw Error(m)};
 const whole=(x,name,lo,hi)=>Number.isInteger(x)&&x>=lo&&x<=hi?x:fail(name+' は '+lo+'〜'+hi+' の整数です');
 const number=(x,name,lo,hi)=>Number.isFinite(x)&&x>=lo&&x<=hi?x:fail(name+' は '+lo+'〜'+hi+' です');
@@ -158,6 +158,51 @@ export function check(piece,{from=1,to=piece.bars}={}){
  const silent=[];for(let b=from;b<=to;b++)if(!piece.parts.some(p=>p.notes.some(n=>n.at<piece.starts[b+1]&&n.at+n.dur>piece.starts[b])))silent.push(b);
  if(silent.length)remarks.push({kind:'無音',bars:spans(silent),hint:'どのパートも鳴りません'});
  return remarks;
+}
+// ---- Two writers at once --------------------------------------------------------------
+const fields=['title','key','keys','meters','tempos','sections','motifs','master','bars'],text=x=>JSON.stringify(x??null);
+/** Join two edits of the same piece. Parts are the grain: if both sides changed one part, it is named. */
+export function merge(base,mine,theirs){
+ const out=structuredClone(theirs),conflicts=[],changed=(a,b)=>text(a)!==text(b),list=p=>new Map(p.parts.map(x=>[x.id,x])),[b,m,t]=[base,mine,theirs].map(list);
+ for(const f of fields)if(changed(base[f],mine[f])){if(changed(base[f],theirs[f])&&changed(mine[f],theirs[f])){if(f==='bars')out.bars=Math.max(mine.bars,theirs.bars);else conflicts.push(f)}else out[f]=structuredClone(mine[f])}
+ for(const id of new Set([...b.keys(),...m.keys(),...t.keys()])){
+   const [x,y,z]=[b,m,t].map(k=>k.get(id));if(!changed(x,y)||!changed(y,z))continue;
+   if(changed(x,z)){conflicts.push(id);continue}
+   out.parts=out.parts.filter(p=>p.id!==id);if(y)out.parts.push(structuredClone(y));
+ }
+ for(const id of new Set([base,mine,theirs].flatMap(p=>Object.keys(p.mix)))){const [x,y,z]=[base,mine,theirs].map(p=>p.mix[id]);if(!changed(x,y)||!changed(y,z))continue;if(changed(x,z)&&!conflicts.includes(id))conflicts.push(id);else if(y)out.mix[id]=structuredClone(y);else delete out.mix[id]}
+ const moved=a=>changed(base.meters,a.meters),touched=a=>changed(base.parts,a.parts);
+ if((moved(mine)&&touched(theirs)||moved(theirs)&&touched(mine))&&!conflicts.includes('meters'))conflicts.push('meters');
+ const order=[...m.keys(),...t.keys()];out.parts.sort((p,q)=>order.indexOf(p.id)-order.indexOf(q.id));
+ return {piece:conflicts.length?null:settle(out),conflicts};
+}
+/** A piece that arrives from outside, checked field by field and rebuilt. */
+export function accept(raw){
+ const bad=m=>{throw Error('曲の内容を確認してください　'+m)},int=(x,lo,hi,m)=>Number.isInteger(x)&&x>=lo&&x<=hi?x:bad(m),num=(x,lo,hi,m)=>Number.isFinite(x)&&x>=lo&&x<=hi?x:bad(m),str=(x,n,m)=>typeof x==='string'&&x.length<=n&&!/[\r\n]/.test(x)?x:bad(m),arr=(x,n,m)=>Array.isArray(x)&&x.length<=n?x:bad(m);
+ if(!raw||typeof raw!=='object')bad('形式');
+ const meter=x=>{const m=/^([1-9]\d?)\/(1|2|4|8|16)$/.exec(x?.meter)??bad('拍子');return {bar:int(x.bar,1,2000,'拍子の小節'),meter:m[0],ticks:4*Q*m[1]/m[2]}};
+ const strip=(o,range,m)=>{const r={};for(const [k,v] of Object.entries(o??{})){if(!Object.hasOwn(range,k))bad(m+' '+k);r[k]=num(v,...range[k],m+' '+k)}return r};
+ const piece={title:str(raw.title,120,'曲名')||'無題',key:keyOf(raw.key?.name),bars:int(raw.bars,1,2000,'小節数'),
+   keys:arr(raw.keys,500,'調').map(k=>({bar:int(k.bar,1,2000,'調'),...keyOf(k.name)})),meters:arr(raw.meters,500,'拍子').map(meter),
+   tempos:arr(raw.tempos,500,'テンポ').map(t=>({bar:int(t.bar,1,2000,'テンポ'),end:int(t.end,t.bar,2000,'テンポ'),from:num(t.from,10,400,'テンポ'),to:num(t.to,10,400,'テンポ'),ramp:!!t.ramp})),
+   sections:arr(raw.sections,200,'区間').map(s=>({from:int(s.from,1,2000,'区間'),to:int(s.to,s.from,2000,'区間'),name:str(s.name,40,'区間名').replace(/\s+/g,'')||'区間',note:str(s.note??'',200,'区間')})),
+   motifs:Object.fromEntries(Object.entries(raw.motifs??{}).slice(0,200).map(([k,v])=>[/^[\p{L}\w]{1,40}$/u.test(k)?k:bad('動機'),str(v,20000,'動機')])),parts:[],mix:{},master:strip(raw.master,masterRange,'master')};
+ if(piece.meters.sort((a,b)=>a.bar-b.bar)[0]?.bar!==1)bad('最初の拍子');
+ const seen=new Set();let total=0;
+ for(const p of arr(raw.parts,64,'パート')){
+   if(!/^\w{1,24}$/.test(p.id)||seen.has(p.id)||!Object.hasOwn(instruments,p.inst))bad('パート '+p.id);seen.add(p.id);
+   const def=instruments[p.inst],last=2000*16*Q;total+=arr(p.notes,60000,'音の数').length;if(total>200000)bad('音の数');
+   piece.parts.push({id:p.id,inst:p.inst,name:str(p.name,40,'パート名').replace(/\s+/g,'')||def.name,
+     notes:p.notes.map(n=>{const o={at:int(n.at,0,last,'音の位置'),dur:int(n.dur,1,last,'音の長さ'),midi:int(n.midi,0,127,'音の高さ'),art:Object.hasOwn(articulations,n.art)?n.art:bad('奏法')};
+       if(def.strokes){if(!Object.hasOwn(def.strokes,n.stroke))bad('打楽器');o.stroke=n.stroke}else if(n.midi<def.range[0]||n.midi>def.range[1])bad(p.id+' の音域');
+       if(n.layer>1)o.layer=int(n.layer,2,4,'声部');for(const k of ['short','tenuto'])if(n[k])o[k]=true;if(n.accent)o.accent=int(n.accent,1,2,'アクセント');if(n.swell)o.swell=[2,1,-1].includes(n.swell)?n.swell:bad('膨らみ');
+       if(n.play){const r=strip(n.play,playRange,'演奏');if(Object.keys(r).length)o.play=r}return o}),
+     dynamics:arr(p.dynamics,20000,'強弱').map(d=>d.ramp?{at:int(d.at,0,last,'強弱'),ramp:true}:{at:int(d.at,0,last,'強弱'),level:num(d.level,0,1,'強弱')}).sort((a,b)=>a.at-b.at||(a.ramp?1:0)-(b.ramp?1:0))});
+   while(piece.parts.at(-1).dynamics[0]?.ramp)piece.parts.at(-1).dynamics.shift();
+ }
+ for(const [id,m] of Object.entries(raw.mix??{}))if(seen.has(id)){const r=strip(m,mixRange,'mix');if(Object.keys(r).length)piece.mix[id]=r}
+ settle(piece);format(piece,{head:false}); // Whatever is stored must also be readable as text.
+ return piece;
 }
 export function outline(piece){
  return piece.parts.map(p=>({id:p.id,inst:p.inst,name:p.name,notes:p.notes.length,bars:spans(p.notes.map(n=>barOf(piece,n.at)))}));
