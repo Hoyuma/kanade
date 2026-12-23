@@ -4,10 +4,12 @@ import {printedBars} from './multirest.mjs';
 
 /** Measures that wait for a decision. A folded long rest is one entry. */
 export function pendingChecks(c){
- const {ids,folds}=printedBars(c);
+ const {ids,folds}=printedBars(c),audit=reviewAudit(c),seen=new Set(audit?.seen),found=new Map();
+ // Drawn on every screen, so the findings are looked up once and not per measure.
+ for(const g of audit?.groups??[])for(const id of g.ids)if(!seen.has(id)){if(!found.has(id))found.set(id,[]);found.get(id).push(g.reason)}
  return ids.flatMap(i=>{
    const count=folds.get(i)??1,members=c.measures.slice(i,i+count),m=members[0];
-   const reasons=[...new Set(members.flatMap(m=>outstanding(c,m)))],frame=members.some(m=>m.candidates.length),review=openReview(m),request=m.request??'';
+   const reasons=[...new Set(members.flatMap(m=>found.get(m.id)??[]))],frame=members.some(m=>m.candidates.length),review=openReview(m),request=m.request??'';
    if(!frame&&!reasons.length&&!review&&!request)return [];
    return [{i,count,frame,reasons,review,pitch:review&&m.review.changes[0]||null,request,frameOnly:frame&&!reasons.length&&!review&&!request}];
  });

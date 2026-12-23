@@ -27,7 +27,8 @@ export async function erase(lib,song,expected){
  if(!prior){
    const current=inventory(lib,song);
    if(!current.versions.length||JSON.stringify(current)!==JSON.stringify(expected))return null;
-   const hasJobs=lib.one("SELECT 1 FROM sqlite_master WHERE type='table' AND name='jobs'");
+   const has=name=>lib.one("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",name);
+   const hasJobs=has('jobs');
    lib.storage.transactionSync(()=>{
      const queue=path=>sql.exec('INSERT OR IGNORE INTO purge VALUES (?,?)',prefix+path,song);
      for(const {version,metadata} of sql.exec('SELECT version,metadata FROM uploads WHERE song=?',song).toArray()){
@@ -36,9 +37,15 @@ export async function erase(lib,song,expected){
        if(hasJobs){
          for(const {digest} of sql.exec('SELECT digest FROM jobs WHERE version=? AND digest IS NOT NULL',version).toArray())
            queue('jobs/'+digest);
-         if(lib.one("SELECT 1 FROM sqlite_master WHERE type='table' AND name='job_drafts'"))
+         if(has('job_drafts'))
            sql.exec('DELETE FROM job_drafts WHERE job IN (SELECT id FROM jobs WHERE version=?)',version);
+         if(has('job_times'))sql.exec('DELETE FROM job_times WHERE id IN (SELECT id FROM jobs WHERE version=?)',version);
          sql.exec('DELETE FROM jobs WHERE version=?',version);
+         if(has('job_shared')){
+           for(const {digest} of sql.exec('SELECT digest FROM job_shared WHERE version=? AND digest IS NOT NULL',version).toArray())
+             queue('jobs/'+digest);
+           sql.exec('DELETE FROM job_shared WHERE version=?',version);
+         }
        }
        sql.exec('DELETE FROM parts WHERE version=?',version);
      }

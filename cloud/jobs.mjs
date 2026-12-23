@@ -1,11 +1,13 @@
-import {requestSpec,progress,resultData,requiresVersion,maxResult,ensure,checkScore,checkHead} from '../app/jobs.mjs';
+import {requestSpec,progress,byTime,resultData,requiresVersion,maxResult,ensure,checkScore,checkHead} from '../app/jobs.mjs';
 import {draftBytes,sharedDraft} from '../app/draft-share.mjs';
 import {readEdition} from './editions.mjs';
 
 const headers={'cache-control':'no-store','x-content-type-options':'nosniff'};
 const fail=status=>new Response(null,{status,headers});
 const json=data=>Response.json(data,{headers});
-const decode=row=>({spec:JSON.parse(row.spec),attempt:row.attempt,state:row.state,...JSON.parse(row.info)});
+// A finished request of a PC whose result stayed there has no object here.
+const decode=row=>({spec:JSON.parse(row.spec),attempt:row.attempt,state:row.shared&&row.state==='done'&&!row.digest?'elsewhere':row.state,
+ ...JSON.parse(row.info),...(row.at?{at:row.at}:{}),...(row.shared?{shared:true}:{})});
 const sha=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
 
 // No expiry on queued requests. A claim belongs to one PC and one attempt only.
@@ -14,10 +16,17 @@ export async function jobs({req,pc,device,denied,op,version,sql,bucket,prefix}){
  const one=(...params)=>args(...params).toArray()[0];
  args('CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, version TEXT, spec TEXT, state TEXT, attempt INTEGER, owner TEXT, info TEXT, digest TEXT)');
  args('CREATE TABLE IF NOT EXISTS job_drafts (job TEXT, rev TEXT, data TEXT, PRIMARY KEY(job,rev))');
+ args('CREATE TABLE IF NOT EXISTS job_times (id TEXT PRIMARY KEY, at INTEGER)');
+ // Requests a PC ran by itself, copied here for the other devices. They are
+ // kept apart so that no PC ever picks them up to run them again.
+ args('CREATE TABLE IF NOT EXISTS job_shared (id TEXT PRIMARY KEY, version TEXT, spec TEXT, state TEXT, attempt INTEGER, info TEXT, digest TEXT, at INTEGER, device TEXT)');
  const key=d=>prefix+'jobs/'+d;
+ const history=(where='',...params)=>byTime([
+   ...args('SELECT j.*,t.at,0 AS shared FROM jobs j LEFT JOIN job_times t ON t.id=j.id '+where.replace('version','j.version')+' ORDER BY j.rowid DESC',...params).toArray(),
+   ...args('SELECT *,1 AS shared FROM job_shared '+where+' ORDER BY rowid DESC',...params).toArray()]);
  args('CREATE TABLE IF NOT EXISTS job_cleanup (object TEXT PRIMARY KEY, after_ms INTEGER)');
  async function discard(object){
-   if(one('SELECT 1 FROM jobs WHERE digest=?',object))return;
+   if(one('SELECT 1 FROM jobs WHERE digest=? UNION SELECT 1 FROM job_shared WHERE digest=?',object,object))return;
    try{await bucket.delete(key(object))}catch{return}
    args('DELETE FROM job_cleanup WHERE object=?',object);
  }
@@ -27,19 +36,26 @@ export async function jobs({req,pc,device,denied,op,version,sql,bucket,prefix}){
    args('INSERT OR REPLACE INTO receiver VALUES (1,?)',Date.now());
  }
  if(op==='jobsummary'){
-   const rows=args('SELECT j.version,j.state FROM jobs j JOIN (SELECT version,max(rowid) AS last FROM jobs GROUP BY version) recent ON j.rowid=recent.last');
-   return json(Array.from(rows));
+   const latest=new Map();
+   for(const row of history()){
+     const known=latest.get(row.version);
+     if(known){known.count++;continue}
+     const {spec,state,at}=decode(row);
+     latest.set(row.version,{version:row.version,state,id:row.id,op:spec.op,...(at?{at}:{}),count:1});
+   }
+   return json([...latest.values()]);
  }
  if(op==='joblist'){
    if(!version&&!pc)return fail(403);
    for(const {object} of args('SELECT object FROM job_cleanup WHERE after_ms<? LIMIT 4',Date.now()).toArray())await discard(object);
    if(denied())return fail(403);
-   const rows=version?args('SELECT * FROM jobs WHERE version=? ORDER BY rowid DESC',version):
+   const rows=version?history('WHERE version=?',version):
      args("SELECT * FROM jobs WHERE state IN ('waiting','running') AND (owner IS NULL OR owner=?) ORDER BY rowid",device);
    return json(Array.from(rows,decode));
  }
  if(!version)return fail(404);
  const load=()=>one('SELECT * FROM jobs WHERE id=?',version);
+ const loadShared=()=>{const row=one('SELECT * FROM job_shared WHERE id=?',version);return row&&{...row,shared:1}};
  const heads=spec=>args('SELECT id,version,hash,head,deleted FROM edits WHERE song=? AND head=1',spec.song).toArray();
  const read=id=>readEdition({sql,bucket,prefix},id).catch(()=>{throw Object.assign(Error(),{unavailable:true})});
  async function current(spec){
@@ -52,30 +68,61 @@ export async function jobs({req,pc,device,denied,op,version,sql,bucket,prefix}){
    throw Object.assign(Error(),{unavailable:true});
  }
  if(op==='jobresult'){
-   const row=load();
-   if(row?.state!=='done')return fail(409);
+   const find=()=>load()??loadShared(),row=find();
+   if(row?.state!=='done'||!row.digest)return fail(409);
    const stored=await bucket.get(key(row.digest));
    if(denied())return fail(403);
    if(!stored)return fail(503);
    const bytes=await stored.arrayBuffer();
-   if(await sha(bytes)!==row.digest.split('/').at(-1)||denied()||load()?.digest!==row.digest)return fail(503);
+   if(await sha(bytes)!==row.digest.split('/').at(-1)||denied()||find()?.digest!==row.digest)return fail(503);
    try{
      const result=resultData(JSON.parse(new TextDecoder().decode(bytes)));
      if(result.assessment){
        if(!(Number(req.headers.get('content-length'))<=65536))return fail(413);
        const reader=await req.json();
        if(reader.readerVersion!==2)return fail(426);
-       if(reader.attempt!==row.attempt||denied()||load()?.digest!==row.digest)return fail(409);
+       if(reader.attempt!==row.attempt||denied()||find()?.digest!==row.digest)return fail(409);
      }
      return json(result);
    }catch{return fail(409)}
  }
- const limit=op==='jobdone'?maxResult:op==='jobdraftput'?draftBytes+1024:65536;
+ const limit=['jobdone','jobshare'].includes(op)?maxResult:op==='jobdraftput'?draftBytes+1024:65536;
  const length=Number(req.headers.get('content-length'));
  if(!length||length>limit)return fail(413);
  try{
    const value=await req.json();
    if(denied())return fail(403);
+   if(op==='jobshare'){
+     // Only the PC that ran it reports, and only for a song already in the cloud.
+     if(!pc)return fail(403);
+     const spec=requestSpec(value.spec),data=JSON.stringify(spec),{attempt,state}=value;
+     ensure(spec.id===version&&!load()&&Number.isSafeInteger(attempt)&&attempt>0&&['waiting','running','failed','done','cancelled'].includes(state));
+     const file=one('SELECT metadata FROM uploads WHERE version=? AND accepted=1',spec.version);
+     if(!file)return fail(425);
+     const m=JSON.parse(file.metadata);
+     ensure(m.song===spec.song&&m.hash===spec.hash);
+     const prior=loadShared();
+     ensure(!prior||prior.spec===data&&prior.attempt<=attempt);
+     // A result removed from the cloud on purpose does not come back.
+     if(prior?.state==='removed'&&prior.attempt===attempt)return json(decode(prior));
+     const at=Number.isSafeInteger(value.at)&&value.at>0&&value.at<=Date.now()+86400000?value.at:prior?.at??null;
+     let object=prior?.attempt===attempt&&state==='done'?prior.digest:null;
+     if(state==='done'&&value.result&&!object){
+       const bytes=new TextEncoder().encode(JSON.stringify(resultData(value.result)));
+       const digest=await sha(bytes);
+       object=crypto.randomUUID()+'/'+digest;
+       args('INSERT INTO job_cleanup VALUES(?,?)',object,Date.now()+86400000);
+       try{await bucket.put(key(object),bytes,{sha256:digest})}
+       catch{throw Object.assign(Error(),{unavailable:true})}
+       if(denied())return fail(403);
+     }
+     // The song may have been erased or reported again while R2 was writing.
+     if(!one('SELECT 1 FROM uploads WHERE version=? AND accepted=1',spec.version)||JSON.stringify(loadShared()??null)!==JSON.stringify(prior??null)){if(object!==prior?.digest)await discard(object);return fail(409)}
+     args('INSERT OR REPLACE INTO job_shared VALUES (?,?,?,?,?,?,?,?,?)',version,spec.version,data,state,attempt,JSON.stringify(progress(value)),object,at,device);
+     if(object)args('DELETE FROM job_cleanup WHERE object=?',object);
+     if(prior?.digest&&prior.digest!==object){args('INSERT OR REPLACE INTO job_cleanup VALUES(?,0)',prior.digest);await discard(prior.digest)}
+     return json(decode(loadShared()));
+   }
    if(op==='jobsubmit'){
      const spec=requestSpec(value);
      ensure(spec.id===version);
@@ -89,9 +136,10 @@ export async function jobs({req,pc,device,denied,op,version,sql,bucket,prefix}){
      await current(spec);
      if(load()){ensure(load().spec===data);return json(decode(load()))}
      args("INSERT INTO jobs VALUES (?,?,?,'waiting',1,NULL,'{}',NULL)",version,spec.version,data);
+     args('INSERT OR IGNORE INTO job_times VALUES (?,?)',version,Date.now());
    }else{
-     const row=load();
-     ensure(row&&value.attempt===row.attempt);
+     const row=load()??loadShared();
+     ensure(row&&value.attempt===row.attempt&&(!row.shared||op==='jobdiscard'));
      if(['jobdraftput','jobdraftlist','jobdraftget'].includes(op)){
        const spec=JSON.parse(row.spec);
        ensure(value.reader===1&&row.state==='done'&&spec.op==='transcribe'&&spec.base===value.base&&
@@ -117,8 +165,9 @@ export async function jobs({req,pc,device,denied,op,version,sql,bucket,prefix}){
      if(op==='jobdiscard'){
        ensure(row.state==='done');
        args('DELETE FROM job_drafts WHERE job=?',version);
-       args("UPDATE jobs SET state='removed',digest=NULL WHERE id=?",version);
-       if(!one('SELECT 1 FROM jobs WHERE digest=?',row.digest)){
+       if(row.shared)args("UPDATE job_shared SET state='removed',digest=NULL WHERE id=?",version);
+       else args("UPDATE jobs SET state='removed',digest=NULL WHERE id=?",version);
+       if(row.digest){
          args('INSERT OR REPLACE INTO job_cleanup VALUES(?,0)',row.digest);
          await discard(row.digest);
        }
@@ -166,6 +215,7 @@ export async function jobs({req,pc,device,denied,op,version,sql,bucket,prefix}){
        }else return fail(404);
      }
    }
-   return json(decode(load()));
+   const now=load();
+   return json(decode(now?{...now,at:one('SELECT at FROM job_times WHERE id=?',version)?.at}:loadShared()));
  }catch(error){return fail(error?.unavailable?503:409)}
 }

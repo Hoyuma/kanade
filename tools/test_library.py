@@ -74,7 +74,7 @@ class Cloud:
             return [dict({k: v for k, v in r.items() if k != 'body'}, source=clean(self.originals[r['version']])) for r in self.heads(rows)]
         if op == 'edition':
             return self.editions[rest[0]]['body']
-        if op in ('erased', 'joblist', 'jobs'):
+        if op in ('erased', 'joblist', 'jobs', 'jobsummary'):
             return []
         if op == 'config':
             return dict(apiKey='synthetic')

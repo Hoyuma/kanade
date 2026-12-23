@@ -1,7 +1,7 @@
 import {isMusic} from './asset.mjs';
 // This is the entire request envelope. Device capabilities and rendered images never travel with it.
 export const topics=['音高','リズム','音価','臨時記号','奏法記号','強弱','スラー・タイ','装飾音','運指・弓','連符','繰り返し','文字'];
-export const jobName={waiting:'受付済み・自宅 PC 待ち',running:'処理中',failed:'中断・再試行可',done:'結果あり',cancelled:'取消済み',removed:'クラウドの結果を削除済み'};
+export const jobName={waiting:'受付済み・自宅 PC 待ち',running:'処理中',failed:'中断・再試行可',done:'結果あり',cancelled:'取消済み',removed:'クラウドの結果を削除済み',elsewhere:'完了・結果は依頼した PC にあります'};
 const key=s=>typeof s==='string'&&/^[\w-]{1,128}$/.test(s);
 const short=(s,n=240)=>typeof s==='string'&&s.length<=n&&!/[\u0000-\u0008\u000b-\u001f]/.test(s);
 const hex=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
@@ -23,6 +23,13 @@ export function requestSpec(value){
    return {index,measure,kinds,text};
  });
  return {id,song,version,hash,revision,base,op,pages,targets:items,context};
+}
+/** Newest first. Requests made before 0.10 have no time and keep their order. */
+export const byTime=rows=>rows.map((r,k)=>[r,k]).sort(([a,j],[b,k])=>(b.at??0)-(a.at??0)||j-k).map(([r])=>r);
+/** One history from the PC and the cloud. The PC's own copy of a request wins. */
+export function mergeRows(local,cloud){
+ const known=new Set(local.map(r=>r.spec.id)),times=new Map(cloud.map(r=>[r.spec.id,r.at]));
+ return byTime([...local.map(r=>({...r,at:r.at??times.get(r.spec.id)})),...cloud.filter(r=>!known.has(r.spec.id)).map(r=>({...r,far:true}))]);
 }
 const localPath=/(?:\b[a-z]:[\\/]|\\\\|file:[\\/]|\/(?:home|users|var\/folders|tmp|private\/tmp)\/)/i;
 export const safeMessage=s=>localPath.test(s)?'処理内容は PC で確認してください。':s;

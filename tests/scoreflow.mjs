@@ -113,9 +113,10 @@ test('Scan repairs earlier drift by page without replacing manual frames or chan
 });
 test('Mobile status returns only the newest state per version',async t=>{
  const {sql,send}=fixture(t);
- sql.exec("ALTER TABLE jobs ADD COLUMN state TEXT DEFAULT 'waiting'");
- sql.exec("INSERT INTO jobs VALUES ('next','v','private','done')");
- assert.deepEqual(await (await send('jobsummary')).json(),[{version:'v',state:'done'}]);
+ for(const [k,v] of [['state',"'waiting'"],['spec',"'{\"op\":\"batch\",\"context\":\"private\"}'"],['attempt','1'],['info',"'{}'"]])sql.exec('ALTER TABLE jobs ADD COLUMN '+k+' TEXT DEFAULT '+v);
+ sql.exec("INSERT INTO jobs(id,version,digest,state) VALUES ('next','v','private','done')");
+ // Counts and the kind of request, never its text.
+ assert.deepEqual(await (await send('jobsummary')).json(),[{version:'v',state:'done',id:'next',op:'batch',count:2}]);
 });
 
 test('A folded rest never conceals repeat ends, endings or dynamics',()=>{

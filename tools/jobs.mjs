@@ -78,12 +78,13 @@ export async function queue(store,home,history,run=python){
  const root=join(home,'Yui');
  await mkdir(root,{recursive:true,mode:0o700});
  const db=new DatabaseSync(join(root,'queue.sqlite'));
- db.exec("PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, version TEXT, spec TEXT, attempt INTEGER, remote INTEGER, state TEXT, info TEXT, digest TEXT)");
+ db.exec("PRAGMA busy_timeout=5000; PRAGMA synchronous=FULL; CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, version TEXT, spec TEXT, attempt INTEGER, remote INTEGER, state TEXT, info TEXT, digest TEXT); CREATE TABLE IF NOT EXISTS task_times (id TEXT PRIMARY KEY, at INTEGER)");
  // Keep the worker lock on a dedicated file. The OS releases it even after
  // a crash. Other servers can still list, cancel or enqueue in queue.sqlite.
  const worker=new DatabaseSync(join(root,'runner.sqlite'));
  const get=id=>db.prepare('SELECT * FROM tasks WHERE id=?').get(id);
- const publicRow=r=>({spec:JSON.parse(r.spec),state:r.state,attempt:r.attempt,remote:!!r.remote,...JSON.parse(r.info)});
+ const timeOf=id=>db.prepare('SELECT at FROM task_times WHERE id=?').get(id)?.at;
+ const publicRow=r=>{const at=timeOf(r.id);return {spec:JSON.parse(r.spec),state:r.state,attempt:r.attempt,remote:!!r.remote,...JSON.parse(r.info),...(at?{at}:{})}};
  const path=r=>join(root,r.id+'-'+r.attempt);
  const transition=(r,state,info,digest=null)=>db.prepare("UPDATE tasks SET state=?,info=?,digest=? WHERE id=? AND attempt=? AND state IN ('waiting','running')")
    .run(state,JSON.stringify(info),digest,r.id,r.attempt);
@@ -155,6 +156,8 @@ export async function queue(store,home,history,run=python){
  async function dispatch(pathname,data){
    const {id,attempt=1,remote=false}=data;
    if(pathname==='/vault/joblist')return db.prepare('SELECT * FROM tasks WHERE version=? ORDER BY rowid DESC').all(data.version).map(publicRow);
+   // Everything this PC was asked to do, for the overview and for sharing.
+   if(pathname==='/vault/jobsummary')return db.prepare('SELECT * FROM tasks ORDER BY rowid DESC LIMIT 2000').all().map(publicRow);
    ensure(typeof id==='string'&&Number.isSafeInteger(attempt)&&attempt>0&&typeof remote==='boolean');
    const row=get(id);
    if(row)ensure(!!row.remote===remote);
@@ -167,8 +170,10 @@ export async function queue(store,home,history,run=python){
        ensure(remote&&attempt>row.attempt&&row.state!=='running'&&row.state!=='waiting');
      }
      await resolveTask(spec,remote,store,history);
-     if(!row)db.prepare("INSERT OR IGNORE INTO tasks VALUES (?,?,?,?,?,'waiting','{}',NULL)").run(id,spec.version,json,attempt,+remote);
-     else db.prepare("UPDATE tasks SET state='waiting',info='{}',attempt=?,digest=NULL WHERE id=? AND attempt=?").run(attempt,id,row.attempt);
+     if(!row){
+       db.prepare("INSERT OR IGNORE INTO tasks VALUES (?,?,?,?,?,'waiting','{}',NULL)").run(id,spec.version,json,attempt,+remote);
+       db.prepare('INSERT OR IGNORE INTO task_times VALUES (?,?)').run(id,Date.now());
+     }else db.prepare("UPDATE tasks SET state='waiting',info='{}',attempt=?,digest=NULL WHERE id=? AND attempt=?").run(attempt,id,row.attempt);
      const saved=get(id);
      ensure(saved.spec===json&&!!saved.remote===remote&&attempt===saved.attempt);
      setImmediate(pump);

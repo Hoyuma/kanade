@@ -87,10 +87,10 @@ def flows(origin, w, h):
         page.locator('.draft-frame canvas').first.wait_for()
         shot('correct')
         # On a small screen one row leads to the window, and it is fully visible.
-        entry = page.locator('.check-entry button')
+        entry = page.locator('.check-entry .prime')
         # Measured in one step, since a page that finishes loading redraws the row.
         entry.filter(has_text='残り 8').wait_for()
-        assert ev("()=>document.querySelector('.check-entry button').getBoundingClientRect().bottom") < h
+        assert ev("()=>document.querySelector('.check-entry .prime').getBoundingClientRect().bottom") < h
         entry.click()
         head('第 1 小節')
         page.wait_for_function("()=>document.querySelector('.check-crop canvas').width>300")
@@ -140,7 +140,8 @@ def flows(origin, w, h):
         assert '2拍目はミ♭' in page.inner_text('.check-why')
         # Fix the frame in its own window and come back.
         check('map')
-        page.locator('#bind:enabled').click()
+        page.locator('.frame-box.picked').wait_for()
+        page.locator('[data-frame="save"]').click()
         page.locator('.check').wait_for()
         page.locator('#modal [data-do="close"]').click()
         # Hand the written measures to 結.

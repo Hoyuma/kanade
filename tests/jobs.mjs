@@ -729,3 +729,83 @@ test('T09 reopen only untouched held measures, reject a different attempt, resul
  x.measures[3].events[0].p++;
  await assert.rejects(resumeInfo(x,row,spec.hash,spec.hash));
 });
+
+test('A request the PC ran by itself is shown to the other devices, and never run again',async t=>{
+ const {DatabaseSync}=await import('node:sqlite');
+ const {jobs}=await import('../cloud/jobs.mjs');
+ const {mergeRows}=await import('../app/jobs.mjs');
+ const {m,spec,id,e}=await fixture(),db=new DatabaseSync(':memory:');t.after(()=>db.close());
+ db.exec('CREATE TABLE uploads(version,metadata,saved,accepted); CREATE TABLE edits(id,song,version,hash,deleted,head,saved,checksum)');
+ const sql={exec(q,...args){const rows=db.prepare(q).all(...args);rows.toArray=()=>rows;return rows}},objects=new Map();
+ const bucket={get:async key=>objects.get(key),delete:async key=>objects.delete(key),put:async(key,bytes)=>objects.set(key,new Blob([bytes]))};
+ const request=(op,data,pc=true,version=id)=>{
+   const body=JSON.stringify(data);
+   return jobs({req:new Request('https://example.invalid/',{method:'POST',body,headers:{'content-length':String(Buffer.byteLength(body))}}),pc,device:'d',denied:()=>false,op:'job'+op,version,sql,bucket,prefix:'t/'});
+ };
+ const body={spec,attempt:1,state:'waiting',at:1000};
+ // Nothing is taken for a song whose sync was never allowed.
+ assert.equal((await request('share',body)).status,425);
+ db.prepare('INSERT INTO uploads VALUES(?,?,1,1)').run(m.version,JSON.stringify(m));
+ assert.equal((await request('share',body,false)).status,403);
+ assert.equal((await request('share',{...body,spec:{...spec,hash:'0'.repeat(64)}})).status,409);
+ assert.equal((await request('share',body)).status,200);
+ assert.deepEqual(await (await request('list',{},true,null)).json(),[],'a PC must not claim it');
+ assert.equal((await request('claim',{attempt:1})).status,409);
+ assert.equal((await request('cancel',{attempt:1},false)).status,409);
+ const list=async()=>(await request('list',{},false,m.version)).json();
+ assert.deepEqual((await list()).map(r=>[r.spec.targets[0].text,r.state,r.shared,r.at]),[[spec.targets[0].text,'waiting',true,1000]]);
+ // Finished without its result, then with it.
+ assert.equal((await request('share',{...body,state:'done'})).status,200);
+ assert.equal((await list())[0].state,'elsewhere');assert.equal((await request('result',{},false)).status,409);
+ const result={xml:e.score.musicxml};
+ assert.equal((await request('share',{...body,state:'done',result})).status,200);
+ assert.equal((await request('share',{...body,state:'done',result})).status,200);
+ assert.equal(objects.size,1);
+ assert.equal((await (await request('result',{},false)).json()).xml,result.xml);
+ // A newer request from the phone comes first, with one line per song.
+ const other=uid('job');db.prepare("INSERT INTO jobs VALUES(?,?,?,'waiting',1,NULL,'{}',NULL)").run(other,m.version,JSON.stringify({...spec,id:other}));
+ db.prepare('INSERT INTO job_times VALUES(?,?)').run(other,2000);
+ assert.deepEqual((await list()).map(r=>r.spec.id),[other,id]);
+ assert.deepEqual(await (await request('summary',{},false,null)).json(),[{version:m.version,state:'waiting',id:other,op:'batch',at:2000,count:2}]);
+ // Removing the shared copy is final for this attempt.
+ assert.equal((await request('discard',{attempt:1},false)).status,200);
+ assert.equal(objects.size,0);
+ assert.equal((await (await request('share',{...body,state:'done',result})).json()).state,'removed');
+ assert.equal(objects.size,0);
+ const merged=mergeRows([{spec,state:'done',attempt:1,remote:false}],await list());
+ assert.deepEqual(merged.map(r=>[r.spec.id,r.state,!!r.far]),[[other,'waiting',true],[id,'done',false]]);
+});
+
+test('The PC copies its own requests only for songs that may sync, and only what changed',async t=>{
+ const {shareJobs}=await import('../app/job-share.mjs');
+ const {transferKey}=await import('../app/storage.mjs'),{draftKey}=await import('../app/editions.mjs');
+ const {m,spec,c}=await fixture(),older={...spec,id:uid('job')},foreign={...spec,id:uid('job'),version:'s-private'};
+ const saved={location:globalThis.location,localStorage:globalThis.localStorage,fetch:globalThis.fetch};
+ t.after(()=>{logout();Object.assign(globalThis,saved)});
+ globalThis.location={origin:'http://127.0.0.1:5178'};globalThis.localStorage={getItem:()=>'fixture'};
+ let rows=[{spec,state:'done',attempt:1,remote:false,at:3},{spec:older,state:'done',attempt:1,remote:false,at:2},{spec:{...spec,id:uid('job')},state:'done',attempt:1,remote:true},{spec:foreign,state:'done',attempt:1,remote:false}];
+ const sent=[],read=[];
+ globalThis.fetch=async(url,options)=>{
+   if(url.startsWith('https://identitytoolkit.googleapis.com/'))return Response.json({idToken:'fixture'});
+   if(url==='/api/config')return Response.json({apiKey:'fixture'});
+   if(url==='/vault/jobsummary')return Response.json(rows);
+   if(url==='/vault/jobresult'){read.push(JSON.parse(options.body).id);return Response.json({xml:xml(c)})}
+   if(url.startsWith('/api/jobshare/')){sent.push(JSON.parse(options.body));return Response.json({})}
+   throw Error('Unexpected path '+url);
+ };
+ const store=new Map(),name=k=>JSON.stringify(k);
+ const db={transaction:()=>{const s={get:k=>({result:store.get(name(k))}),put:(v,k)=>{store.set(name(k),v);return {}}},tx={objectStore:()=>s};queueMicrotask(()=>tx.oncomplete());return tx}};
+ const version={...m,allowed:true,accepted:true},x={id:c.id},originals={list:()=>[version]};
+ await login('fixture','test');
+ store.set(name(transferKey(m)),{allowed:true});
+ assert.equal(await shareJobs(db,[x],originals),0,'edits are not allowed to sync yet');
+ store.set(name(draftKey(m)),{grant:true});
+ assert.equal(await shareJobs(db,[x],originals),2);
+ // The newest result travels, older ones only as a record. Others stay here.
+ assert.deepEqual(sent.map(b=>[b.spec.id,!!b.result,b.at]),[[spec.id,true,3],[older.id,false,2]]);assert.deepEqual(read,[spec.id]);
+ assert.equal(await shareJobs(db,[x],originals),0);
+ rows=[{spec:{...spec,id:uid('job')},state:'waiting',attempt:1,remote:false},...rows];
+ assert.equal(await shareJobs(db,[x],originals),1);assert.equal(sent.at(-1).state,'waiting');
+ store.set(name(transferKey(m)),{allowed:false});rows[0].state='running';
+ assert.equal(await shareJobs(db,[x],originals),0);
+});

@@ -85,6 +85,7 @@ export async function mirror(m,permit=async()=>{}){
 export function applyEdition(target,score){
  if(!Object.hasOwn(score,'ensemble'))delete target.ensemble;
  if(!Object.hasOwn(score,'info'))delete target.info;
+ if(!Object.hasOwn(score,'skips'))delete target.skips;
  return Object.assign(target,score);
 }
 export function boundScore(m,x,e){
