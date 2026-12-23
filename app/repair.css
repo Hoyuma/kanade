@@ -14,8 +14,13 @@
 
 /* What is asked, and how to answer it */
 .issue-card{background:#fff;border-top:4px solid var(--k,var(--accent));font-size:13.5px}
-.issue-card.anchored{position:absolute;z-index:12;width:min(372px,calc(100% - 24px));max-height:calc(100% - 24px);overflow:auto;padding:10px 13px 12px;border:1px solid #d9d5e6;border-top:4px solid var(--k,var(--accent));border-radius:10px;box-shadow:0 10px 30px #20174433}
+.issue-card.anchored{position:absolute;z-index:12;width:min(392px,calc(100% - 24px));max-height:calc(100% - 24px);overflow:auto;padding:10px 13px 12px;border:1px solid #d9d5e6;border-top:4px solid var(--k,var(--accent));border-radius:10px;box-shadow:0 10px 30px #20174433}
 .issue-head{display:flex;align-items:center;gap:7px}.issue-head strong{font-size:15px;white-space:nowrap}.issue-head small{flex:1;color:var(--dim);white-space:nowrap}
+.issue-card.anchored .issue-head{margin:-10px -13px 0;padding:8px 13px 2px 6px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.issue-card.held{box-shadow:0 16px 40px #20174459}.issue-card.held .issue-head{cursor:grabbing}
+.issue-card.anchored .issue-head small{min-width:0;overflow:hidden;text-overflow:ellipsis}
+#screen .issue-head .grip{min-width:26px;width:26px;flex:none;padding:0;border-color:transparent;background:radial-gradient(circle,#8b86a0 1.5px,transparent 1.8px) center/7px 7px content-box content-box;padding:7px 6px;cursor:inherit;touch-action:none}
+.issue-card:not(.placed) [data-home]{display:none}
 .issue-badge{flex:none;background:var(--k);color:#fff;border-radius:5px;padding:2px 8px;font-size:12px;font-weight:650;white-space:nowrap}
 #screen .issue-head button{min-width:34px;min-height:34px;padding:2px 8px;border-color:var(--line);background:#fff}
 .issue-why p{margin:7px 0 0;padding:7px 10px;border-radius:7px;background:color-mix(in srgb,var(--k,#a4630a) 9%,#fff);overflow-wrap:anywhere}

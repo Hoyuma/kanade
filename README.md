@@ -1,42 +1,23 @@
-# 奏 - kanade - 0.8
+# 奏 - kanade
 
 [Windows 試用版の手順](docs/WINDOWS.md) ・ [公開済みのセットアップ](https://github.com/Hoyuma/kanade/releases) ・ [PC 設定の操作見本](docs/design/UX01.html)
 
-### 0.13.0 の更新　原譜との照合を、2声部と薄い印刷へ広げる
+## 更新の履歴
 
-[更新内容](docs/WINDOWS.md)
+各版の詳しい内容は [Windows 版の手順](docs/WINDOWS.md) にあります。
 
-### 0.12.0 の更新　結の結果を原譜と照合して、確認を減らす
-
-[更新内容](docs/WINDOWS.md)
-
-### 0.11.1 の更新　タブのずれ、記号とスラーの上下
-
-[更新内容](docs/WINDOWS.md)
-
-### 0.11.0 の更新　音符を原譜の位置に合わせる
-
-[更新内容](docs/WINDOWS.md)
-
-### 0.10.1 の更新　残りの休符、枠の番号の見比べ
-
-[更新内容](docs/WINDOWS.md)
-
-### 0.10.0 の更新　譜面の上で確認、小節と原譜の枠の直し、結の依頼一覧
-
-[更新内容](docs/WINDOWS.md) ・ [操作見本](docs/design/UX12.html)
-
-### 0.9.0 の更新　1小節ずつ見比べて確認、棚で結の結果
-
-[更新内容](docs/WINDOWS.md) ・ [操作見本](docs/design/UX11.html)
-
-### 0.8.0 の更新　Claude Code・Codex に校訂を頼む
-
-[更新内容](docs/WINDOWS.md) ・ [AI に校訂を頼む](docs/AI-PROOF.md) ・ [操作見本](docs/design/UX10.html)
-
-### 0.7.0 の更新　譜面の見やすさ、縦スクロール、棚と同期の一覧
-
-[更新内容](docs/WINDOWS.md) ・ [操作見本](docs/design/UX09.html)
+|版|内容|関連|
+|---|---|---|
+|0.14.0|原譜との照合を、2声部と薄い印刷へ広げる|−|
+|0.13.0|動かせる確認カード、閉じない設定|−|
+|0.12.0|結の結果を原譜と照合して、確認を減らす|−|
+|0.11.1|タブのずれ、記号とスラーの上下|−|
+|0.11.0|音符を原譜の位置に合わせる|−|
+|0.10.1|残りの休符、枠の番号の見比べ|−|
+|0.10.0|譜面の上で確認、小節と原譜の枠の直し、結の依頼一覧|[操作見本](docs/design/UX12.html)|
+|0.9.0|1小節ずつ見比べて確認、棚で結の結果|[操作見本](docs/design/UX11.html)|
+|0.8.0|Claude Code・Codex に校訂を頼む|[AI に校訂を頼む](docs/AI-PROOF.md) ・ [操作見本](docs/design/UX10.html)|
+|0.7.0|譜面の見やすさ、縦スクロール、棚と同期の一覧|[操作見本](docs/design/UX09.html)|
 
 ### 0.4.4 の更新　長休符と原譜の対応・練習・棚の整理
 
@@ -77,7 +58,7 @@
 - [PC とスマホの保存・同期](docs/K03.md) ・ [バックアップから復元](docs/RECOVERY.md)
 - [譜読み・書き込み・譜面台](docs/K04.md) ・ [記譜と MusicXML](docs/K05.md)
 - [結への依頼・反復練習](docs/K06.md) ・ [MuseScore と往復](docs/K08.md)
-- [音と奏法・苦手マップ・録音比較](docs/K09.md) ・ [開発の順序・確認状況](docs/ROADMAP.md) ・ [開発時の注意](AGENTS.md)
+- [音と奏法・苦手マップ・録音比較](docs/K09.md) ・ [開発の順序・確認状況](docs/ROADMAP.md) ・ [構成と試験](docs/ARCHITECTURE.md) ・ [開発時の注意](AGENTS.md)
 
 ## K03〜K09 の開発版
 

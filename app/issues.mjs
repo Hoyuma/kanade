@@ -54,8 +54,8 @@ export function barTools(c,at,picks,why){
 export function issueCard(c,i,{fix,left,why,picks,anchored=false}={}){
  const p=issues(c).get(i),reasons=p?reasonsOf(p):[],waiting=left??0;
  const foot=!p?'':p.pitch?b('settle:keep','今のまま')+b('settle:accept','提案どおりに直す','prime'):b('settle:keep','✓ 合っている','prime');
- return '<div class="issue-card'+(p?' kind-'+p.kind:'')+(anchored?' anchored':'')+'"><div class="issue-head">'+(p?'<span class="issue-badge">'+badge(p.kind)+'</span>':'')+'<strong>第 '+(i+1)+(p?.count>1?'〜'+(i+p.count):'')+' 小節</strong><small>'+(p?'残り '+waiting:'確認済み')+'</small>'+
-   b('check:-1','‹','',' aria-label="前の確認"')+b('check:1','›','',' aria-label="次の確認"')+(anchored?b('issueClose','×','',' aria-label="この確認を閉じる"'):'')+'</div>'+
+ return '<div class="issue-card'+(p?' kind-'+p.kind:'')+(anchored?' anchored':'')+'"><div class="issue-head"'+(anchored?' title="つかんで動かせます"':'')+'>'+(anchored?'<button type="button" class="grip" data-move="card" aria-label="カードを動かす　矢印キーで移動、Home で自動の位置"></button>':'')+(p?'<span class="issue-badge">'+badge(p.kind)+'</span>':'')+'<strong>第 '+(i+1)+(p?.count>1?'〜'+(i+p.count):'')+' 小節</strong><small>'+(p?'残り '+waiting:'確認済み')+'</small>'+
+   b('check:-1','‹','',' aria-label="前の確認"')+b('check:1','›','',' aria-label="次の確認"')+(anchored?'<button type="button" data-home aria-label="カードを自動の位置に戻す" title="自動の位置に戻す">↺</button>'+b('issueClose','×','',' aria-label="この確認を閉じる"'):'')+'</div>'+
    (reasons.length?'<div class="issue-why"><p>'+esc(reasons[0])+'</p>'+(reasons.length>1?'<details><summary>ほかの指摘 '+(reasons.length-1)+' 件</summary>'+reasons.slice(1).map(t=>'<p>'+esc(t)+'</p>').join('')+'</details>':'')+'</div>':'')+
    '<h4>違うところを選んで直す</h4>'+ways(fix,p&&kinds[p.kind]?p.kind:p?.kind==='pitch'?'notes':null)+
    (fix==='bars'?barTools(c,i,picks,why):fix==='notes'?'<p class="hint">譜面の音を選んで直してください。直したら「✓ 合っている」を押します。</p>':fix==='signs'?'<p class="hint">音を選び、記号の一覧から付け外しします。直したら「✓ 合っている」を押します。</p>':'')+

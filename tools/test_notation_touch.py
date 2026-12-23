@@ -95,7 +95,7 @@ window.turnFixture=()=>{
 };
 window.printFixture=()=>{
  u.cols=4;u.rows=4;u.openRests=true;
- c.measures[4].breakBefore='page';
+ c.measures[4].breakBefore='page';c.measures[4].breakManual=true;
  travel();
 };
 window.figureFixture=()=>{

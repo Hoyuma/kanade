@@ -562,18 +562,18 @@ test('T08 crossing a barline refuses a split note, missing voice or overwritten 
 });
 
 test('T08 removing a bar cannot redirect a marked repetition onto identical neighbours',async()=>{
- const {removeMeasure}=await import('../app/bar-ops.mjs');
+ const {removeBars}=await import('../app/bar-repair.mjs');
  for(const i of [1,2,3,5,6]){
    const c=createScore({title:'T08',genre:'',part:'vn',concert:'',bass:false,
      bars:Array.from({length:8},()=>[tone(32,8)])});
    repeatFigure(c.measures,3,0,c.bars.slice(1,4).flat());
    const before=structuredClone(c);
-   removeMeasure(c,i);
+   removeBars(c,i,i);
    assert.throws(()=>finishEdit(c,before),/先に音型反復/);
    const copy=readRecord(record(hydrate(before)));
    repeatFigure(copy.measures,4,0,[]);
    const clean=structuredClone(copy);
-   removeMeasure(copy,i);finishEdit(copy,clean);
+   removeBars(copy,i,i);finishEdit(copy,clean);
    assert.equal(copy.measures.length,7);
  }
 });

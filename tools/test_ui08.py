@@ -13,6 +13,10 @@ window.K={
   render(true);
  },
  state:()=>JSON.stringify([c.measures,c.notes]),
+ five(lane){
+  K.reset();const m=c.measures[0],rest=()=>({id:'n-'+crypto.randomUUID(),p:30,d:10,r:true,a:0,art:'',dyn:'',finger:''});
+  delete m.sampleIndex;m.meter='5/4';m.events=[rest()];if(lane>1){m.layers={2:[rest()]};u.lane=2}render();
+ },
  busy(){Object.assign(c.bars[0][1],{r:true});render()},
  deep(){c.measures[0].layers={2:[{...copy(c.bars[0][0]),id:'deep1',d:8}]};u.lane=2;u.laneIndex=0;u.soloVoice=true;render()},
  row:()=>c.bars[0].map(n=>[n.d,!!n.r]),
@@ -106,6 +110,12 @@ def flows(origin, w, h):
         click('dialog [data-do="unitLength:4"]')
         click('.palette [data-do="addNext"]')
         assert ev('K.row()') == rows and '空いている長さ' in page.inner_text('#notice')
+        # The rest of a whole 5/4 bar becomes a note in every voice.
+        for lane in (1, 2):
+            for op in ('kind:note', 'putName:2'):
+                ev(f'K.five({lane})')
+                click(f'.palette [data-do="{op}"]')
+                assert ev('K.note()')['d'] == 2 and not ev('K.note()')['r'], (lane, op, ev('K.note()'))
         # Showing one voice also empties systems where it never plays.
         ev('K.deep()')
         assert ev("[...document.querySelectorAll('.system .event')].filter(e=>e.getClientRects().length&&!e.closest('[data-voice]')).length") == 0

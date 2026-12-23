@@ -4,7 +4,8 @@ import {createScore,finishEdit,validate} from '../app/document.mjs';
 import {sum} from '../app/model.mjs';
 import {joinPlan,joinBars,splitBar,removeBars,setRest,splitPoints} from '../app/bar-repair.mjs';
 import {region,onPage} from '../app/alignment.mjs';
-import {outstanding} from '../app/rehearsal.mjs';
+import {outstanding,reviewAudit} from '../app/rehearsal.mjs';
+import {insertBlank,insertEmpty} from '../app/bar-ops.mjs';
 
 const h='a'.repeat(64);
 const n=(p,d,x={})=>({p,d,r:false,a:0,art:'',dyn:'',finger:'',...x});
@@ -111,4 +112,37 @@ test('A bar that a repeat sign divides can stay in two short parts',()=>{
  assert.deepEqual(c.measures.slice(0,2).map(text),['30:2 31:2','32:4']);assert.equal(c.measures[0].pickup,24);
  edited(c,()=>joinBars(c,0,1,joinPlan(c,0,1).presets.all));
  assert.equal(text(c.measures[0]),'30:2 31:2 32:4');assert.equal(c.measures[0].pickup,undefined);
+});
+const finding=(c,ids)=>{c.measures[0].recognition={id:'j',attempt:1,hash:h,remote:false,resultHash:h,editionHash:h,audit:{source:'s-x',revision:'r',base:h,summary:'',global:[],groups:[{reason:'拍数',ids}],unverified:true,seen:[]}};return validate(c)};
+test('Removing the measure of the last finding leaves a valid record',()=>{
+ for(const [first,last] of [[1,1],[0,0],[0,1]]){
+   const c=song([[n(30,8)],[n(31,8)],[n(32,8)]]);
+   finding(c,[c.measures[last].id]);
+   edited(c,()=>removeBars(c,first,last));
+   const audit=reviewAudit(c);
+   assert.ok(audit,'the record moves on with the first measure');
+   assert.deepEqual([audit.groups.length,audit.unverified],[0,false]);
+ }
+});
+test('A bar with a triplet can stay in two short parts',()=>{
+ const c=song([[n(30,2),n(31,2),n(32,2),...[1,2,3].map(tri=>n(33,1,{tri}))],[z(8)]]);
+ edited(c,()=>splitBar(c,0,2,{fill:false}));
+ assert.deepEqual([c.measures[0].pickup,c.measures[1].pickup],[24,24]);
+});
+test('A blank measure between tied notes takes the tie off in every voice',()=>{
+ for(const add of [c=>insertBlank(c,1),c=>insertEmpty(c,1)]){
+   const c=song([[n(30,8,{tie:true})],[n(30,8)]]);
+   for(const m of c.measures)m.layers={2:[n(22,8,{id:'n-l'+m.id.slice(-6),chord:[{p:24,a:0,id:'n-c'+m.id.slice(-6)}]})]};
+   const low=c.measures[0].layers[2][0];low.tie=true;low.chord[0].tie=true;validate(c);
+   edited(c,()=>add(c));
+   const after=c.measures[0].layers[2][0];
+   assert.equal(c.measures.length,3);
+   assert.ok(!c.bars[0][0].tie&&!after.tie&&!after.chord[0].tie);
+ }
+});
+test('A join never changes the sound or the staff of the later notes',()=>{
+ for(const [key,value] of [['chromatic',-2],['tuning',[64,59,55,50,45,40]],['staffLines',1],['atonal',true]]){
+   const c=song([[n(30,4),z(4)],[n(31,4),z(4)]]);c.measures[1][key]=value;
+   assert.throws(()=>joinBars(c,0,1,joinPlan(c,0,1).presets.notes),/先にそろえて/,key);
+ }
 });
