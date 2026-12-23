@@ -5,41 +5,44 @@ import {createInterface} from 'node:readline';
 import {readFileSync} from 'node:fs';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {articulations,clock,format,headText,parse} from '../engine/notation.mjs';
-import {check,compare,midi,operations,outline,transform,voice} from '../engine/piece.mjs';
-import {pieceFrom,pieceStore} from './pieces.mjs';
+import {clock,format,headText,nameOf,parse,placeAt,placeOf} from '../engine/notation.mjs';
+import {interpret} from '../engine/express.mjs';
+import {check,compare,midi,outline,voice} from '../engine/piece.mjs';
+import {inspect,looks} from '../engine/inspect.mjs';
+import {shape,shapes,spec} from '../engine/shape.mjs';
+import {pieceFrom,pieceStore,restorePart} from './pieces.mjs';
 import {addPatch,addSamples,describe,drop,loadMine,mineOf} from './my-sounds.mjs';
 import {renderPiece,wavFile} from './compose.mjs';
 import {reportOf,sound} from './compose-sound.mjs';
-import {ensembles,topics} from './compose-guide.mjs';
+import {ensembles,stages,topics} from './compose-guide.mjs';
+import {jobs} from './jobs-sound.mjs';
+import {hearings,taste} from './taste.mjs';
 import {overview,roll,spectrum} from './compose-picture.mjs';
 import {pagePng,sheets,writePaper,writeXml} from './paper.mjs';
 
-const store=pieceStore(),version=JSON.parse(readFileSync(new URL('../package.json',import.meta.url))).version;
+const store=pieceStore(),work=jobs(store),version=JSON.parse(readFileSync(new URL('../package.json',import.meta.url))).version;
 let client='AI';
 const str=description=>({type:'string',description}),int=description=>({type:'integer',minimum:1,description});
 const piece=str('start_piece か list_pieces が返す piece'),base=int('読んだときの version。進んでいたら断られる'),summary=str('何をねらって変えたか。版の一覧に出る'),parts={type:'array',items:{type:'string'},description:'パート名。省略で全部'},from=int('最初の小節'),to=int('最後の小節');
 const tool=(name,description,properties,required=[])=>({name,description,inputSchema:{type:'object',properties,required,additionalProperties:false}});
-const layout={type:'object',description:'紙面の決めごと。省略すると見やすい既定。詳しくは guide の paper',properties:{what:{type:'string',enum:['score','part','parts','all'],description:'総譜／1パート／全パート／両方'},part:str('what=part のときのパート名'),parts:{type:'array',items:{type:'string'},description:'総譜・全パートを絞る'},size:{type:'string',enum:['A4','A3','B4','B5']},wide:{type:'boolean',description:'横向き'},pitch:{type:'string',enum:['written','concert'],description:'移調譜（既定）か実音'},staff:{type:'number',minimum:2,maximum:9,description:'五線の高さ mm'},marks:{type:'string',enum:['letters','names','bars','none']},numbers:{type:'string',enum:['system','all']},slurs:{type:'string',enum:['auto','marked','none']},cues:{type:'boolean',description:'長い休みの後に合図の音符'},start:{type:'string',enum:['right','left','none'],description:'めくり。1ページ目が右／左／並べて置く'},one:{type:'boolean',description:'全パートを1つの PDF に'},double:{type:'boolean',description:'両面用に各パートを奇数ページから'}},additionalProperties:false};
+const layout={type:'object',description:'紙面の決めごと。項目は guide の topic=paper'};
+const select={type:'object',description:'parts、from、to、low・high（MIDI番号）、art、voice（top 和音の一番上／bottom）',properties:{parts:{type:'array',items:{type:'string'}},from:{type:'integer'},to:{type:'integer'},low:{type:'integer'},high:{type:'integer'},art:{type:'string'},voice:{type:'string',enum:['top','bottom']}},additionalProperties:false};
+// Few doors, always the same. What lies behind each is read when it is needed:
+// not every client notices when a list of tools changes while it works.
 const tools=[
- tool('guide','作曲の手引きを1つ読む。初めて書く前に process と text。必要になったら instruments（音域と奏法）orchestration expression mix film electronic（EDM・ロックなど）sounds（音色を作る）paper（移調楽器と、総譜・パート譜の書き出し）。',{topic:{type:'string',enum:Object.keys(topics)}},['topic']),
- tool('start_piece','新しい曲を作る。ensemble か text の part 行で編成を決める。text には key・tempo・section・motif と、書ける所まで音を書ける。',{title:str('曲名'),ensemble:{type:'string',enum:Object.keys(ensembles)},text:str('譜面テキスト')},['title']),
- tool('list_pieces','曲の一覧と、利用者が固定した所。requests は、まだ返事をしていない依頼（PC の画面とスマホで書かれたもの）を全曲分。',{}),
- tool('read','曲を読む。parts・from・to で絞る。outline:true は音を出さず、頭の行と、どのパートがどの小節で鳴るかだけ（最初はこれ）。',{piece,parts,from,to,outline:{type:'boolean'},version:int('過去の版')},['piece']),
- tool('write','譜面テキストで書く。書いた小節は置き換わり、ほかは変わらない。複数のパートと区間、tempo・mix などの頭の行を1回にまとめてよい。text の書き方は guide の text。返る checks は機械的な指摘で、意図どおりなら無視してよい。',{piece,base,text:str('譜面テキスト'),summary},['piece','base','text','summary']),
- tool('transform','選んだ音をまとめて変える。同じ旋律を重ねる、オクターブを移す、強弱の曲線を複数パートへ描くときは write より短く済む。\n'+Object.entries(operations).map(([k,v])=>k+'　'+v).join('\n'),{piece,base,summary,
-   select:{type:'object',description:'parts、from、to、low・high（MIDI番号）、art、voice（top 和音の一番上／bottom）',properties:{parts,from,to,low:{type:'integer'},high:{type:'integer'},art:{type:'string',enum:Object.keys(articulations)},voice:{type:'string',enum:['top','bottom']}},additionalProperties:false},
-   op:{type:'string',enum:Object.keys(operations)},args:{type:'object',description:'op ごとの引数'}},['piece','base','op','summary']),
- tool('voice','和音の列を、低い方から並べたパートへなめらかに割り振った譜面テキストの案を返す。曲は変えない。直して write する。例 chords "Dm | Bb/D | Gm7 A7"',{piece,chords:str('小節を | で区切る'),parts:{type:'array',items:{type:'string'},minItems:2,maxItems:6,description:'低い方から'},from},['piece','chords','parts']),
- tool('listen','曲を音にして、区間ごとの音量と帯域、パートの音量、埋もれ・こもり・息継ぎ・ぶつかりを返す。WAV も作り、場所を返す（利用者に聴いてもらう）。変えたパートだけ作り直すので速い。from・to は報告を絞るだけ。',{piece,from,to,version:int('過去の版')},['piece']),
- tool('see','曲の画像。overview 全パートの動きと強弱、roll 選んだパートの音の重なり（8小節まで）、spectrum 音の帯域の流れ、page 印刷する楽譜の1ページ（layout と page。area で拡大）。',{piece,kind:{type:'string',enum:['overview','roll','spectrum','page']},parts,from,to,layout,page:int('ページ。1から'),area:{type:'array',items:{type:'number',minimum:0,maximum:1},minItems:4,maxItems:4,description:'見る範囲 [左,上,右,下]。0〜1'}},['piece','kind']),
- tool('compare','2つの版の違い。パートごとの小節、強弱、ミックス。両方を listen 済みなら音量の差も返す。',{piece,a:int('古い版'),b:int('新しい版')},['piece','a','b']),
- tool('finish_request','利用者が奏の画面で書いた依頼（read・list_pieces の userRequests／requests）を終えたら、何をしたかを添えて閉じる。画面に返事として出る。',{piece,request:str('依頼の id'),reply:str('したこと。1〜3文')},['piece','request','reply']),
- tool('make_sound','ない音色を設計図（patch）で作り、奏の楽器に足す。返る id（u_…）を part の inst に使う。sound に id を渡すと作り直す。返る数値（立ち上がり、長さ、低中高の割合、音程のずれ）を見て直す。書き方は guide の sounds。',{name:str('楽器の名前'),patch:{type:'object',description:'osc・filter・amp など'},styles:{type:'object',description:'奏法。名前 → patch に重ねる変更'},range:{type:'array',items:{type:'integer'},minItems:2,maxItems:2,description:'[最低,最高] MIDI 番号'},amp:{type:'string',enum:['clean','drive','lead','bass','none'],description:'楽器全体にかけるアンプ'},sound:str('作り直す音の id')},[]),
- tool('add_samples','この PC にある WAV を楽器として奏に足す。あなたが計算して書き出した WAV でもよい。音の高さは測って決め、note を書けばそれを使う。権利のある録音だけを使う。',{name:str('楽器の名前'),files:{type:'array',items:{type:'object',properties:{path:str('WAV の絶対パス'),note:str('c4 など'),layer:{type:'integer',description:'強さの段。小さいほど弱い'}},required:['path']},maxItems:64},sustain:{type:'boolean',description:'伸ばせる音なら true（中を継ぎ目なく繰り返す）'},range:{type:'array',items:{type:'integer'},minItems:2,maxItems:2}},['name','files']),
- tool('my_sounds','足した音の一覧・設計図の読み出し・片付け。',{action:{type:'string',enum:['list','get','remove']},sound:str('音の id')},['action']),
- tool('versions','list 版の一覧／name 版に名前を付ける（節目ごとに）／restore 過去の版を新しい版として戻す／lock 利用者に頼まれたパート（と小節）を固定する。外せるのは利用者だけ。',{piece,action:{type:'string',enum:['list','name','restore','lock']},version:int('対象の版'),name:str('名前'),part:str('固定するパート'),from,to},['piece','action']),
- tool('export','ファイルに書き出す。wav 完成した音、stems パートごとの音、midi、text 譜面テキスト、pdf 総譜・パート譜（layout で選ぶ）、musicxml ほかの楽譜ソフト用。場所を返す。pdf の前に see の page で紙面を確かめる。',{piece,format:{type:'string',enum:['wav','stems','midi','text','pdf','musicxml']},layout},['piece','format'])
+ tool('guide','手引き。stage を渡すと、その段階で使う操作・書き方・終わりの条件が短く返る（始めは idea）。topic は詳しい資料。',{stage:{type:'string',enum:Object.keys(stages)},topic:{type:'string',enum:Object.keys(topics)}}),
+ tool('piece','曲を始める・探す。list 一覧と未返信の依頼（requests）と利用者が固定した所／start 新しい曲（title と、ensemble か text の part 行）／reply 利用者の依頼に返事をして閉じる（piece request reply）。',{action:{type:'string',enum:['list','start','reply']},title:str('曲名'),ensemble:{type:'string',enum:Object.keys(ensembles)},text:str('譜面テキスト'),piece:str('piece の id'),request:str('依頼の id'),reply:str('したこと。1〜3文')},['action']),
+ tool('read','曲を読む。parts・from・to で絞る。outline:true は頭の行と、どのパートがどの小節で鳴るかだけ（最初はこれ）。',{piece,parts,from,to,outline:{type:'boolean'},version:int('過去の版')},['piece']),
+ tool('write','譜面テキストで書く。書いた小節は置き換わり、ほかは変わらない。複数のパート・区間・頭の行を1回にまとめてよい。書き方は guide の topic=text。checks は機械的な指摘で、意図どおりなら無視してよい。',{piece,base,text:str('譜面テキスト'),summary},['piece','base','text','summary']),
+ tool('shape','書いた音を直す・表情を付ける。op='+[...Object.keys(shapes),'transpose','copy','move','art','marks','dynamics','louder','play','invert','reverse','stretch','thin','arpeggiate','clear','voice'].join(' ')+'。inspect の指摘は op=fix id=…。引数は guide の stage か、間違えたときの返事で分かる。voice だけは案を返し、曲を変えない。',{piece,base,summary,select,op:{type:'string'},id:str('fix の指摘の id'),args:{type:'object',description:'op ごとの引数'}},['piece','op']),
+ tool('inspect','演奏の監査。重い順に5件、場所・値・直し方の id を返す。look で絞る　'+Object.keys(looks).join(' ')+'。why に音の場所（小節）とパートを渡すと、その音の時刻と強さが何で決まったかを返す。',{piece,look:{type:'array',items:{type:'string',enum:Object.keys(looks)}},parts,from,to,more:{type:'boolean',description:'5件より多く'},why:{type:'object',properties:{part:{type:'string'},bar:{type:'number'}},required:['part','bar'],additionalProperties:false}},['piece']),
+ tool('render','仕上げの音を裏で作る。start 開始（from・to で一部だけ）／status 進み具合（wait 秒まで待つ）／stop 中断。できた WAV の場所を返す。',{action:{type:'string',enum:['start','status','stop']},piece,version:int('過去の版'),from,to,job:str('start が返す job'),wait:{type:'integer',minimum:0,maximum:45}},['action']),
+ tool('listen','音にして、区間とパートの音量・帯域・指摘を短く返す。変えた所だけ作り直す。長い曲は job を返すので render の status で待つ。',{piece,from,to,version:int('過去の版')},['piece']),
+ tool('see','曲の画像。overview 全体、roll 音の重なり（8小節まで）、spectrum 帯域の流れ、page 印刷する楽譜（layout と page。area で拡大）。',{piece,kind:{type:'string',enum:['overview','roll','spectrum','page']},parts,from,to,layout,page:int('ページ'),area:{type:'array',items:{type:'number',minimum:0,maximum:1},minItems:4,maxItems:4,description:'[左,上,幅,高さ] 0〜1'}},['piece','kind']),
+ tool('compare','2つの版の違い。clip:true で、from〜to を同じ音量にそろえた聴き比べの WAV を作る（表情なし・a・b の3つ）。',{piece,a:int('古い版'),b:int('新しい版'),clip:{type:'boolean'},from,to},['piece','a','b']),
+ tool('sounds','音を足す・調べる。make 設計図 patch で音色を作る（書き方は guide の topic=sounds）／add WAV を楽器にする（使ってよい録音だけ）／list／get／remove。返る inst を part に使う。',{action:{type:'string',enum:['make','add','list','get','remove']},name:str('楽器の名前'),patch:{type:'object'},styles:{type:'object',description:'奏法。名前 → patch に重ねる変更'},range:{type:'array',items:{type:'integer'},minItems:2,maxItems:2,description:'[最低,最高] MIDI 番号'},amp:{type:'string',enum:['clean','drive','lead','bass','none']},sound:str('音の id'),files:{type:'array',items:{type:'object',properties:{path:str('WAV の絶対パス'),note:str('c4 など'),layer:{type:'integer',description:'小さいほど弱い'}},required:['path']},maxItems:64},sustain:{type:'boolean',description:'伸ばせる音'}},['action']),
+ tool('versions','list 一覧／name 名前を付ける（節目ごとに）／restore 過去の版に戻す（parts・from・to で一部だけも可）／lock 頼まれたパートを固定する。外せるのは利用者だけ。',{piece,action:{type:'string',enum:['list','name','restore','lock']},version:int('対象の版'),name:str('名前'),part:str('固定するパート'),parts,from,to},['piece','action']),
+ tool('export','書き出し。wav stems midi text pdf（layout で選ぶ。先に see の page で確かめる）musicxml。場所を返す。',{piece,format:{type:'string',enum:['wav','stems','midi','text','pdf','musicxml']},layout},['piece','format'])
 ];
 const text=v=>({type:'text',text:typeof v==='string'?v:JSON.stringify(v)}),say=(...v)=>({content:v.map(text)}),picture=png=>({type:'image',data:png.toString('base64'),mimeType:'image/png'});
 const range=(p,x)=>{const a=x.from??1,b=Math.min(x.to??p.bars,p.bars);if(!(a>=1&&b>=a))throw Error('小節の範囲を確認してください（全 '+p.bars+' 小節）');return [a,b]};
@@ -49,15 +52,25 @@ async function space(id,name){const d=join(store.dir(id),name);await mkdir(d,{re
 // Requests as the AI reads them. One about an older version says so: bars may have moved since.
 const shown=new Map();
 const open=(m,id=m.id,now=m.version??m.versions?.at(-1)?.version)=>(m.requests??[]).filter(r=>!r.done).map(({at,phone,rev,told,...r})=>{shown.set(id+'/'+r.id,rev??1);return {...r,...(phone?{from_phone:true}:{}),...(r.heard?{heardVersion:r.heard,currentVersion:now,...(r.heard!==now?{caution:'第'+r.heard+'版を聴いて書かれた。その後に小節がずれていないか、compare で確かめる'}:{})}:{}),heard:undefined}});
+const tried=new Map(),broken=p=>inspect(p,{look:['integrity']}).filter(f=>f.kind!=='無音').length;
+const words={meter:'拍',high:'高さ',tension:'緊張',contrast:'長短',touch:'揺れ',mark:'記号',phrase:'フレーズの山'},times={swing:'スウィング',push:'前後の指示',lead:'主役の先行',ensemble:'合奏のずれ',rule:'音型の規則',hand:'手直し'};
+/** Why one note is played as it is: every layer that touched it. */
+function whyOf(p,{part,bar}){
+ known(p,[part]);if(p.sound!==2)throw Error('sound 2 の曲だけです');const at=placeAt(p,bar),l=interpret(p,clock).notes.get(part)??[],x=l.reduce((b,x)=>Math.abs(x.n.at-at)<Math.abs((b?.n.at??1e12)-at)?x:b,null);if(!x)throw Error('その近くに音はありません');
+ const r=v=>Math.round(v*10)/10,pick=(names,min)=>Object.fromEntries(Object.entries(names).filter(([k])=>Math.abs(x.why[k]??0)>=min).map(([k,n])=>[n,r(x.why[k])]));
+ return {bar:placeOf(p,x.n.at),note:x.n.stroke??nameOf(x.n.midi),leader:x.lead,seconds:r(x.at),ms:pick(times,.5),dB:pick(words,.1),level:Math.round(x.curve[0]*100),gapMs:Math.round(x.gap),cents:r(x.cents),slurred:x.tied};
+}
 const inside=(bars,a,b)=>!bars||String(bars).split(',').some(s=>{const [x,y=x]=s.split('-').map(Number);return x<=b&&y>=a});
 const call={
- async guide(x){return say((topics[x.topic]??(()=>{throw Error('topic を確認してください')})())())},
+ async guide(x){if(x.stage)return say((stages[x.stage]??(()=>{throw Error('stage は '+Object.keys(stages).join(' ')+' です')})())());return say((topics[x.topic]??(()=>{throw Error('stage か topic を指定してください')})())())},
+ async piece(x){return x.action==='start'?call.start_piece(x):x.action==='reply'?call.finish_request(x):call.list_pieces()},
+ async sounds(x){const old={make:'make_sound',add:'add_samples'}[x.action];return old?call[old](x):call.my_sounds(x)},
  async start_piece(x){
    loadMine();
-   const band=ensembles[x.ensemble]??[],head='title '+String(x.title).replace(/\s+/g,' ')+'\n'+band.map(p=>'part '+p).join('\n')+'\n',p=pieceFrom(head+(x.text??''));
+   const band=ensembles[x.ensemble]??[],head='title '+String(x.title).replace(/\s+/g,' ')+'\n'+band.map(p=>'part '+p).join('\n')+'\n',own=/^\s*sound\s/m.test(x.text??''),p=pieceFrom(head+(own?'':'sound 2\n')+(x.text??''));if(p.sound===2&&!p.play){const line=await taste.line(p.bars);if(line)Object.assign(p,{play:parse(line,p).play})}
    if(!p.parts.length)throw Error('編成がありません。ensemble を選ぶか、text に part の行を書いてください');
    const made=await store.create(p,{by:client,summary:'曲を作る'});
-   return say({piece:made.id,version:made.version,title:p.title,bars:p.bars,parts:p.parts.map(q=>q.id).join(' '),checks:near(p),next:'guide の process と text を読んでから、骨格を write する'});
+   return say({piece:made.id,version:made.version,title:p.title,bars:p.bars,parts:p.parts.map(q=>q.id).join(' '),checks:near(p),next:'guide の stage=draft を読んでから、骨格を write する'});
  },
  async list_pieces(){const l=await store.list();return say(l.length?l.map(p=>({...p,requests:open(p,p.piece,p.version)})):'まだ曲がありません。start_piece で作ります。')},
  async read(x){
@@ -71,15 +84,40 @@ const call={
    let written;const r=await store.edit(x.piece,x.base,p=>{const next=parse(x.text,p);written=next.written;return next},{by:client,summary:x.summary});
    return say({version:r.version,bars:r.piece.bars,changed:Object.fromEntries(compare(r.before,r.piece).parts.map(c=>[c.part,c.change??[c.bars&&'音 '+c.bars,c.dynamics&&'強弱 '+c.dynamics,c.mix&&'mix'].filter(Boolean).join('　')])),checks:near({...r.piece,written})});
  },
- async transform(x){
-   let n=0;const r=await store.edit(x.piece,x.base,p=>{const t=transform(p,{...x.args,op:x.op,select:x.select});n=t.changed;return t.piece},{by:client,summary:x.summary});
-   return say({version:r.version,notes:n,changed:compare(r.before,r.piece).parts,checks:check(r.piece,{from:x.select?.from??1,to:Math.min(r.piece.bars,x.select?.to??r.piece.bars)}).slice(0,12)});
+ async transform(x){return call.shape(x)},
+ async shape(x){
+   if(x.op==='voice'){const {piece:p}=await store.load(x.piece);return say(voice(p,{...x.args}))}
+   if(!spec(x.op))throw Error('op を確認してください。使えるもの　'+[...Object.keys(shapes),'transpose','copy','move','art','marks','dynamics','louder','play','invert','reverse','stretch','thin','arpeggiate','clear','voice'].join(' '));
+   if(!x.base||!x.summary)throw Error('base（読んだときの version）と summary を付けてください');
+   const place=[x.piece,x.op==='fix'?x.id:x.op,JSON.stringify(x.select??{})].join('/'),times=(tried.get(place)??0)+1;
+   // The same remedy at the same place does not get better by being repeated.
+   if(times>3)throw Error('同じ所への同じ直しが3回続きました。別の方法にするか、今の版を利用者に聴いてもらってください');
+   const heard=x.op==='fix'?await work.known(x.piece,x.base):null;let n=0,did;
+   try{
+     const r=await store.edit(x.piece,x.base,p=>{const before=broken(p),t=shape(p,{...x.args,op:x.op,id:x.id??x.args?.id,select:x.select,sound:heard});if(broken(t.piece)>before&&x.op==='fix')throw Error('直すと、弾けない所や音の抜けが増えるため、元のままにしました');n=t.changed;did=t.did;return t.piece},{by:client,summary:x.summary});
+     tried.set(place,times);const c=compare(r.before,r.piece);
+     return say({version:r.version,notes:n,...(did?{did}:{}),changed:c.parts.slice(0,12),...(c.parts.length>12?{more:c.parts.length-12}:{}),checks:check(r.piece,{from:Math.min(x.select?.from??1,r.piece.bars),to:Math.min(r.piece.bars,x.select?.to??r.piece.bars)}).slice(0,3)});
+   }catch(e){const s=spec(x.op);throw Error(e.message+(s&&!e.message.includes(s)&&/してください|です$/.test(e.message)?'\n'+x.op+'　'+s:''))}
  },
  async voice(x){const {piece:p}=await store.load(x.piece);return say(voice(p,x))},
+ async inspect(x){
+   const {meta,piece:p}=await store.load(x.piece);known(p,x.parts);const [a,b]=range(p,x);
+   if(x.why)return say(whyOf(p,x.why));
+   const l=inspect(p,{look:x.look,parts:x.parts,from:a,to:b,sound:await work.known(x.piece,meta.version)}),top=l.slice(0,x.more?20:5);
+   return say({version:meta.version,found:l.length,issues:top.map(({fix,...f})=>({...f,...(fix?{fix:true}:{})})),...(l.length>top.length?{rest:Object.fromEntries(Map.groupBy(l.slice(top.length),f=>f.look).entries().map(([k,g])=>[k,g.length]))}:{}),next:'fix:true は shape op=fix id=… で直せる。意図どおりなら直さない'});
+ },
+ async render(x){
+   if(x.action==='start'){const {piece:p,meta}=await store.load(x.piece,x.version),part=x.from||x.to?range(p,x):null;return say(work.start(x.piece,x.version??meta.version,part))}
+   if(x.action==='stop')return say(work.stop(x.job));return say(await work.status(x.job,x.wait??0));
+ },
  async listen(x){
-   const {piece:p,version:n,path,r,report}=await sound(store,x.piece,x.version),[a,b]=range(p,x);
-   return say({version:n,file:path,rebuiltParts:p.parts.length-r.reused,...report,checks:undefined,sections:report.sections.filter(s=>inside(s.bars,a,b)),remarks:undefined},
-     {remarks:[...report.remarks,...report.checks].filter(m=>inside(m.bars,a,b)).slice(0,25),note:'file は利用者が聴ける WAV。良し悪しは利用者に聴いてもらって決める'});
+   const {piece:p,meta}=await store.load(x.piece,x.version),[a,b]=range(p,x),n=x.version??meta.version,j=work.start(x.piece,n,null),s=await work.status(j.job,45);
+   if(s.state==='error')throw Error(s.error);if(s.state!=='ready')return say({...s,next:'render action=status job='+s.job+' wait=45 で待つ'});
+   const report=await reportOf(store,x.piece,n),num=v=>Math.round(v);
+   return say({version:n,file:s.file,seconds:num(report.seconds),loudness:report.loudness,
+     sections:report.sections.filter(s=>inside(s.bars,a,b)).slice(0,16).map(s=>s.name+' '+s.bars+' '+s.lufs+'　'+Object.entries(s.balance).map(([k,v])=>k+v).join(' ')),
+     parts:Object.fromEntries(report.parts.map(q=>[q.id,num(q.lufs)])),
+     remarks:[...report.remarks,...report.checks].filter(m=>inside(m.bars,a,b)).slice(0,8).map(m=>[m.kind,m.part,m.bars].filter(Boolean).join(' ')),note:'sections は LUFS と帯域の%。詳しい指摘と直しは inspect。良し悪しは利用者に聴いてもらう'});
  },
  async see(x){
    const {piece:p}=await store.load(x.piece);known(p,x.parts);
@@ -91,6 +129,7 @@ const call={
    const [a,b]=range(p,x);return {content:[picture(x.kind==='roll'?roll(p,{from:a,to:Math.min(b,a+7),parts:x.parts}):overview(p,{from:a,to:b,parts:x.parts}))]};
  },
  async compare(x){
+   if(x.clip){const p=(await store.load(x.piece,x.b)).piece,[a,b]=range(p,{from:x.from??1,to:x.to??Math.min(p.bars,(x.from??1)+7)});return say(await hearings(store,x.piece,{a:x.a,b:x.b,from:a,to:b}))}
    const [a,b]=[(await store.load(x.piece,x.a)).piece,(await store.load(x.piece,x.b)).piece],get=v=>reportOf(store,x.piece,v),[s,t]=[await get(x.a),await get(x.b)];
    return say({...compare(a,b),...(s&&t?{sections:t.sections.map(k=>{const o=s.sections.find(q=>q.name===k.name);return {name:k.name,bars:k.bars,lufs:[o?.lufs??null,k.lufs]}}),parts_lufs:Object.fromEntries(t.parts.map(k=>[k.id,[s.parts.find(q=>q.id===k.id)?.lufs??null,k.lufs]]).filter(([,[u,v]])=>u==null||Math.abs(u-v)>=.5))}:{sound:'両方を listen すると音の差も出ます'})});
  },
@@ -116,7 +155,7 @@ const call={
    if(x.action==='name'){if(!x.name)throw Error('name を指定してください');const m=await store.meta(x.piece);await store.name(x.piece,x.version??m.version,x.name);return say('第'+(x.version??m.version)+'版に名前を付けました。')}
    if(x.action==='lock')return say({locks:await store.lock(x.piece,x)});
    if(x.action!=='restore'||!x.version)throw Error('action と version を確認してください');
-   const m=await store.meta(x.piece),old=(await store.load(x.piece,x.version)).piece,r=await store.edit(x.piece,m.version,()=>old,{by:client,summary:'第'+x.version+'版に戻す',from:x.version});return say({version:r.version,restored:x.version});
+   const m=await store.meta(x.piece),old=(await store.load(x.piece,x.version)).piece,some=x.parts||x.from||x.to,r=await store.edit(x.piece,m.version,p=>some?restorePart(p,old,{parts:x.parts,from:x.from,to:x.to}):old,{by:client,summary:'第'+x.version+'版に戻す'+(some?'（一部）':''),from:x.version});return say({version:r.version,restored:x.version,...(some?{only:[x.parts?.join(' ')??'全パート',(x.from??1)+'-'+(x.to??r.piece.bars)].join(' ')}:{})});
  },
  async export(x){
    const {meta,piece:p}=await store.load(x.piece),dir=await space(x.piece,'export'),name=(p.title.replace(/[<>:"/\\|?*\x00-\x1f]/g,'').replace(/[. ]+$/,'').slice(0,60)||'曲')+' v'+meta.version;
@@ -134,7 +173,7 @@ async function answer({method,params}){
  if(method==='initialize'){
    client=String(params?.clientInfo?.title??params?.clientInfo?.name??'AI').slice(0,60);
    return {protocolVersion:supported.includes(params?.protocolVersion)?params.protocolVersion:supported[0],capabilities:{tools:{}},serverInfo:{name:'kanade-compose',title:'奏　作曲',version},
-     instructions:'奏の作曲の道具。「曲を作って」「映画のような壮大な曲を」などと頼まれたら、guide の process と text を読み、start_piece で始め、骨格 → 重ね方 → 表情 → 聴き取りと直しの順に、listen で確かめながら仕上げる。頼まれたら最後まで書き、途中で細かく許可を求めない。版が残るので、大きく変えてよい。終わったら WAV の場所と、ねらい、聴いて確かめてほしい所を短く伝える。「奏の依頼を進めて」「奏に指示を書いておいたからやっておいて」と言われたら、list_pieces で全曲の requests を読む → 曲と区間ごとにまとめて read し、section・from・to・parts の所を直す → listen で確かめる → finish_request で1件ずつ、何をどう変えたかを返事する。聞き返さず、読み取れる範囲で直す。caution があれば compare で小節のずれを確かめる。スマホで書かれた依頼（from_phone）の返事はスマホに出るので、短く書く。音は聴けないので、聴いたように言わない。利用者の楽譜の校訂は別のサーバー kanade で行う。'};
+     instructions:'奏の作曲の道具。「曲を作って」「映画のような壮大な曲を」などと頼まれたら、guide の stage=idea を読み、piece action=start で始める。段階は idea → draft → layers → express → finish → review。段階ごとに guide を読めば、そのとき使う操作が分かる。順番は守らなくてよい。頼まれたら最後まで書き、途中で細かく許可を求めない。版が残るので、大きく変えてよい。同じ所を直すのは3回まで。終わったら WAV の場所と、ねらい、聴いて確かめてほしい所を短く伝える。「奏の依頼を進めて」「スマホで聴いて指示を書いておいた」と言われたら piece action=list の requests を読んで直し、action=reply で返事をする。返事は1つずつ、したことを書く。音は聴けないので、聴いたように言わない。利用者の楽譜の校訂は別のサーバー kanade で行う。'};
  }
  if(method==='ping')return {};
  if(method==='tools/list')return {tools};

@@ -4,9 +4,10 @@ import {instruments} from './library.mjs';
 import {mergePatch} from './patch.mjs';
 import {clock,dynamicsOf,articulations} from './notation.mjs';
 import {random} from './dsp.mjs';
+import {voicesOf} from './play.mjs';
 const clamp=(x,a,b)=>Math.min(b,Math.max(a,x)),smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
 const hash=s=>{let h=2166136261;for(const c of s)h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0};
-const family={'弦':{range:20,top:3,release:.2},'木管':{range:17,top:0,release:.09},'金管':{range:25,top:1.5,release:.13},'撥弦・鍵盤':{range:22,top:1,release:.2},'打楽器':{range:28,top:3,release:.5},'自作の音':{range:22,top:0,release:.3},'シンセ':{range:15,top:0,release:.2},'鍵盤・オルガン':{range:18,top:0,release:.2},'エレキ・ギター':{range:14,top:0,release:.1},'ドラムセット・電子ドラム':{range:20,top:2,release:.1},'送られた音':{range:18,top:0,release:.2}};
+export const family={'弦':{range:20,top:3,release:.2},'木管':{range:17,top:0,release:.09},'金管':{range:25,top:1.5,release:.13},'撥弦・鍵盤':{range:22,top:1,release:.2},'打楽器':{range:28,top:3,release:.5},'自作の音':{range:22,top:0,release:.3},'シンセ':{range:15,top:0,release:.2},'鍵盤・オルガン':{range:18,top:0,release:.2},'エレキ・ギター':{range:14,top:0,release:.1},'ドラムセット・電子ドラム':{range:20,top:2,release:.1},'送られた音':{range:18,top:0,release:.2}};
 export const oneShot=new Set(['spic','stac','pizz']);
 export function takesOf(group,light){
  if(!light)return group.takes;
@@ -31,6 +32,7 @@ export function takesOf(group,light){
  return list;
 }
 export function perform(piece,part,index,{light=false}={}){
+ if(piece.sound===2)return voicesOf(piece,part,index,{light});
  const def=instruments[part.inst],fam=family[def.family],sec=clock(piece),level=dynamicsOf(part),rnd=random(hash(part.id+piece.title)),gauss=()=>(rnd()+rnd()+rnd()-1.5)*.82;
  const mix=piece.mix[part.id]??{},voices=[],counts=new Map();
  const notes=[...part.notes].sort((a,b)=>a.at-b.at||(a.layer??1)-(b.layer??1)||a.midi-b.midi),mean=notes.reduce((n,x)=>n+x.midi,0)/Math.max(1,notes.length);

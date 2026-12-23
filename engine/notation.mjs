@@ -3,6 +3,7 @@
 // Errors name the part, the bar and the token, so a writer can fix one bar.
 import {instruments} from './library.mjs';
 import {electronicArts} from './electro.mjs';
+import {settings,warp} from './express.mjs';
 // How a part is written down for its player. The sound never depends on it.
 export const pitchForm=/^(C|Bb|A|F|G|Eb|D|Db|Ab|E)(-?8|-?15)?$/,clefForm=/^(g|f|c|t|gf)$/;
 export const writingOf=p=>({...(pitchForm.test(p?.pitch??'')?{pitch:p.pitch}:{}),...(clefForm.test(p?.clef??'')?{clef:p.clef}:{}),...(typeof p?.abbr==='string'&&/^\S{1,16}$/.test(p.abbr)?{abbr:p.abbr}:{})});
@@ -51,7 +52,7 @@ function expand(text,motifs,where){
  }
  return text;
 }
-const headWords=/^(title|by|key|meter|tempo|section|part|drop|bars|motif|mix|master)$/;
+const headWords=/^(title|by|key|meter|tempo|section|part|drop|bars|motif|mix|master|sound|play|phrase|lead|flow|bus)$/;
 export const meterAt=(piece,bar)=>piece.meters.findLast(m=>m.bar<=bar)??piece.meters[0];
 export const keyAt=(piece,bar)=>piece.keys.findLast(k=>k.bar<=bar)??piece.key;
 export function barStarts(meters,count){
@@ -59,6 +60,27 @@ export function barStarts(meters,count){
 }
 export const barOf=(piece,at)=>{let lo=1,hi=piece.starts.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(piece.starts[m]<=at)lo=m;else hi=m-1}return lo};
 export const emptyPiece=()=>({title:'無題',key:keyOf('C'),keys:[],meters:[{bar:1,meter:'4/4',ticks:4*Q}],tempos:[],sections:[],parts:[],motifs:{},mix:{},master:{},bars:0});
+// ---- How it is to be played: directions over bars, kept apart from the notes.
+/** A place written as 5.5 — bar 5, half way — and back. */
+export const placeAt=(piece,x)=>{const b=Math.floor(x),s=piece.starts?.[b+1]!=null?piece.starts:barStarts(piece.meters,b+2);return Math.round(s[b]+(x-b)*(s[b+1]-s[b]))};
+export const placeOf=(piece,at)=>{const b=barOf(piece,at);return Math.round((b+(at-piece.starts[b])/(piece.starts[b+1]-piece.starts[b]))*1e4)/1e4};
+export const busRange={gain:[-24,24],comp:[-60,0],ratio:[1,20],para:[0,1.5],sat:[0,1],wet:[0,3],low:[-12,12],high:[-12,12]};
+function direct(piece,word,rest,where,text){
+ const known=id=>{if(!piece.parts.some(p=>p.id===id)&&!new RegExp('^\\s*part\\s+'+id.replace(/\W/g,'')+'\\b','m').test(text))throw Error(where+'　パート '+id+' がありません');return id};
+ const bars=t=>{const m=/^(\d+)(?:-(\d+))?$/.exec(t??'');if(!m||+m[1]<1||+(m[2]??m[1])<+m[1]||+(m[2]??m[1])>2000)throw Error(where+'　小節を 9-16 のように書いてください');return [+m[1],+(m[2]??m[1])]};
+ const pairs=(list,range)=>{const o={};for(const pair of list){const [k,v]=pair.split('=');if(!Object.hasOwn(range,k))throw Error(where+'　'+k+' は使えません。使えるもの　'+Object.keys(range).join(' '));const [lo,hi]=range[k].range??range[k];if(!(v!==''&&+v>=lo&&+v<=hi))throw Error(where+'　'+k+' は '+lo+'〜'+hi+' です');o[k]=+v}return o};
+ const place=t=>{const v=+t;if(!(v>=1&&v<2001))throw Error(where+'　場所は小節の番号です。5.5 は5小節目の真ん中');return placeAt(piece,v)};
+ if(word==='play'){const [from,to]=bars(rest[0]),parts=rest[1]&&!rest[1].includes('=')?rest[1].split(',').map(known):null,o=pairs(rest.slice(parts?2:1),settings);if(!Object.keys(o).length)throw Error(where+'　play 9-16 パート phrase=1.5 のように書いてください');
+   const key=(parts??[]).join(),old=(piece.play??=[]).find(d=>d.from===from&&d.to===to&&(d.parts??[]).join()===key);if(old)Object.assign(old,o);else piece.play.push({from,to,...(parts?{parts}:{}),...o})}
+ else if(word==='lead'){const [from,to]=bars(rest[0]);piece.leads=[...(piece.leads??[]).filter(l=>l.to<from||l.from>to),{from,to,part:known(rest[1]??'')}].sort((a,b)=>a.from-b.from)}
+ else if(word==='phrase'){const id=known(rest[0]??'');if(rest.length<2)throw Error(where+'　phrase パート 1 5 9 のように、フレーズの始まる所を書いてください');(piece.phrases??={})[id]=[...new Set(rest.slice(1).map(place))].sort((a,b)=>a-b)}
+ else if(word==='flow'){
+   const hold=/^hold=([\d.]+)$/.exec(rest[1]??''),m=/^([\d.]+)-([\d.]+)$/.exec(rest[0]??''),f=/^([\d.]+)(?:>([\d.]+))?$/.exec(rest[1]??'');let o;
+   if(hold){if(!(+hold[1]>0&&+hold[1]<=6))throw Error(where+'　hold は6秒までです');o={at:place(rest[0]),hold:+hold[1]}}
+   else{if(!m||!f||!(+f[1]>=.3&&+f[1]<=3&&+(f[2]??f[1])>=.3&&+(f[2]??f[1])<=3))throw Error(where+'　flow 7.5-9 1>0.8（速さの倍率 0.3〜3）か flow 8.75 hold=0.4（止まる秒数）です');o={at:place(m[1]),end:place(m[2]),from:+f[1],to:+(f[2]??f[1])};if(o.end<=o.at)throw Error(where+'　flow の終わりは始まりより後です')}
+   piece.flows=[...(piece.flows??[]).filter(x=>!(x.at===o.at&&!x.hold===!o.hold)),o].sort((a,b)=>a.at-b.at)}
+ else{const id=rest[0]??'',names=[];if(!/^[a-z]\w{0,15}$/.test(id))throw Error(where+'　bus 名前 パート,パート para=0.5 のように書いてください');const old=piece.buses?.[id],list=rest[1]&&!rest[1].includes('=')?rest[1].split(',').map(known):old?.parts;if(!list?.length)throw Error(where+'　bus にまとめるパートを書いてください');void names;(piece.buses??={})[id]={...old,parts:list,...pairs(rest.slice(rest[1]?.includes('=')?1:2),busRange)}}
+}
 const upsert=(list,item,same)=>{const at=list.findIndex(same);if(at<0)list.push(item);else list[at]=item};
 const noteOrder=(a,b)=>a.at-b.at||(a.layer??1)-(b.layer??1)||a.midi-b.midi||(a.stroke??'').localeCompare(b.stroke??'');
 export const noteId=(part,n)=>part+'.'+(n.layer??1)+'.'+n.at+'.'+(n.stroke??n.midi);
@@ -83,6 +105,8 @@ export function parse(text,base){
    }
    const span=/^(\d+)(?:-(\d+))?$/.exec(rest[0]??''),bar=span&&+span[1],need=()=>{if(!span||bar<1||bar>2000)throw Error(where+'　小節番号を確認してください')};
    if(word==='title')piece.title=arg.slice(0,120)||'無題';
+   else if(word==='sound'){if(!['1','2'].includes(arg))throw Error(where+'　sound は 1（前の音）か 2（新しい演奏と音）です');if(arg==='2')piece.sound=2;else delete piece.sound}
+   else if(['play','phrase','lead','flow','bus'].includes(word))direct(piece,word,rest,where,text);
    else if(word==='by'){if(arg)piece.by=arg.slice(0,120);else delete piece.by}
    else if(word==='bars'){need();piece.bars=bar}
    else if(word==='key'){if(span){need();upsert(piece.keys,{bar,...keyOf(rest[1]??'')},k=>k.bar===bar)}else piece.key=keyOf(arg)}
@@ -99,7 +123,8 @@ export function parse(text,base){
    }else if(word==='drop'){
      const [kind,what]=rest,at=+what,key={part:'parts',tempo:'tempos',key:'keys',meter:'meters',section:'sections'}[kind];
      if(kind==='motif')motifs.delete(what);
-     else if(!key)throw Error(where+'　drop part・tempo・key・meter・section・motif のどれかです');
+     else if(['play','lead','flow','phrase','bus'].includes(kind)){if(kind==='phrase'){if(what)delete piece.phrases?.[what];else delete piece.phrases}else if(kind==='bus'){if(what)delete piece.buses?.[what];else delete piece.buses}else{const f={play:'play',lead:'leads',flow:'flows'}[kind];if(what===undefined)delete piece[f];else piece[f]=(piece[f]??[]).filter(d=>kind==='flow'?Math.abs(placeOf(piece,d.at)-at)>.02:d.from!==at);if(!piece[f]?.length)delete piece[f]}}
+     else if(!key)throw Error(where+'　drop part・tempo・key・meter・section・motif・play・lead・flow・phrase・bus のどれかです');
      else{const before=piece[key].length;piece[key]=piece[key].filter(x=>kind==='part'?x.id!==what:kind==='section'?x.from!==at:x.bar!==at);if(piece[key].length===before)throw Error(where+'　'+line+' に当たるものがありません');if(kind==='part')delete piece.mix[what]}
    }else{
      const id=word==='mix'?rest.shift():null;
@@ -114,7 +139,7 @@ export function parse(text,base){
  const starts=barStarts(piece.meters,2100);
  // Bars keep their music when the meter around them changes.
  const rebased=JSON.stringify(piece.meters)!==oldMeters&&oldStarts;
- if(rebased){const old={starts:oldStarts};for(const p of piece.parts){const move=x=>{const b=barOf(old,x.at);x.at=starts[b]+x.at-oldStarts[b]};p.notes.forEach(move);p.dynamics.forEach(move)}}
+ if(rebased){const old={starts:oldStarts};for(const p of piece.parts){const move=x=>{const b=barOf(old,x.at);x.at=starts[b]+x.at-oldStarts[b]};p.notes.forEach(move);p.dynamics.forEach(move)}const to=at=>{const b=barOf(old,at);return starts[b]+at-oldStarts[b]};for(const f of piece.flows??[]){f.at=to(f.at);if(f.end)f.end=to(f.end)}for(const k of Object.keys(piece.phrases??{}))piece.phrases[k]=piece.phrases[k].map(to)}
  blocks.sort((a,b)=>a.bar-b.bar);
  const state=new Map(),fresh=new Map();
  for(const {part:id,layer,bar:first,text,line} of blocks){
@@ -206,11 +231,13 @@ export function settle(piece){
  }
  return piece;
 }
-export const mixRange={gain:[-60,24],pan:[-1,1],depth:[0,1],wet:[0,3],width:[0,2],players:[1,12],human:[0,4],attack:[.2,4],tune:[-100,100],pedal:[0,1],cut:[20,2000],low:[-18,18],lowHz:[40,800],mid:[-18,18],midHz:[100,8000],midQ:[.2,8],high:[-18,18],highHz:[1000,14000],comp:[-60,0],lp:[80,20000],chorus:[0,1],crush:[0,1],duck:[0,1],duckTime:[.05,1.5],ratio:[1,20],drive:[0,8],echo:[0,1],echoTime:[.02,2],echoBack:[0,.9]};
+export const mixRange={gain:[-60,24],grit:[-3,3],para:[0,1.5],sat:[0,1],pan:[-1,1],depth:[0,1],wet:[0,3],width:[0,2],players:[1,12],human:[0,4],attack:[.2,4],tune:[-100,100],pedal:[0,1],cut:[20,2000],low:[-18,18],lowHz:[40,800],mid:[-18,18],midHz:[100,8000],midQ:[.2,8],high:[-18,18],highHz:[1000,14000],comp:[-60,0],lp:[80,20000],chorus:[0,1],crush:[0,1],duck:[0,1],duckTime:[.05,1.5],ratio:[1,20],drive:[0,8],echo:[0,1],echoTime:[.02,2],echoBack:[0,.9]};
 export const masterRange={target:[-30,-6],drive:[0,8],hall:[.3,8],wet:[0,3],low:[-12,12],mid:[-12,12],midHz:[100,8000],high:[-12,12],ceiling:[-6,-.1]};
 // Seconds at a tick. A ramp changes the tempo linearly in beats, so the time is
 // the exact integral and a bar line never drifts from the click.
-export function clock(piece){
+export function clock(piece){const written=beats(piece);return piece.sound===2?warp(piece,written):written}
+/** The written time alone, before anyone plays it. */
+export function beats(piece){
  const points=[];let bpm=100;
  for(const t of [...piece.tempos].sort((a,b)=>a.bar-b.bar)){
    const a=piece.starts[Math.min(t.bar,piece.bars+1)],b=t.ramp?piece.starts[Math.min(t.end+1,piece.bars+1)]:a;
@@ -276,6 +303,13 @@ export function headText(piece){
    ...piece.sections.map(s=>'section '+s.from+'-'+s.to+' '+s.name+(s.note?' '+s.note:'')),...Object.entries(piece.motifs).map(([k,v])=>'motif '+k+' = '+v),
    ...piece.parts.map(p=>'part '+p.id+(p.inst!==p.id?' inst='+p.inst:'')+(p.name!==instruments[p.inst].name?' name='+p.name:'')+writingText(p)),
    ...Object.entries(piece.mix).filter(([,m])=>Object.keys(m).length).map(([k,m])=>'mix '+k+' '+Object.entries(m).map(x=>x.join('=')).join(' '))];
+ if(piece.sound===2)out.splice(1,0,'sound 2');
+ const values=o=>Object.entries(o).map(x=>x.join('=')).join(' ');
+ for(const {from,to,parts,...o} of piece.play??[])out.push('play '+from+(to>from?'-'+to:'')+(parts?' '+parts.join():'')+' '+values(o));
+ for(const l of piece.leads??[])out.push('lead '+l.from+(l.to>l.from?'-'+l.to:'')+' '+l.part);
+ for(const [k,v] of Object.entries(piece.phrases??{}))out.push('phrase '+k+' '+v.map(at=>placeOf(piece,at)).join(' '));
+ for(const f of piece.flows??[])out.push('flow '+placeOf(piece,f.at)+(f.hold?' hold='+f.hold:'-'+placeOf(piece,f.end)+' '+f.from+(f.to!==f.from?'>'+f.to:'')));
+ for(const [k,{parts,...o}] of Object.entries(piece.buses??{}))out.push('bus '+k+' '+parts.join()+(Object.keys(o).length?' '+values(o):''));
  if(Object.keys(piece.master).length)out.push('master '+Object.entries(piece.master).map(x=>x.join('=')).join(' '));
  return out.join('\n');
 }

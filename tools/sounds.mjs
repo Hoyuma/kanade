@@ -21,7 +21,7 @@ export async function plan(){
    }
    
    for(const t of JSON.parse(await readFile(file,'utf8'))){
-     if(t.type!=='blob'||!/\.wav$/i.test(t.path)||!folders.has(id+':'+dirname(t.path)))continue;
+     if(t.type!=='blob'||!/\.(wav|flac)$/i.test(t.path)||!folders.has(id+':'+dirname(t.path)))continue;
      const only=folders.get(id+':'+dirname(t.path));
      if(only&&!only.some(m=>m.test(basename(t.path))))continue;
      if(t.path.split('/').includes('..'))throw Error('素材のパスを確認してください');

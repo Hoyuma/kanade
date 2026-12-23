@@ -14,10 +14,10 @@ export function soundFile(store,id,version,mute=[]){
  const stem='v'+String(version).padStart(5,'0')+(mute.length?'-'+createHash('sha1').update([...mute].sort().join()).digest('hex').slice(0,8):'');
  return {dir:join(store.dir(id),'audio'),wav:join(store.dir(id),'audio',stem+'.wav'),report:join(store.dir(id),'audio',stem+'.json')};
 }
-export async function sound(store,id,version,mute=[]){
+export async function sound(store,id,version,mute=[],options={}){
  const {meta,piece}=await store.load(id,version),n=version??meta.version,f=soundFile(store,id,n,mute);
  await mkdir(f.dir,{recursive:true});
- const r=await renderPiece(piece,{},null,mute),report={...listen(piece,r.out,r.stems),checks:check(piece)};
+ const r=await renderPiece(piece,piece.sound===2?options:{},null,mute),report={...listen(piece,r.out,r.stems),checks:check(piece)};
  const put=async(path,data)=>{const t=path+'.'+randomUUID();await writeFile(t,data);await rename(t,path)};
  await put(f.report,JSON.stringify(report));await put(f.wav,wavFile(r.out.L,r.out.R));
  const files=(await Promise.all((await readdir(f.dir)).filter(x=>x.endsWith('.wav')).map(async x=>({x,t:(await stat(join(f.dir,x))).mtimeMs})))).sort((a,b)=>b.t-a.t);

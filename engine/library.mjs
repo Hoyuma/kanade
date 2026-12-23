@@ -1,9 +1,11 @@
 // The instrument catalogue. Recordings come from two CC0 libraries, pinned to
 // one commit each. Nothing here touches audio, so the UI and MCP can import it.
+import {band,bandSources} from './band.mjs';
 import {electronic} from './electro.mjs';
 export const sources={
  vsco:{repo:'sgossner/VSCO-2-CE',commit:'440300901dfe9275fd84e0b7763af1f8443ae62e',license:'CC0-1.0'},
- vcsl:{repo:'sgossner/VCSL',commit:'c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e',license:'CC0-1.0'}
+ vcsl:{repo:'sgossner/VCSL',commit:'c1ea7bcc3c7309650ab0da9d15c9cd1fbc4a4c7e',license:'CC0-1.0'},
+ ...bandSources
 };
 const V=p=>'vsco:'+p,C=p=>'vcsl:'+p;
 const idio=p=>C('Idiophones/Struck Idiophones/'+p),drum=p=>C('Membranophones/Struck Membranophones/'+p);
@@ -66,10 +68,10 @@ export const instruments={
  braam:{name:'ブラーム',family:'自作の音',range:[24,60],seat:[0,.4],players:1,gain:0,synth:'braam'},
  boom:{name:'サブブーム',family:'自作の音',range:[20,50],seat:[0,.2],players:1,gain:0,synth:'boom'},
  riser:{name:'ライザー',family:'自作の音',range:[24,96],seat:[0,.3],players:1,gain:0,synth:'riser'},
- ...electronic
+ ...electronic,...band
 };
 /** The ways of playing an instrument has, as the score names them. */
-export const artsOf=def=>def.patch?Object.keys(def.styles??{sus:{}}):def.arts?[...Object.keys(def.arts),...(def.hit||def.ring||def.keys?[]:['leg'])]:['sus'];
+export const artsOf=def=>def.patch?Object.keys(def.styles??{sus:{}}):def.arts?[...Object.keys(def.arts),...(def.hit||def.ring||def.keys||def.arts.leg?[]:['leg'])]:['sus'];
 // ---- Sounds that were sent in. They join the catalogue under names with u_.
 export function register(list){
  for(const k of Object.keys(instruments))if(k.startsWith('u_'))delete instruments[k];
@@ -77,10 +79,10 @@ export function register(list){
 }
 const built=()=>Object.entries(instruments).filter(([k])=>!k.startsWith('u_'));
 /** Every group of takes the catalogue plays from, by the name the index uses. */
-export const needed=()=>[...new Set(built().flatMap(([id,i])=>[...Object.values(i.arts??{}),...Object.entries(i.strokes??{}).filter(([,v])=>Array.isArray(v)).map(([k])=>id+'/'+k)]))];
+export const needed=()=>[...new Set(built().flatMap(([id,i])=>[...Object.values(i.arts??{}),...i.release?[i.release]:[],...Object.entries(i.strokes??{}).filter(([,v])=>Array.isArray(v)).map(([k])=>id+'/'+k)]))];
 // Only the strokes in use are fetched from folders that hold many others.
 export const folders=new Map();
 for(const [,i] of built()){
- for(const f of Object.values(i.arts??{}))folders.set(f,null);
- for(const v of Object.values(i.strokes??{}))if(Array.isArray(v))folders.set(v[0],[...folders.get(v[0])??[],v[1]]);
+ for(const f of [...Object.values(i.arts??{}),...i.release?[i.release]:[]])folders.set(f,null);
+ for(const v of Object.values(i.strokes??{}))if(Array.isArray(v))for(const f of v[2]?v[2].map(m=>v[0]+'/'+m[0]):[v[0]])folders.set(f,[...folders.get(f)??[],v[1]]);
 }

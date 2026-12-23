@@ -19,9 +19,9 @@ export function energy(L,R,rate,piece){
  }
  return out;
 }
-export function listen(piece,{L,R},stems,rate=48000){
- const sec=clock(piece),loud=loudness(L,R,rate);let peak=0,lr=0,ll=0,rr=0;for(let i=0;i<L.length;i++){peak=Math.max(peak,Math.abs(L[i]),Math.abs(R[i]));lr+=L[i]*R[i];ll+=L[i]*L[i];rr+=R[i]*R[i]}
- const all=energy(L,R,rate,piece),parts=piece.parts.map((p,i)=>({id:p.id,name:p.name,e:stems[i].bands??energy(stems[i].L,stems[i].R,rate,piece)}));
+export function listen(piece,{L,R,meta},stems,rate=48000){
+ const sec=clock(piece),loud=meta??loudness(L,R,rate);let peak=0,lr=0,ll=0,rr=0;if(!meta)for(let i=0;i<L.length;i++){peak=Math.max(peak,Math.abs(L[i]),Math.abs(R[i]));lr+=L[i]*R[i];ll+=L[i]*L[i];rr+=R[i]*R[i]}
+ const all=meta?.bands??energy(L,R,rate,piece),parts=piece.parts.map((p,i)=>({id:p.id,name:p.name,e:stems[i].bands??energy(stems[i].L,stems[i].R,rate,piece)}));
  const sections=(piece.sections.length?piece.sections:[{from:1,to:piece.bars,name:'全体'}]).map(s=>{
    const a=Math.round(sec(piece.starts[s.from])*10),b=Math.round(sec(piece.starts[s.to+1])*10),m=loud.momentary.slice(a,b).filter(x=>x>-70),pow=m.reduce((q,x)=>q+10**(x/10),0)/Math.max(1,m.length);
    const sum=k=>all[k].slice(s.from-1,s.to).reduce((x,y)=>x+y,0),total=Object.keys(bands).reduce((x,k)=>x+sum(k),0);
@@ -42,7 +42,7 @@ export function listen(piece,{L,R},stems,rate=48000){
    const def=instruments[p.inst];
    if(def.family==='弦'){const by=new Map();for(const n of p.notes)by.set(n.at,(by.get(n.at)??0)+1);if([...by.values()].some(c=>c>4))remarks.push({kind:'和音数',part:p.id,hint:'1パートで5音以上の重音があります'})}
  }
- return {seconds:round(L.length/rate),loudness:{integrated:round(loud.integrated),range:round(loud.range),peak:round(db(peak))},stereo:round(lr/Math.sqrt(ll*rr||1),2),sections,
+ return {seconds:round(L.length/rate),loudness:{integrated:round(loud.integrated),range:round(loud.range),peak:meta?round(meta.peak):round(db(peak))},stereo:meta?round(meta.stereo,2):round(lr/Math.sqrt(ll*rr||1),2),sections,
    parts:piece.parts.map((p,i)=>{const l=stems[i].lufs??loudness(stems[i].L,stems[i].R,rate).integrated;return {id:p.id,name:p.name,lufs:round(l),notes:p.notes.length,range:p.notes.length&&!instruments[p.inst].strokes?nameOf(Math.min(...p.notes.map(n=>n.midi)))+'〜'+nameOf(Math.max(...p.notes.map(n=>n.midi))):''}}),remarks};
 }
 const ranges=a=>{const s=[...new Set(a)].sort((x,y)=>x-y),out=[];for(const b of s){const l=out.at(-1);if(l&&l[1]===b-1)l[1]=b;else out.push([b,b])}return out.map(([x,y])=>x===y?''+x:x+'-'+y).join(',')};

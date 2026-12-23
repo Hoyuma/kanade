@@ -54,4 +54,6 @@ python tools/screens.py
 
 ## 音楽エンジン（試作）
 
+`core/` は音の核（Rust）。声の一覧を受けて音を返すだけで、曲・楽器・ファイルの意味を知らない。変えたら `node tools/core-build.mjs` を実行し、`engine/core.wasm` と `core.json` も一緒にコミットする（古いままだと試験が失敗する）。配布では `tools/package-windows.mjs` が実行ファイルを作る。`tools/studio.mjs` が `engine/play.mjs` の計画を核へ渡す。
+
 `engine/` は曲データから音を作る層。画面・保存・MCP を参照しない。`tools/compose.mjs` がパートごとに別スレッドで生成し、変わっていないパートを使い回す。ビルドは `engine/` を `engine-*.mjs` として配り、作曲モードだけが読み込む。分け方と段階は [作曲モードと音楽エンジン](COMPOSE.md)。

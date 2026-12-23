@@ -78,6 +78,18 @@ export function pieceStore(home=pieceHome()){
    async unlock(id,part){return locked(id,async()=>{const m=await meta(id);m.locks=m.locks.filter(l=>l.part!==part);await replace(join(dir(id),'piece.json'),JSON.stringify(m,null,1));return m.locks})}
  };
 }
+/** A piece with some parts or bars as they were in an older version. */
+export function restorePart(now,old,{parts,from=1,to=now.bars}={}){
+ if(JSON.stringify(now.meters)!==JSON.stringify(old.meters))throw Error('拍子が違う版からは、一部だけを戻せません');const out=structuredClone(now),a=out.starts[from],z=out.starts[Math.min(to,out.bars)+1];
+ for(const id of parts??out.parts.map(p=>p.id)){
+   const p=out.parts.find(p=>p.id===id),q=old.parts.find(p=>p.id===id);if(!q){if(parts)throw Error('その版にパート '+id+' はありません');continue}if(!p){out.parts.push(structuredClone(q));if(old.mix[id])out.mix[id]=structuredClone(old.mix[id]);continue}
+   const inn=x=>x.at>=a&&x.at<z,after=dynamicsOf(p)(z),run=p.dynamics.findLast(d=>d.at<z)?.ramp;p.notes=[...p.notes.filter(n=>!inn(n)),...q.notes.filter(inn).map(n=>structuredClone(n))];
+   const level=dynamicsOf(q)(a),own=q.dynamics.filter(inn).map(d=>({...d}));if(q.dynamics.length&&!own.some(d=>d.at===a&&!d.ramp)){const r=q.dynamics.findLast(d=>d.at<a)?.ramp;own.unshift({at:a,level:Math.round(level*100)/100},...(r?[{at:a,ramp:true}]:[]))}
+   const rest=p.dynamics.filter(d=>!inn(d));if(p.notes.some(n=>n.at>=z)&&!rest.some(d=>d.at===z&&!d.ramp))own.push({at:z,level:Math.round(after*100)/100},...(run?[{at:z,ramp:true}]:[]));p.dynamics=[...rest,...own].sort((x,y)=>x.at-y.at||(x.ramp?1:0)-(y.ramp?1:0));
+   if(from===1&&to>=out.bars){if(old.mix[id])out.mix[id]=structuredClone(old.mix[id]);else delete out.mix[id]}
+ }
+ return settle(out);
+}
 export const pieceFrom=text=>parse(text,settle(emptyPiece()));
 if(process.argv[1]===fileURLToPath(import.meta.url)){
  const [verb,id,part]=process.argv.slice(2),store=pieceStore();

@@ -18,6 +18,8 @@ import {renderPiece,soundsReady,wavFile} from './compose.mjs';
 import {plan,soundHome} from './sounds.mjs';
 import {pdfOf,sheets,writePaper,writeXml} from './paper.mjs';
 import {phone} from './compose-phone.mjs';
+import {index as sounds} from './sound-files.mjs';
+import {taste} from './taste.mjs';
 const here=dirname(fileURLToPath(import.meta.url)),store=pieceStore(),jobs=new Map(),me='あなた';
 const server={name:'kanade-compose',command:process.execPath,args:[join(here,'compose-mcp.mjs')]};
 const list=x=>{if(!Array.isArray(x)||x.length>64||x.some(p=>!/^\w{1,24}$/.test(p)))throw Error('パートを確認してください');return x};
@@ -49,6 +51,9 @@ async function prepareSounds(){
  (async()=>{await run('sounds.mjs');await run('sounds-prepare.mjs');index=undefined;mine.state='ready'})().catch(e=>{mine.state='error';mine.error=e.message});
 }
 const catalogue=()=>loadMine().map(({group,...d})=>d);
+// A new piece uses the new player, with what its listener has chosen so far.
+async function fresh(text){const p=pieceFrom('sound 2\n'+text);return p}
+let listening=Promise.resolve();
 async function answer({action,piece:id,...x}){
  loadMine();
  if(action==='mine')return {mine:catalogue()};
@@ -57,7 +62,7 @@ async function answer({action,piece:id,...x}){
  if(action==='home')return {pieces:await store.list(),sounds:soundsReady(),more:await newSounds(),place:store.home,ensembles:Object.keys(ensembles),mine:catalogue()};
  if(action==='ready')return {ready:soundsReady()};
  if(action==='sounds'){if(x.start)await prepareSounds();return {ready:soundsReady(),more:await newSounds(),place:soundHome,...setup}}
- if(action==='create'){const made=await store.create(x.next?accept(x.next):pieceFrom((ensembles[x.ensemble]??[]).map(p=>'part '+p).join('\n')),{by:me,summary:String(x.summary??'曲を作る').slice(0,200)});return {piece:made.id,version:made.version}}
+ if(action==='create'){const made=await store.create(x.next?accept(x.next):await fresh((ensembles[x.ensemble]??[]).map(p=>'part '+p).join('\n')),{by:me,summary:String(x.summary??'曲を作る').slice(0,200)});return {piece:made.id,version:made.version}}
  if(action==='load'){const {meta,piece}=await store.load(id,x.version);return {meta,piece,sounds:soundsReady(),mine:catalogue()}}
  if(action==='head'){const m=await store.meta(id),v=m.versions.at(-1);return {version:m.version,by:v.by,summary:v.summary,locks:m.locks,requests:m.requests??[],phone:m.phone??null}}
  if(action==='save')return store.save(id,x.base,accept(x.next),{by:me,summary:String(x.summary??'').slice(0,200)});
@@ -72,6 +77,10 @@ async function answer({action,piece:id,...x}){
  if(action==='render'){const mute=list(x.mute??[]),f=soundFile(store,id,x.version,mute);await store.load(id,x.version);if(existsSync(f.wav))return {state:'ready'};const j=render(id,x.version,mute);return {state:j.state,error:j.error}}
  if(action==='paper'){const {piece:p}=await store.load(id,x.version),[d]=await sheets(p,{...x.options,away:true}),{pages,...info}=d;return {...info,mm:[pages[0].w,pages[0].h].map(v=>Math.round(v*254/72)/10),pdf:pdfOf([d],p.title,x.options).toString('base64')}}
  if(action==='paperOut'){const {meta,piece:p}=await store.load(id),dir=join(process.env.KANADE_EXPORT||join(homedir(),'Music'),'奏'),base=p.title+' v'+meta.version;await mkdir(dir,{recursive:true});return x.kind==='xml'?writeXml(p,dir,base,{marks:x.options?.marks,slurs:x.options?.slurs}):writePaper(p,dir,base,{...x.options,away:true})}
+ if(action==='tasteState')return {...await taste.state(),line:x.bars?await taste.line(x.bars):null};
+ if(action==='tasteNext'){const turn=listening.then(()=>taste.next(store,id,x.version));listening=turn.catch(()=>{});return turn}
+ if(action==='tasteAnswer')return taste.answer(x.pair,x.pick);
+ if(action==='tasteForget')return taste.forget();
  if(action==='report')return {report:await reportOf(store,id,x.version)};
  if(action==='export'){
    const {meta,piece:p}=await store.load(id),dir=join(process.env.KANADE_EXPORT||join(homedir(),'Music'),'奏'),name=(p.title.replace(/[<>:"/\\|?*\x00-\x1f]/g,'').replace(/[. ]+$/,'').slice(0,60)||'曲')+' v'+meta.version;await mkdir(dir,{recursive:true});
@@ -90,7 +99,7 @@ let index;
 async function kit(inst,fine){
  loadMine();
  if(!Object.hasOwn(instruments,inst))throw Error();const def=instruments[inst];if(def.synth||def.patch)return Buffer.from('{}\n');
- index??=existsSync(join(soundHome,'ready','index.json'))?JSON.parse(await readFile(join(soundHome,'ready','index.json'),'utf8')):{groups:{}};const all={...index.groups,...myGroups()};
+ index??=sounds();const all={...index.groups,...myGroups()};
  const groups={},data=[];let at=0;
  for(const key of [...new Set([...Object.values(def.arts??{}),...Object.entries(def.strokes??{}).filter(([,v])=>Array.isArray(v)||typeof v==='string').map(([k,v])=>typeof v==='string'?v:inst+'/'+k)])]){
    const g=all[key];if(!g)continue;const file=await open(g.id.startsWith('mine:')?myFile(g.id):join(soundHome,'ready',g.id+'.pcm'));
@@ -104,6 +113,7 @@ async function kit(inst,fine){
 export async function composeApi(url,bytes,res){
  try{
    const x=JSON.parse(bytes.toString());
+   if(url==='/vault/compose-sound'&&x.taste){const b=await taste.clip(x.taste,x.which);return res.writeHead(200,{'content-type':'audio/wav','content-length':b.length}).end(b)}
    if(url==='/vault/compose-sound'){const b=await readFile(soundFile(store,x.piece,x.version,list(x.mute??[])).wav);return res.writeHead(200,{'content-type':'audio/wav','content-length':b.length}).end(b)}
    if(url==='/vault/compose-kit'){const b=await kit(x.inst,!!x.fine);return res.writeHead(200,{'content-type':'application/octet-stream','content-length':b.length}).end(b)}
    res.setHeader('content-type','application/json');res.end(JSON.stringify(await answer(x)));
