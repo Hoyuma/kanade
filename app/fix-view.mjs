@@ -15,6 +15,7 @@ function notes(c,u,at,j){
    '<h4>高さ</h4><div class="fix-keys">'+key('semi:-1','↓ 半音','半音下げる',false,quiet)+key('semi:1','↑ 半音','半音上げる',false,quiet)+[[-1,'♭','フラット'],[0,'♮','ナチュラル'],[1,'♯','シャープ']].map(([a,t,l])=>key('alt:'+a,t,l,!n.r&&n.a===a,quiet)).join('')+key('pitch:-7','−8度','1オクターブ下げる',false,quiet)+key('pitch:7','＋8度','1オクターブ上げる',false,quiet)+'</div>'+
    '<h4>長さ</h4><div class="fix-keys">'+durations.slice(0,6).map(([d,t])=>key('dur:'+d,noteSign(d),t+(fits(row,k,d,m)?'':'　小節に入りません'),n.d===d,false,fits(row,k,d,m)?'':'over')).join('')+key('dot','付点','付点を付ける・外す')+'</div>'+
    '<h4>入れ替え・つながり</h4><div class="fix-keys words">'+key('rest',n.r?'音符にする':'休符にする','音符と休符を切り替える')+key('addNext','＋ 次の音','次の休符に音を入れる')+key('tie','タイ','次の音とタイでつなぐ',!!n.tie,quiet)+key('triplet','3連符','3連符にする・解除する',!!n.tri)+key('fitTuplet','連符に直す','余分な休符を除いて連符にまとめる')+key('rangeSelect',u.rangeId?'範囲を解除':'範囲を選ぶ','続きの音をまとめて選ぶ',!!u.rangeId)+'</div>'+
+   (u.canFrame?'<div class="fix-align">'+b('align','音符を原譜の位置に合わせる',false,'印刷された音符の真上に置く')+'</div>':'')+
    '<div class="fix-voice"><small>声部</small>'+voiceKeys(lane)+'</div></div>';
 }
 function signs(c,u,at,j){

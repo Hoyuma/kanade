@@ -87,6 +87,17 @@ body.editing.fixing #notice{top:calc(56px + env(safe-area-inset-top));bottom:aut
 .name-keys{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}#screen .name-keys button{min-width:0;min-height:44px;padding:3px 1px;border:1px solid #d8d5e2;background:#fff;color:var(--ink);font-size:13px;white-space:nowrap}#screen .name-keys .on{background:#edeaff;border-color:#9f92ec;color:#4630a8}
 #screen .fix-keys .over{opacity:.38;border-style:dashed}
 #notice{animation:soft .22s ease-out}@keyframes soft{from{opacity:0;transform:translateY(8px)}}@media(prefers-reduced-motion:reduce){#notice{animation:none}}
+/* Notes on the print */
+.fix-align{margin-top:12px}#screen .fix-align button{width:100%;min-height:46px;border-color:#cfc8ee;background:#f7f5ff;color:#4630a8;font-weight:650}
+#modal.align-dialog{width:min(96vw,640px);max-height:94dvh}
+.align-scope{display:grid;gap:4px;margin:10px 0}.align-scope label{display:flex;align-items:center;gap:9px;min-height:44px;font-size:15px}.align-span{padding-left:30px}.align-span input{width:78px;min-height:40px;font-size:16px}
+.align-warn{padding:8px 11px;border-radius:7px;background:#fff2de;color:#784321}.align progress{width:100%;height:14px}
+.align-sum{font-size:15px}.align-look{border:1px solid var(--line);border-radius:9px;padding:9px}.align-look strong{flex:1;text-align:center}.align-look button{min-height:44px}
+.align-crop{position:relative;width:fit-content;max-width:100%;margin:8px auto;background:#f7f2e7;overflow:hidden;border-radius:6px}.align-crop canvas{display:block;max-width:100%;max-height:32dvh}
+.align-lines i{position:absolute;top:0;bottom:0;width:0}.align-lines .was{border-left:2px dotted #8b8794}.align-lines .will{border-left:2.5px solid #7a35d8;opacity:.75}
+.align-look .hint i{display:inline-block;height:13px;margin-right:4px;vertical-align:-2px}.hint .was{border-left:2px dotted #8b8794}.hint .will{border-left:3px solid #7a35d8}
+.align-bars{display:flex;flex-wrap:wrap;gap:6px;padding:4px 0 10px}.align-bars button{min-height:40px;min-width:44px;padding:4px 10px}.align summary{min-height:42px;display:flex;align-items:center;cursor:pointer;font-weight:600}
+.align-foot{position:sticky;bottom:-1px;display:flex;gap:8px;padding:10px 0 2px;background:var(--panel,#fff)}.align-foot button{flex:1;min-height:50px}.align-foot .prime{flex:2}
 /* Join and split */
 #modal.bar-dialog{width:min(97vw,820px);max-height:96dvh;height:min(96dvh,820px);padding:12px 14px;overflow:hidden}
 #modal.bar-dialog[open]{display:flex;flex-direction:column}

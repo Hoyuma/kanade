@@ -256,12 +256,12 @@ export function barLines({width:w,height:h,data},r){
    if(n<(bottom-top+1)*.9)continue;
    // A stem has a head or a beam beside it, or sticks out of the staff.
    let side=0;const d=Math.max(2,Math.round(space*.45));
-   for(let y=top-Math.round(space);y<=bottom+space;y++)if(y>=0&&y<h)for(const s of [-d,d])if(x+s>=0&&x+s<w&&black(x+s,y))side++;
+   for(let y=top-Math.round(space);y<=bottom+space;y++)if(y>=0&&y<h&&(y<top-space*.2||y>bottom+space*.2||Math.abs((y-top)/space-Math.round((y-top)/space))>.2))for(const s of [-d,d])if(x+s>=0&&x+s<w&&black(x+s,y))side++;
    let beyond=0;for(let y=1;y<=space*.8;y++){if(bottom+y<h&&black(x,Math.round(bottom+y)))beyond++;if(top-y>=0&&black(x,Math.round(top-y)))beyond++}
    const last=found.at(-1);
    const entry={x,side,beyond};
    if(last&&x-last.x<space*.6){if(side+beyond<last.side+last.beyond)found[found.length-1]=entry}else found.push(entry);
  }
- const limit=space*1.7;
- return found.filter(f=>f.side<=limit+10&&f.beyond<space*.5&&f.x>x0+space&&f.x<x1-space).map(f=>(f.x+.5)/w);
+ // The lines of the staff do not count, so a head shows at once.
+ return found.filter(f=>f.side<=space*.45&&f.beyond<space*.5&&f.x>x0+space&&f.x<x1-space).map(f=>(f.x+.5)/w);
 }

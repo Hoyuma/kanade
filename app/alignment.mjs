@@ -40,7 +40,7 @@ export function fromPage(regions,{page,x,y}) {
 // events would be squeezed between two of them, the bar is spaced by its rhythm.
 export function spaced(events){
   if(events.length<2||events.every(n=>n.u==null)||events.every(n=>n.u!=null))return events;
-  const at=events.map((_,j)=>place(events,j).u),room=.4/events.length;
+  const at=events.map((_,j)=>place(events,j).u),room=.22/events.length;
   const tight=events.some((n,j)=>n.u==null&&(at[j]-(j?at[j-1]:0)<(j?room:room/2)||(j+1<events.length?at[j+1]-at[j]<room:1-at[j]<room/2)));
   return tight?events.map(({u,...n})=>n):events;
 }
