@@ -46,14 +46,16 @@ window.K={
   const s=createScore({title:'t',part:'p',genre:'g',concert:'c',bass:false,bars:study(false,false,4)});
   s.measures.forEach(m=>m.events.forEach(n=>{delete n.id}));
   const text=xml(s).replace(/ id="[^"]*"/g,''),boxes={};
-  for(let i=0;i<s.measures.length;i++)boxes[i]={page:1,x:.07+i%4*.215,y:.09,w:.215,h:.09};
+  // Where the bar lines of the printed page really are.
+  const at=[85,562,923,1284,1645].map(v=>v/1733);for(let i=0;i<4;i++)boxes[i]={page:1,x:at[i],y:.09,w:at[i+1]-at[i],h:.09,staffTop:309/2450,staffSpace:19.8/2450};
   const old=fetch;
   window.fetch=async(path,...rest)=>{
    path=String(path);
    if(path==='/api/config')return Response.json({apiKey:'fixture'});
    if(path.startsWith('https://identitytoolkit.'))return Response.json({idToken:'fixture'});
    if(path.startsWith('/api/joblist/'))return Response.json([{spec,state:'done',attempt:1}]);
-   if(path.startsWith('/api/jobresult/'))return Response.json({xml:text,report:[],holds:[1],boxes});
+   if(path.startsWith('/api/jobresult/'))return Response.json({xml:text,report:[],holds:[0,1],boxes,assessment:{version:2,revision:'a'.repeat(64),mapped:true,uncertainFrom:null,
+    intervals:s.measures.map((_,i)=>[i,1,'checked']),reasons:['音価を推定しました。原譜で確認してください','タイの有無が2通りの読み取りで異なります'],findings:[[0,0],[1,0],[1,1]]}});
    if(path.startsWith('/api/editions/'))return Response.json([{song:x.id,version:x.sourceId,hash:x.sourceHash,head:true,id:spec.revision}]);
    if(path.startsWith('/api/'))return Response.json([]);
    return old(path,...rest);
@@ -168,6 +170,12 @@ def flows(origin, w, h):
         open_result()
         page.wait_for_function("()=>document.querySelector('.result-review canvas')?.width>200")
         assert ev('K.where()') == ['shelf', '確認曲']
+        # What the print settles is not asked again; a tie still is.
+        answers = page.locator('.print-answers')
+        assert '確認を省いた小節 1' in answers.locator('summary').inner_text(), answers.inner_text()
+        answers.locator('summary').click()
+        assert answers.locator('p').first.inner_text().strip() == '第 1 小節', answers.inner_html()
+        assert '要確認 1 件' in page.locator('.job-result').inner_text()
         shot('shelf-result')
         page.locator('#modal [data-do="close"]').click()
         page.locator('#modal[open]').wait_for(state='detached')
@@ -203,6 +211,8 @@ def flows(origin, w, h):
         page.click('#adoptOpen')
         page.locator('.check-head').wait_for()
         assert ev('K.where()') == ['desk', '棚の曲']
+        # Adopted: only the measure still in doubt is asked.
+        assert ev(state + '.map(m=>!!m.review)') == [False, True, False, False]
         page.locator('#modal [data-do="close"]').click()
         page.wait_for_timeout(150)
         assert not page.locator('#modal[open]').count()

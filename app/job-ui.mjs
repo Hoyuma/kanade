@@ -10,14 +10,15 @@ import {uid,digest,hydrate} from './document.mjs';
 import {download} from './transfer.mjs';
 import {staff} from './staff.mjs';
 import {firstReadable,indexMusic} from './exchange.mjs';
-import {topics,jobName,mergeRows,jobBase,ensure,requestSpec,resultData,checkHead,retarget} from './jobs.mjs';
+import {answer,ranges,topics,jobName,mergeRows,jobBase,ensure,requestSpec,resultData,checkHead,retarget} from './jobs.mjs';
 import {jobApi,listen,listening,retryRemote,receivingStatus} from './job-client.mjs';
 import {confirmedOnly,resumeInfo,withoutReceipt,retainedReason} from './partial-review.mjs';
 import {prepareReview,recordReview,includeEarlierReview,openReview,pitchChoices,adoptedPitch} from './rehearsal.mjs';
 import {draftsFor,batchEditors} from './job-drafts.mjs';
+import {judgeResult} from './prove.mjs';
 
 const by=id=>document.getElementById(id);
-const infos=new Map(),watchers=new Map();
+const judged=new Map(),infos=new Map(),watchers=new Map();
 let asked=null;
 export const lastAsked=()=>asked;
 onLogout(()=>{for(const t of watchers.values())clearTimeout(t);watchers.clear();infos.clear()});
@@ -409,7 +410,30 @@ export async function jobDialog({x,index,next:following=()=>null,originals,dialo
        };
        try{
          if(result.xml.length>4194304)throw Error('譜面の表示上限を超えています。');
+         if(full&&readable&&reader.load){
+           const key=spec.id+'/'+attempt;
+           let found=judged.get(key);
+           if(!found){
+             // A long score takes a while on a phone, and the result is usable without it.
+             let wait=true;const go=document.createElement('button');go.textContent='照合を待たずに表示';go.onclick=()=>{wait=false};stateLine.after(go);
+             try{
+               found=await judgeResult(result,reader,{alive:()=>wait&&active()&&view.isConnected,progress:(n,all)=>stateLine.textContent='原譜と照合しています… '+n+' / '+all+' 小節'});
+               if(found)judged.set(key,found);
+             }catch{/* the questions stay as 結 asked them */}
+             go.remove();
+             if(!active()||!view.isConnected)return;
+             stateLine.textContent='';
+           }
+           if(found)answer(result,found);
+         }
          display=showReview(preview,result,readable,spec.targets[0]?.index||0,full,reader??undefined);
+         if(display.coverage.cleared?.length||display.coverage.hinted?.length){
+           const {cleared,hinted}=display.coverage,box=document.createElement('details');box.className='print-answers';
+           box.innerHTML='<summary>原譜と照合しました　確認を省いた小節 '+cleared.length+(hinted.length?'　・　長さの手がかり '+hinted.length:'')+'</summary>'+
+             (cleared.length?'<p>第 '+ranges(cleared)+'</p><p class="hint">音の数・高さ・長さ・臨時記号・休符が、印刷とすべて一致した小節です。結は確認を求めていましたが、確認リストには入れません。採用した後も、いつでも直せます。</p>':'')+
+             (hinted.length?'<p>第 '+ranges(hinted)+'　印刷から読んだ長さを、確認の理由に添えました。</p>':'');
+           stateLine.after(box);
+         }
          if(full&&ref?.audit&&ref.id===spec.id&&ref.attempt===attempt&&ref.audit.source===spec.version&&ref.audit.base===spec.base){
            ensure(ref.resultHash===await fingerprint(result)&&ref.hash===await digest(new Blob([result.xml])));
            const left=new Set(ref.audit.groups.filter(g=>g.reason==='部分採用で元の小節を維持').flatMap(g=>g.ids));

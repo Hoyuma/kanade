@@ -120,6 +120,13 @@ export function retarget(score,targets){
  });
 }
 
+// What the print itself answered about a result. It is kept beside the result,
+// whose bytes stay exactly as they were received.
+const answers=new WeakMap();
+export const answer=(data,found)=>answers.set(data,found);
+// Only questions about what was compared. Ties, tuplets, repeats, clefs, metres
+// and missing measures are still asked.
+const answered=/^(?:音価を推定|拍数が合いません|音符・休符を読み取れません|音の高さが線と間|2通りの読み取りで音が異なります|原譜との比較は未完了|原譜の比較ができません)/;
 // The same real XML positions drive preview, correction, and the adoption receipt.
 export function reviewCoverage(data,size){
  const {assessment:a,report=[],holds=[],boxes={},skipped=[]}=data;
@@ -160,11 +167,20 @@ export function reviewCoverage(data,size){
    }
    for(const i of holds)if(!local.has(i))add(i,'旧形式で理由が未保存');
  }
+ // With the key signature in doubt, heights and accidentals do not settle a pitch.
+ const found=answers.get(data),cleared=[],unsure=[...global,...[...local.values()].flatMap(r=>[...r])].some(t=>t.includes('調号'));
+ for(const i of found?.proved??[]){
+   const left=[...local.get(i)??[]].filter(t=>!answered.test(t)||unsure&&t.startsWith('2通り'));
+   if(!local.has(i)||left.length)continue;
+   local.delete(i);cleared.push(i);
+ }
+ for(const [i,text] of found?.hints??[])if(local.has(i))local.set(i,new Set([text,...local.get(i)]));
+ if(first!==null&&!local.has(first))first=null;
  if(skipped.length)global.push('対象外の原譜ページ　'+skipped.join('、'));
  const missing=Array.from({length:size},(_,i)=>i).filter(i=>!boxes[i]);
  if(missing.length)global.push('原譜の位置枠なし　'+ranges(missing));
  const summary=a?'比較成立 '+checked+' / '+a.intervals.length+' 区間 ・ 評価不能 '+failed+' ・ 未完了 '+pending:'比較範囲不明';
- return {global:[...new Set(global)],local,summary,first:first??(local.size?Math.min(...local.keys()):null)};
+ return {global:[...new Set(global)],local,...(found?{cleared,hinted:[...found.hints.keys()].filter(i=>local.has(i))}:{}),summary:summary+(cleared.length?' ・ 原譜と一致し確認を省略 '+cleared.length+' 小節':''),first:first??(local.size?Math.min(...local.keys()):null)};
 }
 
 export function ranges(indices){
