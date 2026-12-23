@@ -220,7 +220,7 @@ export function density(width){
  return width<500?2:width<820?3:width<1280?4:6;
 }
 export function spread(u){
- return u.stand&&u.layout==='page'&&innerWidth>innerHeight?2:1;
+ return u.stand&&u.flow!=='scroll'&&u.layout==='page'&&innerWidth>innerHeight?2:1;
 }
 
 // Keep the same point of the closest system/page at the viewport center,

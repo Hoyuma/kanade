@@ -105,7 +105,8 @@ test('T12 inline clef, key and time changes reserve a common attack column and r
  const records=piece.bars[0].map((n,j)=>({n,t:n,serial:j,sheet,onset:[j,1],display:'1'}));
  const svg=ensembleGraphic({byBar:[records],sheets:[sheet],changes:new Set()},0,1);
  const hits=[...svg.matchAll(/data-pick="\d+" cx="([\d.]+)" cy="([\d.]+)"/g)];
- assert.equal(+hits[1][2],74);
+ const heads=[...svg.matchAll(/<ellipse cx="[\d.]+" cy="([\d.]+)"/g)];
+ assert.equal(+hits[1][2],+heads[1][1]+5);
  assert.ok(hits[1][1]-hits[0][1]>135);
 });
 test('T08/T12 a pedal tail cannot sound across a caesura on another staff beyond the buffer',()=>{

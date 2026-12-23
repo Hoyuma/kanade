@@ -106,10 +106,10 @@ test('T12 edited part PDF groups systems, honors page breaks and excludes privat
  const bars=Array.from({length:10},()=>[tone(32,8)]);
  const measures=bars.map((events,i)=>({events,number:i===0?'0':String(i),meter:'4/4',id:'m'+i}));
  const c={title:'<x/>',part:'A & B',measures,bars,meters:bars.map(()=>'4/4'),clefs:bars.map(()=>false),notes:[{text:'private'}]};
- measures[1].breakBefore='system';measures[2].format={above:12,below:6};
- measures[3].breakBefore='page';measures[3].layers={2:[tone(22,8)]};
+ measures[1].breakBefore="system";measures[1].breakManual=true;measures[2].format={above:12,below:6};
+ measures[3].breakBefore="page";measures[3].breakManual=true;measures[3].layers={2:[tone(22,8)]};
  const plan=printPlan(c,{cols:4,rows:2});
- assert.deepEqual(plan.pages.map(page=>page.map(line=>line.ids)),[[[0],[1,2]],[[3],[4,5,6,7]],[[8,9]]]);
+ assert.deepEqual(plan.pages.map(page=>page.map(line=>line.ids)),[[[0],[1,2]],[[3,4,5,6],[7,8,9]]]);
  const a=plan.svg(0),b=plan.svg(1);
  assert.match(a,/&lt;x\/&gt;　A &amp; B/);assert.match(a,/>0<\/text>/);
  assert.match(b,/data-voice="2"/);assert.doesNotMatch(a+b,/data-do|private|NaN|原譜/);
@@ -123,7 +123,7 @@ test('T08 a direction on a rest is printed even with multirests collapsed',()=>{
  const c={title:'Rest',measures,bars,meters:['4/4','4/4'],clefs:[false,false]};
  for(const openRests of [true,false]){
    const svg=printPlan(c,{openRests}).svg(0);
-   assert.ok(svg.includes('Andante')&&svg.includes('=80')&&svg.includes('>//<'));
+   assert.ok(svg.includes('Andante')&&svg.includes('=80')&&svg.includes('data-art="caesura"'));
    assert.ok(!svg.includes('data-rest-count'));
  }
 });

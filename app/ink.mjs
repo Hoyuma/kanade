@@ -101,7 +101,7 @@ export function drawMarks(c,g,layer,mode,ui){
 }
 export function wire(svg,g,layer,c,ui,commit,note,input){
  const mode=ui.mode,target=svg.querySelector('.marks');
- if(ui.stand){target.innerHTML=drawMarks(c,g,layer,'select',ui);return}
+ if(ui.stand&&!ui.standInk){target.innerHTML=drawMarks(c,g,layer,'select',ui);return}
  if(ui.layout!=='page')target.innerHTML=drawMarks(c,g,layer,mode,ui);
  const point=e=>{const p=xy(svg,e),q=locate(g,p.x,p.y);return q};
  svg.classList.toggle('draw',mode==='pen');

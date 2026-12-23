@@ -631,7 +631,7 @@ async function exercise(){
    glyphs[0]=first;
    for(const glyph of glyphs){
      check(glyph.querySelectorAll('.augmentation').length===Math.floor(i/2)%5,'T03 dot count '+i);
-     check(glyph.querySelectorAll(rest?'.rest-flag':'.flag').length===Math.max(0,Math.floor(i/10)-4),'T03 flag count '+i);
+     check((rest?glyph.querySelectorAll('.rest-flag').length:+(glyph.querySelector('.flag')?.dataset.flags??0))===Math.max(0,Math.floor(i/10)-4),'T03 flag count '+i);
    }
  }
  const rebuilt=projectVoices(indexMusic(xml(all))).music;
@@ -1197,7 +1197,7 @@ async function exercise(){
    const changed=restorePart(hand,draftPart(bimanual));
    stepPart(changed,true);
    check(ensembleXML(changed)===shifted,'T12 restore staff change');
-   const {default:paths}=await import('/glyphs.mjs');
+   const {default:signs}=await import('/signs.mjs'),paths=Object.fromEntries(Object.entries(signs).map(([k,v])=>[k,v[4]]));
    const accidentalTrial=ensemble(hand);
    changePart(accidentalTrial,1,29,1);
    changePart(accidentalTrial,2,29,0);

@@ -10,7 +10,10 @@ import {routePanel,editRoute,wireRoute} from './route-ui.mjs';
 import {preferences,songTools} from './preferences.mjs';
 import {musicText} from './mxl.mjs';
 import {printedBars,restStart} from './multirest.mjs';
-import {insertEmpty,removeMeasure,splitMeasure,joinMeasures,copyRange,pasteRange} from './bar-ops.mjs';
+import {zoomStep,swipe,nearby} from './turn.mjs';
+import {rowsFrom} from './engraving.mjs';
+import {fitDialog} from './fit-ui.mjs';
+import {insertEmpty,insertBlank,removeMeasure,splitMeasure,joinMeasures,copyRange,pasteRange} from './bar-ops.mjs';
 import {receipts} from './receipt.mjs';
 import {updateControls} from './updates.mjs';
 import {jobDialog,jobLabel,refreshJobLabels} from './job-ui.mjs';
@@ -43,7 +46,7 @@ import {wirePage,bindPageInk} from './page-ink.mjs';
 import {navigatorDialog,jumpMatches} from './navigator.mjs';
 import {annotatedPdf,printPdf} from './annotated-pdf.mjs';
 import {density,detect,previewScan,bindScan,spread,standPower,zoomAnchor} from './reader.mjs';
-import {time,meterLength,keyAlter,clickPositions,expandRepeats,spans,setSlur,changeMeter,addTriplet,neighbor,stride,advance,marksOf,compound,restFill} from './model.mjs';
+import {time,meterLength,keyAlter,clickPositions,expandRepeats,spans,setSlur,changeMeter,addTriplet,neighbor,marksOf,compound,restFill} from './model.mjs';
 import {attachSource,annotatedSvg,portable,unpack,download,local} from './transfer.mjs';
 import {tone,study,resize,changeLength,xml,esc,midi,types,name} from './score.mjs';
 import {indexMusic,project,projectVoices,linkSource} from './exchange.mjs';
@@ -65,21 +68,22 @@ let filterText='',items=[],c,db,ready=false,tab='desk',view='both',start=0,at=0,
 const u={expand:true,workspace:innerWidth>1000?'correct':'practice',layout:'reflow',page:1,visible:true,prefix:true,prefixTime:true,opacity:75,mode:'select',color:0,thick:false,duration:2,cols:innerWidth<=640?2:4,rows:innerWidth<=640?3:2,unit:'page',palette:true};
 try{const q=JSON.parse(localStorage.getItem(innerWidth<=640?'kanade-phone':'kanade-layout'));if(q&&[q.cols,q.rows].every(n=>Number.isInteger(n)&&n>=1&&n<=32)&&q.cols<=16&&['bar','row','page'].includes(q.unit))Object.assign(u,{cols:q.cols,rows:q.rows,unit:q.unit})}catch{}
 function persist(){try{const {cols,rows,unit}=u;localStorage.setItem(innerWidth<=640?'kanade-phone':'kanade-layout',JSON.stringify({cols,rows,unit}))}catch{}}
-Object.assign(u,{group:'self',tool:'pen',solo:false,stylus:false,stamp:'Π',margin:0,zoom:1,stand:false,tablet:false,auto:false});
+Object.assign(u,{group:'self',tool:'pen',solo:false,stylus:false,stamp:'Π',margin:0,zoom:1,flow:'page',sourceBreaks:false,stand:false,standInk:false,tablet:false,auto:false});
 try{
  const prefs=JSON.parse(localStorage.getItem('kanade-reader'));
  if(prefs){
-   for(const key of ['tablet','auto','stylus','prefix','prefixTime'])if(typeof prefs[key]==='boolean')u[key]=prefs[key];
+   for(const key of ['tablet','auto','stylus','prefix','prefixTime','sourceBreaks'])if(typeof prefs[key]==='boolean')u[key]=prefs[key];
    if([0,2,4].includes(prefs.margin))u.margin=prefs.margin;
-   if(prefs.zoom>=1&&prefs.zoom<=3)u.zoom=Number(prefs.zoom);
+   if(['page','scroll'].includes(prefs.flow))u.flow=prefs.flow;
+   if(prefs.zoom>=.25&&prefs.zoom<=3)u.zoom=Number(prefs.zoom);
    if(Object.hasOwn(inkGroups,prefs.group)){
      u.group=prefs.group;u.solo=prefs.solo===true;
    }
  }
 }catch{}
 function readerPrefs(){
- const {tablet,auto,stylus,prefix,prefixTime,margin,zoom,group,solo}=u;
- try{localStorage.setItem('kanade-reader',JSON.stringify({tablet,auto,stylus,prefix,prefixTime,margin,zoom,group,solo}))}catch{}
+ const {tablet,auto,stylus,prefix,prefixTime,margin,zoom,group,solo,flow,sourceBreaks}=u;
+ try{localStorage.setItem('kanade-reader',JSON.stringify({tablet,auto,stylus,prefix,prefixTime,margin,zoom,group,solo,flow,sourceBreaks}))}catch{}
 }
 function notice(s){clearTimeout(timer);$('notice').hidden=false;$('notice').textContent=s;timer=setTimeout(()=>$('notice').hidden=true,2400)}
 const io=action=>transact(db,action);
@@ -279,13 +283,13 @@ function desk(fresh){
  if(u.auto)u.cols=density(innerWidth);
  if(u.whole){start=0;u.layout='reflow'}
  const printed=printedBars(c,u.openRests&&u.layout!=='page');
- start=printed.heads[start]??0;
- const capacity=u.whole?printed.ids.length:u.cols*u.rows;
- let from=printed.ids.indexOf(start);
- if(at<start||at>=(printed.ids[from+capacity]??c.measures.length)){
-   start=printed.heads[at];from=printed.ids.indexOf(start);
- }
- count=(printed.ids[from+capacity]??c.measures.length)-start;
+ const scroll=u.flow==='scroll'&&!u.whole;
+ start=scroll?0:printed.heads[start]??0;
+ const visible=()=>rowsFrom(printed.ids,c.measures,printed.ids.indexOf(start),u.cols,u.whole||scroll?Infinity:u.rows,u.sourceBreaks);
+ const following=rows=>printed.ids[printed.ids.indexOf(rows.at(-1).at(-1))+1]??c.measures.length;
+ let shown=visible();
+ if(at<start||at>=following(shown)){start=printed.heads[at];shown=visible()}
+ count=following(shown)-start;
  u.printed=printed;
  readerPrefs();
  document.body.classList.toggle('tablet',u.tablet);
@@ -297,7 +301,7 @@ function desk(fresh){
  if(u.concert){
    try{concertSheet(c)}catch{u.concert=false;notice('実音が表示範囲を越えたため記譜音に戻しました')}
  }
- const state=board(c,u.whole?{...u,rows:Math.ceil(count/u.cols)}:u,at,j,start,view,ready);
+ const state=board(c,{...u,rows:shown.length,scroll},at,j,start,view,ready);
  if(u.layout==='page'&&!state.list.length&&!u.stand){
    const help='<p class="hint">枠の外の書き込みはこのページに残ります。'+btn('scan','枠を検出')+btn('map:'+at,'第 '+(at+1)+' 小節の枠を指定')+'</p>';
    state.html=help+(view==='edit'?'':state.html);
@@ -305,7 +309,7 @@ function desk(fresh){
  const open=[...page.querySelectorAll('details')].map(d=>d.open);
  const oldPane=page.querySelector('.folio');
  const align=!fresh&&oldPane&&+oldPane.dataset.zoom!==u.zoom?zoomAnchor(oldPane):null;
- const scroll=page.querySelector('.folio')?.scrollLeft||0,top=page.querySelector('.folio')?.scrollTop||0;
+ const scrollX=page.querySelector('.folio')?.scrollLeft||0,top=page.querySelector('.folio')?.scrollTop||0;
  const commandX=page.querySelector('.command')?.scrollLeft||0,inkX=page.querySelector('.inktools')?.scrollLeft||0;
  const routeFocus=document.activeElement?.closest('.route-panel');
  const scrollY=page.querySelector('.palette')?.scrollTop||0;
@@ -316,7 +320,7 @@ function desk(fresh){
  const viewX=page.querySelector('.viewbar')?.scrollLeft||0;
  const familyX=page.querySelector('.families')?.scrollLeft||0,detailY=page.querySelector('.palette .details')?.scrollTop||0;
  const tools=!u.stand&&u.route?routePanel(c,u):!u.stand&&u.workspace==='correct'&&u.palette?palette(c,u,at,j):'';
- if(oldPane){oldPane.fitObserver?.disconnect();paper.unmount(oldPane)}
+ if(oldPane){oldPane.fitObserver?.disconnect();oldPane.observers?.forEach(o=>o.disconnect());paper.unmount(oldPane)}
  const panel=!u.route&&!u.stand&&u.workspace==='practice'?practicePanel(c,practice,u,bpm,logs,at):'';
  page.innerHTML=workspace(c,u,at,view,ready,paper.pages(),state.html,tools,transport(c,u,start,count,bpm,loop,tick),panel);
  const folio=page.querySelector('.folio');
@@ -324,7 +328,8 @@ function desk(fresh){
  if(routeFocus)page.querySelector('.route-panel')?.focus({preventScroll:true});
  folio.dataset.zoom=u.zoom;
  if(playing&&page.querySelector('.play'))page.querySelector('.play').textContent='■ 停止';
- if((u.fit||u.stand)&&!(u.stand&&u.layout==='page')){
+ folio.classList.toggle('scroll-flow',scroll);
+ if(!scroll&&(u.fit||u.stand)&&!(u.stand&&u.layout==='page')){
    folio.classList.add('fit-page');
    const sheet=folio.querySelector('.sheet');
    const fitSheet=()=>{
@@ -343,7 +348,7 @@ function desk(fresh){
  }
  if(!u.stand&&u.workspace==='correct')bindDrafts({root:page,c,u,index:at,db,notice}).catch(fail);
  if(!fresh){
-   folio.scrollLeft=scroll;folio.scrollTop=top;
+   folio.scrollLeft=scrollX;folio.scrollTop=top;
    align?.(folio);
    if(!u.stand)page.querySelector('.command').scrollLeft=commandX;
    if(page.querySelector('.inktools'))page.querySelector('.inktools').scrollLeft=inkX;
@@ -353,7 +358,8 @@ function desk(fresh){
      page.querySelector('.playerbar').scrollLeft=playerX;
    }
  }
- if(u.stand)folio.onclick=e=>act(e.clientX<innerWidth/2?'prev':'next').catch(fail);
+ swipe(folio,{active:()=>!scroll&&!dlg.open&&(u.mode!=='pen'||u.stylus)&&!folio.classList.contains('inking'),turn:dir=>act('flip:'+dir).catch(fail)});
+ if(u.stand)folio.onclick=e=>u.standInk&&u.mode!=='select'?null:act(e.clientX<innerWidth/2?'prev':'next').catch(fail);
  page.querySelectorAll('details').forEach((d,i)=>{if(open[i]!=null)d.open=open[i]});
  if(tools&&!u.route)page.querySelector('.palette').scrollTop=scrollY;
  const strip=page.querySelector('.families'),details=page.querySelector('.palette .details');
@@ -366,15 +372,17 @@ function desk(fresh){
  if(details&&!u.freshFamily)details.scrollTop=detailY;
  u.freshFamily=false;
  if(u.workspace==='correct'&&!u.stand)for(const el of page.querySelectorAll('rect.hit[data-do="select:'+at+':'+j+'"]'))el.dataset.chosen='';
+ if(scroll)followScroll(folio,fresh);
  if(playing&&currentVisit){
    const badge=page.querySelector('.route-now');
    if(badge)badge.textContent=currentVisit.label;
    page.querySelector('.route-panel')?.track?.(currentVisit.offset,currentVisit.label);
  }
- for(const [k,v] of Object.entries({undo:!undo.length,redo:!redo.length,prev:u.layout==='page'?u.page<=1:start===0,next:u.whole|| (u.layout==='page'?u.page+spread(u)>paper.pages():from+stride(u.unit,u.cols,u.rows)>=printed.ids.length),'turn:-1':u.page<=1,'turn:1':u.page>=paper.pages()})){
+ for(const [k,v] of Object.entries({undo:!undo.length,redo:!redo.length,...(scroll?{}:{prev:u.layout==='page'?u.page<=1:start===0,next:u.whole||(u.layout==='page'?u.page+spread(u)>paper.pages():pageStart(1)==null)}),'turn:-1':u.page<=1,'turn:1':u.page>=paper.pages()})){
    const el=page.querySelector('[data-do="'+k+'"]');if(el)el.disabled=v;
  }
- for(const canvas of page.querySelectorAll('.original')){
+ const observers=[];
+ const showPage=canvas=>{
    const num=+canvas.dataset.pageNumber;
    paper.full(canvas,num).then(display=>{
      if(!folio.isConnected||!display?.isConnected)return;
@@ -390,10 +398,26 @@ function desk(fresh){
      if(align)align(folio);
      else if(!fresh&&top>folio.scrollTop)folio.scrollTop=top;
    }).catch(()=>{if(folio.isConnected)notice('ページを表示できません')});
- }
+ };
+ const originalPages=[...page.querySelectorAll('.original-page')];
+ if(!scroll)for(const canvas of page.querySelectorAll('.original'))showPage(canvas);
+ else observers.push(nearby(folio,originalPages,el=>showPage(el.querySelector('.original')),el=>{
+   const old=el.querySelector('.original'),blank=document.createElement('canvas');
+   blank.className='original';blank.dataset.pageNumber=old.dataset.pageNumber;
+   blank.style.aspectRatio=String(paper.pageRatio(+old.dataset.pageNumber)||old.width/old.height);
+   old.replaceWith(blank);
+ }));
  const missingRatios=new Set();
- const crops=Array.from(page.querySelectorAll('[data-cut]'),el=>{
-   const cut=state.cuts[el.dataset.cut],box=cut.region||paper.sampleBox(cut.index);
+ const boxOf=el=>{const cut=state.cuts[el.dataset.cut];return cut.region||paper.sampleBox(cut.index)};
+ if(scroll)observers.push(nearby(folio,page.querySelectorAll('[data-cut]'),el=>{
+   const box=boxOf(el);
+   paper.crop(el,box).then(()=>{
+     if(c?.file&&!box.pageRatio&&!u.ratioSeen?.has(box.page)&&folio.isConnected){(u.ratioSeen??=new Set()).add(box.page);desk(false)}
+   }).catch(()=>{});
+ },el=>{el.width=el.height=1}));
+ folio.observers=observers;
+ const crops=scroll?[]:Array.from(page.querySelectorAll('[data-cut]'),el=>{
+   const box=boxOf(el);
    if(c.file&&!paper.pageRatio(box.page))missingRatios.add(box.page);
    return paper.crop(el,box).catch(()=>el.replaceWith('読み込み失敗'));
  });
@@ -416,6 +440,45 @@ function desk(fresh){
  })
  });
 }
+// Keep the current measure or page in view on the continuous score.
+let shownAt=null,shownPage=null;
+function followScroll(folio,fresh){
+ const target=u.layout==='page'?folio.querySelector('.original-page:has([data-page-number="'+u.page+'"])'):
+   folio.querySelector('[data-play^="'+u.printed.heads[at]+'-"]')?.closest('.pair');
+ const moved=u.layout==='page'?shownPage!==u.page:shownAt!==at;
+ if(target&&(fresh||moved)){
+   if(fresh||u.layout==='page')folio.scrollTop+=target.getBoundingClientRect().top-folio.getBoundingClientRect().top-8;
+   else target.scrollIntoView({block:'nearest'});
+ }
+ shownAt=at;shownPage=u.page;
+ if(u.layout!=='page')return;
+ let wait=false;
+ folio.addEventListener('scroll',()=>{
+   if(wait)return;wait=true;
+   requestAnimationFrame(()=>{
+     wait=false;if(!folio.isConnected)return;
+     const area=folio.getBoundingClientRect(),line=area.top+area.height*.4;
+     const now=[...folio.querySelectorAll('.original-page')].find(el=>el.getBoundingClientRect().bottom>line);
+     const num=+now?.querySelector('canvas')?.dataset.pageNumber;
+     if(!num||num===u.page)return;
+     u.page=shownPage=num;
+     for(const el of page.querySelectorAll('.page-now'))el.textContent=num;
+   });
+ },{passive:true});
+}
+// The first measure one step away. Rows can be shortened by a break, so count
+// real rows instead of assuming a fixed number of measures per page.
+function pageStart(dir,unit=u.unit){
+ const {ids,heads}=u.printed,k=ids.indexOf(heads[start]);
+ if(unit==='bar')return ids[k+dir]??null;
+ if(dir>0){
+   const rows=rowsFrom(ids,c.measures,k,u.cols,unit==='row'?1:u.rows,u.sourceBreaks);
+   return ids[ids.indexOf(rows.at(-1).at(-1))+1]??null;
+ }
+ if(!k)return null;
+ const rows=rowsFrom(ids,c.measures,0,u.cols,Infinity,u.sourceBreaks),row=rows.findIndex(r=>r.includes(ids[k]));
+ return rows[Math.max(0,row-(unit==='row'?(rows[row][0]===ids[k]?1:0):u.rows))][0];
+}
 function placeNote(p,layer,index){
  const old=c.notes[index];
  if(old&&u.mode==='erase')return edit(()=>c.notes.splice(index,1));
@@ -436,6 +499,8 @@ function placeNote(p,layer,index){
  }
 }
 function goto(i,k){if(u.layout==='page')u.page=c.measures[i].regions[0]?.page||u.page;at=i;j=k;if(at<start||at>=start+count)start=at}
+// The position behind a measure, or behind the long rest that contains it.
+function afterRest(i){const head=restStart(c,i);return head<0?i+1:head+c.measures[head].restSpan}
 function stepBy(dir){
  const pos=neighbor(c.bars,at,j,dir);if(pos)goto(...pos)
 }
@@ -600,13 +665,14 @@ function ossiaDialog(){
    finally{button.disabled=false}
  };
 }
-function map(i){
+function map(i,suggested){
  if(!ready)throw Error('原譜を選んでください');
  const m=c.measures[i];
  const boxes=c.measures.map(m=>m.regions[0]??m.candidates[0]);
  if(m.sampleIndex!=null&&!boxes[i])boxes[i]=paper.sampleBox(m.sampleIndex);
  if(u.layout==='page'&&!boxes[i])boxes[i]={x:.08,y:.2,w:.4,h:.18,page:u.page};
- paper.map(dlg,i,boxes,b=>{at=i;j=0;edit(()=>{
+ if(suggested&&!m.regions.length)boxes[i]=suggested;
+ const store=b=>{
  const {page,x,y,w,h,pageRatio}=b,prev=boxes[i];
  const sameRows=prev&&prev.page===page&&prev.y===y&&prev.h===h;
  const count=u.printed.folds.get(i)??1;
@@ -615,7 +681,19 @@ function map(i){
    member.candidates=[];
  }
  u.page=page;
- })})
+ };
+ paper.map(dlg,i,boxes,b=>{at=i;j=0;edit(()=>store(b))},(after,box,changed)=>{
+   let next=i;const total=c.measures.length;
+   edit(()=>{
+     if(changed||!m.regions.length)store(box);
+     if(after)next=afterRest(i);
+     insertBlank(c,next);goto(next,0);
+   });
+   if(c.measures.length===total)return;
+   // Suggest the space beside the frame, or the same place when it is full.
+   const x=after?box.x+box.w:Math.max(0,box.x-box.w),w=Math.min(box.w,after?1-x:box.x);
+   map(next,w>.02?{...box,x,w}:box);
+ })
 }
 async function scan(){
  if(!ready||!c.file)throw Error('PDF・画像を先に追加してください。');
@@ -681,7 +759,7 @@ function followNote(i,k){
  const target=c.measures[i].regions[0]?.page;
  if(u.layout==='page'&&!target&&c.measures[i].sampleIndex==null){
    u.layout='reflow';view='edit';start=i;at=i;j=k;render(true);
- }else if(u.layout==='page'?target&&u.page!==target:i<start||i>=start+count){
+ }else if(u.flow!=='scroll'&&(u.layout==='page'?target&&u.page!==target:i<start||i>=start+count)){
    if(target)u.page=target;
    start=i;at=i;j=k;render(true);
  }
@@ -906,7 +984,8 @@ function usePlan(plan){
 async function act(key){
  const [op,v,i]=key.split(':'),x=items.find(t=>t.id===v);
  if(opening&&!['open','recent','library','close','recall','request'].includes(op))return;
- if(u.stand&&!['unlock','leaveStand','keepStand','turn','prev','next'].includes(op))return;
+ if(u.stand&&!['unlock','leaveStand','keepStand','turn','prev','next','flip','standInk','close'].includes(op)&&
+   !(u.standInk&&['tool','mode','color','thick','stylus','stamps','stamp','inkGroup','group','solo','undo','redo','visible','removeMark'].includes(op)))return;
  if(view==='source'&&['addNext','pitchBy','kind','semi','respell','dot','pitch','dur','art','tie','slur','wedge','grace','dyn','finger','bow','meter','key','courtesy','tremolo','clef','alt','rest','triplet'].includes(op))view='both';
  if(op==='play')return play();
  if(op==='route'){
@@ -914,7 +993,7 @@ async function act(key){
    return render();
  }
  if(c&&u.lane>1&&['clearLane','undo','redo','workspace'].includes(op))u.laneSlur=null;
- if(c&&['workspace','lane','clearLane','mode','tool','prev','next'].includes(op))u.rangeId=null;
+ if(c&&['workspace','lane','clearLane','mode','tool','prev','next','flip'].includes(op))u.rangeId=null;
  if(c&&op==='detail'&&v==='curve'&&u.lane===1){
    const range=selection(c.bars,u.rangeId,n());
    if(view==='source')view='both';
@@ -999,14 +1078,14 @@ async function act(key){
  case 'routeEdit':return editRoute({c,at,dialog,edit,dlg,preset:v,mode:i});
  case 'jumpRepeat':toggleRepeatOption('afterJump');break;
  case 'playSettings':return playbackOptions();
- case 'fit':u.fit=!u.fit;if(!u.fit)u.whole=false;u.zoom=1;return render(true);
+ case 'fit':u.fit=!u.fit;if(!u.fit)u.whole=false;else u.flow='page';u.zoom=1;return render(true);
  case 'pagination':{
    dialog('ページの表示','<form id="pagesForm"><div class="fields"><label class="field">横の小節数<input type="number" required min="1" max="16" value="'+u.cols+'" id="columns"></label><label class="field">1ページの行数<input type="number" required min="1" max="32" value="'+u.rows+'" id="lines"></label></div><p>「全曲を1ページ」は横の小節数を使い、行数を自動で決めます。</p><div class="row"><button value="whole">全曲を1ページ</button><button class="prime" value="paged">行数で改ページ</button></div></form>');
    $('pagesForm').onsubmit=e=>{
-     e.preventDefault();u.auto=false;u.zoom=1;u.fit=true;u.whole=e.submitter?.value==='whole';
+     e.preventDefault();u.auto=false;u.zoom=1;u.fit=true;u.flow='page';u.whole=e.submitter?.value==='whole';
      u.cols=+$('columns').value;u.rows=+$('lines').value;u.unit='page';
      u.layout='reflow';if(!ready)view='edit';
-     start=Math.floor(at/(u.cols*u.rows))*u.cols*u.rows;
+     start=0;const rows=rowsFrom(u.printed.ids,c.measures,0,u.cols,Infinity,u.sourceBreaks),k=rows.findIndex(r=>r.includes(u.printed.heads[at]));start=rows[Math.floor(k/u.rows)*u.rows][0];
      persist();dlg.close();render(true);
    };
    return;
@@ -1110,10 +1189,21 @@ async function act(key){
    if(confirm('このページの書き込みのうち、確定枠に収まるものを小節にも表示します。小節線をまたぐ線は分割します。'))return edit(()=>bindPageInk(c,u.page));
    return;
  case 'margin':u.margin=(u.margin+2)%6;notice(u.margin?'上下に五線 '+u.margin+' 間隔分を追加しました':'標準の余白に戻しました');break;
- case 'zoom':u.fit=u.whole=false;u.zoom=+v?Math.max(1,Math.min(3,u.zoom+Number(v)*.25)):1;break;
+ case 'zoom':u.fit=u.whole=false;u.zoom=zoomStep(u.zoom,+v);break;
+ case 'flow':
+   u.flow=v==='scroll'?'scroll':'page';
+   if(u.flow==='scroll')u.fit=u.whole=false;
+   u.viewbar=viewOpen(u)||null;readerPrefs();return render(true);
+ case 'sourceBreaks':u.sourceBreaks=!u.sourceBreaks;return render(true);
+ case 'flip':{
+   if(u.whole)return;
+   if(u.layout==='page')return act('turn:'+v);
+   const next=pageStart(+v,'page');if(next==null)return;
+   reset(next);return render(true);
+ }
  case 'tablet':u.tablet=!u.tablet;readerPrefs();break;
  case 'stand':{
-   u.stand=true;u.pick=null;u.mode='select';u.restoreView=view;
+   u.stand=true;u.standInk=false;u.pick=null;u.mode='select';u.restoreView=view;u.restoreWorkspace=u.workspace;
    if(u.layout==='page')view='source';
    standPower(true).then(ok=>{if(!ok&&u.stand)notice('消灯抑制は利用できません。端末の設定を確認してください。')});
    return render(true);
@@ -1123,8 +1213,12 @@ async function act(key){
    dlg.innerHTML='<h2>編集ロックを解除しますか？</h2><div class="row">'+btn('keepStand','譜面台を続ける')+btn('leaveStand','編集に戻る',false,'prime')+'</div>';
    dlg.showModal();return;
  case 'keepStand':return;
+ case 'standInk':
+   u.standInk=!u.standInk;u.mode='select';
+   if(u.standInk)return act('tool:'+(u.tool||'pen'));
+   break;
  case 'leaveStand':
-   u.stand=false;view=u.restoreView;standPower(false);return render(true);
+   u.stand=u.standInk=false;u.mode='select';view=u.restoreView;u.workspace=u.restoreWorkspace??u.workspace;standPower(false);return render(true);
  case 'replaceSource':
    if(confirm('別の原譜を新しい版として棚に追加します。現在の原譜、校訂、枠、書き込みは元の曲に残ります。'))return attach(0,true,true);
    return;
@@ -1159,8 +1253,8 @@ async function act(key){
    if(r&&u.layout==='page'){
      const folio=page.querySelector('.folio');
      paper.load(u.page).then(()=>{
-       const canvas=folio.querySelector('.original');
-       if(canvas?.isConnected)folio.scrollTo(Math.max(0,canvas.clientWidth*r.x-12),Math.max(0,canvas.clientHeight*r.y-12));
+       const canvas=folio.querySelector('.original[data-page-number="'+u.page+'"]');
+       if(canvas?.isConnected)folio.scrollTo(Math.max(0,canvas.clientWidth*r.x-12),Math.max(0,canvas.parentElement.offsetTop+canvas.clientHeight*r.y-12));
      }).catch(e=>{if(folio.isConnected)fail(e)});
    }
    return;
@@ -1524,8 +1618,14 @@ async function act(key){
      else focusedEvent()[field]=['fret','tempo'].includes(field)?Number(value):value;
    });
  }
- case 'break':case 'barline':return edit(()=>{
-   const m=c.measures[at],key=op==='break'?'breakBefore':'barline';
+ case 'break':return edit(()=>{
+   const m=c.measures[at];
+   if(m.breakBefore===v&&(m.breakManual||u.sourceBreaks)){delete m.breakBefore;delete m.breakManual}
+   else{m.breakBefore=v;m.breakManual=true}
+   m.routeEdited=true;
+ });
+ case 'barline':return edit(()=>{
+   const m=c.measures[at],key='barline';
    if(m[key]===v)delete m[key];else m[key]=v;
    m.routeEdited=true;
  });
@@ -1547,7 +1647,7 @@ async function act(key){
    if(focusedEvent().chord?.some(t=>t.slur))throw Error('先に構成音のスラーを解除してください');
    delete focusedEvent().chord;
  });
- case 'bars':return dialog('第 '+(at+1)+' 小節','<p>表示順の番号を使います。印刷番号と既存の小節 ID は保持します。</p><div class="row">'+btn('insert','前に挿入')+btn('removeBar','小節を削除')+btn('split','選択音の手前で分割')+btn('join','次の小節と結合')+'</div><h3>同じ曲の中で音符・休符をコピー</h3><div class="row">'+btn('copy','この小節')+btn('copyRange','ここから範囲を指定')+btn('paste','ここに貼り付け')+'</div>');
+ case 'bars':return dialog('第 '+(at+1)+' 小節','<p>表示順の番号を使います。印刷番号と既存の小節 ID は保持します。</p><div class="row">'+btn('insert','前に挿入')+btn('insertAfter','後ろに挿入')+btn('insertMany','数を決めて挿入')+btn('removeBar','小節を削除')+btn('split','選択音の手前で分割')+btn('join','次の小節と結合')+'</div><h3>同じ曲の中で音符・休符をコピー</h3><div class="row">'+btn('copy','この小節')+btn('copyRange','ここから範囲を指定')+btn('paste','ここに貼り付け')+'</div>');
  case 'fold':u.openRests=!u.openRests;break;
  case 'restGroup':{
    const head=restStart(c,at),first=head<0?at:head,group=c.measures[first].restSpan;
@@ -1574,7 +1674,25 @@ async function act(key){
    };
    return;
  }
- case 'insert':return edit(()=>{insertEmpty(c,at);goto(at,0)});
+ case 'insert':return edit(()=>{insertBlank(c,at);goto(at,0)});
+ case 'insertAfter':return edit(()=>{const next=afterRest(at);insertBlank(c,next);goto(next,0)});
+ case 'insertMany':{
+   dialog('空の小節を差し込む','<form id="blankForm"><p>第 '+(at+1)+' 小節の前か後ろに、休符だけの小節を追加します。書き込みと原譜の枠は元の小節に残ります。</p><label class="field">小節数<input name="count" type="number" min="1" max="64" value="1" required></label><div class="row"><button value="before">前に差し込む</button><button class="prime" value="after">後ろに差し込む</button></div></form>');
+   $('blankForm').onsubmit=e=>{
+     e.preventDefault();
+     const count=+e.target.elements.count.value,pos=e.submitter?.value==='before'?at:afterRest(at);
+     dlg.close();edit(()=>{insertBlank(c,pos,count);goto(pos,0)});
+   };
+   return;
+ }
+ case 'fitTuplet':{
+   const row=selectedVoice(),current=focusedEvent(),range=u.rangeId?selection(row,u.rangeId,current):[];
+   if(!current||current.slot)return notice('音符を選択してください');
+   return fitDialog({bar:row[at],range,at,voice:u.lane||1,dialog,dlg,apply:(change,first)=>edit(()=>{
+     change();u.rangeId=null;
+     if(u.lane>1)u.laneIndex=first;else j=first;
+   })});
+ }
  case 'removeBar':if(confirm('第 '+(at+1)+' 小節を削除しますか？'))return edit(()=>{removeMeasure(c,at);goto(Math.min(at,c.measures.length-1),0)});return;
  case 'split':return edit(()=>{splitMeasure(c,at,j);goto(at+1,0)});
  case 'join':return edit(()=>joinMeasures(c,at));
@@ -1618,7 +1736,13 @@ async function act(key){
  case 'pdf':return attach(0,true);
  case 'receive':return bringIn();
  case 'file':return attach(v===undefined?at:+v);
- case 'prev':case 'next':if(u.whole)return;if(u.layout==='page')return act('turn:'+(op==='prev'?-1:1));reset(u.printed.ids[advance(u.printed.ids.indexOf(start),u.printed.ids.length,u.unit,u.cols,u.rows,op==='prev'?-1:1)]);break;
+ case 'prev':case 'next':if(u.whole)return;{
+   const dir=op==='prev'?-1:1;
+   if(u.flow==='scroll'&&u.layout!=='page'){const pane=page.querySelector('.folio');pane.scrollBy({top:dir*pane.clientHeight*.85,behavior:'smooth'});return}
+   if(u.layout==='page')return act('turn:'+dir);
+   const next=pageStart(dir);if(next==null)return;
+   reset(next);break;
+ }
  case 'undo':return swap(undo,redo);
  case 'redo':return swap(redo,undo);
  case 'pitch':return edit(()=>{if(!(u.lane>1))prepareRest();const note=focusedEvent();note.p=Math.max(7,fit(note.p+Number(v),56));note.r=false});

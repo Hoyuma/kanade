@@ -9,6 +9,7 @@ import {noteSign,glyph,durations,familyTabs} from './palettes.mjs';
 import {dynamics,meters} from './model.mjs';
 import {staff} from './staff.mjs';
 import {spread} from './reader.mjs';
+import {strokeStyle} from './ink.mjs';
 
 const modes=[['practice','練習'],['correct','校訂'],['ink','書き込み']];
 const nav=(active,phone=false)=>'<nav class="'+(phone?'bottom':'modes')+'">'+(phone?b('recent','棚'):'')+
@@ -39,20 +40,29 @@ function keybar(c,u,at,view){
 function selectionLine(c,u,at){
  const m=c.measures[at],k=u.lane>1?u.laneIndex||0:u.event||0,row=u.lane>1?m.layers?.[u.lane]??[]:m.events,n=row[k];
  const text=u.from||u.laneSlur?'スラーの終点を選び、もう一度スラーを押す':u.rangeId?'終点の音を選択':u.mode==='input'?'A〜G か譜面を押して入力':!n||n.slot?'音価を選び「＋ 音符を入力」':n.r?'「音符」で同じ長さの音に戻す':u.lane>1?'↑↓ で半音移動':'音符を上下にドラッグで半音移動';
- return '<div class="select-line"><b>第'+(at+1)+'小節　'+(k+1)+'番目</b><span>'+text+'</span>'+(u.rangeId?b('clearRange','解除'):'')+b('hear','前後を聴く')+b('magnify','原譜ルーペ')+(u.zoom>1?b('zoom:0','戻す'):b('zoom:1','拡大'))+'</div>';
+ return '<div class="select-line"><b>第'+(at+1)+'小節　'+(k+1)+'番目</b><span>'+text+'</span>'+(u.rangeId?b('clearRange','解除'):'')+b('hear','前後を聴く')+b('magnify','原譜ルーペ')+(u.zoom!==1?b('zoom:0','戻す'):b('zoom:1','拡大'))+'</div>';
 }
 export function workspace(c,u,at,view,ready,pages,body,tools,transport,practicePanel=''){
  if(u.stand){
    const label=spread(u)===2&&u.page<pages?u.page+'–'+(u.page+1):u.page;
    const marker=u.layout==='page'?label+' / '+pages+' ページ':'第 '+(at+1)+' 小節';
-   return '<div class="studio stand '+view+'-view '+(u.visible?'':'hide-ink')+'">'+
-     '<div class="folio"><div class="sheet" inert>'+body+'</div></div>'+
+   const pen=(op,face,label,on=false,cls='')=>'<button type="button" data-do="'+op+'" class="'+cls+(on?' on':'')+'" aria-label="'+label+'" title="'+label+'" aria-pressed="'+!!on+'">'+face+'</button>';
+   const brush=u.mode==='pen'?u.tool:'';
+   const ink=u.standInk?'<div class="stand-ink" role="toolbar" aria-label="書き込みの道具">'+pen('standInk','›','書き込みの道具をしまう',false,'fold')+
+     pen('mode:select','☝','譜めくりに戻す',u.mode==='select')+pen('tool:pen','ペン','ペン',brush==='pen')+pen('tool:pencil','鉛筆','鉛筆',brush==='pencil')+pen('tool:marker','蛍光','蛍光ペン',brush==='marker')+
+     pen('mode:text','文字','文字を書く',u.mode==='text')+pen('stamps',esc(u.stamp),'記号を選んで押す',u.mode==='stamp')+pen('mode:erase','消す','消しゴム',u.mode==='erase')+
+     '<div class="stand-colors">'+[0,1,2,3].map(i=>pen('color:'+i,'<span class="swatch" style="background:'+strokeStyle({color:i,tool:brush}).stroke+'"></span>',['赤','青','緑','黒'][i],i===u.color)).join('')+'</div>'+
+     pen('thick','太線','太線',u.thick)+pen('stylus','指送り','ペンで書き、指で譜面を動かす',u.stylus)+pen('undo','↶','元に戻す')+pen('redo','↷','やり直す')+'</div>':
+     pen('standInk','✎','書き込む',false,'stand-ink-open');
+   return '<div class="studio stand '+view+'-view '+(u.visible?'':'hide-ink')+(u.standInk?' inking-stand':'')+'" data-mode="'+u.mode+'">'+
+     '<div class="folio"><div class="sheet"'+(u.standInk&&u.mode!=='select'?'':' inert')+'>'+body+'</div></div>'+ink+
      '<div class="standbar">'+b('prev','‹ 前へ')+'<small>'+marker+'</small>'+b('unlock','編集ロックを解除')+b('next','次へ ›')+'</div></div>';
  }
  const page=u.layout==='page', layer=(key,t)=>b('view:'+key,t,key===view);
  const bar='<div class="command viewbar">'+(u.workspace==='correct'?'':b('more','この楽譜'))+'<small>配置</small><div class="segment">'+b('layout:page','原譜どおり',page)+b('layout:reflow','小節で組む',!page)+'</div>'+b('fit','全体表示',u.fit)+b('pagination','行・小節数')+
- (page?b('turn:-1','‹',false,'前の原譜ページ')+u.page+' / '+pages+b('turn:1','›',false,'次の原譜ページ'):
- '<div class="segment">'+[1,2,3,4,6].map(n=>b('cols:'+n,n,!u.auto&&n===u.cols)).join('')+b('cols:auto','自動',u.auto)+'</div><small>小節/行</small>')+
+ (page?b('turn:-1','‹',false,'前の原譜ページ')+'<span class="page-now">'+u.page+'</span> / '+pages+b('turn:1','›',false,'次の原譜ページ'):
+ '<div class="segment">'+[1,2,3,4,6].map(n=>b('cols:'+n,n,!u.auto&&n===u.cols)).join('')+b('cols:auto','自動',u.auto)+'</div><small>小節/行</small>'+(u.flow==='scroll'?'':'<span class="counter">'+b('size:rows:-1','−',false,'1ページの行数を減らす')+'<strong>'+u.rows+'行/頁</strong>'+b('size:rows:1','＋',false,'1ページの行数を増やす')+'</span>')+(c.measures?.some(m=>m.breakBefore&&!m.breakManual)?b('sourceBreaks','原譜の改段',u.sourceBreaks,'原譜と同じ位置で段を分ける'):''))+
+ '<small>送り方</small><div class="segment">'+b('flow:page','ページ',u.flow!=='scroll')+b('flow:scroll','縦スクロール',u.flow==='scroll')+'</div>'+
  (!page&&ready?b('margin','余白＋',!!u.margin,'上下の余白を広げる・戻す'):'')+
  '<i></i><small>層</small><div class="segment">'+layer('source','原譜')+layer('overlay','重ねる')+layer('edit','編集譜')+layer('both','上下')+'</div>'+
  (view==='overlay'?'<input id="opacity" aria-label="編集譜の濃さ" type="range" min="20" max="100" value="'+u.opacity+'">':'')+
@@ -134,8 +144,9 @@ const actions={'長休符（指定小節休み）':'restGroup','録音':'study:2
  'フェルマータ':'art:fermata','マルカート':'art:strong-accent','トリル':'art:trill','ターン':'art:turn','モルデント':'art:mordent'};
 export function commands(q,cat){
  const norm=s=>s.normalize('NFKC').toLowerCase().replace(/\s+/g,'');
- const query=norm(q).replace(/^(14連符|14:16)$/,'連符(その他の比)').replace(/^リピート$/,'反復').replace(/^弓に戻す$/,'arco');
- const match=catalog.filter(x=>(!cat||cat===x.cat)&&[x.name,x.key,x.en,x.glyph].some(s=>norm(s).includes(query))).sort((a,b)=>Number(norm(b.name)===query)-Number(norm(a.name)===query));
+ const query=norm(q).replace(/^リピート$/,'反復').replace(/^弓に戻す$/,'arco');
+ const ratio=/^(14連符|14:16)$/.test(query)?'連符(その他の比)':query;
+ const match=catalog.filter(x=>(!cat||cat===x.cat)&&[x.name,x.key,x.en,x.glyph].some(s=>norm(s).includes(ratio))).sort((a,b)=>Number(norm(b.name)===ratio)-Number(norm(a.name)===ratio));
  // These are shortcuts to the route panel outside the numbered command list.
  const route=query&&(!cat||cat==='繰り返しとジャンプ')?[
    ['1拍反復','拍反復 1拍 beat repeat','beatPattern:1'],
@@ -147,6 +158,8 @@ export function commands(q,cat){
   .map(([name,,op])=>'<button data-do="'+op+'"><span>'+name+'</span> <small>演奏順</small></button>').join(''):'';
  const extra=query&&!cat?[
    ['無拍子','カデンツァ senza misura','freeTime'],
+   ['休符を除いて連符にまとめる','14連符 7連符 休符を削除 詰める tuplet','fitTuplet'],
+   ['空の小節を前後に挿入','小節を追加 差し込む blank measure','insertMany'],
    ['小節途中の音部・調・拍子','音部記号 調号 拍子変更','inline'],
    ['奏法・倍音と指替え','自然倍音 人工倍音 弱音器 ミュート プリング スライド ハンマリング スラップ ポップ ゴースト フラッター ポジション','playingTech'],
    ['ポルタメント','portamento port. 滑らせる','portamento'],

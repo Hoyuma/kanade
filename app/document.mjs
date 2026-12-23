@@ -77,6 +77,7 @@ export function validate(c) {
     if(m.staffKind!=null)requireValid(['percussion','TAB'].includes(m.staffKind)&&!m.clef&&!m.cLine&&!m.clefShift);
     if(m.atonal!=null)requireValid(m.atonal===true&&!m.fifths);
     if(m.breakBefore!=null)requireValid(['page','system'].includes(m.breakBefore));
+    if(m.breakManual!=null)requireValid(m.breakManual===true);
     if(m.restSpan!=null){
       requireValid(i>=until&&Number.isInteger(m.restSpan)&&m.restSpan>=2&&i+m.restSpan<=c.measures.length);
       until=i+m.restSpan;

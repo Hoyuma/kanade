@@ -433,3 +433,26 @@ body.editing:not(.locked) #notice{bottom:calc(84px + env(safe-area-inset-bottom)
  .route-panel .visit{padding-block:4px}
  .route-panel .visit .row{gap:4px;margin:0}
 }
+
+/* Zoomed out sheets stay centred, the continuous score runs downwards. */
+.folio>.sheet{margin-inline:auto}
+.scroll-flow{overflow-anchor:none}
+.scroll-flow .original-page+.original-page{margin-top:14px;border-top:0}
+.stand .scroll-flow .original-page+.original-page{margin-top:4px}
+.studio .viewbar .counter{gap:2px;background:#efece5;font-size:12.5px}
+.map-insert{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+/* Signs and words of a measure may rise above its frame on the page. */
+.original-page .system{overflow:visible;clip-path:inset(-200% 0 -200% 0)}
+/* Writing on the music stand: a narrow tray on the edge, folded by default. */
+.studio.stand{position:relative}
+.studio .stand-ink,.studio .stand-ink-open{position:absolute;right:0;z-index:5;background:#fffefbf2;border:1px solid var(--line);border-right:0;border-radius:12px 0 0 12px;box-shadow:-2px 2px 12px #1b164022}
+.studio .stand-ink-open{top:38%;width:38px;min-width:38px;height:64px;font-size:20px;color:var(--accent);padding:0;opacity:.72}
+.stand-ink{top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:3px;padding:5px;width:62px;max-height:calc(100dvh - 80px);overflow-y:auto;scrollbar-width:none}
+.studio .stand-ink button{min-height:40px;min-width:0;padding:2px;font-size:12.5px;flex:none}
+.stand-colors{display:grid;grid-template-columns:1fr 1fr;gap:2px}
+.studio .stand-ink .stand-colors button{min-height:34px}
+.stand .hit{pointer-events:none}
+@media(max-height:560px){.studio .stand-ink{width:112px;flex-flow:row wrap}.studio .stand-ink>button{flex:1 0 46%;min-height:34px}.stand-colors{width:100%;grid-template-columns:repeat(4,1fr)}}
+/* A page swipe must never become the browser history gesture. */
+html,body,.folio{overscroll-behavior-x:none}
+.folio:not(.wide),.folio:not(.wide)>.sheet{touch-action:pan-y pinch-zoom}

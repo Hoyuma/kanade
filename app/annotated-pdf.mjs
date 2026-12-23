@@ -69,29 +69,28 @@ export async function annotatedPdf(c,ui,progress){
  return pdf.finish();
 }
 
-import {regroup} from './engraving.mjs';
+import {rowsFrom} from './engraving.mjs';
 import {printedBars} from './multirest.mjs';
 import {layout,system} from './system.mjs';
 import {esc} from './score.mjs';
 
 // The source pages, ink and editor UI are deliberately absent. Keep only
 // bar indices between pages, then rasterize one sheet at a time.
-export function printPlan(c,{cols=4,rows=6,openRests=false}={}){
+export function printPlan(c,{cols=4,rows=6,openRests=false,sourceBreaks=false}={}){
  if(!Number.isInteger(cols)||cols<1||cols>16||!Number.isInteger(rows)||rows<1||rows>32)throw Error('ページの段数と小節数を確認してください');
- const printed=printedBars(c,openRests),grid=[],pages=[];
+ const printed=printedBars(c,openRests),pages=[];
  const sheet={measures:c.measures,bars:c.bars,meters:c.meters,clefs:c.clefs};
  const offsets=[0];
  for(const b of sheet.bars)offsets.push(offsets.at(-1)+b.length);
- for(let i=0;i<printed.ids.length;i+=cols)grid.push(printed.ids.slice(i,i+cols));
  const geometry=ids=>layout(sheet,ids,cols,{printed,baseIndex:offsets[ids[0]]});
  let y=0;
- for(const ids of regroup(grid,c.measures)){
+ for(const ids of rowsFrom(printed.ids,c.measures,0,cols,Infinity,sourceBreaks)){
    const g=geometry(ids),formats=ids.map(i=>sheet.measures[i].format??{});
    const above=Math.max(...formats.map(f=>(f.above??0)+(f.vertical??0)));
    const below=formats.find(f=>f.fixed!=null)?.fixed??Math.max(...formats.map(f=>f.below??0));
    const scale=Math.min(900/g.w,1210/(g.h+above+below));
    const height=(above+g.h+below)*scale;
-   if(!pages.length||pages.at(-1).length>=rows||y+height>1320||sheet.measures[ids[0]].breakBefore==='page'){
+   if(!pages.length||pages.at(-1).length>=rows||y+height>1320||sheet.measures[ids[0]].breakBefore==='page'&&(sourceBreaks||sheet.measures[ids[0]].breakManual)){
      pages.push([]);y=110;
    }
    pages.at(-1).push({ids,top:y+above*scale,scale});

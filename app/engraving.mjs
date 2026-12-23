@@ -13,10 +13,10 @@ export function validFormat(f){
 }
 export function setFormat(m,k,value){
  const f={...m.format};
- if(k==='reset'){delete m.format;delete m.breakBefore;return}
+ if(k==='reset'){delete m.format;delete m.breakBefore;delete m.breakManual;return}
  if(k==='section'||k==='join'){
    if(f[k])delete f[k];
-   else{delete f[k==='section'?'join':'section'];f[k]=true;if(k==='join')delete m.breakBefore}
+   else{delete f[k==='section'?'join':'section'];f[k]=true;if(k==='join'){delete m.breakBefore;delete m.breakManual}}
  }else if(value==='')delete f[k];
  else f[k]=k==='caption'?value:Number(value);
  if(!validFormat(f))throw Error('余白は0〜240、フレームは0〜400、幅は60〜300%、文字は48文字までです');
@@ -30,6 +30,23 @@ export function regroup(rows,measures){
    result.at(-1).push(i);
  }
  return result;
+}
+// Fill each row with the requested number of measures. Line breaks copied from
+// the scan would cut rows short, so only breaks set in 奏 apply by default.
+export function breaks(m,source=false){
+ return !!m&&(!!m.format?.section||!!m.breakBefore&&(source||!!m.breakManual));
+}
+export function rowsFrom(ids,measures,from,cols,limit=Infinity,source=false){
+ const rows=[];
+ for(let k=from;k<ids.length;k++){
+   const m=measures?.[ids[k]],row=rows.at(-1);
+   if(!row||breaks(m,source)||row.length>=cols&&!m?.format?.join){
+     if(rows.length>=limit)break;
+     rows.push([]);
+   }
+   rows.at(-1).push(ids[k]);
+ }
+ return rows;
 }
 export function rangeLabel(bars){
  let low,high;

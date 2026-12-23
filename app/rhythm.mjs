@@ -299,6 +299,37 @@ export function regroup(bar,index,actual,normal,style,range){
  const notes=insertWithin(parent,children,[actual,normal],style??group?.style??defaultStyle);
  commitGroup(bar,bar.toSpliced(a,old.length,...notes));
 }
+// Recognition often reads a long tuplet as plain notes followed by a rest.
+// Keep every attack, drop the plain rests and spread the notes over the same time.
+export function fitPlan(bar,a,z,written,loose=false){
+ const old=bar.slice(a,z+1),notes=old.filter(n=>!n.r),rests=old.filter(n=>n.r);
+ if(a<0||z>=bar.length||notes.length<2)throw Error('2音以上を含む範囲を選択してください');
+ if(old.some(n=>n.slot||n.pair))throw Error('トレモロを解除してから範囲を選択してください');
+ if(old[0].tri>1||[1,2].includes(old.at(-1).tri)||!nestedValid(old))throw Error('途中で切れる連符があります。連符の端まで選択してください');
+ if(old.some(n=>n.curve||n.inline||n.fan))throw Error('速度変化・途中の譜表変更・加減速連桁を先に解除してください');
+ const kept=new Set(['tri','ratio','groupStart','groupStop','innerRatio','innerStart','innerStop','tupletLayers','tupletStyles','beam','id','p','d','r','a','u','manual','edited','art','dyn','finger','bow','slur','wedge','wedgePhase']);
+ if(rests.some(n=>n.dyn||n.art||Object.keys(n).some(k=>!kept.has(k)&&n[k]!=null&&n[k]!==false&&n[k]!=='')))throw Error('休符に付いた指示を先に移してください');
+ if(rests.some(n=>n.wedgePhase&&n.wedgePhase!=='continue'))throw Error('休符にある松葉の端を先に移してください');
+ const [num,den]=total(old),span=2*num/den,counts=new Map();
+ for(const n of notes){const v=printed(n.d);counts.set(v,(counts.get(v)??0)+1)}
+ const d=written??[...counts].sort((x,y)=>y[1]-x[1])[0][0];
+ const normal=span/d;
+ if(loose)return {d};
+ if(!kinds[d]||!Number.isInteger(normal)||normal<1||normal>512)throw Error('この音価では範囲の長さに合いません。別の音価を選んでください');
+ if(normal===notes.length)throw Error('連符にしなくても範囲に収まります。音価を選び直してください');
+ return {a,z,notes,rests,d,actual:notes.length,normal,span};
+}
+export function fitGroup(bar,a,z,written,style=['auto','actual','auto',1]){
+ const {notes,rests,d,actual,normal}=fitPlan(bar,a,z,written);
+ const beamed=beamLevels({d})>0&&notes.length>1;
+ const children=notes.map((n,i)=>{
+   const copy=withLevels({...n,d},[]);delete copy.beam;
+   if(beamed)copy.beam=!i?'begin':i===notes.length-1?'end':'continue';
+   return copy;
+ });
+ commitGroup(bar,bar.toSpliced(a,z-a+1,...insertWithin(withLevels(notes[0],[]),children,[actual,normal],style)));
+ return {actual,normal,removed:rests.length};
+}
 export function styleGroup(bar,index,depth,style){
  const group=groupAt(bar,index,depth);
  if(!group)throw Error('連符を選択してください');

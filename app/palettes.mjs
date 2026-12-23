@@ -47,7 +47,7 @@ const sections=()=>[
   ['臨時記号・付点',[['フラット','alt:-1',g(0xe260)],['ナチュラル','alt:0',g(0xe261)],['シャープ','alt:1',g(0xe262)],['ダブルフラット','alt:-2',g(0xe264)],['ダブルシャープ','alt:2',g(0xe263)],['付点','dot','•'],['複付点','rhythm:dots','••'],['括弧付き臨時記号','courtesy','(♯)'],['微分音','quarterTone','¼音']]],
   ['続けて入力',[['音符入力モード','mode:input'],['音名で入力','noteNames'],['挿入モード','insertMode'],['リピッチ','repitch'],['選択を繰り返す','duplicate']]]],
  [['連符',[2,3,4,5,6,7,8,9].map(n=>[n+'連符',n===3?'triplet':'rhythm:'+n,glyph(char(0xe880+n))])],
-  ['比率と表示',[['連符の比率・括弧・数字','rhythm']]]],
+  ['まとめる・比率',[['休符を除いて連符にまとめる','fitTuplet'],['連符の比率・括弧・数字','rhythm']]]],
  [['つながり',[['タイ','tie',()=>curve()],['スラー','slur',()=>curve(true)],['構成音のスラー','memberSlur']]],
   ['線・連桁',[['連桁をつなぐ','beam:join'],['連桁を切る','beam:break'],['連桁を自動に','beam:auto'],['符幹の向きを反転','flipStem'],['トレモロ・連桁','strokes']]]],
  [['反復記号',[['反復開始','repeat:start',g(0xe040)],['反復終了','repeat:end',g(0xe041)],['両反復','routeEdit:both',g(0xe042)],['反復の回数を指定','routeEdit','× n'],['1番括弧','routeEdit:ending:1','⌜1.'],['2番括弧','routeEdit:ending:2','⌜2.'],['3番括弧','routeEdit:ending:3','⌜3.']]],
@@ -74,7 +74,7 @@ const sections=()=>[
   ['オクターブ線',[['8va','detail:octave:1',g(0xe511)],['8vb','detail:octave:-1',g(0xe51c)],['15ma','detail:octave:2',g(0xe515)],['15mb','detail:octave:-2',g(0xe51d)]]]],
  [['和音に追加',[2,3,4,5,6,7,8].map(n=>[n+'度','chord:'+n]).concat([['追加音を外す','clearChord','−']])],
   ['特殊な音符',[['キュー音符','cue'],['菱形の符頭','head:diamond','◇'],['十字の符頭','head:cross','×'],['スラッシュの符頭','head:slash','／'],['通常の符頭','head:normal','●'],['括弧付きの符頭','parenthesized','(●)'],['ペダル','detail:pedal:sign',g(0xe650)],['ペダル（線）','detail:pedal:line'],['打楽器','drum']]]],
- [['選択と小節操作',[['小節全体を選択','rangeMeasure'],['全小節休符','wholeRest',g(0xe4e3)],['長休符','restGroup',g(0xe4ee)],['小節挿入','insert','＋'],['末尾に追加','append','＋ 末尾'],['小節の分割・結合・削除・コピー','bars'],['練習番号','rehearsal','Ⓐ']]],
+ [['選択と小節操作',[['小節全体を選択','rangeMeasure'],['全小節休符','wholeRest',g(0xe4e3)],['長休符','restGroup',g(0xe4ee)],['前に空の小節','insert','＋ 前'],['後ろに空の小節','insertAfter','後 ＋'],['数を決めて挿入','insertMany','＋ n'],['末尾に追加','append','＋ 末尾'],['小節の分割・結合・削除・コピー','bars'],['練習番号','rehearsal','Ⓐ']]],
   ['縦線',[['通常の縦線','barline:regular',g(0xe030)],['複縦線','barline:light-light',g(0xe031)],['終止線','barline:light-heavy',g(0xe032)],['破線の縦線','barline:dashed',g(0xe036)]]],
   ['配置',[['改段','break:system','↵'],['改ページ','break:page'],['小節幅','format:scale','↔'],['位置を戻す','format:reset'],['ページの行・小節数','pagination']]]],
  [['結の結果と原譜',[['次の要確認へ','check:1'],['前の要確認へ','check:-1'],['原譜と重ねる','view:overlay'],['原譜ルーペ','magnify'],['結の結果・依頼状況','yui'],['まとめて依頼','draftBatch']]]]

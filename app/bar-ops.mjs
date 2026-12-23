@@ -29,6 +29,21 @@ export function insertEmpty(c,i){
  m.number=number;
  if(!i)moveSource(neighbor,m);
 }
+// Insert blank measures. Plain running numbers continue, a long rest grows.
+export function insertBlank(c,i,count=1){
+ if(!Number.isInteger(count)||count<1||count>64)throw Error('1〜64小節で指定してください');
+ if(!Number.isInteger(i)||i<0||i>c.measures.length)throw Error('挿入する位置を確認してください');
+ if(c.measures.length+count>512)throw Error('追加すると512小節を超えます');
+ const base=Number(c.measures[0].number);
+ const running=[0,1].includes(base)&&c.measures.every((m,k)=>m.number===String(k+base));
+ const head=c.measures.findIndex((m,k)=>k<i&&k+m.restSpan>i),long=head<0?null:c.measures[head];
+ const span=long?.restSpan;
+ // Validation runs after each step. A partly grown rest must never be checked.
+ if(long)delete long.restSpan;
+ for(let k=0;k<count;k++)insertEmpty(c,i+k);
+ if(long)long.restSpan=span+count;
+ if(running)c.measures.forEach((m,k)=>m.number=String(k+base));
+}
 export function removeMeasure(c,i){
  if(c.measures.length===1)throw Error('最後の小節は残してください');
  const m=c.measures[i];
