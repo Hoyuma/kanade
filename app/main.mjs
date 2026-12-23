@@ -1170,8 +1170,15 @@ function usePlan(plan){
  }
  render(true);
 }
+// 作曲 is a screen of its own over the desk. It needs the PC, so only there.
+async function compose(){
+ if(!desktop())return notice('作曲モードは PC の奏で使えます。');
+ stop();const {openCompose}=await import('./compose.mjs');
+ await openCompose($('compose'),to=>{if(to==='shelf')tab='shelf';else if(['practice','correct','ink'].includes(to)&&c){tab='desk';act('workspace:'+to).catch(fail);return}render()});
+}
 async function act(key){
  const [op,v,i]=key.split(':'),x=items.find(t=>t.id===v);
+ if(op==='compose')return compose();
  if(opening&&!['open','recent','library','close','recall','request'].includes(op))return;
  if(u.stand&&!['unlock','leaveStand','keepStand','turn','prev','next','flip','standInk','close'].includes(op)&&
    !(u.standInk&&['tool','mode','color','thick','stylus','stamps','stamp','inkGroup','group','solo','undo','redo','visible','removeMark'].includes(op)))return;

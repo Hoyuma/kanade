@@ -1,6 +1,6 @@
 import {createRequire} from 'node:module';
 import {dirname} from 'node:path';
-import {cpSync} from 'node:fs';
+import {cpSync,readFileSync,readdirSync,writeFileSync} from 'node:fs';
 export const output=process.env.KANADE_DIST||'dist';
 const req=createRequire(import.meta.url);
 const path=dirname(req.resolve('pdfjs-dist/package.json'));
@@ -8,6 +8,11 @@ cpSync('app',output,{recursive:true});
 for(const f of ['pdf.min.mjs','pdf.worker.min.mjs'])cpSync(path+'/legacy/build/'+f,output+'/'+f);
 cpSync(path+'/LICENSE',output+'/PDFJS-LICENSE.txt');
 for(const dir of ['cmaps','standard_fonts'])cpSync(path+'/'+dir,output+'/'+dir,{recursive:true});
+
+// The music engine has no build step of its own. Served from one flat folder,
+// its files get a prefix and point at each other by it.
+for(const file of readdirSync('engine').filter(f=>f.endsWith('.mjs')))
+ writeFileSync(output+'/engine-'+file,readFileSync('engine/'+file,'utf8').replace(/from '\.\//g,"from './engine-"));
 
 // PDF.js uses these local JS decoders even with WebAssembly disabled.
 for(const codec of ['jbig2','openjpeg']){
@@ -18,7 +23,6 @@ for(const codec of ['jbig2','openjpeg']){
    cpSync(path+'/wasm/'+license,output+'/'+license+'.txt');
  }
 }
-import {readFileSync,writeFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 // Keep the loopback servers' static-file allowlists unchanged.
 export const html=readFileSync('app/index.html','utf8').replace('</head>',

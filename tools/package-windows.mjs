@@ -21,6 +21,16 @@ for(const file of ['serve.mjs','vault.mjs','jobs.mjs','practice.mjs','history.mj
  assert(tracked.has('tools/'+file),file);
  copyFileSync('tools/'+file,join(root,'tools',file));
 }
+// The music engine and its MCP server. Recordings are never packaged.
+for(const file of ['compose.mjs','compose-mcp.mjs','compose-guide.mjs','compose-picture.mjs','compose-sound.mjs','compose-api.mjs','pieces.mjs','sounds.mjs','sounds-prepare.mjs']){
+ assert(tracked.has('tools/'+file),file);
+ copyFileSync('tools/'+file,join(root,'tools',file));
+}
+mkdirSync(join(root,'engine'));
+for(const file of readdirSync('engine').filter(f=>f.endsWith('.mjs'))){
+ assert(tracked.has('engine/'+file),file);
+ copyFileSync('engine/'+file,join(root,'engine',file));
+}
 copyFileSync('package.json',join(root,'package.json'));
 copyFileSync(process.execPath,join(root,'node.exe'));
 const license=process.env.KANADE_NODE_LICENSE||join(dirname(process.execPath),'LICENSE');

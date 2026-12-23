@@ -21,7 +21,7 @@ function Invoke-KanadeSetup([string]$program, [string]$arguments) {
 foreach ($pass in 1,2) {
   Invoke-KanadeSetup $setup "/S /D=$dest"
   $exe = Join-Path $dest 'kanade-desktop.exe'
-  foreach ($item in 'runtime/node.exe','runtime/app/pdf.worker.min.mjs','runtime/tools/job_runner.py','runtime/NODE-LICENSE.txt') {
+  foreach ($item in 'runtime/node.exe','runtime/app/pdf.worker.min.mjs','runtime/tools/job_runner.py','runtime/tools/compose-mcp.mjs','runtime/engine/render.mjs','runtime/app/engine-render.mjs','runtime/NODE-LICENSE.txt') {
     if (-not (Test-Path (Join-Path $dest $item))) { throw "Missing $item" }
   }
   $process = Start-Process -FilePath $exe -WorkingDirectory $root -WindowStyle Hidden -PassThru

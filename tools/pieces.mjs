@@ -1,0 +1,81 @@
+// Pieces on disk: the music, every version of it, and what the user has fixed
+// in place. Used by the MCP server now and by 奏 later, possibly at once.
+// node tools/pieces.mjs                      list
+// node tools/pieces.mjs unlock <piece> <part>  only the user takes a lock off
+import {randomUUID} from 'node:crypto';
+import {existsSync} from 'node:fs';
+import {mkdir,readFile,readdir,rename,rm,stat,writeFile} from 'node:fs/promises';
+import {homedir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {gunzipSync,gzipSync} from 'node:zlib';
+import {barOf,dynamicsOf,emptyPiece,parse,settle} from '../engine/notation.mjs';
+import {merge} from '../engine/piece.mjs';
+// Not under AppData: apps in the Windows store sandbox see a private copy of it.
+export const pieceHome=(env=process.env)=>env.KANADE_COMPOSE||join(homedir(),'KanadeCompose');
+const missing=e=>{if(e.code==='ENOENT')return null;throw e},pause=ms=>new Promise(ok=>setTimeout(ok,ms));
+const patient=async work=>{for(let n=0;;n++)try{return await work()}catch(e){if(n>40||!['EPERM','EACCES','EBUSY'].includes(e.code))throw e;await pause(5+n)}};
+const replace=async(path,data)=>{const temp=path+'.'+randomUUID();await writeFile(temp,data,{mode:0o600});try{await patient(()=>rename(temp,path))}catch(e){await rm(temp,{force:true});throw e}};
+const file=n=>String(n).padStart(5,'0')+'.json.gz';
+const slice=(piece,l)=>{
+ const p=piece.parts.find(p=>p.id===l.part);if(!p)return null;
+ const a=l.from??1,z=l.to??piece.bars,near=x=>{const b=barOf(piece,x.at);return b>=a&&b<=z},rel=x=>[barOf(piece,x.at),x.at-piece.starts[barOf(piece,x.at)]],level=dynamicsOf(p),curve=[];
+ for(let b=a;b<=Math.min(z,piece.bars);b++)for(const f of [0,.25,.5,.75])curve.push(Math.round(level(piece.starts[b]+f*(piece.starts[b+1]-piece.starts[b]))*100));
+ return JSON.stringify([p.inst,p.notes.filter(near).map(({id,at,...n})=>[...rel({at}),n]),curve,l.from==null?piece.mix[l.part]??{}:0]);
+};
+export function pieceStore(home=pieceHome()){
+ const dir=id=>{if(typeof id!=='string'||!/^p-[0-9a-f]{8}$/.test(id))throw Error('曲の指定を確認してください。list_pieces が返す piece を使います');return join(home,id)};
+ const meta=async id=>JSON.parse(await patient(()=>readFile(join(dir(id),'piece.json'),'utf8')).catch(missing)??'null')??(()=>{throw Error('その曲はありません')})();
+ async function locked(id,work){
+   const lock=join(dir(id),'.lock');
+   for(let n=0;;n++)try{await mkdir(lock);break}catch(e){if(e.code!=='EEXIST')throw e;const s=await stat(lock).catch(missing);if(s&&Date.now()-s.mtimeMs>15000)await rm(lock,{recursive:true,force:true});else if(n>80)throw Error('ほかの作業が保存中です。少し待ってください');else await pause(60)}
+   try{return await work()}finally{await rm(lock,{recursive:true,force:true})}
+ }
+ async function load(id,version){
+   const m=await meta(id),v=version??m.version;if(!m.versions.some(x=>x.version===v))throw Error('第'+v+'版はありません');
+   return {meta:m,piece:settle(JSON.parse(gunzipSync(await patient(()=>readFile(join(dir(id),'versions',file(v)))),{maxOutputLength:2e8}).toString('utf8')))};
+ }
+ // Old unnamed steps go first. Named versions and anything restored from stay.
+ async function keep(id,m){
+   const loose=m.versions.filter(v=>!v.name&&v.version!==m.version);
+   for(const v of loose.slice(0,Math.max(0,loose.length-300))){m.versions=m.versions.filter(x=>x!==v);await rm(join(dir(id),'versions',file(v.version)),{force:true})}
+ }
+ async function put(id,m,piece,{by,summary,name,from}){
+   const version=Math.max(0,...m.versions.map(v=>v.version),m.version??0)+1;delete piece.written;
+   await replace(join(dir(id),'versions',file(version)),gzipSync(JSON.stringify(piece)));
+   m.versions.push({version,by,summary:String(summary??'').slice(0,300),at:new Date().toISOString(),...(name?{name}:{}),...(from?{from}:{})});
+   m.version=version;m.title=piece.title;await keep(id,m);
+   await replace(join(dir(id),'piece.json'),JSON.stringify(m,null,1));return version;
+ }
+ return {home,dir,meta,load,
+   async list(){const out=[];for(const id of await readdir(home).catch(missing)??[])if(/^p-[0-9a-f]{8}$/.test(id))try{const m=await meta(id);out.push({piece:id,title:m.title,version:m.version,changed:m.versions.at(-1).at,locks:m.locks,requests:(m.requests??[]).filter(r=>!r.done)})}catch{}return out.sort((a,b)=>b.changed.localeCompare(a.changed))},
+   async create(piece,info){const id='p-'+randomUUID().slice(0,8);await mkdir(join(dir(id),'versions'),{recursive:true,mode:0o700});const m={id,created:new Date().toISOString(),locks:[],versions:[]};await put(id,m,settle(piece),info);return {id,version:m.version}},
+   // change(piece) returns the next piece. A locked part must come out untouched.
+   async edit(id,base,change,info){return locked(id,async()=>{
+     const {meta:m,piece}=await load(id);
+     if(base!==m.version)throw Error('曲は第'+m.version+'版に進んでいます（指定は第'+base+'版）。その間の変更　'+m.versions.filter(v=>v.version>base).map(v=>v.version+' '+v.by+' '+v.summary).join('／')+'。read で読み直してください');
+     const next=settle(await change(structuredClone(piece)));
+     if(!info.user)for(const l of m.locks)if(slice(piece,l)!==slice(next,l))throw Error('固定された所が変わります。'+l.part+(l.from?' 第'+l.from+'〜'+l.to+'小節':'')+' は利用者が固定しています。ここを除いて書くか、利用者に外してもらってください');
+     return {version:await put(id,m,next,info),piece:next,before:piece};
+   })},
+   // The app saves whole pieces. Work done elsewhere since is joined, never overwritten.
+   async save(id,base,next,info){return locked(id,async()=>{
+     const {meta:m,piece:head}=await load(id);let piece=next;
+     if(base!==m.version){const r=merge((await load(id,base)).piece,next,head);if(r.conflicts.length)return {conflict:r.conflicts,version:m.version};piece=r.piece}
+     if(JSON.stringify(piece)===JSON.stringify(head))return {version:m.version};
+     const version=await put(id,m,piece,{...info,user:true});return {version,...(base!==version-1?{piece}:{})};
+   })},
+   async requests(id,change){return locked(id,async()=>{const m=await meta(id);m.requests=change(m.requests??[]).slice(-60);await replace(join(dir(id),'piece.json'),JSON.stringify(m,null,1));return m.requests})},
+   async trash(id){const to=join(home,'trash');await mkdir(to,{recursive:true,mode:0o700});await patient(()=>rename(dir(id),join(to,id+'-'+Date.now())))},
+   async name(id,version,name){return locked(id,async()=>{const m=await meta(id),v=m.versions.find(v=>v.version===version);if(!v)throw Error('第'+version+'版はありません');v.name=String(name).slice(0,60);await replace(join(dir(id),'piece.json'),JSON.stringify(m,null,1))})},
+   async lock(id,{part,from,to}){return locked(id,async()=>{const {meta:m,piece}=await load(id);if(!piece.parts.some(p=>p.id===part))throw Error('パート '+part+' がありません');if((from==null)!==(to==null)||from!=null&&!(Number.isInteger(from)&&Number.isInteger(to)&&from>=1&&to>=from&&to<=piece.bars))throw Error('小節の範囲を確認してください');m.locks=[...m.locks.filter(l=>!(l.part===part&&l.from===from&&l.to===to)),{part,...(from!=null?{from,to}:{})}];await replace(join(dir(id),'piece.json'),JSON.stringify(m,null,1));return m.locks})},
+   async unlock(id,part){return locked(id,async()=>{const m=await meta(id);m.locks=m.locks.filter(l=>l.part!==part);await replace(join(dir(id),'piece.json'),JSON.stringify(m,null,1));return m.locks})}
+ };
+}
+export const pieceFrom=text=>parse(text,settle(emptyPiece()));
+if(process.argv[1]===fileURLToPath(import.meta.url)){
+ const [verb,id,part]=process.argv.slice(2),store=pieceStore();
+ if(verb==='unlock'){await store.unlock(id,part);console.log('固定を外しました　'+part)}
+ else if(!existsSync(store.home))console.log('まだ曲がありません');
+ else for(const p of await store.list())console.log(p.piece+'　'+p.title+'　第'+p.version+'版'+(p.locks.length?'　固定 '+p.locks.map(l=>l.part+(l.from?' '+l.from+'-'+l.to:'')).join('、'):''));
+}

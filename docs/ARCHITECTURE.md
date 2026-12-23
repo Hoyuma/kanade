@@ -51,3 +51,7 @@ python tools/screens.py
 |`test_ai` `test_yui`|AI に校訂を頼む流れ、試験用の結接続|
 
 別に動かすもの　`test_k02` `test_k03` `test_k04_sync` `test_k06` は試験用のクラウド、`test_desktop` は Windows 版の実行ファイル、`test_jobs` `test_vision_session` は結の Python 環境が要る。必要な環境変数は各ファイルの先頭にある。`verify_*.py` は記譜を広げたときの詳しい検査で、対象の記号を変えたときに使う。
+
+## 音楽エンジン（試作）
+
+`engine/` は曲データから音を作る層。画面・保存・MCP を参照しない。`tools/compose.mjs` がパートごとに別スレッドで生成し、変わっていないパートを使い回す。ビルドは `engine/` を `engine-*.mjs` として配り、作曲モードだけが読み込む。分け方と段階は [作曲モードと音楽エンジン](COMPOSE.md)。
