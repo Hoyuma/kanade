@@ -6,7 +6,7 @@ import {openReview,summary,outstanding} from './rehearsal.mjs';
 import {padded,spread} from './reader.mjs';
 import {region,fragments,reflowFragments} from './alignment.mjs';
 import {esc,name} from './score.mjs';
-import {sum,groups,baseDuration,marksOf} from './model.mjs';
+import {sum,baseDuration,marksOf} from './model.mjs';
 import {system,layout,prefixGlyphs} from './system.mjs';
 import {colors,inkGroups,shown,strokeStyle} from './ink.mjs';
 export const button=(op,s,on=false,title='',cls='')=>'<button type="button" data-do="'+op+'" class="'+cls+(on?' on':'')+'" '+(title?'aria-label="'+esc(title)+'" title="'+esc(title)+'"':'')+'>'+s+'</button>';
@@ -49,7 +49,7 @@ function pressed(op,n,m,c,at,u){
  if(k==='key')return !m.atonal&&(m.fifths??0)===+v;
  if(k==='clef')return !m.cLine&&!m.clefShift&&!m.staffKind&&+c.clefs[at]===+v;
  if(k==='staffClef')return v[0]==='C'?'C'+m.cLine===v:m.staffKind===v||!!m.clefShift&&(c.clefs[at]?'F':'G')+m.clefShift===v;
- if(k==='break')return m.breakBefore===v;
+ if(k==='break')return m.breakBefore===v&&!!(m.breakManual||u.sourceBreaks);
  if(k==='barline')return (m.barline??'regular')===v;
  if(op==='repeat:start')return !!m.repeatStart;
  if(op==='repeat:end')return !!m.repeatEnd;
@@ -83,10 +83,10 @@ export function palette(c,u,at,j){
   '<div class="voice-row"><span class="v'+lane+'">声部'+lane+' 固定</span>'+voiceKeys(lane)+b('soloVoice',u.soloVoice?'声部'+lane+'のみ ✓':'この声部のみ',!!u.soloVoice,'選択声部のみ表示')+b('tint',u.tint===false?'色分け':'色分け ✓',u.tint!==false,'声部の色分け')+'</div>'+
   decisions+'<div class="details"><h3>'+families[family]+'</h3>'+(tips[family]?'<p class="hint">'+tips[family]+'</p>':'')+extra+body+'<p class="hint">記号の名前は長押しでも確認できます。</p></div></aside>';
 }
-import {regroup,concertSheet} from './engraving.mjs';
+import {rowsFrom,concertSheet} from './engraving.mjs';
 export function board(c,u,at,j,start,view,ready){
  const ids=u.printed?.ids??c.bars.map((_,i)=>i),folds=u.printed?.folds;
- const list=[],cuts=[],staves=regroup(groups(ids.indexOf(start),ids.length,u.cols,u.rows).map(row=>row.map(i=>ids[i])),c.measures);
+ const list=[],cuts=[],staves=rowsFrom(ids,c.measures,Math.max(0,ids.indexOf(start)),u.cols,u.rows,u.sourceBreaks);
  const display=u.concert&&view==='edit'?concertSheet(c):c;
  function highlight(i,x,y,w,h){
    const selected=Array.from({length:folds?.get(i)??1},(_,k)=>i+k).some(x=>u.highlight?.has(x)),pick=u.workspace==='practice'&&u.pick!=null;
@@ -158,14 +158,18 @@ export function board(c,u,at,j,start,view,ready){
          bars+=highlight(i,r.x,r.y,r.w,r.h);
          const g=layout(c,[i],1,{printed:u.printed}),bar=g.bars[0];
          const box=[bar.left+start*bar.width,g.line-40+(r.y-r.staffTop)*10/r.staffSpace,bar.width*(end-start),r.h*10/r.staffSpace].join(' ');
-         const svg=layer==='edit'?system(c,g,at,j):'<svg class="system"><g class="marks"></g></svg>';
+         const [,cy,,ch]=box.split(' ');
+         // Signs may overflow the frame, the touch areas must not.
+         const svg=layer==='edit'?system(c,g,at,j).replace(/(<rect class="hit[^>]*?) y="[^"]*"( width="[^"]*") height="[^"]*"/g,(_,a,w)=>a+' y="'+cy+'"'+w+' height="'+ch+'"'):'<svg class="system"><g class="marks"></g></svg>';
          bars+=svg.replace(/<svg /,'<svg preserveAspectRatio="none" style="left:'+r.x*100+'%;top:'+r.y*100+'%;width:'+r.w*100+'%;height:'+r.h*100+'%" ').replace(/ viewBox="[^"]*"/,'').replace('<svg ','<svg viewBox="'+box+'" ');
          list.push({g,layer});
        }
      });
-     return '<div class="original-page '+layer+'"><canvas class="original" data-page-number="'+page+'"></canvas>'+bars+'<svg class="page-ink marks" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg></div>';
+     return '<div class="original-page '+layer+'"><canvas class="original" data-page-number="'+page+'"'+(u.scroll?' style="aspect-ratio:'+(pageRatio(page)||c.measures.flatMap(m=>m.regions).find(r=>r.page===page)?.pageRatio||.707)+'"':'')+'></canvas>'+bars+'<svg class="page-ink marks" viewBox="0 0 1000 1000" preserveAspectRatio="none"></svg></div>';
    }
-   let html=view==='both'?pageLayer('source',u.page)+pageLayer('edit',u.page):pageLayer(view==='source'?'source':'edit',u.page);
+   const sheet=page=>view==='both'?pageLayer('source',page)+pageLayer('edit',page):pageLayer(view==='source'?'source':'edit',page);
+   if(u.scroll)return {html:Array.from({length:pages()},(_,i)=>sheet(i+1)).join(''),list,cuts};
+   let html=sheet(u.page);
    if(spread(u)===2&&u.page<pages())html='<div class="spread">'+html+pageLayer('source',u.page+1)+'</div>';
    return {html,list,cuts};
  }

@@ -122,7 +122,7 @@ export function bindPageInk(c,page){
 export function wirePage(svg,c,page,ui,bpm,commit,note){
  const mode=ui.mode,style={layer:'source',color:ui.color,thick:ui.thick,bpm,group:ui.group,tool:ui.tool};
  svg.innerHTML=pageMarks(c,page,ui,svg.clientWidth/svg.clientHeight);
- if(ui.stand)return;
+ if(ui.stand&&!ui.standInk)return;
  const point=e=>{
    const r=svg.getBoundingClientRect(),unit=n=>Math.max(0,Math.min(1,n));
    return {x:unit((e.clientX-r.left)/r.width),y:unit((e.clientY-r.top)/r.height)};

@@ -161,7 +161,7 @@ def pdf_restore(browser):
     def choose(op,name,data):
         with page.expect_file_chooser() as fc: page.locator('[data-do="'+op+'"]').click()
         fc.value.set_files(dict(name=name,mimeType="application/pdf" if name.endswith("pdf") else "application/octet-stream",buffer=data))
-    page.locator('[data-do=import]').click()
+    page.locator('#screen [data-do=import]').click()
     choose("pdf","test.pdf",pdf)
     page.locator('.original').wait_for()
     if not page.locator('.viewbar').count():

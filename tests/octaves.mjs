@@ -45,14 +45,15 @@ test('A06 four simultaneous octave lines across systems, a page and a middle res
  }
  for(const i of [0,1,2]){
    const g=layout(copy,[i],1);
-   assert.deepEqual(g.bands.upperOctaves,[1,3]);
-   assert.deepEqual(g.bands.lowerOctaves,[2,4]);
-   assert.ok(g.h>=g.octaveTop+30);
    for(const print of [false,true]){
      g.print=print;
      const svg=system(copy,g,-1,-1,print);
      assert.equal(svg.match(/data-octave=/g).length,4);
      assert.ok(!svg.includes('NaN'));
+     // Lines above the staff stack upwards, lines below it downwards.
+     const rows=[1,2,3,4].map(v=>+svg.match(new RegExp('data-octave="'+v+'"[^]*?<path d="M[^ ]+ ([^H]+)H'))[1]);
+     assert.ok(rows[0]<g.line-40&&rows[2]<g.line-40&&Math.abs(rows[0]-rows[2])>=12);
+     assert.ok(rows[1]>g.line&&rows[3]>g.line&&Math.abs(rows[1]-rows[3])>=12&&Math.max(...rows)<g.h);
      for(const [k,label] of ['8va','8vb','15ma','15mb'].entries()){
        assert.ok(svg.includes('data-octave="'+(k+1)+'" data-shift="'+shifts[k]+'" data-opening="'+(i===0)+'" data-closed="'+(i===2)+'"'));
        assert.ok(svg.includes('>'+label+'</text>'));

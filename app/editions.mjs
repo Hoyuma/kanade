@@ -84,6 +84,7 @@ export async function mirror(m,permit=async()=>{}){
 // optional field from the in-memory object retained by the reader.
 export function applyEdition(target,score){
  if(!Object.hasOwn(score,'ensemble'))delete target.ensemble;
+ if(!Object.hasOwn(score,'info'))delete target.info;
  return Object.assign(target,score);
 }
 export function boundScore(m,x,e){

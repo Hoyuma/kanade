@@ -92,9 +92,9 @@ def exercise(browser, width, height, label):
     shell = p.locator("#modal")
     bounds = shell.bounding_box()
     close = shell.locator('[data-do=close]').bounding_box()
-    for choice in ["pref:1", "pref:2", "pref:0", "sync"]:
+    for choice in ["pref:1", "pref:2", "pref:0", "syncList"]:
         tap(choice)
-        if choice == "sync":
+        if choice == "syncList":
             p.locator(".sync-scroll").wait_for()
         assert shell.bounding_box() == bounds
         assert shell.locator('[data-do=close]').bounding_box() == close

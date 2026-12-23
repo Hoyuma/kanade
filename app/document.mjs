@@ -67,6 +67,8 @@ export function validate(c) {
     Array.isArray(c.measures) && c.measures.length<=512 && Array.isArray(c.notes) &&
     (!c.ref || (check(c.ref) && c.ref.length<=8)));
   checkPattern(c.measures);
+  if(c.info!=null)requireValid(typeof c.info==='object'&&!Array.isArray(c.info)&&Object.entries(c.info).every(([k,v])=>
+    ['composer','arranger','publisher','tempoNote','memo'].includes(k)&&typeof v==='string'&&v.length<=500&&!/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(v)));
   requireValid(c.sourceId===null || identifier(c.sourceId));
   requireValid(c.sourceHash===null || (c.sourceId && typeof c.sourceHash==='string' && /^[a-f0-9]{64}$/.test(c.sourceHash)));
   requireValid(!c.file || (c.sourceHash && short(c.file.name) && Number.isSafeInteger(c.file.size) &&
@@ -77,6 +79,7 @@ export function validate(c) {
     if(m.staffKind!=null)requireValid(['percussion','TAB'].includes(m.staffKind)&&!m.clef&&!m.cLine&&!m.clefShift);
     if(m.atonal!=null)requireValid(m.atonal===true&&!m.fifths);
     if(m.breakBefore!=null)requireValid(['page','system'].includes(m.breakBefore));
+    if(m.breakManual!=null)requireValid(m.breakManual===true);
     if(m.restSpan!=null){
       requireValid(i>=until&&Number.isInteger(m.restSpan)&&m.restSpan>=2&&i+m.restSpan<=c.measures.length);
       until=i+m.restSpan;
