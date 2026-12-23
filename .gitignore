@@ -137,3 +137,13 @@
 !/docs/design/UX13.html
 !/docs/design/UX13.js
 !/docs/design/UX13-data.js
+
+!/engine/core.wasm
+!/engine/core.json
+!/core/
+!/core/Cargo.toml
+!/core/Cargo.lock
+!/core/src/
+!/core/src/*.rs
+!/core/examples/
+!/core/examples/*.rs

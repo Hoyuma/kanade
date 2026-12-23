@@ -4,6 +4,7 @@ import {mkdir,readFile,rename,writeFile} from 'node:fs/promises';
 import {basename,dirname,join} from 'node:path';
 import {fft} from '../engine/dsp.mjs';
 import {instruments} from '../engine/library.mjs';
+import {flac} from './flac.mjs';
 import {plan,soundHome} from './sounds.mjs';
 export function wav(b){
  if(b.toString('latin1',0,4)!=='RIFF'||b.toString('latin1',8,12)!=='WAVE')throw Error('WAV ではありません');
@@ -33,6 +34,9 @@ export function pitch(x,rate,from,to){
 }
 const semi={C:0,D:2,E:4,F:5,G:7,A:9,B:11},dyn={ppp:1,pp:2,p:3,quiet:3,soft:3,mp:4,medium:5,mf:5,f:6,loud:7,ff:7,fff:8};
 export function label(file){
+ // The band libraries: e2_mf_rr3, A#5_s6_soft_01, sn_center_vl10_rr1.
+ const x=/^([a-g])(b|#)?(\d)_(?:s(\d)_)?(?:(soft|pp|p|mp|mf|ff|f|release|rel|staccato)_)?(?:rr)?(\d+)\.wav$/i.exec(basename(file));
+ if(x&&(x[4]||/_rr\d/.test(file)&&/^[a-g]/.test(basename(file))))return {name:12*(+x[3]+1)+semi[x[1].toUpperCase()]+(x[2]==='#'?1:x[2]?-1:0),layer:x[5]==='soft'?1:x[4]?2:dyn[x[5]]??1,take:+x[6],...(x[4]?{string:+x[4]-1}:{})};
  const s=basename(file).replace(/\.wav$/i,''),n=/(?:^|_)([A-G])(#?)(\d)(?=_|$)/.exec(s),v=/_v[l]?(\d+)/.exec(s),w=/_(ppp|pp|p|mp|mf|fff|ff|f|quiet|medium|loud|soft)(?=\d|_|$)/.exec(s);
  return {name:n?12*(+n[3]+1)+semi[n[1]]+(n[2]?1:0):null,layer:v?+v[1]:w?dyn[w[1]]:1,take:+(/(?:rr|RR|_)(\d+)(?:_[A-Za-z]+)?$/.exec(s)?.[1]??1)};
 }
@@ -80,25 +84,32 @@ export function store(takes,layers){
    const scale=.98/t.peak,pcm=new Int16Array(t.frames*2);
    for(let i=0;i<t.frames;i++){pcm[2*i]=Math.round(t.a.L[t.start+i]*scale*32767);pcm[2*i+1]=Math.round(t.a.R[t.start+i]*scale*32767)}
    bytes.push(Buffer.from(pcm.buffer));
-   list.push({file:t.file,root:t.root==null?null:Math.round(t.root*1000)/1000,layer:layers.indexOf(t.layer),take:t.take,rate:t.rate,frames:t.frames,offset,onset:Math.round(t.onset*1000)/1000,loop:t.loop,level:t.rms*scale});
+   list.push({file:t.file,root:t.root==null?null:Math.round(t.root*1000)/1000,layer:layers.indexOf(t.layer),take:t.take,rate:t.rate,frames:t.frames,offset,...(t.string!=null?{string:t.string}:{}),onset:Math.round(t.onset*1000)/1000,loop:t.loop,level:t.rms*scale});
    offset+=t.frames*4;
  }
  return {bytes:Buffer.concat(bytes),takes:list};
+}
+const read=async t=>(/\.flac$/i.test(t.file)?flac:wav)(await readFile(t.file));
+/** One recording, or the same hit from several microphones mixed together. */
+async function open(t,files,dir,mics){
+ const a=await read(t);if(!mics)return a;const {L,R}=a,out={...a,L:L.map(v=>v*mics[0][1]),R:R.map(v=>v*mics[0][1])};
+ for(const [mic,g] of mics.slice(1)){const o=files.find(x=>x.id===t.id&&dirname(x.path)===dir+'/'+mic&&basename(x.path)===basename(t.path));if(!o)continue;const b=await read(o),n=Math.min(a.frames,b.frames);if(b.rate!==a.rate)throw Error('録音の速さが違います　'+t.path);for(let i=0;i<n;i++){out.L[i]+=b.L[i]*g;out.R[i]+=b.R[i]*g}}
+ return out;
 }
 export async function prepare(say=console.log,all=false){
  const files=await plan(),have=all?null:JSON.parse(await readFile(join(soundHome,'ready','index.json'),'utf8').catch(()=>'null')),groups={...have?.groups};
  const jobs=new Map();
  for(const [id,i] of Object.entries(instruments)){
-   for(const [art,f] of Object.entries(i.shift?{}:i.arts??{}))jobs.set(f,{f,range:i.range,looped:!i.hit&&!i.ring&&!i.keys&&!['spic','stac','pizz'].includes(art),pitched:true,drum:i.key==='timpani',ring:i.hit||i.ring||i.keys,max:i.keys?9:7});
-   for(const [name,[f,match]] of Object.entries(i.strokes??{}).filter(([,v])=>Array.isArray(v)))jobs.set(id+'/'+name,{f,match,pitched:false,ring:true,max:9});
+   for(const [art,f] of Object.entries(i.shift?{}:i.release?{...i.arts,release:i.release}:i.arts??{}))if(!jobs.has(f))jobs.set(f,{f,range:i.range,looped:!i.hit&&!i.ring&&!i.keys&&!['spic','stac','pizz'].includes(art),pitched:true,drum:i.key==='timpani',ring:i.hit||i.ring||i.keys,max:i.frets?12:i.keys?9:7});
+   for(const [name,[f,match,mics]] of Object.entries(i.strokes??{}).filter(([,v])=>Array.isArray(v)))jobs.set(id+'/'+name,{f,match,mics,pitched:false,ring:true,max:9});
  }
  await mkdir(join(soundHome,'ready'),{recursive:true});
  for(const [key,job] of jobs){
    if(groups[key])continue;
    const takes=[],colon=job.f.indexOf(':'),lib=job.f.slice(0,colon),dir=job.f.slice(colon+1);
    for(const t of files){
-     if(t.id!==lib||dirname(t.path)!==dir||job.match&&!job.match.test(basename(t.path)))continue;
-     const l=label(t.path),m=measure(wav(await readFile(t.file)),job);if(!m)continue;
+     if(t.id!==lib||dirname(t.path)!==dir+(job.mics?'/'+job.mics[0][0]:'')||job.match&&!job.match.test(basename(t.path)))continue;
+     const l=label(t.path),m=measure(await open(t,files,dir,job.mics),job);if(!m)continue;
      takes.push({...l,file:basename(t.path),...m});
    }
    if(!takes.length){say('× '+key);continue}
