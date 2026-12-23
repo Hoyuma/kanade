@@ -5,11 +5,12 @@ import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {Q,dynamicsOf,format,parse} from '../engine/notation.mjs';
-import {check,chord,compare,midi,transform,voice} from '../engine/piece.mjs';
+import {Q,dynamicsOf,format,parse,segments} from '../engine/notation.mjs';
+import {accept,check,chord,compare,merge,midi,transform,voice} from '../engine/piece.mjs';
+import {editClaude,editCodex,readCodex} from '../tools/ai-setup.mjs';
 import {pieceFrom,pieceStore} from '../tools/pieces.mjs';
 
-const start=(body='',head='')=>pieceFrom('title 試し\nkey Dm\ntempo 1 90\npart vln1\npart vla\npart vc\npart hn\npart piano\npart perc\n'+head+'\n'+body);
+const start=(body='',head='')=>{const {written,...piece}=pieceFrom('title 試し\nkey Dm\ntempo 1 90\npart vln1\npart vla\npart vc\npart hn\npart piano\npart perc\n'+head+'\n'+body);return piece};
 const get=(p,id)=>p.parts.find(q=>q.id===id),notes=p=>p.parts.map(q=>q.notes);
 test('a piece written as text reads back to the same notes and dynamics',()=>{
  const sample=parse(readFileSync(new URL('../engine/pieces/dawn-fleet.txt',import.meta.url),'utf8'));
@@ -98,4 +99,28 @@ test('an AI writes, revises, restores and exports with the tools alone',async()=
    assert.equal((await readFile((await tool('export',{piece,format:'midi'})).file)).toString('latin1',0,4),'MThd');
    assert.equal((await ask('tools/call',{name:'nope'})).error.code,-32602);
  }finally{child.stdin.end();await new Promise(ok=>child.on('close',ok));await rm(home,{recursive:true,force:true})}
+});
+test('two writers are joined by part, and the same part is never overwritten',()=>{
+ const base=start('@vln1 1 d5:1 | e5:1\n@vc 1 d3:1'),mine=parse('@vln1 2 f5:1\ntempo 2 80',base),theirs=parse('@vc 1 a2:1\nmix vc gain=2\npart cb\n@cb 1 d2:1',base),r=merge(base,mine,theirs);
+ assert.deepEqual(r.conflicts,[]);assert.equal(get(r.piece,'vln1').notes[1].midi,77);assert.equal(get(r.piece,'vc').notes[0].midi,45);assert.equal(r.piece.mix.vc.gain,2);assert.equal(r.piece.tempos.length,2);assert.ok(get(r.piece,'cb'));
+ assert.deepEqual(merge(base,mine,parse('@vln1 1 g5:1',base)).conflicts,['vln1']);
+ assert.deepEqual(merge(base,parse('meter 2 3/4\n@vln1 2 e5:2.',base),theirs).conflicts,['meters']);
+ // Undo is the same join, backwards.
+ const undone=merge(mine,base,r.piece);assert.equal(get(undone.piece,'vln1').notes[1].midi,76);assert.equal(get(undone.piece,'vc').notes[0].midi,45);
+});
+test('a piece from the screen is rebuilt field by field or refused',()=>{
+ const p=start('@vln1 1 {p <} d5:4! e5 f5 g5 | {f} a5:1'),plain=x=>JSON.parse(JSON.stringify(x)),with_=f=>{const q=plain(p);f(q);return ()=>accept(q)};
+ assert.deepEqual(plain(accept(plain(p))),plain(p));
+ for(const f of [q=>q.parts[0].notes[0].midi=20,q=>q.parts[0].notes[0].at=.5,q=>q.parts[0].notes[0].art='kazoo',q=>q.parts[0].id='../x',q=>q.mix={vln1:{gain:900}},q=>q.mix={vln1:{constructor:1}},q=>q.parts.push(q.parts[0]),q=>q.title='a\nb',q=>q.meters=[],q=>q.meters[0].meter='4/3',q=>q.bars=1e9])assert.throws(with_(f),/確認|調は/);
+ const q=plain(p);q.extra='x';q.parts[0].notes[0].evil=1;const clean=accept(q);assert.ok(!('extra' in clean)&&!('evil' in clean.parts[0].notes[0]));
+});
+test('written values for the staff fill each bar exactly',()=>{
+ const p=start('@vln1 1 d5:8(3) e5 f5 g5:4. a5:8 b5:4~ | b5:2.. r:8','meter 3 6/8');
+ for(const b of [1,2,3]){const s=segments(p,get(p,'vln1').notes,b);if(b<3)assert.equal(s.reduce((n,x)=>n+x.ticks,0),p.starts[b+1]-p.starts[b]);else assert.equal(s.length,0)}
+ const one=segments(p,get(p,'vln1').notes,1);assert.deepEqual(one.map(s=>[s.value,s.dots,s.tuplet]),[[8,0,3],[8,0,3],[8,0,3],[4,1,0],[8,0,0],[4,0,0]]);assert.ok(one.at(-1).tied);assert.equal(segments(p,get(p,'vln1').notes,2)[0].first,false);
+});
+test('the compose server registers beside the correction server',()=>{
+ const a={command:'node',args:['mcp.mjs']},b={name:'kanade-compose',command:'node',args:['compose-mcp.mjs']},toml=editCodex(editCodex('',a),b);
+ assert.deepEqual(readCodex(toml).args,['mcp.mjs']);assert.deepEqual(readCodex(toml,'kanade-compose').args,['compose-mcp.mjs']);assert.equal(editCodex(editCodex(toml,a),b).match(/mcp_servers/g).length,2);
+ assert.deepEqual(Object.keys(JSON.parse(editClaude(editClaude('{}',a),b)).mcpServers),['kanade','kanade-compose']);
 });
