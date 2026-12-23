@@ -1,17 +1,17 @@
 # 奏 - Kanade - 開発ロードマップ
 
-## 開発中　スマホで聴いて指示を残す（C4 の最初）
+## 0.18.0　スマホで聴いて指示を残す（C4 の最初）
 
 - できたもの　PC の「スマホへ」（`app/sound-send.mjs`・`app/sound-send-ui.mjs`・`app/aac.mjs`）、中継（`cloud/sounds.mjs`）、スマホの「聴く」（`app/listen*.mjs`）、依頼の受け渡し（`tools/compose-phone.mjs` と `kanade-compose`）。
 - 確認　`tests/sounds-relay.mjs`（中断・再送・応答の喪失・上限・期限・置き換え・書き直し）、`tests/compose.mjs`、`node tools/test_cloud.mjs --listen`（ローカルの Worker と Edge で、送信から圏外の試聴・指示・MCP の返事・新しい音まで）。圧縮による位置のずれは0。39 パートの譜面のめくりは、CPU を4分の1に落として約0.2秒。
-- 公開していない　Cloudflare には未反映。反映には利用者の確認が要る。順番は、クラウドとスマホ版、次に Windows 版。
+- 公開　`main` へのマージで、Cloudflare（Worker とスマホ版）と Windows 版が自動で更新される。表の追加だけで、既存の表は変えない。0.17.0 のアプリのまま新しい Worker を使う試験（`--edits`・`--reader`）も通った。戻すときは直前の Worker の版へロールバックする。
 - 未確認　実機のスマホ、画面ロック、イヤホン、実際の回線、人が聴いた評価。
 - 入れていない　パートごとの消音、軽い音源、スマホでの音符の編集。
-- もとからの失敗　`test_cloud.mjs` の `--edits`・`--browser`・`--jobs` は 0.17.0 でも同じ行で失敗する。画面の変更に試験が追いついていない。
+- 直した試験　`test_cloud.mjs` の `--edits`・`--browser`・`--jobs` は 0.17.0 でも失敗していた。今の画面に合わせ、すべて通るようにした。その途中で、棚の検索が効いていない不具合を見つけて直した。
 
 次の一手　聴いた感想で音を直す。実機で確かめてから公開する。
 
-## 開発中　棚の楽譜を新しい音で鳴らす・作曲で開く（C5）
+## 0.18.0　棚の楽譜を新しい音で鳴らす・作曲で開く（C5）
 
 - できたもの　`engine/live.mjs`（決まった時刻・高さ・長さの演奏をエンジンの音へ）、`app/sound-names.mjs`（楽器名の対応表）、`app/sound-choice.mjs`・`app/sound-ui.mjs`（新旧の切り替えと代用の表示）、`app/shelf-sound.mjs`、`app/sound-voices.mjs`（作曲の仮の音と共用）、`app/arrange.mjs`・`app/arrange-ui.mjs`（作曲で開く）。
 - 音源がない・読めないときは今の音へ戻す。スマホは今の音のまま。英語や略記のパート名は、今までの音でも楽器を選べるようにした。
