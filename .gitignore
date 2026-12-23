@@ -9,6 +9,8 @@
 !/app/kanade-512.png
 !/app/*.css
 !/app/NOTO-LICENSE.txt
+!/app/bravura.woff2
+!/app/BRAVURA-LICENSE.txt
 !/docs/
 !/docs/*.md
 !/docs/design/
