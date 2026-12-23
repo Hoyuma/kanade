@@ -23,11 +23,12 @@ import {issues,issueCard} from './issues.mjs';
 import {fixView} from './fix-view.mjs';
 import {frameEditor} from './frame-ui.mjs';
 import {joinPanel,splitPanel} from './bar-ui.mjs';
+import {alignDialog} from './align-ui.mjs';
 import {locked,removeBars,setRest} from './bar-repair.mjs';
 import {jobList} from './job-list.mjs';
 import {receipts} from './receipt.mjs';
 import {updateControls} from './updates.mjs';
-import {jobDialog,jobLabel,refreshJobLabels,nextSong} from './job-ui.mjs';
+import {jobDialog,jobLabel,jobInfo,refreshJobLabels,nextSong} from './job-ui.mjs';
 import {shareJobs} from './job-share.mjs';
 import {tabs as draftTabs,bindDrafts,draftsFor} from './job-drafts.mjs';
 import {openReview,decide,outstanding,reviewAudit,summary as reviewSummary} from './rehearsal.mjs';
@@ -1962,6 +1963,17 @@ async function act(key){
      edit(()=>{c.measures=next.measures;c.notes=next.notes;if(next.skips)c.skips=next.skips;else delete c.skips;goto(Math.min(first??i,c.measures.length-1),0)});
      if(undo.at(-1)!==last)notice('原譜の枠を保存しました。「↶」で戻せます。');
    }});
+ }
+ case 'align':{
+   if(!u.canFrame)return notice(ready?'原譜のある曲で使えます':'先に原譜（PDF・画像）を追加してください');
+   return alignDialog({c,at,picks:u.picks,reader:paper,dialog,dlg,busy:['waiting','running'].includes(jobInfo(c)?.state),
+     go:i=>{dlg.close();goto(i,0);u.picks=null;u.card=true;render(true)},
+     apply:(change,count)=>{
+       const last=undo.at(-1);dlg.close();
+       // Positions are no correction by hand, so no note is marked as one.
+       edit(()=>{change(c);u.picks=null},false);
+       if(undo.at(-1)!==last)notice(count?count+' 小節の音符を原譜の位置に合わせました。「取消」で戻せます。':'音の長さで並べ直しました。「取消」で戻せます。');
+     }});
  }
  case 'jobs':return jobList({items,dialog,dlg,refresh:()=>refreshJobLabels(items,originals),hasSource:x=>originals.list(x).some(m=>x.sourceId?m.version===x.sourceId:m.kind==='musicxml'||m.kind==='mxl')});
  case 'copy':case 'copyRange':{

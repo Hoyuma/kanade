@@ -14,6 +14,16 @@ Object.assign(K,{
  state:()=>({at,start,picks:u.picks,fix:u.fix??null,fixing:!!u.fixing,view,cols:u.cols,rows:u.rows,flow:u.flow,layout:u.layout}),
  undoTo(n){while(undo.length>n)swap(undo,redo)},
  depth:()=>undo.length,
+ // The page as printed, with frames measured on it and no positions yet.
+ async printed(){
+  const s=await K.build('位置の曲'),{detect}=await import('./reader.mjs'),src=await paper.load(1),cv=document.createElement('canvas');cv.width=src.width;cv.height=src.height;const x=cv.getContext('2d');x.drawImage(src,0,0);
+  const {barLines}=await import('./frames.mjs'),image=x.getImageData(0,0,cv.width,cv.height),rows=new Map();
+  for(const r of detect(image,1)){const k=r.staffTop,o=rows.get(k);rows.set(k,o?{...o,w:r.x+r.w-o.x}:r)}
+  const boxes=[...rows.values()].flatMap(r=>{const at=[r.x,...barLines(image,r),r.x+r.w];return at.slice(1).map((e,k)=>({...r,x:at[k],w:e-at[k]}))});if(boxes.length!==8)throw Error('frames '+boxes.length);
+  edit(()=>{c.measures=s.measures;c.measures.forEach((m,i)=>{m.regions=[{...boxes[i],manual:true}];m.events.forEach(n=>{delete n.u})});c.measures[6].events[0].p-=9},false);
+  Object.assign(u,{workspace:'correct',layout:'reflow',palette:true});view='overlay';reset();render(true);
+ },
+ spots:()=>c.measures.map(m=>m.events.map(n=>n.u??null)),
  rest(){edit(()=>{const m=c.measures[4];m.events=[{...m.events[0],id:'n-rest'+Date.now(),r:true,a:0,d:8,u:.95,art:'',dyn:'',finger:''}]},false);goto(4,0);render(true)},
  // A result history: one song asked twice, from two devices.
  async history(){
@@ -251,6 +261,43 @@ def flows(origin, w, h):
         page.locator('.fix-view').wait_for(state='detached')
         after = ev('K.state()')
         assert {k: after[k] for k in ('view', 'cols', 'rows', 'flow', 'layout')} == {k: before[k] for k in ('view', 'cols', 'rows', 'flow', 'layout')}, (before, after)
+        # Notes are put on the print, only when asked and only where they are seen.
+        ev('K.printed()')
+        page.wait_for_function("()=>K.where()[1]==='位置の曲'&&K.count()===8")
+        page.wait_for_timeout(200)
+        tones, deep = [ev(f'K.bar({i})') for i in range(8)], ev('K.depth()')
+        assert not any(x is not None for b_ in ev('K.spots()') for x in b_)
+        ev("K.act('align')")
+        page.locator('.align input[value="all"]').check()
+        page.locator('.align .prime').click()
+        page.locator('.align-sum').filter(has_text='7 小節').wait_for()
+        assert not any(x is not None for b_ in ev('K.spots()') for x in b_), 'moved before it was accepted'
+        assert page.locator('.align-lines .will').count() >= 3 and '合わない' in page.inner_text('.align')
+        page.wait_for_function("()=>document.querySelector('.align-crop canvas').width>200")
+        shot('align')
+        assert ev("()=>{const d=document.querySelector('#modal'),f=d.querySelector('.align-foot').getBoundingClientRect();return d.scrollWidth<=d.clientWidth+1&&f.bottom<=innerHeight}")
+        page.locator('[data-align="apply"]').click()
+        said('原譜の位置に合わせました')
+        spots = ev('K.spots()')
+        assert [ev(f'K.bar({i})') for i in range(8)] == tones and ev('K.depth()') == deep + 1
+        assert all(x is None for x in spots[6]) and all(x is not None for x in spots[1]), spots
+        # The drawn head stands on the printed one.
+        page.wait_for_timeout(300)
+        shot('aligned')
+        ev("K.act('align')")
+        page.locator('.align input[value="all"]').check()
+        page.locator('.align .prime').click()
+        page.locator('.align-sum').filter(has_text='すでに原譜と同じ位置').wait_for()
+        page.locator('[data-align="again"]').click()
+        page.locator('.align input[value="one"]').check()
+        page.locator('[data-align="reset"]').click()
+        said('長さで並べ直しました')
+        assert all(x is None for x in ev('K.spots()')[0]) and all(x is not None for x in ev('K.spots()')[1])
+        ev(f'K.undoTo({deep})')
+        ev("K.act('open:'+K.song('確認曲').id)")
+        page.wait_for_function("()=>K.where()[1]==='確認曲'")
+        page.locator('.hit').first.wait_for()
+
         # The comparison window leads to the same four ways.
         ev("K.act('checkup')")
         page.locator('[data-check="leave:bars"]').click()

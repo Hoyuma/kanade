@@ -70,7 +70,7 @@ export function workspace(c,u,at,view,ready,pages,body,tools,transport,practiceP
  b('visible','書き込み',u.visible)+(!page&&c.measures?.some(m=>m.restSpan)?b('fold',u.openRests?'長休符をまとめる':'長休符を展開',u.openRests):'')+(!page?b('prefix','行頭を補う',u.prefix)+(u.prefix?b('prefixTime','拍子も',u.prefixTime):''):'')+
  b('zoom:-1','−',false,'縮小')+b('zoom:0',Math.round(u.zoom*100)+'%',false,'等倍')+b('zoom:1','＋',false,'拡大')+
  b('navigator','ナビゲーター')+(page&&c.notes.some(a=>a.page===u.page)?b('bindInk','ページのメモを小節へ'):'')+
- '<span class="push"></span>'+b(u.canFrame?'frames:'+at:'map:'+at,ready?'枠を調整':'原譜を追加')+(ready&&c.file?b('scan','枠を検出'):'')+b('palette','校訂欄',u.workspace==='correct'&&u.palette)+b('stand','譜面台')+'</div>';
+ '<span class="push"></span>'+b(u.canFrame?'frames:'+at:'map:'+at,ready?'枠を調整':'原譜を追加')+(ready&&c.file?b('scan','枠を検出')+b('align','音符を合わせる',false,'音符を原譜の位置に合わせる'):'')+b('palette','校訂欄',u.workspace==='correct'&&u.palette)+b('stand','譜面台')+'</div>';
  const correct=u.workspace==='correct';
  const left=correct?'<aside class="inspector">'+draftTabs(checkList(c,at)+b('yui','結に依頼'))+'</aside>':'';
  return '<div class="studio '+view+'-view '+(u.visible?'':'hide-ink')+(correct?' correcting'+(u.sidebar??reviews(c).length>0?'':' side-closed')+(u.tint===false?' plain-voices':'')+(u.soloVoice?' solo-'+(u.lane||1):''):'')+'" data-workspace="'+u.workspace+'" data-mode="'+u.mode+'" style="--opacity:'+u.opacity/100+'">'+(correct?keybar(c,u,at,view)+(viewOpen(u)?bar:''):bar)+
@@ -162,6 +162,7 @@ export function commands(q,cat){
    ['無拍子','カデンツァ senza misura','freeTime'],
    ['休符を除いて連符にまとめる','14連符 7連符 休符を削除 詰める tuplet','fitTuplet'],
    ['校訂に集中する表示','集中 フォーカス 全画面 focus 数小節','fixView'],
+   ['音符を原譜の位置に合わせる','位置合わせ 微調整 そろえる 重ねる align','align'],
    ['原譜の枠を直す','枠 分割 統合 余白 小節線 frame','frames'],
    ['小節を選んで分割・統合','小節 分ける まとめる 結合 split join','barMode'],
    ['結への依頼の一覧','結 依頼 履歴 一覧','jobs'],
