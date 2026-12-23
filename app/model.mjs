@@ -71,6 +71,18 @@ export function addTriplet(b,i){
  b.splice(i,1,{...part,tri:1},...[2,3].map(tri=>({p:n.p,a:n.a,r:n.r,art:'',finger:'',dyn:'',d:part.d,tri})));
 }
 export const compound=m=>['6/8','9/8','12/8'].includes(m);
+const restOf=(d,p)=>({p,d,r:true,a:0,art:'',dyn:'',finger:''});
+// Rests that follow the beat: at each place the longest one that starts on its
+// own grid, so that an eighth in 2/2 is followed by an eighth, a quarter, a half.
+function onBeat(d,p,offset){
+ const r=[];
+ while(d>1e-9){
+   const size=[8,4,2,1,.5,.25,.125,.0625,.03125,.015625,.0078125].find(s=>s<=d+1e-9&&Math.abs(offset/s-Math.round(offset/s))<1e-9);
+   if(!size)throw Error('連符の途中で分割できません');
+   r.push(restOf(size,p));d-=size;offset+=size;
+ }
+ return r;
+}
 export function restFill(d,p=30,meter,offset=0){
  const r=[];
  const ticks=d*2048;
@@ -91,8 +103,8 @@ export function restFill(d,p=30,meter,offset=0){
    for(const size of meter.split('/')[0].split('+')){
      stop+=Number(size)*8/Number(meter.split('/')[1]);
      if(stop<=offset)continue;
-     const len=Math.min(d,stop-offset);
-     r.push(...restFill(len,p));d-=len;offset+=len;
+     const len=Math.min(d,stop-offset),from=stop-Number(size)*8/Number(meter.split('/')[1]);
+     r.push(...(offset>from?onBeat(len,p,offset-from):restFill(len,p)));d-=len;offset+=len;
      if(!d)return r;
    }
    if(d>0)throw Error('小節末を越えるため、変更できません');
@@ -102,10 +114,12 @@ export function restFill(d,p=30,meter,offset=0){
    // in the source remains a single event until the user shortens it.
    while(d>0){
      const size=Math.min(d,3-offset%3);
-     r.push(...restFill(size,p));d-=size;offset+=size;
+     r.push(...(offset%3||size<3?onBeat(size,p,offset%3):restFill(size,p)));d-=size;offset+=size;
    }
    return r;
  }
+ // A part of a bar follows the beat. A whole bar stays one rest.
+ if(meterLength(meter)&&(offset>0||d<meterLength(meter)))return [...r,...onBeat(d,p,offset)];
  if(d===12&&meter==null)return [...restFill(6,p),...restFill(6,p)];
  for(const len of [8,6,4,3,2,1.5,1,.75,.5,.25,.125,.0625,.03125,.015625,.0078125])while(d>=len){r.push({p,d:len,r:true,a:0,art:'',dyn:'',finger:''});d-=len}
  if(Math.abs(d)>1e-6)throw Error('連符の途中で分割できません');

@@ -33,7 +33,7 @@
 #screen .bar-ops button{display:block;text-align:left;min-height:50px;padding:7px 10px;border:1px solid #dcd9e6;background:#fff;color:var(--ink);line-height:1.35}
 #screen .bar-ops button.prime{background:var(--accent);color:#fff}#screen .bar-ops button.danger b{color:var(--k-bars)}
 .bar-ops b,.frame-choices b{display:block;font-size:13.5px}.bar-ops small,.frame-choices small{font-size:11.5px;color:inherit;opacity:.8;white-space:normal}
-.fixing #notice{top:64px;bottom:auto}
+body.editing.fixing #notice{top:calc(56px + env(safe-area-inset-top));bottom:auto;height:auto}
 
 /* Measures to pick above a system, and a place for a missing one between them */
 .bar-strip{position:relative;height:36px;margin:6px auto 0}
@@ -47,6 +47,7 @@
 #screen .studio .bar-plus.edge-r{margin-left:-26px}
 #screen .studio .bar-plus:after{content:'';position:absolute;inset:-7px -6px}
 #screen .studio .bar-plus:hover{background:var(--accent);color:#fff}
+@media(max-width:640px){.bar-strip{height:62px}#screen .studio .bar-strip .bar-chip{top:29px;padding:0 3px}#screen .studio .bar-strip .bar-plus{top:0;height:26px;width:26px}#screen .studio .bar-plus:after{inset:-4px -7px 0}}
 
 /* Correcting only */
 .fixing #top{display:none}
@@ -77,11 +78,15 @@
  .fix-view .stage{flex-direction:column}.fix-panel{flex:0 0 min(52%,480px);border-left:0;border-top:1px solid var(--line)}
  .fix-top{gap:3px}.fix-top button{padding:4px 7px}
 }
-@media(max-width:480px){.fix-top .counter strong,.fix-top strong small,.fix-top .fix-left,.fix-top [data-do="redo"]{display:none}.fix-top .counter{gap:0;padding:0;background:none;border:0}.fix-top{gap:1px}.fix-top strong{font-size:13px}.fix-top button{min-width:36px;padding:4px 5px}.fix-top strong{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}.fix-left{padding:4px 7px;font-size:12px}#screen .fix-tabs button{font-size:12.5px;padding:4px 7px}
+@media(max-width:480px){.fix-top .counter strong,.fix-top strong small,.fix-top strong span,.fix-top .fix-left,.fix-top [data-do="redo"]{display:none}.fix-top .counter{gap:0;padding:0;background:none;border:0}.fix-top{gap:1px}.fix-top strong{font-size:13px}.fix-top button{min-width:36px;padding:4px 5px}.fix-top strong{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}.fix-left{padding:4px 7px;font-size:12px}#screen .fix-tabs button{font-size:12.5px;padding:4px 7px}
  .fix-top .play{font-size:0}.fix-top .play:before{content:'▶';font-size:15px}.fix-top [data-do="fixView"]{font-size:0}.fix-top [data-do="fixView"]:before{content:'✕';font-size:16px}}
 @media(max-height:530px){.fix-top{padding-block:1px}.fix-top button{min-height:36px}.fix-panel{flex-basis:340px}.fix-view .folio{padding:2px 6px}#screen .fix-tabs button{min-height:38px}}
 
 .check-ways{display:grid;grid-template-columns:1fr 1fr;gap:6px}.check-ways .way{text-align:left;border-left:5px solid var(--k);font-size:13px}.check-ways .likely{background:color-mix(in srgb,var(--k) 10%,#fff);font-weight:650}
+/* Note names, and lengths that do not fit any more */
+.name-keys{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}#screen .name-keys button{min-width:0;min-height:44px;padding:3px 1px;border:1px solid #d8d5e2;background:#fff;color:var(--ink);font-size:13px;white-space:nowrap}#screen .name-keys .on{background:#edeaff;border-color:#9f92ec;color:#4630a8}
+#screen .fix-keys .over{opacity:.38;border-style:dashed}
+#notice{animation:soft .22s ease-out}@keyframes soft{from{opacity:0;transform:translateY(8px)}}@media(prefers-reduced-motion:reduce){#notice{animation:none}}
 /* Join and split */
 #modal.bar-dialog{width:min(97vw,820px);max-height:96dvh;height:min(96dvh,820px);padding:12px 14px;overflow:hidden}
 #modal.bar-dialog[open]{display:flex;flex-direction:column}
@@ -120,6 +125,8 @@
 #modal .frame-box.skip{border:2px dashed #77747f;background:repeating-linear-gradient(135deg,#77747f2b 0 7px,transparent 7px 15px)}.skip span{background:#77747f}
 #modal .frame-box.clash{border-color:var(--k-bars);background:#b3261e17}.clash span{background:var(--k-bars)}
 #modal .frame-box.picked{border:4px solid #e07b00;background:#ffb52a33;z-index:2}.picked span{background:#c25f00}
+#modal .frame-box.moved{border-color:#c25f00;background:#ffb52a24}.moved span{background:#c25f00}
+.frame-moves{padding:8px 11px;border-radius:7px;background:#fff2de}
 .frame-cut{position:absolute;z-index:4;width:0;border-left:4px solid var(--k-bars);margin-left:-2px;box-shadow:0 0 0 1px #fff}
 .frame-cut:after{content:'';position:absolute;left:-15px;bottom:-15px;width:26px;height:26px;border-radius:50%;background:var(--k-bars)}
 .frame-draft{position:absolute;z-index:4;box-sizing:border-box;border:3px solid #e07b00;background:#ffb52a2e}

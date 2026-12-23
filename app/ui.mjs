@@ -29,6 +29,10 @@ export const lengthName=d=>{
  const base=baseDuration(d),k=durations.find(([v])=>v===base)?.[1]??({16:'倍全音符',32:'ロンガ'})[base]??'';
  return (base===d?'':base*1.5===d?'付点':'複付点')+k.replace('音符','');
 };
+// The names of the notes. On a rest they enter a note of the same length.
+export const nameKeys=n=>'<div class="name-keys" role="group" aria-label="音名">'+[...'ドレミ','ファ',...'ソラシ'].map((t,k)=>b('putName:'+k,t,!n.r&&!n.slot&&n.p%7===k,t+(n.r?'を入れる':'にする'))).join('')+'</div>';
+/** Whether a length still fits between this event and the bar line. */
+export const fits=(row,k,d,m)=>!!m?.free||!row[k]||row[k].tri||!!row[k].ratio||sum(row.slice(0,k))+d<=sum(row)+1e-9;
 // The state of an entry, read from the selected event and measure.
 export function pressed(op,n,m,c,at,u){
  const [k,v,x]=op.split(':');
@@ -85,7 +89,7 @@ export function palette(c,u,at,j){
   '<div class="pitch-row">'+b('rhythm',kind+' ▾',false,'選択した音価を変更','kind-chip')+'<strong>'+(n.slot?'':n.r?'':name(n))+'</strong>'+step('semi:-1','↓','半音下げる')+step('semi:1','↑','半音上げる')+b('foldPane',u.folded?'詳細 ▴':'畳む ▾',false,'','fold-pane')+'</div></div>'+
   '<div class="input-row"><div class="kind-pair" role="group" aria-label="選択中の種類">'+pick(false,'音符')+pick(true,'休符')+'</div>'+b('nextUnit','次 '+lengthName(next)+' ▾',false,'次に入力する音価')+b('addNext',n.slot?'＋ 音符を入力':'＋ 次の音',false,'','append-note')+'</div>'+
   '<div class="voice-row"><span class="v'+lane+'">声部'+lane+' 固定</span>'+voiceKeys(lane)+b('soloVoice',u.soloVoice?'声部'+lane+'のみ ✓':'この声部のみ',!!u.soloVoice,'選択声部のみ表示')+b('tint',u.tint===false?'色分け':'色分け ✓',u.tint!==false,'声部の色分け')+'</div>'+
-  decisions+'<div class="details"><h3>'+families[family]+'</h3>'+(tips[family]?'<p class="hint">'+tips[family]+'</p>':'')+extra+body+'<p class="hint">記号の名前は長押しでも確認できます。</p></div></aside>';
+  decisions+'<div class="details">'+(!n.slot&&(n.r||family===0)?'<h4>'+(n.r?'音を入れる（この休符と同じ長さ）':'音名')+'</h4>'+nameKeys(n):'')+'<h3>'+families[family]+'</h3>'+(tips[family]?'<p class="hint">'+tips[family]+'</p>':'')+extra+body+'<p class="hint">記号の名前は長押しでも確認できます。</p></div></aside>';
 }
 import {rowsFrom,concertSheet} from './engraving.mjs';
 export function board(c,u,at,j,start,view,ready){

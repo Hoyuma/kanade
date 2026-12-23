@@ -6,7 +6,7 @@ import {baseLine,sameClef} from './clefs.mjs';
 import {pitchSign} from './score.mjs';
 import {crossHead,drumNames} from './drums.mjs';
 import {add,length} from './rhythm.mjs';
-import {notePoint,inRow,storedU} from './alignment.mjs';
+import {notePoint,spaced,timeAxis,inRow,storedU} from './alignment.mjs';
 import {labels} from './route.mjs';
 import {patternNumber} from './simile.mjs';
 import {dots,beamAt,beamLevels} from './rhythm.mjs';
@@ -87,7 +87,7 @@ export function layout(c,ids,cols,options={}){
  const cancel=i&&prior!==fifths&&prior!==0&&fifths===0?prior:0;
  const prefix=(clef?36:0)+(c.measures?.[i]?.free?76:meter?meterSize(c.meters[i]):0)+(signature||cancel?Math.abs(signature||cancel)*13+5:0)+(c.measures?.[i]?.repeatStart?15:0),b=c.bars[i],base=baseLine(c.measures?.[i],f);
  const rows=[b,...[2,3,4].map(k=>c.measures?.[i]?.layers?.[k]??[])];
- const anchored=b.some(n=>n.u!=null);
+ const anchored=spaced(b).some(n=>n.u!=null);
  const timeline=timelines.get(i),multiple=timeline&&rows.slice(1).some(row=>row.length);
  const positions=options.sourceWidths?.has(i)||anchored&&ends.has(i)&&!multiple?null:columns(rows,multiple||!anchored&&rows.slice(1).some(row=>row.length));
  const events=positions?rows.flat():b;
@@ -117,7 +117,7 @@ export function layout(c,ids,cols,options={}){
  b.forEach((n,j)=>{
  const change=changes.get(n),noteBase=change?baseLine(change.staff):base;
  const point=positions?{u:positions.x(n),v:n.r?2:4-(n.p-noteBase)/2,estimated:true}:notePoint(b,j,f,noteBase),level=8-2*point.v;
- if(!positions&&Object.keys(c.measures?.[i]?.layers??{}).length&&point.estimated)point.u=.08+.84*sum(b.slice(0,j))/sum(b);
+ if(!positions&&!anchored&&Object.keys(c.measures?.[i]?.layers??{}).length)point.u=timeAxis(b)(sum(b.slice(0,j)));
  if(extra&&!anchored&&!multiple)point.u=((width-extra)*(j+.5)/b.length+(change?.width??0))/width;
  const [nx,ny]=inRow(bar,line,point);
  notes.push({change,noteBase,x:nx+(positions?.drums.get(n)?.offset??0),y:ny,level,n,i,j,step,k:offset+j,bar,whole:fullRest(n,b,c.meters[i]),estimated:point.estimated});
@@ -171,11 +171,11 @@ function laneList(c,g,every){
    if(!rows.some(Boolean))continue;
    const points=[];
    for(const [q,bar] of g.bars.entries()){
-     const events=rows[q]??[],m=c.measures[bar.i];
+     const events=rows[q]??[],m=c.measures[bar.i],axis=bar.positions?null:timeAxis(c.bars[bar.i]);
      let offset=0;
      for(const [j,n] of events.entries()){
        const change=bar.changes?.get(n),level=n.r?4:n.p-(change?baseLine(change.staff):bar.base);
-       const x=bar.left+bar.width*(bar.positions?.x(n)??(.08+.84*offset/sum(events)))+(bar.positions?.drums.get(n)?.offset??0);
+       const x=bar.left+bar.width*(bar.positions?.x(n)??axis(offset))+(bar.positions?.drums.get(n)?.offset??0);
        points.push({bar,n,level,x,y:g.line-level*5,i:bar.i,k:j,j,change,step:bar.width/events.length,whole:fullRest(n,events,m.meter)});
        offset+=time(n);
      }

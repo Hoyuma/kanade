@@ -36,7 +36,33 @@ export function fromPage(regions,{page,x,y}) {
   return null;
 }
 
+// Positions learned from the scan stay useful while the notes do. When added
+// events would be squeezed between two of them, the bar is spaced by its rhythm.
+export function spaced(events){
+  if(events.length<2||events.every(n=>n.u==null)||events.every(n=>n.u!=null))return events;
+  const at=events.map((_,j)=>place(events,j).u),room=.4/events.length;
+  const tight=events.some((n,j)=>n.u==null&&(at[j]-(j?at[j-1]:0)<(j?room:room/2)||(j+1<events.length?at[j+1]-at[j]<room:1-at[j]<room/2)));
+  return tight?events.map(({u,...n})=>n):events;
+}
+// The one estimate of where an event stands. Drawing, writing, pictures for the
+// AI and cuts all use it, so that they never disagree.
 export function notePoint(events,j,bass,base=bass?18:30) {
+  const n=events[j],{u,estimated}=place(spaced(events),j);
+  return {u,v:n.r?2:4-(n.p-base)/2,estimated};
+}
+/** The same estimate at any time of the bar, for the other voices. */
+export function timeAxis(events) {
+  const list=spaced(events),total=sum(events);
+  if(list.every(n=>n.u==null))return t=>.08+.84*t/total;
+  const knots=[];let t=0;
+  for(const [j,n] of list.entries()){knots.push([t,place(list,j).u]);t+=time(n)}
+  knots.push([total,Math.min(1,knots.at(-1)[1]+(1-knots.at(-1)[1])*.98)]);
+  return t=>{
+    const k=Math.max(0,knots.findLastIndex(([at])=>at<=t+1e-9)),[a,x]=knots[k],[b,y]=knots[k+1]??knots[k];
+    return b>a?x+(y-x)*(t-a)/(b-a):x;
+  };
+}
+function place(events,j) {
   const n=events[j];
   let u=n.u;
   if (u==null) {
@@ -49,7 +75,7 @@ export function notePoint(events,j,bass,base=bass?18:30) {
     const start=events[left]?.u??0,end=events[right]?.u??1;
     u=start+(beat(j)-from)/(to-from)*(end-start);
   }
-  return {u,v:n.r?2:4-(n.p-base)/2,estimated:n.u==null};
+  return {u,estimated:n.u==null};
 }
 
 // Stored coordinates divide a measure by normalized page width. Reflow
