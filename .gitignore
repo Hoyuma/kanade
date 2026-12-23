@@ -126,3 +126,11 @@
 !/docs/design/UX11.html
 !/docs/design/UX12.html
 !/tools/test_preferences.py
+
+!/engine/
+!/engine/*.mjs
+!/engine/pieces/
+!/engine/pieces/dawn-fleet.txt
+!/docs/design/UX13.html
+!/docs/design/UX13.js
+!/docs/design/UX13-data.js

@@ -1,0 +1,152 @@
+// 合成の見本曲（この開発のために新しく書いたもの）
+title 夜明けの艦隊
+key Dm
+meter 1 4/4
+tempo 1 72
+tempo 9 84
+tempo 23-24 84>76
+tempo 25 84
+tempo 31-32 84>66
+tempo 33 64
+tempo 37-38 60>44
+section 1-8 夜明け前 静けさの中で主題の芽が聞こえる
+section 9-16 出航 刻みが始まり、ホルンが主題を歌う
+section 17-24 高まり 和音が上がり続け、息を止める
+section 25-32 頂点 全員で主題
+section 33-38 残光 独奏ヴァイオリンとピアノ、長調で閉じる
+
+motif theme1 = d5:2. e5:8 f5 | f5:4. e5:8 d5:4 f5 | a5:2. g5:8 f5 | g5:2. e5:4
+motif theme2 = a5:2. bb5:8 c6 | d6:2 bb5:4 f5 | g5:4. a5:8 bb5:4 d6 | a5:2 c#6
+motif climb1 = g4:4. a4:8 bb4:4 d5 | a4:4. bb4:8 d5:4 f5 | bb4:4. c5:8 eb5:4 g5 | d5:4. eb5:8 f5:4 bb5
+motif climb2 = g5:4. a5:8 bb5:4 d6 | g5:4. a5:8 bb5:4 c6
+motif oDm = (d3:16! d3 a3 d3 f3 d3 a3 d3)*2
+motif oBb = (bb2:16! bb2 f3 bb2 d3 bb2 f3 bb2)*2
+motif oF = (f2:16! f2 c3 f2 a2 f2 c3 f2)*2
+motif oC = (c3:16! c3 g3 c3 e3 c3 g3 c3)*2
+motif oGm = (g2:16! g2 d3 g2 bb2 g2 d3 g2)*2
+motif oA = (a2:16! a2 e3 a2 c#3 a2 e3 a2)*2
+motif oDmF = (f2:16! f2 d3 f2 a2 f2 d3 f2)*2
+motif oEb = (eb2:16! eb2 bb2 eb2 g2 eb2 bb2 eb2)*2
+motif oBbD = (d2:16! d2 bb2 d2 f2 d2 bb2 d2)*2
+motif oCE = (e2:16! e2 c3 e2 g2 e2 c3 e2)*2
+
+part vnsolo
+part vln1
+part vln2
+part vla
+part vc
+part cb
+part fl
+part ob
+part cl
+part bn
+part hn
+part tp
+part tb
+part tu
+part harp
+part piano
+part timp
+part perc
+part choir
+part pad
+part pulse
+part boom
+part braam
+part riser
+
+@pad 1 {p} [d3 a3]:1 | [d3 bb3]:1 | [f3 c4]:1 | [g3 c4]:1 | [d3 a3]:1 | [d3 bb3]:1 | [g3 bb3]:1 | [e3 a3]:1
+@cb 1 {leg pp} d2:1~ | d2:1~ | d2:1 | c2:1 | d2:1~ | d2:1 | g1:1 | {<} a1:1
+@vla 1 {leg pp} r:1 | r:1 | [f3 a3]:1 | [e3 g3]:1 | {p} [f3 a3]:1 | [f3 bb3]:1 | [g3 bb3]:1 | {<} [e3 a3]:2 [e3 c#4]
+@vln2 5 {leg pp} a3:1 | d4:1 | {p} d4:1 | {<} d4:2 c#4
+@piano 1 {p} d4:8 a4 e5 a4 f5 a4 e5 a4 | d4 bb4 f5 bb4 d5 bb4 f5 bb4 | c4 a4 f5 a4 c5 a4 f5 a4 | c4 g4 e5 g4 c5 g4 e5 g4 | {mp} d4 a4 e5 a4 f5 a4 e5 a4 | d4 bb4 f5 bb4 d5 bb4 f5 bb4 | bb3 g4 d5 g4 bb4 g4 d5 g4 | a3 g4 d5 g4 {<} a3 e4 c#5 e4
+@hn 1 {leg p} r:1 | r:1 | r:1 | r:1 | {mp} d4:2.<> e4:8 f4 | f4:4. e4:8 d4:4 f4 | g4:2 r:2 | r:1
+@cl 3 {leg p} a4:2.<> g4:8 f4 | g4:1<> | r:1 | r:1 | r:4 a4:4. bb4:8 d5:4 | {<} e5:2 c#5
+@harp 1 {p} [d2 a2 d3]:1 | r:1 | [f2 c3 a3]:1 | [c2 g2 e3]:1 | [d2 a2 d3]:1 | [bb1 f2 d3]:1 | [g2 d3 bb3]:1 | a2:16(3) c#3 e3 a3 c#4 e4 a4:16 c#5 e5 a5 c#6:4 r:4
+@perc 8 {p} swell:1
+@boom 9 {mp} d1:1 | r:1 | r:1 | r:1 | d1:1
+
+@vc 1 {leg pp} r:1 | r:1 | r:1 | r:1 | [d3 a3]:1 | [d3 bb3]:1 | d3:1 | {<} e3:1
+@vc 9 {spic mp <} $oDm | $oBb | $oF | $oC | {mf <} $oDm | $oBb | $oGm | $oA
+@vla 9 {spic p <} $oDm+12 | $oBb+12 | $oF+12 | $oC+12 | {mf <} $oDm+12 | $oBb+12 | $oGm+12 | $oA+12
+@cb 9 {pizz mf} (d2:4 r)*2 | (bb1:4 r)*2 | (f2:4 r)*2 | (c2:4 r)*2 | {spic mf <} (d2:8! d2)*4 | (bb1:8! bb1)*4 | (g1:8! g1)*4 | (a1:8! a1)*4
+@pulse 9 {p <} (d2:8 d2 d3 d2)*2 | (bb1:8 bb1 bb2 bb1)*2 | (f2:8 f2 f3 f2)*2 | (c2:8 c2 c3 c2)*2 | (d2:8 d2 d3 d2)*2 | (bb1:8 bb1 bb2 bb1)*2 | (g1:8 g1 g2 g1)*2 | (a1:8 a1 a2 a1)*2 | {mf} (g1:8 g1 g2 g1)*2 | (f1:8 f1 f2 f1)*2 | (eb1:8 eb1 eb2 eb1)*2 | (d1:8 d1 d2 d1)*2 | {<} (g1:8 g1 g2 g1)*2 | (e1:8 e1 e2 e1)*2 | (a1:8 a1 a2 a1)*2 | {f} (a1:8 a1 a2)*2 r:4
+@hn 9 {leg mp <} $theme1-12 | {mf <} $theme2-12
+@vln1 9 {leg p} r:1 | r:1 | f5:1<> | e5:1<> | {mp <} f5:1 | f5:1 | g5:1 | {f} e5:1
+@vln2 9 {leg p} r:1 | r:1 | c5:1<> | c5:1<> | {mp <} a4:1 | d5:1 | bb4:1 | {f} c#5:1
+@ob 13 {leg mf} r:2 a5:4 g5 | f5:2. d5:4 | bb4:2 d5 | e5:1<
+@bn 13 {leg mf} d3:1 | bb2:1 | g2:1 | a2:1<
+@tb 13 {p} [d3 a3]:1 | [d3 bb3]:1 | {mp <} [d3 g3]:1 | [c#3 a3]:1
+@timp 9 {mp} d3:4 r:2. | r:1 | r:1 | r:2 r:4 c3:8 c3 | d3:4 r:2. | r:2 bb2:4 r | g2:4 r g2 r | {<} (a2:8 a2 a2:16 a2 a2 a2)*2
+@perc 9 {p} bd:2 r:4 bd:8 bd | r:1 | bd:2 r | r:2 r:4 {mp} bd:8 bd | bd:2 tom:8 tom r:4 | r:2 tom:8 tom tom r | {mf} bd:4 tom:8 tom bd:4 tom:8 tom | {mf <} bd:8 tom tom tom:16 tom bd:8 tom:16 tom tom tom tom tom
+
+@vln1 17 {leg f} $climb1 | {<} $climb2 | {ff} a5:2 c#6 | {trem f <} e6:2. {ff} r:4
+@vln2 17 {leg f} d4:4. d4:8 g4:4 bb4 | f4:4. f4:8 a4:4 d5 | g4:4. g4:8 bb4:4 eb5 | bb4:4. bb4:8 d5:4 f5 | {<} bb4:4. d5:8 g5:4 bb5 | bb4:4. c5:8 e5:4 g5 | {ff} e5:2 a5 | {trem f <} a5:2. {ff} r:4
+@fl 17 {leg f} $climb1+12 | {<} g5:4. a5:8 bb5:4 d6 | g5:4. a5:8 bb5:4 c6 | {ff} e6:2 a6 | a6:2. r:4
+@ob 17 {leg f} $climb1 | g5:4. a5:8 bb5:4 d6 | g5:4. a5:8 bb5:4 c6 | {ff} a5:2 c#6 | c#6:2. r:4
+@cl 17 {leg f} $climb1 | g5:4. a5:8 bb5:4 d6 | g5:4. a5:8 bb5:4 c6 | a5:2 c#6 | e6:2. r:4
+@vla 17 {spic f} $oGm+12 | $oDmF+12 | $oEb+12 | $oBbD+12 | {<} $oGm+12 | $oCE+12 | {ff} $oA+12 | {trem} [a3 e4]:2. r:4
+@vc 17 {spic f} $oGm | $oDmF | $oEb | $oBbD | {<} $oGm | $oCE | {ff} $oA | {trem} [a2 e3]:2. r:4
+@cb 17 {spic f} (g1:8! g1)*4 | (f1:8! f1)*4 | (eb2:8! eb2)*4 | (d2:8! d2)*4 | {<} (g1:8! g1)*4 | (e2:8! e2)*4 | {ff} (a1:8! a1)*4 | {trem} a1:2. r:4
+@bn 17 {f} g2:2' g2' | f2:2' f2' | eb2:2' eb2' | d2:2' d2' | g2:2' g2' | e2:2' e2' | a2:2 a2 | a2:2. r:4
+@hn 17 {mf} [bb3 d4 g4]:1<> | [a3 d4 f4]:1<> | {f} [bb3 eb4 g4]:1<> | [bb3 d4 f4]:1<> | {<} [bb3 d4 g4]:1 | [c4 e4 g4]:1 | {ff} [c#4 e4 a4]:1 | [e4 a4]:2.< r:4
+@tb 17 {mf} [g2 d3]:1 | [f2 d3]:1 | {f} [eb3 g3]:1 | [d3 bb3]:1 | {<} [g2 d3 bb3]:1 | [e3 c4]:1 | {ff} [a2 e3 c#4]:1 | [a2 e3 a3]:2.< r:4
+@tp 21 {f} r:4 g4:8' g4' d5:4! r | r:4 g4:8' g4' e5:4! r | {ff} [e4 a4]:2 [a4 c#5] | [c#5 e5]:2.< r:4
+@tu 21 {f} g1:1 | c2:1 | {ff} a1:1 | a1:2.< r:4
+@timp 17 {mf} g2:4 r g2:8 g2 r:4 | f2:4 r f2:8 f2 r:4 | eb2:4 r eb2:8 eb2 r:4 | d2:4 r d2:8 d2 r:4 | {f} (g2:4 g2:8 g2)*2 | (e2:4 e2:8 e2)*2 | {roll mf <} a2:1 | a2:2. {sus fff} r:8 a2:8!
+@perc 17 {mf} bd:4 tom:8 tom r:4 tom:8 tom | bd:4 tom:8 tom r:4 tom:8 tom | bd:4 tom:8 tom sd:4 tom:8 tom | bd:4 tom:8 tom sd:8 sd tom tom | {f} (bd:8 tom tom:16 tom sd:8)*2 | (bd:8 tom tom:16 tom sd:8)*2 | {mf <} (sd:32 sd sd sd sd sd sd sd)*4 | [swell sd]:32 (sd:32)*23 {ff} r:8 bd:8!
+@harp 24 {f} a2:32 c#3 e3 a3 c#4 e4 a4 c#5 e5 a5 c#6 e6 a6:8 r:4 r:4
+@riser 23 {f} a2:1~ | a2:2. r:4
+@choir 21 {p <} [g3 d4 bb4]:1 | [g3 e4 c5]:1 | {f <} [a3 e4 c#5]:1 | [a3 e4 c#5]:2. r:4
+
+@vln1 25 {leg ff} $theme1+12 | $theme2
+@vln2 25 {leg ff} $theme1 | f5:2. f5:4 | f5:2 f5:4 d5 | bb4:4. d5:8 g5:4 bb5 | e5:2 a5
+@vla 25 {leg ff} $theme1-12 | {spic ff} $oDm+12 | $oBb+12 | $oGm+12 | $oA+12
+@vc 25 {spic ff} $oDm | $oBb | $oF | $oC | {leg ff} $theme2-24
+@cb 25 {ff sus} d2:2! d2 | bb1:2! bb1 | f1:2! f1 | c2:2! c2 | d2:2! d2 | bb1:2! bb1 | g1:2! g1 | a1:2! a1
+@fl 25 {leg ff} $theme1+12 | r:4 a6:16 g6 f6 e6 d6 e6 f6 g6 a6:4 | r:4 bb6:16 a6 g6 f6 d6 f6 g6 a6 bb6:4 | g6:2 r:4 bb6 | a6:1
+@ob 25 {leg ff} $theme1 | d5:2. f5:4 | d5:2 r:2 | d5:2 g5 | e5:1
+@cl 25 {leg ff} $theme1 | a5:16 f5 d5 f5 a5 f5 d5 f5 a5 f5 d5 f5 a5 f5 d5 f5 | bb5:16 f5 d5 f5 bb5 f5 d5 f5 bb5 f5 d5 f5 bb5 f5 d5 f5 | g5:2 r | c#5:1
+@bn 25 {ff} d3:2 d3 | bb2:2 bb2 | f2:2 f2 | c3:2 c3 | d3:2 d3 | bb2:2 r | g2:2 g2 | a2:1
+@hn 25 {leg ff} $theme1-12 | r:4 [d4 f4 a4]:2.! | r:4 [d4 f4 bb4]:2.! | r:4 [bb3 d4 g4]:2.! | [c#4 e4 a4]:1!
+@tp 25 {ff} r:4 d5:8' d5' a5:2! | r:4 d5:8' d5' f5:2! | r:4 c5:8' c5' a5:2! | r:4 c5:8' c5' g5:2! | {leg} f5:2. d5:4 | r:4 f5:2.! | g5:2 r:4 g5 | {fff} [a4 c#5 e5]:1!
+@tb 25 {ff} [d3 a3 d4]:2.! [d3 a3]:4 | [bb2 f3 d4]:2.! [bb2 f3]:4 | [f2 c3 a3]:2.! [f2 c3]:4 | [c3 g3 e4]:2.! [c3 g3]:4 | [d3 a3 f4]:2.! [d3 a3]:4 | [bb2 f3 d4]:2.! r:4 | [g2 d3 bb3]:2.! r:4 | [a2 e3 c#4]:1!
+@tu 25 {ff} d2:1! | bb1:1! | f1:1! | c2:2.! r:4 | d2:1! | bb1:1! | g1:2.! r:4 | a1:1!
+@timp 25 {ff} d3:4! r d3:8 d3 d3:4 | bb2:4! r bb2:8 bb2 bb2:4 | f2:4! r f2:8 f2 f2:4 | c3:4! r c3:16 c3 c3 c3 c3:4 | d3:4! r d3:8 d3 d3:4 | bb2:4! r bb2:8 bb2 bb2:4 | g2:4! r g2:8 g2 g2:4 | {roll f <} a2:1
+@perc 25 {ff} [bd crash gong]:4! tom:8 tom sd:4 tom:8 tom | bd:4! tom:8 tom sd:4 tom:8 tom:16 tom | [bd crash]:4! tom:8 tom sd:4 tom:8 tom | bd:4! tom:8 tom sd:8 sd:16 sd sd sd sd sd | [bd crash]:4! tom:8 tom sd:4 tom:8 tom | bd:4! tom:8 tom sd:4 tom:8 tom:16 tom | [bd crash]:4! tom:8 tom sd:4 tom:8 tom | {f} [bd swell]:4 r:2.
+@choir 25 {ff} [d4 a4 d5]:1 | [d4 f4 bb4]:1 | [c4 f4 a4]:1 | [c4 e4 g4]:1 | [d4 a4 f5]:1 | [d4 bb4 f5]:1 | [d4 g4 bb4]:1 | [e4 a4 c#5]:1
+@boom 25 {f} d1:1 | r:1 | f1:1 | r:1 | d1:1 | r:1 | g1:1
+@braam 25 {f} d2:1~ | d2:2 r | r:1 | r:1 | d2:2. r:4
+@pulse 25 {f} (d2:16 d2 d3 d2)*4 | (bb1:16 bb1 bb2 bb1)*4 | (f1:16 f1 f2 f1)*4 | (c2:16 c2 c3 c2)*4 | (d2:16 d2 d3 d2)*4 | (bb1:16 bb1 bb2 bb1)*4 | (g1:16 g1 g2 g1)*4 | {f >} (a1:16 a1 a2 a1)*4 | {p} r:1
+@harp 32 {f} r:2 a3:16 c#4 e4 a4 c#5 e5 a5 c#6
+
+@perc 33 {mp} [gong tree]:1
+@pad 33 {p} [d3 a3]:1 | [d3 bb3]:1 | [d3 bb3]:1 | [e3 bb3]:1 | [d3 a3]:1~ | [d3 a3]:1
+@vnsolo 33 {leg mf} d6:2.> a5:8 g5 | f5:4. e5:8 d5:4 a5 | {mp} bb5:2.> a5:8 g5 | e5:2 g5 | {p} f#5:1<>~ | f#5:1>
+@piano 33 {p} d3:8 a3 e4 a3 f4 a3 e4 a3 | bb2 f3 d4 f3 a3 f3 d4 f3 | g2 d3 bb3 d3 a3 d3 bb3 d3 | c3 g3 e4 g3 bb3 g3 e4 g3 | {pp} d3 a3 e4 a3 f#4 a3 e4 a3 | [d2 a2 f#3 d4 a4]:1
+@cb 33 {leg p} d2:1 | bb1:1 | g1:1 | c2:1 | {pp} d2:1~ | d2:1
+@vc 33 {leg p} a2:1 | f3:1 | d3:1 | e3:1 | {pp} a2:1~ | a2:1
+@vla 33 {leg p} f3:1 | d4:1 | bb3:1 | bb3:1 | {pp} f#3:1~ | f#3:1
+@choir 37 {pp} [d4 f#4 a4]:1~ | [d4 f#4 a4]:1
+@harp 37 {p} d3:8 a3 d4 f#4 a4 d5 f#5 a5 | d6:1
+
+mix piano pedal=1 gain=5 high=1.5
+mix harp gain=3
+mix hn gain=2.5
+mix tb gain=1
+mix tp gain=1.5
+mix vln1 gain=2 high=2
+mix vln2 gain=2
+mix vla gain=1.5
+mix vc gain=-.5
+mix perc gain=1
+mix timp gain=5
+mix tu gain=2
+mix pulse gain=-1 wet=.5
+mix pad gain=0 wet=1.4
+mix choir gain=-1 wet=1.5
+mix riser gain=-28 wet=1.2
+mix braam gain=1
+mix boom gain=3 wet=.4
+mix vnsolo gain=1 wet=1.1
+master target=-16 hall=2.5 high=3 low=1 mid=-2 midHz=380
