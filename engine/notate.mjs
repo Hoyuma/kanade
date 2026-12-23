@@ -35,7 +35,7 @@ export function readingOf(part){
 const roman={I:1,II:2,III:3,IV:4};
 export function numberOf(name){const m=/第\s*(\d+)|(\d+)(?:st|nd|rd|th)?\s*$|\s(I{1,3}|IV)$|^(\d)(?:st|nd|rd|th)/.exec(name);return m?+(m[1]??m[2]??roman[m[3]]??m[4]):0}
 function shortName(part,abbr){
- const n=numberOf(part.name);if(!abbr)return part.name.length>7?part.name.slice(0,6)+'.':part.name;
+ const n=numberOf(part.name);if(!abbr){const t=part.name.replace(/[（(].*$/,'')||part.name;return t.length>8?t.slice(0,7)+'.':t}
  if(/^Vln/.test(abbr))return abbr;return abbr+(n?' '+n:'');
 }
 export const isPercussion=part=>!!instruments[part.inst].strokes;
@@ -267,7 +267,7 @@ export function slursOf(piece,lane,how='auto'){
  }
  run(now);return out;
 }
-const spoken={pizz:'pizz.',mute:'con sord.',harmon:'Harmon mute',nv:'non vib.',bow:'arco'},ends={pizz:'arco',mute:'senza sord.',harmon:'senza sord.',nv:'vib.',bow:'mallets'},electronic=new Set(['w2','w4','w8','w8t','w16','yoi','wah','eh','open','square','tri','pad','gate','pump','bright','slow','rock','bend','pop']);
+const spoken={w2:'1/2',w4:'1/4',w8:'1/8',w8t:'1/8T',w16:'1/16',pizz:'pizz.',mute:'con sord.',harmon:'Harmon mute',nv:'non vib.',bow:'arco'},ends={pizz:'arco',mute:'senza sord.',harmon:'senza sord.',nv:'vib.',bow:'mallets'},electronic=new Set(['w2','w4','w8','w8t','w16','yoi','wah','eh','open','square','tri','pad','gate','pump','bright','slow','rock','bend','pop']);
 const isBass=p=>['ebass','eslap'].includes(p.inst);
 /** A dead note on a bass is a cross. */
 export const crossed=(part,n)=>n.stroke?crossHead.has(n.stroke):n.art==='mute'&&isBass(part);

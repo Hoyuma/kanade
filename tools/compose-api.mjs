@@ -16,6 +16,7 @@ import {reportOf,soundFile} from './compose-sound.mjs';
 import {ensembles} from './compose-guide.mjs';
 import {renderPiece,soundsReady,wavFile} from './compose.mjs';
 import {plan,soundHome} from './sounds.mjs';
+import {pdfOf,sheets,writePaper,writeXml} from './paper.mjs';
 const here=dirname(fileURLToPath(import.meta.url)),store=pieceStore(),jobs=new Map(),me='あなた';
 const server={name:'kanade-compose',command:process.execPath,args:[join(here,'compose-mcp.mjs')]};
 const list=x=>{if(!Array.isArray(x)||x.length>64||x.some(p=>!/^\w{1,24}$/.test(p)))throw Error('パートを確認してください');return x};
@@ -66,6 +67,8 @@ async function answer({action,piece:id,...x}){
  if(action==='unask')return {requests:await store.requests(id,l=>l.filter(r=>r.id!==x.request))};
  if(action==='trash'){await store.trash(id);return {ok:true}}
  if(action==='render'){const mute=list(x.mute??[]),f=soundFile(store,id,x.version,mute);await store.load(id,x.version);if(existsSync(f.wav))return {state:'ready'};const j=render(id,x.version,mute);return {state:j.state,error:j.error}}
+ if(action==='paper'){const {piece:p}=await store.load(id,x.version),[d]=await sheets(p,{...x.options,away:true}),{pages,...info}=d;return {...info,mm:[pages[0].w,pages[0].h].map(v=>Math.round(v*254/72)/10),pdf:pdfOf([d],p.title,x.options).toString('base64')}}
+ if(action==='paperOut'){const {meta,piece:p}=await store.load(id),dir=join(process.env.KANADE_EXPORT||join(homedir(),'Music'),'奏'),base=p.title+' v'+meta.version;await mkdir(dir,{recursive:true});return x.kind==='xml'?writeXml(p,dir,base,{marks:x.options?.marks,slurs:x.options?.slurs}):writePaper(p,dir,base,{...x.options,away:true})}
  if(action==='report')return {report:await reportOf(store,id,x.version)};
  if(action==='export'){
    const {meta,piece:p}=await store.load(id),dir=join(process.env.KANADE_EXPORT||join(homedir(),'Music'),'奏'),name=(p.title.replace(/[<>:"/\\|?*\x00-\x1f]/g,'').replace(/[. ]+$/,'').slice(0,60)||'曲')+' v'+meta.version;await mkdir(dir,{recursive:true});

@@ -5,7 +5,7 @@
 // the top line of a staff.
 import {instruments} from './library.mjs';
 import {Q,barOf,clock,dynamicsOf,layersOf,meterAt} from './notation.mjs';
-import {barsWithNotes,beamGroups,clefBase,clefsOf,crossed,dynamicMarks,inKey,isPercussion,keyFor,markedBars,pageNote,playingWords,readingOf,rehearsal,slursOf,stavesOf,tempoMarks,values} from './notate.mjs';
+import {barsWithNotes,beamGroups,clefBase,clefsOf,crossed,dynamicMarks,inKey,isPercussion,keyFor,markedBars,pageNote,playingWords,readingOf,rehearsal,slursOf,stavesOf,strokeLine,tempoMarks,values} from './notate.mjs';
 import {strokeNames} from './electro.mjs';
 import {textRuns,textWidth} from './font.mjs';
 export const papers={A4:[210,297],A3:[297,420],B4:[257,364],B5:[182,257]};
@@ -53,6 +53,8 @@ export function paper(piece,options,fonts){
  }
  function build(st,b){
    const cue=cueAt.get(b),bar={voices:[],prev:b>1?st.bars[b-1]:null},active=st.lanes.map((lane,k)=>({lane,k})).filter(({lane})=>lane.some(n=>n.at<piece.starts[b+1]&&n.at+n.dur>piece.starts[b]));
+   // On a drum set the higher line has its stems up, whichever was written first.
+   if(st.perc&&active.length>1){const high=({lane})=>{const l=lane.filter(n=>n.at<piece.starts[b+1]&&n.at+n.dur>piece.starts[b]);return l.reduce((s,n)=>s+(strokeLine[n.stroke]??35),0)/l.length};active.sort((p,q)=>high(q)-high(p))}
    const make=(lane,k,scale,shift,up,oct=0)=>{
      st.octave=oct;const list=values(piece,lane,b).map(v=>element(st,v,k,scale,shift,b));st.octave=0;const beams=beamGroups(piece,list,b);
      const lean=l=>{const ys=l.flatMap(e=>e.rest?[]:e.heads.map(h=>h.y));const hi=2-Math.min(...ys),lo=Math.max(...ys)-2;return lo>hi+EPS};
@@ -265,7 +267,7 @@ export function paper(piece,options,fonts){
        if(m.sign){const w=[...m.sign].reduce((s,c)=>s+wide(M.loud[c]),0),e=placed.find(e=>e.at===m.at),x=X(m.at)+(e?.w??1.2)/2-w/2;const bs=[...m.sign].map(c=>box(M.loud[c]));return {m,x1:x,x2:x+w,up:Math.max(...bs.map(b=>b[3]))-.35,dn:.35-Math.min(...bs.map(b=>b[1]))}}
        const s=all.find(q=>q.sign&&q.at===m.at),end=all.find(q=>q.sign&&q.at===m.to),x1=m.at<a?prefix(i)-.6:X(m.at)+(s?[...s.sign].reduce((w,c)=>w+wide(M.loud[c]),0)/2+1:.2),raw=m.to>=z?lay.W-.5:X(m.to,true)-(end?[...end.sign].length*.75+.1:.35),bar=m.to<z&&piece.starts[barOf(piece,m.to)]===m.to?X(m.to,true)-.4:Infinity;const at=t=>.62*(m.way>0?t-m.at:m.to-t)/(m.to-m.at);return {m,x1,x2:Math.min(raw,bar),up:.75,dn:.75,open:[at(Math.max(a,m.at)),at(Math.min(z,m.to))]}}).filter(d=>d.m.sign||d.x2-d.x1>=1.3);
      // Signs that belong together share a line.
-     const rows=[];for(const d of here.sort((p,q)=>p.x1-q.x1)){d.y=Math.max(5.3,sky.bottom(d.x1,d.x2)+.35+d.up);const l=rows.at(-1),p=l?.list.at(-1);if(p&&d.m.sign&&p.m.sign&&d.x1<p.x2+.25){const s=Math.min(1.5,p.x2+.25-d.x1);d.x1+=s;d.x2+=s}if(l&&d.x1-l.x2<6){l.list.push(d);l.x2=Math.max(l.x2,d.x2);l.y=Math.max(l.y,d.y)}else rows.push({list:[d],x2:d.x2,y:d.y})}
+     const rows=[];for(const d of here.sort((p,q)=>p.x1-q.x1)){d.y=Math.max(5.3,sky.bottom(d.x1,d.x2)+.35+d.up);const l=rows.at(-1),p=l?.list.at(-1);if(p&&d.m.sign&&p.m.sign&&d.x1<p.x2+.25){const s=Math.min(3,p.x2+.25-d.x1);d.x1+=s;d.x2+=s}if(l&&d.x1-l.x2<6){l.list.push(d);l.x2=Math.max(l.x2,d.x2);l.y=Math.max(l.y,d.y)}else rows.push({list:[d],x2:d.x2,y:d.y})}
      for(const l of rows)for(const d of l.list){const y=l.y;if(d.m.sign){let x=d.x1;for(const c of d.m.sign){put(M.loud[c],x,y+.35);x+=wide(M.loud[c])}}else{const [o1,o2]=d.open;line(d.x1,y-o1,d.x2,y-o2,.13);line(d.x1,y+o1,d.x2,y+o2,.13)}sky.add(d.x1,d.x2,y-d.up,y+d.dn)}
    }
    if(st.i===0){
@@ -312,8 +314,10 @@ export function paper(piece,options,fonts){
    const offer=(j,s)=>{const kind=limit===2?s.p:s.p>2?1+(s.p-1)%2:s.p,k=kind+':'+Math.round(s.h/keep),b=best[j].get(k);if(!b||s.cost<b.cost)best[j].set(k,s)};
    for(let i=0;i<cells.length;i++){
      const from=[...best[i].values()].sort((x,y)=>x.cost-y.cost).slice(0,60);if(!from.length)continue;
+     // A wide score has many staves to draw: only its best few line ends are tried.
+     let near=null;if(!isPart){const list=[];for(let j=i+1;j<=cells.length;j++){const c=lineCost(i,j);if(c==null)break;list.push([c,j])}const last=list.at(-1)?.[1]===cells.length;list.sort((x,y)=>x[0]-y[0]);near=new Set(list.slice(0,3).map(x=>x[1]));if(last)near.add(cells.length)}
      for(let j=i+1;j<=cells.length;j++){
-       const c=lineCost(i,j);if(c==null)break;const f=fill(i,j);if(f.r>1.9&&j<cells.length&&(fill(i,j+1)?.r??0)>.95)continue;if(f.r<.74&&j-i>1&&best[j].size)break;const s=sys(i,j);tall=Math.max(tall,s.height);
+       const c=lineCost(i,j);if(c==null)break;if(near&&!near.has(j))continue;const f=fill(i,j);if(!near&&f.r>1.9&&j<cells.length&&(fill(i,j+1)?.r??0)>.95)continue;if(!near&&f.r<.74&&j-i>1&&best[j].size)break;const s=sys(i,j);tall=Math.max(tall,s.height);
        for(const b of from){
          const used=b.h?b.h+lead:0,room=cap(b.p);
          if(used+s.height<=room||!b.h)offer(j,{cost:b.cost+c+(used+s.height>room?300+(used+s.height-room)*20:0),p:b.p,h:used+s.height,back:b,i,j});

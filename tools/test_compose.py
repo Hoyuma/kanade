@@ -140,6 +140,19 @@ def flow(size):
             press('view:score'); assert page.locator('#compose .cview canvas').get_attribute('aria-label').startswith('スコア譜'); shot('full')
             press('set:layout:part'); assert 'パート譜' in page.locator('#compose .cview canvas').get_attribute('aria-label'); shot('part')
             before = state('S.part'); press('turn:1'); assert state('S.part') != before
+            press('set:pitch:concert'); assert state('S.pitch') == 'concert'; press('set:pitch:written')
+            # The page to be printed: shown as it will be saved, then saved.
+            sounds_same = state('JSON.stringify(S.piece.parts.map(p=>p.notes))'); press('paper'); ready = "document.querySelector('.psheet canvas')&&!document.querySelector('.psheet.wait')"
+            until(ready, 20); shot('paper-score')
+            page.click('[data-p="what:one"]'); until("document.querySelector('.psheet canvas')?.getAttribute('aria-label')?.startsWith('総譜')===false&&!document.querySelector('.psheet.wait')", 20)
+            page.select_option('[data-w="part"]', 'vla'); page.select_option('[data-w="own.pitch"]', 'F'); page.wait_for_timeout(400); until(ready, 20)
+            assert state('S.piece.parts.find(p=>p.id==="vla").pitch') == 'F' and state('JSON.stringify(S.piece.parts.map(p=>p.notes))') == sounds_same
+            page.click('[data-p="real:1"]'); page.wait_for_timeout(300); until(ready, 20); wide_mm = page.locator('.psheet canvas').bounding_box()['width'] / 96 * 25.4; assert abs(wide_mm - 210) < 1, wide_mm; shot('paper-part')
+            page.click('[data-p="real:0"]'); page.wait_for_timeout(300); until(ready, 20)
+            page.click('[data-p="what:all"]'); page.wait_for_timeout(300); until(ready, 20); page.click('[data-p="pdf"]'); until("document.querySelector('.pdone').textContent.startsWith('保存しました')", 30)
+            page.click('[data-p="xml"]'); until("document.querySelector('.pdone').textContent.includes('.musicxml')", 20)
+            made_files = list((home / 'music').rglob('*')); pdfs = [f for f in made_files if f.suffix == '.pdf']; assert pdfs and pdfs[0].read_bytes()[:5] == b'%PDF-' and any(f.suffix == '.musicxml' for f in made_files), made_files
+            press('shut'); saved()
             press('view:mix'); shot('mix')
             for view in ('form', 'score', 'roll', 'mix'):
                 press('view:' + view); assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'), (name, view)

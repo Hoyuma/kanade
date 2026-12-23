@@ -27,14 +27,14 @@ export function paperFonts(){
 const clean=s=>s.replace(/[<>:"/\\|?*\x00-\x1f]/g,'').replace(/[. ]+$/,'').slice(0,60);
 /** Lay out what was asked for: { what: score | part | parts | all, part, ... }. */
 export async function sheets(piece,options={}){
- const {what='score',parts,...o}=options,jobs=[],ids=(parts?.length?piece.parts.filter(p=>parts.includes(p.id)):piece.parts).filter(p=>p.notes.length).map(p=>p.id);
+ const {what='score',parts,away,...o}=options,jobs=[],ids=(parts?.length?piece.parts.filter(p=>parts.includes(p.id)):piece.parts).filter(p=>p.notes.length).map(p=>p.id);
  // A setting for the score does not have to suit the parts, and the other way round.
- const own=k=>({...o,...(k==='score'?{size:o.scoreSize??o.size,wide:o.scoreWide??o.wide,pitch:o.scorePitch??o.pitch}:what==='all'?{size:o.partSize??'A4',wide:false,pitch:o.pitch??'written',staff:null}:{})});
+ const own=k=>({...o,...(k==='score'?{size:o.scoreSize??o.size,wide:o.scoreWide??o.wide,pitch:o.scorePitch??o.pitch,staff:o.scoreStaff??(what==='all'?null:o.staff)}:{size:o.partSize??(what==='all'?'A4':o.size),wide:what==='all'?false:o.wide,pitch:o.partPitch??(what==='all'?'written':o.pitch),staff:o.partStaff??(what==='all'?null:o.staff)})});
  if(what==='score'||what==='all')jobs.push({id:'score',name:'総譜',options:{...own('score'),what:'score',...(parts?.length?{parts}:{})}});
- if(what==='part')jobs.push({id:o.part,name:piece.parts.find(p=>p.id===o.part)?.name,options:{...o,what:'part'}});
+ if(what==='part')jobs.push({id:o.part,name:piece.parts.find(p=>p.id===o.part)?.name,options:{...own('part'),what:'part'}});
  if(what==='parts'||what==='all')for(const id of ids)jobs.push({id,name:piece.parts.find(p=>p.id===id).name,options:{...own('part'),what:'part',part:id}});
  if(!jobs.length)throw Error('書き出すパートがありません');
- const lay=j=>({id:j.id,name:j.name,...paper(piece,j.options,paperFonts())});if(jobs.length<4)return jobs.map(lay);
+ const lay=j=>({id:j.id,name:j.name,...paper(piece,j.options,paperFonts())});if(jobs.length<4&&!away)return jobs.map(lay);
  // Many parts: a few threads share them. The next free one takes the next part.
  const out=Array(jobs.length),bare={...piece};let next=0;delete bare.written;
  await Promise.all(Array.from({length:Math.min(4,Math.max(1,availableParallelism()-1),jobs.length)},()=>new Promise((ok,no)=>{const w=new Worker(new URL(import.meta.url),{workerData:{kanadePaper:bare,sounds:Object.values(instruments).filter(d=>d.id?.startsWith('u_'))}}),give=()=>{if(next>=jobs.length){w.terminate().then(ok,ok);return}const k=next++;w.once('message',r=>{if(r.error){w.terminate();no(Error(r.error));return}out[k]={id:jobs[k].id,name:jobs[k].name,...r.done};give()});w.postMessage(jobs[k].options)};w.once('error',no);give()})));

@@ -199,6 +199,8 @@ export function settle(piece){
  piece.starts=barStarts(piece.meters,piece.bars);piece.end=piece.starts[piece.bars+1];
  if(!piece.tempos.length)piece.tempos.push({bar:1,end:1,from:100,to:100,ramp:false});
  for(const p of piece.parts){
+   // Always the same order of fields, so that two copies compare as text.
+   const rest={...writingOf(p),notes:p.notes,dynamics:p.dynamics};for(const k of ['pitch','clef','abbr','notes','dynamics'])delete p[k];Object.assign(p,rest);
    const seen=new Set();p.notes=p.notes.filter(n=>{n.id=noteId(p.id,n);if(n.at<0||n.at>=piece.end||seen.has(n.id))return false;seen.add(n.id);n.dur=Math.min(n.dur,piece.end-n.at);return true}).sort(noteOrder);
    p.dynamics=p.dynamics.filter(d=>d.at<piece.end);
  }

@@ -9,9 +9,9 @@ function compactFont(name,font,gids){
  const index=items=>{const out=[items.length>>8,items.length&255];if(!items.length)return Uint8Array.from(out);out.push(4);let at=1;for(const b of [[],...items]){at+=b.length;out.push(at>>>24&255,at>>>16&255,at>>>8&255,at&255)}return join([Uint8Array.from(out),...items.map(b=>Uint8Array.from(b))])};
  const box=[0,0,0,0],glyph=g=>{const out=[...num(Math.round(font.advance(g)*k))];let x=0,y=0;const to=(X,Y)=>{X=Math.round(X*k);Y=Math.round(Y*k);out.push(...num(X-x),...num(Y-y));x=X;y=Y;box[0]=Math.min(box[0],x);box[1]=Math.min(box[1],y);box[2]=Math.max(box[2],x);box[3]=Math.max(box[3],y)};
    for(const [c,...v] of font.outline(g)){for(let i=0;i<v.length;i+=2)to(v[i],v[i+1]);out.push(c==='M'?21:c==='L'?5:8)}out.push(14);return out};
- const chars=index([[...num(0),14],...gids.map(glyph)]),strings=index(gids.map((_,i)=>ascii('g'+(i+1)))),names=index([ascii(name)]),charset=Uint8Array.from([0,...gids.flatMap((_,i)=>[(391+i)>>8,(391+i)&255])]),priv=Uint8Array.from([...num(0),20,...num(0),21]);
- const top=a=>index([[...box.flatMap(v=>int(v)),5,...int(a),15,...int(a+charset.length),17,...int(priv.length),...int(a+charset.length+chars.length),18]]),head=Uint8Array.from([1,0,4,4]),none=index([]),start=head.length+names.length+top(0).length+strings.length+none.length;
- return {data:join([head,names,top(start),strings,none,charset,chars,priv]),box};
+ const chars=index([[...num(0),14],...gids.map(glyph)]),strings=index(gids.map((_,i)=>ascii('g'+(i+1)))),names=index([ascii(name)]),charset=Uint8Array.from([0,...gids.flatMap((_,i)=>[(391+i)>>8,(391+i)&255])]),priv=Uint8Array.from([...num(0),20,...num(0),21]),codes=Uint8Array.from([0,gids.length,...gids.map((_,i)=>i+1)]);
+ const top=a=>index([[...box.flatMap(v=>int(v)),5,...int(a),15,...int(a+charset.length),16,...int(a+charset.length+codes.length),17,...int(priv.length),...int(a+charset.length+codes.length+chars.length),18]]),head=Uint8Array.from([1,0,4,4]),none=index([]),start=head.length+names.length+top(0).length+strings.length+none.length;
+ return {data:join([head,names,top(start),strings,none,charset,codes,chars,priv]),box};
 }
 const safe=s=>s.replace(/[^A-Za-z0-9]/g,'').slice(0,40)||'Font';
 /** docs: [{title, pages:[{w,h,items}]}]. Several documents become one file with an outline. */
