@@ -1,3 +1,4 @@
+import {soundFor} from './sound-names.mjs';
 // Synthesized locally. Each row shares a spectral envelope, ordered bright to dark.
 const families=[
  ['フルート属','ピッコロ フルート アルトフルート バスフルート コントラバスフルート リコーダー',[1,.23,.09,.03],.035],
@@ -23,11 +24,15 @@ export const instruments=families.flatMap(([group,names,spectrum,attack,decay,no
      partials:spectrum.map((v,i)=>v*Math.pow(1-.29*dark,i)),dark};
  });
 });
+// English and abbreviated part names, through the same table as the new sound.
+const twin={pic:'ピッコロ',fl:'フルート',ob:'オーボエ',cl:'B♭クラリネット',ecl:'E♭クラリネット',acl:'アルトクラリネット',bcl:'バスクラリネット',cbcl:'コントラバスクラリネット',bn:'ファゴット',ssax:'ソプラノサックス',asax:'アルトサックス',tsax:'テナーサックス',bsax:'バリトンサックス',hn:'ホルン',tp:'トランペット',tb:'テナートロンボーン',euph:'ユーフォニアム',tu:'チューバ',vln1:'ヴァイオリン',vln2:'ヴァイオリン',vnsolo:'ヴァイオリン',vla:'ヴィオラ',vc:'チェロ',cb:'コントラバス',harp:'ハープ',piano:'ピアノ',organ:'パイプオルガン',agtr:'ギター',egc:'エレキギター',ebass:'エレキベース',timp:'ティンパニ',glock:'グロッケンシュピール',vib:'ヴィブラフォン',bells:'チューブラーベル'};
+/** The tone picked by hand for this score, if any. */
+export const chosenTone=song=>localStorage.getItem('kanade-tone:'+song.id);
 export function instrument(song){
- const chosen=localStorage.getItem('kanade-tone:'+song.id);
+ const chosen=chosenTone(song);
  const part=song.part.replace('バイオリン','ヴァイオリン').replace('ビオラ','ヴィオラ').replace('サクソフォン','サックス');
  return instruments.find(t=>t.name===chosen)??instruments.filter(t=>part.includes(t.name)).sort((a,b)=>b.name.length-a.name.length)[0]??
-   instruments.find(t=>t.name==='B♭クラリネット');
+   instruments.find(t=>t.name===twin[soundFor(part)?.inst])??instruments.find(t=>t.name==='B♭クラリネット');
 }
 export function toneOptions(selected){
  return families.map(([group])=>'<optgroup label="'+group+'">'+instruments.filter(t=>t.group===group)

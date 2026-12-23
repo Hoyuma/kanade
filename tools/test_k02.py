@@ -106,6 +106,9 @@ def ui(browser):
         if w == 390:
             assert p.locator(".palette").bounding_box()["width"] >= w-2
         capture(p, name)
+        # The display controls fold away on the correction screen.
+        if not p.locator('[data-do="layout:page"]:visible').count():
+            tap(p,"viewbar")
         tap(p,"layout:page")
         p.locator(".original-page.edit .hit").first.wait_for()
         tap(p,"layout:reflow")

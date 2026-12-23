@@ -1,5 +1,32 @@
 # 奏 - Kanade - 開発ロードマップ
 
+## 0.19.0　移調譜と、総譜・パート譜の書き出し
+
+- 達成　移調楽器の記譜（画面・紙面・MusicXML）、総譜とパート譜の PDF、MusicXML、実寸の見本、MCP の `export`（pdf・musicxml）と `see`（page）。仕様と、紙面に出ないものの一覧は [COMPOSE 10章](COMPOSE.md#10-移調譜と楽譜の書き出し)。
+- 確認　見本曲3つと37パート・72小節の合成曲の全パート譜・総譜を画像にして目視。書き出した MusicXML を読み戻し、4曲11,492音（合成曲は実音でも）の高さ・長さ・位置が全件一致。はみ出し・めくり・移調・音価の自動試験（`tests/paper.mjs`）。`tools/test_compose.py` の3つの画面幅。
+- 未確認　紙に印刷しての演奏、MuseScore などでの読み込み、実機のスマホ・タブレット。奏の棚で開くと、膨らみの松葉がある声部と一部の打楽器は、校訂用の読み取りが受け付けない。
+- 次の一手　利用者の紙面の好みで直す。フェルマータ・装飾音・反復記号を曲データに足すか決める。
+
+## 0.18.0　スマホで聴いて指示を残す（C4 の最初）
+
+- できたもの　PC の「スマホへ」（`app/sound-send.mjs`・`app/sound-send-ui.mjs`・`app/aac.mjs`）、中継（`cloud/sounds.mjs`）、スマホの「聴く」（`app/listen*.mjs`）、依頼の受け渡し（`tools/compose-phone.mjs` と `kanade-compose`）。
+- 確認　`tests/sounds-relay.mjs`（中断・再送・応答の喪失・上限・期限・置き換え・書き直し）、`tests/compose.mjs`、`node tools/test_cloud.mjs --listen`（ローカルの Worker と Edge で、送信から圏外の試聴・指示・MCP の返事・新しい音まで）。圧縮による位置のずれは0。39 パートの譜面のめくりは、CPU を4分の1に落として約0.2秒。
+- 公開　`main` へのマージで、Cloudflare（Worker とスマホ版）と Windows 版が自動で更新される。表の追加だけで、既存の表は変えない。0.17.0 のアプリのまま新しい Worker を使う試験（`--edits`・`--reader`）も通った。戻すときは直前の Worker の版へロールバックする。
+- 未確認　実機のスマホ、画面ロック、イヤホン、実際の回線、人が聴いた評価。
+- 入れていない　パートごとの消音、軽い音源、スマホでの音符の編集。
+- 直した試験　`test_cloud.mjs` の `--edits`・`--browser`・`--jobs` は 0.17.0 でも失敗していた。今の画面に合わせ、すべて通るようにした。その途中で、棚の検索が効いていない不具合を見つけて直した。
+
+次の一手　聴いた感想で音を直す。実機で確かめてから公開する。
+
+## 0.18.0　棚の楽譜を新しい音で鳴らす・作曲で開く（C5）
+
+- できたもの　`engine/live.mjs`（決まった時刻・高さ・長さの演奏をエンジンの音へ）、`app/sound-names.mjs`（楽器名の対応表）、`app/sound-choice.mjs`・`app/sound-ui.mjs`（新旧の切り替えと代用の表示）、`app/shelf-sound.mjs`、`app/sound-voices.mjs`（作曲の仮の音と共用）、`app/arrange.mjs`・`app/arrange-ui.mjs`（作曲で開く）。
+- 音源がない・読めないときは今の音へ戻す。スマホは今の音のまま。英語や略記のパート名は、今までの音でも楽器を選べるようにした。
+- 確認　`tests/shelf-sound.mjs`・`tests/arrange.mjs`、`tools/test_shelf_sound.py`（Edge の3画面幅）。発音時刻・音高・長さは今の再生と一致。
+- 違い　細かいトレモロは録音のトレモロに替えず、今までどおり1打ずつ鳴らす。
+- 未確認　人が聴いた評価、実機のタブレット、実在の楽譜、Windows 版の配布物。
+
+
 ## 2026-12-24　0.17.0　吹奏楽・電子音・AI が送る音
 
 - 達成　吹奏楽の楽器9種と外していた奏法、合成の楽器31（シンセ・鍵盤・ギター・ドラム・効果音）、アンプ・キックで沈む効果など、MCP の `make_sound`・`add_samples`・`my_sounds`、画面での試聴と整理、ジャンル別の手引き、見本曲2つ（`neon-rain`・`afternoon-highway`）。

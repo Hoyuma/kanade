@@ -158,3 +158,6 @@ nav button{border:0;background:transparent;color:var(--dim)}nav button.on{backgr
 .coverage-confirm :is(h3,p) {margin:.4rem 0}
 .coverage-confirm .row {justify-content:flex-end;flex-wrap:wrap}
 .review-hint,.repair-warning {overflow-wrap:anywhere}
+.sound-pick{border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:0 0 10px;display:grid;gap:4px}
+.sound-pick legend{font-weight:600;padding:0 4px}.sound-pick label{display:flex;align-items:center;gap:8px;min-height:36px}
+.sound-pick input{width:auto;min-height:0;flex:none;margin:0}.sound-map{font-size:.86rem;max-height:9.5em;overflow:auto}.sound-map ul{margin:0;padding-left:1.2em}.sound-map p{margin:2px 0}.sound-map .instead{font-weight:600}

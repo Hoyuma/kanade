@@ -5,8 +5,11 @@ import {staffChoices,validCrossing} from './ensemble-beams.mjs';
 import {regular,alternative,roleNames,replacementTargets} from './staff-roles.mjs';
 import {ensembleGraphic} from './ensemble-view.mjs';
 import {countRule,countLabel,ensembleCounts,originalCounts} from './ensemble-counts.mjs';
-import {ensemblePlan} from './ensemble-play.mjs';
-import {sound} from './orchestra.mjs';
+import {ensemblePlan,toneOf} from './ensemble-play.mjs';
+import {instruments,sound} from './orchestra.mjs';
+import {desktop} from './sync.mjs';
+import {wantsNew,chooseSound,instrumentsIn} from './sound-choice.mjs';
+import {soundPicker,bindSoundPicker} from './sound-ui.mjs';
 import {isMxl,editedMxl} from './mxl.mjs';
 import {sourceFile} from './exchange.mjs';
 import {download} from './transfer.mjs';
@@ -76,7 +79,8 @@ export async function ensembleUI({box,file,raw,c,io,at=0,stop,originals,sourceHa
  const rawLabel=(portable?'受領原本':'戻り譜')+'・全パート　'+countLabel(originalCounts(session.index).total,true);
  const requested=()=>session.sheets.filter((_s,k)=>active.has(k));
  const swaps=()=>[...replacements].map(([s,t])=>[session.sheets[s],session.sheets[t]]);
- let playingLabel;
+ let playingLabel,live=null;
+ const heardOn=()=>requested().flatMap(s=>instrumentsIn(s.measures,toneOf(s),s.name,name=>instruments.find(t=>t.name===name)));
  function selectionLabel(){
    if(playingLabel)return playingLabel;
    if(!active.size)return '再生する通常譜を選択してください';
@@ -100,7 +104,7 @@ export async function ensembleUI({box,file,raw,c,io,at=0,stop,originals,sourceHa
      'Studioでは譜表の種類が失われ、同時に鳴ることがあります。</p>'+swaps);
  }
  const end=()=>{
-   generation++;clearTimeout(timer);playingLabel=undefined;
+   generation++;clearTimeout(timer);playingLabel=undefined;live?.end();live=null;
    if(ac){ac.close().catch(()=>{});ac=null}
  };
  box.closest('dialog')?.addEventListener('close',end,{once:true});
@@ -131,8 +135,8 @@ export async function ensembleUI({box,file,raw,c,io,at=0,stop,originals,sourceHa
        '</select></label>'+button('staff','表示五線を変更')+'</div>':'')+
      '<div class="row">'+button('undo','取り消す',!session.undo.length)+button('redo','やり直す',!session.redo.length)+
      button('xml','全パートを MusicXML で保存')+(compressed?button('mxl','全パートを MXL で保存'):'')+'</div>'+
-     '<h3>合奏練習</h3><p>表示中の小節から、共通の演奏順と速度で合成音を再生します。</p>'+
-     choicesForPlayback()+
+     '<h3>合奏練習</h3><p>表示中の小節から、共通の演奏順と速度で再生します。</p>'+
+     soundPicker()+choicesForPlayback()+
      '<details><summary name="countSelected"></summary><p>'+rawLabel+'</p><p>'+countRule+'</p></details>'+
      '<div class="row"><label>終了小節 <input name="last" type="number" min="'+(i+1)+'" max="'+count+'" value="'+(last+1)+'"></label>'+
      '<label>開始小節の通過回 <input name="occurrence" type="number" min="1" value="'+rehearsal.occurrence+'"></label>'+
@@ -141,6 +145,7 @@ export async function ensembleUI({box,file,raw,c,io,at=0,stop,originals,sourceHa
      '<label><input name="afterJump" type="checkbox"'+(rehearsal.afterJump?' checked':'')+'>ジャンプ後も反復</label></div>'+
      '<div class="row">'+button('play','選択した譜表を再生')+button('stop','停止')+'</div>'+
      '<p role="status" name="status"></p>';
+   bindSoundPicker(box,heardOn);
    find('countSelected').textContent=selectionLabel();
    find('status').textContent=message||('原文からの変更 '+session.changes.size+'音');
  }
@@ -155,6 +160,7 @@ export async function ensembleUI({box,file,raw,c,io,at=0,stop,originals,sourceHa
    if(busy)return;
    end();
    const el=e.target;
+   if(el.name==='soundKind'){chooseSound(el.value);bindSoundPicker(box,heardOn);return}
    try{
      if(el.name==='note'){select(+el.value);render()}
      if(el.name==='at')move(+el.value-1);
@@ -175,7 +181,7 @@ export async function ensembleUI({box,file,raw,c,io,at=0,stop,originals,sourceHa
        if(el.value==='')replacements.delete(source);
        else replacements.set(source,+el.value);
      }
-     find('countSelected').textContent=selectionLabel();
+     find('countSelected').textContent=selectionLabel();if(el.dataset.part!=null)bindSoundPicker(box,heardOn);
    }catch(e){render(e.message)}
  };
  async function play(){
@@ -185,8 +191,13 @@ export async function ensembleUI({box,file,raw,c,io,at=0,stop,originals,sourceHa
    const id=generation;
    const context=new AudioContext();ac=context;
    await context.resume();
+   let fallback='';
+   if(desktop()&&wantsNew())try{
+     const {shelfSound}=await import('./shelf-sound.mjs'),ready=await shelfSound(context,heardOn().map(x=>x.inst),{parts:requested().length});
+     if(id!==generation)ready.end();else live=ready;
+   }catch(e){fallback='今までの音で再生します。'+e.message+'　'}
    if(id!==generation||!box.isConnected)return;
-   const origin=context.currentTime+.07,voices=new Set();
+   const origin=context.currentTime+(live?.14:.07),voices=new Set();
    const queue=[];
    playingLabel=selectionLabel();
    let finish=0,more,scheduled=0,missed=0;
@@ -214,9 +225,15 @@ export async function ensembleUI({box,file,raw,c,io,at=0,stop,originals,sourceHa
      for(const entry of queue){
        const sounds=entry.block.sounds;
        while(entry.cursor<sounds.length&&entry.start+sounds[entry.cursor][0]<elapsed+1.5){
-         const [when,...args]=sounds[entry.cursor++];
+         if(live&&sounds[entry.cursor].voices===undefined)try{
+           const first=sounds[entry.cursor][0];let stop=entry.cursor;while(stop<sounds.length&&sounds[stop][0]<first+3)stop++;
+           live.prepare(sounds.slice(entry.cursor,stop),entry.start);
+         }catch(e){live.end();live=null;fallback='今までの音に戻しました。'+e.message+'　'}
+         const item=sounds[entry.cursor++],[when,...args]=item;
          if(entry.start+when+args[1]>elapsed){
-           sound(context,voices,origin+entry.start+when,...args);scheduled++;
+           if(live&&item.voices)live.play(item,origin+entry.start+when,voices);
+           else sound(context,voices,origin+entry.start+when,...args);
+           scheduled++;
          }else missed++;
        }
      }
@@ -224,7 +241,7 @@ export async function ensembleUI({box,file,raw,c,io,at=0,stop,originals,sourceHa
      const at=Math.max(0,block.starts.findLastIndex(t=>t<=elapsed-start));
      const {index,pass,count,jumped}=block.order[at];
      if(index!==i){i=index;select();render()}
-     status('第'+(index+1)+'小節 '+(count>1?pass+'/'+count+'回 ':'')+(jumped?'ジャンプ後 ':'')+
+     status(fallback+'第'+(index+1)+'小節 '+(count>1?pass+'/'+count+'回 ':'')+(jumped?'ジャンプ後 ':'')+
        '再生中　'+(block.offset+at-plan.offset+1)+' / '+plan.total);
      timer=setTimeout(follow,28);
      }catch(error){end();status(error.message)}

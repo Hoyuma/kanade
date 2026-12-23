@@ -1,0 +1,34 @@
+// The phone's side of a piece, as this PC keeps it: whether the finished sound
+// is sent, and what was asked for while listening. The page does the sending.
+export async function phone(store,action,id,x){
+ if(action==='phones'){
+   const out=[];
+   for(const p of await store.list()){
+     const m=await store.meta(p.piece),asked=(m.requests??[]).filter(r=>r.phone);if(!m.phone?.on&&!asked.length)continue;
+     const answers=asked.filter(r=>r.done&&!r.told).map(r=>({id:r.id,rev:r.rev??1,reply:r.reply??'',version:r.doneVersion??m.version})),sent=m.phone?.sent?.version??0;
+     // A new sound goes by itself only when it answers something. Every edit would be too many.
+     const due=!!m.phone?.on&&(!!m.phone.want||sent!==m.version&&asked.some(r=>r.done&&(r.doneVersion??0)>sent));
+     out.push({piece:p.piece,title:m.title,version:m.version,changed:m.versions.at(-1).at,on:!!m.phone?.on,want:!!m.phone?.want,sent:m.phone?.sent??null,due,answers});
+   }
+   return {pieces:out};
+ }
+ if(action==='phoneSet'){const {on,want}=x,m=await store.phone(id,{...(typeof on==='boolean'?{on}:{}),...(typeof want==='boolean'?{want}:{})});return {phone:m}}
+ if(action==='phoneSent'){if(!Number.isInteger(x.version))throw Error('版を確認してください');return {phone:await store.phone(id,{want:false,sent:{version:x.version,id:String(x.parcel).slice(0,64),at:new Date().toISOString()}})}}
+ if(action==='phoneTold'){await store.requests(id,l=>l.map(r=>r.id===x.request&&r.phone&&r.done&&(r.rev??1)===x.rev?{...r,told:true}:r));return {ok:true}}
+ if(action==='phoneNote'){
+   // The same writing may come twice, an older one after a newer one.
+   const n=x.note,rev=n.rev;if(!/^[a-zA-Z0-9_-]{1,64}$/.test(n.id)||!Number.isInteger(rev))throw Error('指示を確認してください');
+   try{await store.meta(id)}catch{return {state:'elsewhere'}}
+   let state='open';
+   await store.requests(id,l=>{
+     const old=l.find(r=>r.id===n.id);
+     if(old?.done){state='done';return n.rev>(old.rev??1)?l.map(r=>r===old?{...r,told:false}:r):l}
+     if(old&&(old.rev??1)>=rev)return l;
+     if(n.cancel){state='cancelled';return l.filter(r=>r!==old)}
+     const {text,from,to,section,parts,heard,at}=n,item={id:n.id,phone:true,rev,text:String(text).slice(0,2000),...(from?{from,to}:{}),...(section?{section}:{}),...(parts?.length?{parts}:{}),heard,at:at??new Date().toISOString()};
+     return old?l.map(r=>r===old?item:r):[...l,item];
+   });
+   return {state};
+ }
+ throw Error('できない操作です');
+}

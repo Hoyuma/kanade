@@ -104,6 +104,8 @@ def drafts(p,mobile):
     }""")
     for index,request in enumerate(["2音目はソ","1音目はファ♯"]):
         click(p,"select:"+str(index)+":0")
+        if not p.locator(".draft-editor").count():
+            click(p,"family:13")
         p.locator(".draft-editor .draft-add").tap()
         p.fill(".draft-editor textarea",request)
     if mobile:
@@ -111,6 +113,9 @@ def drafts(p,mobile):
         scope=p.locator("#modal")
     else:
         scope=p.locator(".inspector")
+        if not scope.locator("[data-side=requests]:visible").count():
+            click(p,"sidebar")
+        scope.locator("[data-side=requests]").tap()
         scope.locator(".draft-item").first.tap()
         p.locator(".focus").filter(has_text="第1小節").wait_for()
         p.locator(".draft-editor textarea").wait_for()
@@ -193,11 +198,11 @@ def decisions(p):
         click(p,"undo")
         click(p,"redo")
     else:
-        click(p,"decision:held")
-        click(p,"decision:accepted")
-        assert 'ファ♯4' in p.inner_text(".focus")
+        # The card over the score holds the proposal and its answers.
+        p.get_by_role("button",name="提案どおりに直す").click()
+        p.locator(".focus").filter(has_text='ファ♯4').wait_for()
         click(p,"undo")
-        p.locator(".palette").filter(has_text='保留').wait_for()
+        p.get_by_role("button",name="提案どおりに直す").wait_for()
         click(p,"redo")
     assert 'ファ♯4' in p.inner_text(".focus")
     click(p,"hear")

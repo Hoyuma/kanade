@@ -2,6 +2,7 @@
 import {artsOf,instruments} from '../engine/library.mjs';
 import {schema} from '../engine/patch.mjs';
 import {nameOf} from '../engine/notation.mjs';
+import {pitchChoices} from '../engine/notate.mjs';
 const families=()=>Object.entries(Object.groupBy(Object.entries(instruments),([,i])=>i.family)).map(([f,l])=>f+'\n'+l.map(([id,i])=>'  '+id+' '+i.name+(i.strokes?'　'+Object.keys(i.strokes).join(' '):'　'+i.range.map(m=>nameOf(m)).join('〜')+'　'+(i.synth||i.patch?'合成　':i.shift?'近い楽器の録音から作る　':'')+(i.synth?'':'奏法 '+artsOf(i).join(' ')))).join('\n')).join('\n');
 export const ensembles={
  'EDM':['kitn','sbass','sub','saws','pluck','stab','spad','fx'],'ダブステップ':['kitd','wobble','growl','sub','saws','spad','stab','fx'],'ロック':['kitr','ebass','egd','egl','egc','organ'],'フュージョン':['kitr','eslap','epiano','egc','egl','synbr','organ'],
@@ -13,6 +14,16 @@ export const ensembles={
  'オーケストラ':['fl','ob','cl','bn','hn','tp','tb','tu','timp','perc','harp','vln1','vln2','vla','vc','cb'],
  '映画音楽':['fl','ob','cl','bn','hn','tp','tb','tu','timp','perc','harp','piano','choir','pad','pulse','boom','braam','riser','vnsolo','vln1','vln2','vla','vc','cb']};
 export const topics={
+ paper:()=>`移調楽器と、総譜・パート譜の書き出し。
+・write・read・画面の打ち込みは、いつも実音。移調は印刷と MusicXML だけに効く。B♭クラリネットの旋律も、鳴る高さで書く。
+・ふつうの読み方は決まっている。クラリネット B♭、E♭・アルト E♭、バス B♭（1オクターブ高いト音）、サックス S=B♭ A=E♭ T=B♭ Bar=E♭、ホルン F、トランペット B♭、ピッコロ・グロッケン・コントラバス・ギター・ベースはオクターブ。ユーフォニアムは実音のヘ音記号。
+・奏者に合わせて変えるときは part の行で　part tp pitch=C ／ part euph pitch=Bb8 clef=g（ト音の B♭ 譜）／ part cl abbr=Cl.1。pitch= だけ書くと元に戻る。使える値　${pitchChoices.map(c=>c.id+' '+c.name).join('、')}。clef は g f c（アルト）t（テノール）gf（大譜表）。
+・ほかに譜面だけに出るもの　by 作曲者名／tempo 1 120 Allegro のように速さの後ろに言葉／音の印 &（スラー）。スラーを1つも付けないと {leg} の続きから自動で付く。練習記号は section の区切りから A、B、C。
+確かめ方　see kind=page layout={"what":"part","part":"cl"} page=1 で紙面の画像と、めくりの前後の休みの秒数。細かい所は area=[0,0.3,0.6,0.6] で拡大する。総譜は layout={"what":"score","size":"A3"}。
+見る所　めくりに休みがあるか（turns の seconds が 2 以上）、最後のページが数小節だけでないか、詰まりすぎ・空きすぎ、記号の重なり、総譜の五線が 3.7 mm 以上か（notes に出る）。
+直し方　めくりが悪い → start を left、size や staff を変える。詰まる → staff を小さく。長い休みで迷う → cues:true。レガートのスラーが多い → 付けたい所だけ & を付け slurs:"marked"。
+書き出し　export format=pdf layout={"what":"all","one":true}（総譜と全パートを1つに）。one:false でパート別のファイル。musicxml は MuseScore などで直す用。
+出ないもの　装飾音、トリル、フェルマータ、反復記号、歌詞、コードネーム、グリッサンド。曲データにないため。必要なら MusicXML を書き出して楽譜ソフトで足してもらう。`,
  process:()=>`1曲の進め方。各段の終わりに versions の name で名前を付け、聴き比べて戻せるようにする。
 1 構想　長さ、調、テンポ、区間ごとの役割と盛り上がり（0〜10）、4小節ほどの動機。start_piece の text に section と motif まで書く。頼まれた雰囲気が曖昧でも、決めて書き始め、方針を短く伝える。
 2 骨格　主旋律、低音、和音だけを全区間に書く。voice で和音の配置案を作れる。check の指摘と listen で、旋律が通り、低音が動き、区間に差があるかを見る。
@@ -26,14 +37,14 @@ export const topics={
 音の行　@パート 開始小節 音… | 次の小節 | …　2つ目の声部は @piano/2 5 …。書いた小節は、そのパートの全声部が置き換わる。両手は同じ write に @piano と @piano/2 を書く。ほかの小節は変わらない。空の小節は r:1
 音　c4 d#5 bb3（c4 が中央のド）、r 休符、[c4 e4 g4] 和音。打楽器群 perc は bd sd crash など
 長さ　:1 全 :2 2分 :4 4分 :8 :16 :32、付点 :4. 、3連符 :8(3)、5連符 :16(5)。直前と同じなら省ける
-印　' 短く、! アクセント、^ 強いアクセント、_ テヌート、~ 次の同じ音へつなぐ、< だんだん強く、> だんだん弱く、<> 膨らませて戻す
+印　' 短く、! アクセント、^ 強いアクセント、_ テヌート、~ 次の同じ音へつなぐ、& 次の音とスラーで結ぶ（c4:8& d& e で3音が1つのスラー）、< だんだん強く、> だんだん弱く、<> 膨らませて戻す
 { }　奏法 leg sus spic stac pizz trem mute roll vib nv bow、強弱 ppp〜fff か 0〜100、< は次の強弱まで変化。例 {leg p <} … {f}
 省略　( … )*4 繰り返し、% 前の小節と同じ、$動機、$動機+12 半音で移す、$動機/2 調の中で2段上
 例
 @vln1 5 {leg mp <} d5:2. e5:8 f5 | {f} a5:1<>
 @vc 5 {spic mf} (d3:16! d3 a3 d3)*4 | %
 誤りは小節ごとに全部返る。その小節だけ直して送り直す。`,
- instruments:()=>'使える楽器（part の名前）。音名はすべて実際に鳴る高さで書く（移調楽器も実音）。leg は音をつなぐ弾き方で、録音がある楽器すべてで使える。\n'+families(),
+ instruments:()=>'使える楽器（part の名前）。音名はすべて実際に鳴る高さで書く（移調楽器も実音。譜面での移調は書き出しが行う。guide の paper）。leg は音をつなぐ弾き方で、録音がある楽器すべてで使える。\n'+families(),
  orchestration:()=>`管弦楽の要点。
 ・旋律を太くする　vln1 をオクターブ上、vln2 か fl を元の高さ、hn をオクターブ下。頂点では tp も。弱い所は独奏（vnsolo、ob、cl、hn）1本で。
 ・低音　cb は vc のオクターブ下。頂点は tu・tb も。低い所（c3 より下）で3度を重ねない。和音は下を広く（5度・8度）、上を詰める。

@@ -70,7 +70,7 @@ dialog.drawer{margin:0;height:100dvh;max-height:none;border-radius:0;width:min(9
  .song{font-size:.88rem}
  .modes{display:none}
  .studio{height:calc(100dvh - 48px)}
- .bottom{display:grid;grid-template-columns:repeat(4,1fr);gap:2px;padding:4px 4px max(4px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+ .bottom{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:2px;padding:4px 4px max(4px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
  .studio .bottom button{min-height:42px}
  .stage{flex-direction:column}
  .studio .palette{width:100%;flex:0 0 min(40%,305px);border-radius:15px 15px 0 0;border-top:1px solid var(--line);padding:0 3px;box-shadow:0 -4px 16px #26140014}
@@ -459,6 +459,7 @@ html,body,.folio{overscroll-behavior-x:none}
 
 /* Shelf cards, previews and the list of synchronised scores */
 .album{display:flex;flex-direction:column;gap:8px}
+.album[hidden]{display:none}
 #screen .album .cover{height:auto;min-height:62px;padding:10px 16px;justify-content:flex-start;gap:2px}
 #screen .album .cover b{font-size:1.02rem;line-height:1.35}
 .album .thumb{display:block;padding:0;height:230px;overflow:hidden;border:1px solid var(--line);border-radius:6px;background:#fffefb;cursor:zoom-in;color:#1f1d1a;position:relative}

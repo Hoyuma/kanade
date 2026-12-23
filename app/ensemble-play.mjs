@@ -7,7 +7,7 @@ import {time} from './model.mjs';
 import {pressures} from './expression.mjs';
 import {regular,roleAt} from './staff-roles.mjs';
 
-const voiceFor=sheet=>{
+export const toneOf=sheet=>{
  const part=sheet.name.toLowerCase();
  const chosen=instruments.find(t=>part.includes(t.name));
  if(chosen)return chosen;
@@ -35,13 +35,15 @@ function renderWindow(run,offset){
    for(const [a,b] of timing.rests[at])rests.push([seconds+a,seconds+b]);
    seconds+=timing.bars[at](session.sizes[index]/2);
  }
- for(const sheet of active){
+ for(const [part,sheet] of active.entries()){
    const primary=sheet.primary??sheet,contexts=new Map();
    const owner=i=>sheet.replaced?.get(i)??(roleAt(primary,i)==='regular'?primary:null);
    const changed=i=>i>0&&owner(i-1)!==owner(i);
    const local=[],cuts=[...edges];
-   const add=(...args)=>local.push(args);
-   const instrument=voiceFor(sheet);
+   let lane=1;
+   // Who plays it, for the sound engine. Not part of the plan itself.
+   const add=(...args)=>local.push(Object.defineProperty(args,'from',{value:{part,sheet,lane,scale:1/Math.sqrt(active.length)}}));
+   const instrument=toneOf(sheet);
    const tone=name=>instruments.find(t=>t.name===name)??instrument;
    const plan=sustainPlan(visits.map(({index})=>({index,measure:sheet.measures[index]})),timing);
    // Read dynamics, timbre, and playing style from their own written
@@ -69,6 +71,7 @@ function renderWindow(run,offset){
      });
      for(const [voice,row] of Object.entries({1:m.events,...m.layers})){
        const clock=timing.voiceClock[at](row);
+       lane=+voice;
        let q=0,level=entry[voice-1]??entry[0],index=0;
        for(const [j,n] of row.entries()){
          if(n.dyn)level=pressures[n.dyn]??level;

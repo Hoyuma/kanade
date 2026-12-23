@@ -9,7 +9,7 @@ import {homedir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {gunzipSync,gzipSync} from 'node:zlib';
-import {barOf,dynamicsOf,emptyPiece,parse,settle} from '../engine/notation.mjs';
+import {barOf,dynamicsOf,emptyPiece,parse,settle,writingOf} from '../engine/notation.mjs';
 import {merge} from '../engine/piece.mjs';
 import {loadMine} from './my-sounds.mjs';
 // Not under AppData: apps in the Windows store sandbox see a private copy of it.
@@ -22,8 +22,10 @@ const slice=(piece,l)=>{
  const p=piece.parts.find(p=>p.id===l.part);if(!p)return null;
  const a=l.from??1,z=l.to??piece.bars,near=x=>{const b=barOf(piece,x.at);return b>=a&&b<=z},rel=x=>[barOf(piece,x.at),x.at-piece.starts[barOf(piece,x.at)]],level=dynamicsOf(p),curve=[];
  for(let b=a;b<=Math.min(z,piece.bars);b++)for(const f of [0,.25,.5,.75])curve.push(Math.round(level(piece.starts[b]+f*(piece.starts[b+1]-piece.starts[b]))*100));
- return JSON.stringify([p.inst,p.notes.filter(near).map(({id,at,...n})=>[...rel({at}),n]),curve,l.from==null?piece.mix[l.part]??{}:0]);
+ return JSON.stringify([p.inst,p.notes.filter(near).map(({id,at,...n})=>[...rel({at}),n]),curve,l.from==null?[piece.mix[l.part]??{},writingOf(p)]:0]);
 };
+// Only answered requests are forgotten, the oldest first. One that still waits never is.
+const fewer=list=>{const spare=list.filter(r=>r.done&&!(r.phone&&!r.told)).slice(0,Math.max(0,list.length-60));return list.filter(r=>!spare.includes(r))};
 export function pieceStore(home=pieceHome()){
  const dir=id=>{if(typeof id!=='string'||!/^p-[0-9a-f]{8}$/.test(id))throw Error('曲の指定を確認してください。list_pieces が返す piece を使います');return join(home,id)};
  const meta=async id=>JSON.parse(await patient(()=>readFile(join(dir(id),'piece.json'),'utf8')).catch(missing)??'null')??(()=>{throw Error('その曲はありません')})();
@@ -67,7 +69,9 @@ export function pieceStore(home=pieceHome()){
      if(JSON.stringify(piece)===JSON.stringify(head))return {version:m.version};
      const version=await put(id,m,piece,{...info,user:true});return {version,...(base!==version-1?{piece}:{})};
    })},
-   async requests(id,change){return locked(id,async()=>{const m=await meta(id);m.requests=change(m.requests??[]).slice(-60);await replace(join(dir(id),'piece.json'),JSON.stringify(m,null,1));return m.requests})},
+   async requests(id,change){return locked(id,async()=>{const m=await meta(id);m.requests=fewer(change(m.requests??[]));await replace(join(dir(id),'piece.json'),JSON.stringify(m,null,1));return m.requests})},
+   /** Whether the finished sound goes to the phone, and which version went. */
+   async phone(id,change){return locked(id,async()=>{const m=await meta(id);m.phone={...m.phone,...change};await replace(join(dir(id),'piece.json'),JSON.stringify(m,null,1));return m.phone})},
    async trash(id){const to=join(home,'trash');await mkdir(to,{recursive:true,mode:0o700});await patient(()=>rename(dir(id),join(to,id+'-'+Date.now())))},
    async name(id,version,name){return locked(id,async()=>{const m=await meta(id),v=m.versions.find(v=>v.version===version);if(!v)throw Error('第'+version+'版はありません');v.name=String(name).slice(0,60);await replace(join(dir(id),'piece.json'),JSON.stringify(m,null,1))})},
    async lock(id,{part,from,to}){return locked(id,async()=>{const {meta:m,piece}=await load(id);if(!piece.parts.some(p=>p.id===part))throw Error('パート '+part+' がありません');if((from==null)!==(to==null)||from!=null&&!(Number.isInteger(from)&&Number.isInteger(to)&&from>=1&&to>=from&&to<=piece.bars))throw Error('小節の範囲を確認してください');m.locks=[...m.locks.filter(l=>!(l.part===part&&l.from===from&&l.to===to)),{part,...(from!=null?{from,to}:{})}];await replace(join(dir(id),'piece.json'),JSON.stringify(m,null,1));return m.locks})},

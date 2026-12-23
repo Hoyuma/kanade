@@ -15,12 +15,12 @@ import {strokeStyle} from './ink.mjs';
 import {desktop} from './sync.mjs';
 const modes=[['practice','練習'],['correct','校訂'],['ink','書き込み']];
 const nav=(active,phone=false)=>'<nav class="'+(phone?'bottom':'modes')+'">'+(phone?b('recent','棚'):'')+
- modes.map(([k,t])=>b('workspace:'+k,phone&&k==='ink'?'書く':t,k===active)).join('')+(desktop()&&!phone?b('compose','作曲'):'')+'</nav>';
+ modes.map(([k,t])=>b('workspace:'+k,phone&&k==='ink'?'書く':t,k===active)).join('')+(desktop()?phone?'':b('compose','作曲'):b('listen','聴く'))+'</nav>';
 const brand=b('recent','奏',false,'最近開いた楽譜','seal');
 
 export function top(c,u,at,tab,status){
  if(tab!=='desk')return brand+'<strong>棚</strong><div class="push"></div>'+
-   (c?b('back','‹ '+esc(c.title)+'に戻る'):'')+(desktop()?b('compose','作曲'):'')+b('library','音楽棚')+b('marks','書き込み一覧')+b('preferences','設定');
+   (c?b('back','‹ '+esc(c.title)+'に戻る'):'')+(desktop()?b('compose','作曲'):b('listen','作曲した曲を聴く'))+b('library','音楽棚')+b('marks','書き込み一覧')+b('preferences','設定');
  return brand+'<div class="song"><strong>'+esc(c.title)+'</strong><small>'+esc(c.part)+' · 第 '+(at+1)+' 小節</small></div>'+
    nav(u.workspace)+'<div class="actions">'+b('checks','要確認 '+reviews(c).length,false,'確認リスト','checks')+
    '<small class="state">'+esc(status)+'</small>'+b('commands','⌕ <span>コマンド</span>',false,'コマンド Ctrl+Shift+K')+b('preferences','設定')+'</div>';
