@@ -8,7 +8,8 @@ import {createScore,record,readRecord,finishEdit} from '../app/document.mjs';
 import {tone,study} from '../app/score.mjs';
 import {total,levels} from '../app/rhythm.mjs';
 import {applyEdits,describeMeasures,readPitch,pitchName,handWork} from '../app/ai-edits.mjs';
-import {touched,stack,coverage,baseOf,kindOf,rowsOf} from '../app/ai-edits.mjs';
+import {touched,stack,coverage,baseOf,kindOf,rowsOf,comparedChecks,stageMark,stages} from '../app/ai-edits.mjs';
+import {pendingChecks,settleCheck} from '../app/checks.mjs';
 import {aiStore,aiApi} from '../tools/ai.mjs';
 import {packPage,readPage} from '../tools/ai-picture.mjs';
 import {editCodex,readCodex,editClaude,register,setupState} from '../tools/ai-setup.mjs';
@@ -44,6 +45,34 @@ test('invalid proposals explain themselves and leave no trace',()=>{
  assert.equal(handWork(d,e),1);
 });
 
+test('proposals that take a slur off and put it back elsewhere are taken together',()=>{
+ const c=createScore({title:'Synthetic',part:'Vn',genre:'',concert:'',bass:false,bars:[[tone(30,2),tone(31,2),tone(32,2),tone(33,2)]]});
+ const [a,,b,d]=c.bars[0].map(n=>n.id),slurs=x=>describeMeasures(x,1,1)[0].slurs.map(s=>[s.from,s.to]);
+ apply(c,[{op:'slur',from:a,to:b}]);
+ const {after,problems}=stack(c,[{id:'p-off',edits:[{op:'slur',from:a,to:b,remove:true}]},{id:'p-on',edits:[{op:'slur',from:a,to:d}]}]);
+ assert.equal(problems.size,0);
+ const take=(from,next,stepped)=>{const before=structuredClone({measures:from.measures,notes:from.notes,bass:from.bass}),x=readRecord(structuredClone(record(from)));x.measures=structuredClone(next.measures);finishEdit(x,before,true,stepped);return x};
+ // One edit by hand may still not move an end of a slur unawares.
+ assert.throws(()=>take(c,after,false),/スラーの接続先/);
+ assert.deepEqual(slurs(take(c,after,true)),[[a,d]]);
+ // The score itself is checked either way.
+ const broken=structuredClone({measures:after.measures});broken.measures[0].events.pop();
+ assert.throws(()=>take(c,broken,true));
+});
+
+test('only what the AI compared as it stands now leaves the list of checks',()=>{
+ const c=faulty(),ids=c.measures.map(m=>m.id),see=m=>Object.fromEntries(Object.keys(stages).map(s=>[s,stageMark(m,s)]));
+ c.measures[0].detachedAudit={summary:'x',global:[],groups:[{reason:'原譜との比較は未完了です',ids:ids.slice(0,8)}],seen:[],unverified:true};
+ const progress={checked:Object.fromEntries(c.measures.slice(0,7).map(m=>[m.id,see(m)])),unsure:[{id:ids[1],stage:'signs',note:'読めない'}]};
+ c.measures[2].request='2拍目はミ♭';delete progress.checked[ids[3]].signs;c.measures[4].events.find(n=>!n.r).p+=1;
+ const list=()=>comparedChecks(c,progress,[{base:{[ids[5]]:['','']}}]),{done,left}=list();
+ // Undecided, with a memo, one stage missing, changed since, proposal waiting, never seen.
+ assert.deepEqual(done.map(p=>p.i),[0,6]);assert.equal(left,6);
+ const notes=JSON.stringify(c.measures.map(m=>m.events));
+ for(const p of done)settleCheck(c,p.i);
+ assert.deepEqual(pendingChecks(c).map(p=>p.i),[1,2,3,4,5,7]);assert.equal(list().done.length,0);
+ assert.equal(JSON.stringify(c.measures.map(m=>m.events)),notes);
+});
 const pitches=c=>c.measures.map(m=>m.events.map(n=>n.r?'r'+n.d:pitchName(n)+n.d).join(' '));
 const spell=bar=>bar.map(n=>n.r?{rest:true,value:'quarter'}:{pitch:pitchName(n),value:({1:'eighth',2:'quarter',4:'half',8:'whole'})[n.d]});
 const filed=(c,edits,id)=>{const after=stack(c,[{id,edits,base:{}}]);assert.equal(after.problems.size,0,[...after.problems.values()].join());return {id,edits,kind:kindOf(edits),base:baseOf(c,touched(c,after.after)),after:after.after}};

@@ -14,6 +14,10 @@ window.K={
  frames:()=>c.measures.map(m=>m.regions.map(r=>[r.page,Math.round(r.x*1000),Math.round(r.w*1000)]).join()),
  marks:()=>c.notes.map(a=>({text:a.text,at:c.measures.findIndex(m=>m.id===a.measureId)})),
  undo:()=>act('undo'),
+ audit:()=>edit(()=>{c.measures[0].detachedAudit={source:'synthetic',revision:'r1',base:'0'.repeat(64),summary:'x',global:[],groups:[{reason:'原譜との比較は未完了です',ids:c.measures.map(m=>m.id)}],seen:[],unverified:true}},false),
+ checks:()=>pendingChecks(c).length,
+ slurs:()=>JSON.stringify(c.measures.map(m=>m.events.map(n=>n.slurs??n.slur??0))),
+ jam:()=>{const real=edit;edit=()=>{editFault=Error('合成の失敗')};return ()=>edit=real},
  async build(){
   const f=await import('./ai-fixture.mjs'),{pdfDocument}=await import('./annotated-pdf.mjs'),t=f.truth(),img=f.drawPage(t);
   const cv=document.createElement('canvas');cv.width=img.w;cv.height=img.h;const x=cv.getContext('2d'),d=x.createImageData(img.w,img.h);
@@ -184,7 +188,52 @@ def flows(w, h, port):
             until(lambda: ev('K.bars()') == bad)
             # An edit made by hand reaches the AI without opening the score again.
             until(lambda: mcp.tool('review_status', song=song)['totalMeasures'] == 15, 30)
+            # A slur taken off and put back elsewhere by two proposals, accepted at once.
+            notes = next(x for x in ([n['id'] for n in at(k)['notes'] if not n.get('rest')] for k in range(1, 16)) if len(x) > 2)
+            put('スラー', dict(op='slur', **{'from': notes[0], 'to': notes[1]}))
             act('ai')
+            page.locator('#aiTake').click()
+            until(lambda: 'の提案はありません' in page.inner_text('.ai-list'))
+            page.locator('#modal [data-do="close"]').first.click()
+            one = ev('K.slurs()')
+            put('いったん外す', dict(op='slur', remove=True, **{'from': notes[0], 'to': notes[1]}))
+            put('付け直す', dict(op='slur', **{'from': notes[0], 'to': notes[2]}))
+            act('ai')
+            until(lambda: '2 件を採用' in page.inner_text('#aiTake'))
+            # A refusal says why, beside the button that was pressed.
+            ev('()=>{window.unjam=K.jam()}')
+            page.locator('#aiTake').click()
+            until(lambda: '合成の失敗' in page.inner_text('.ai-fault'))
+            assert page.locator('.ai-fault').is_visible() and ev('K.slurs()') == one
+            shot('ai-fault')
+            ev('()=>{window.unjam()}')
+            page.locator('#aiTake').click()
+            until(lambda: 'の提案はありません' in page.inner_text('.ai-list'))
+            assert ev('K.slurs()') != one
+            page.locator('#aiUndo').click()
+            until(lambda: ev('K.slurs()') == one)
+            page.locator('#aiSkip').click()
+            until(lambda: 'の提案はありません' in page.inner_text('.ai-list'))
+            page.locator('#modal [data-do="close"]').first.click()
+            # What the AI compared leaves the list of checks in one go.
+            ev('K.audit()')
+            total = ev('K.checks()')
+            for row in ('p1r1', 'p1r2', 'p1r3', 'p1r4'):
+                for part in ('all', 'left', 'right'):
+                    mcp.tool('see_row', song=song, row=row, part=part)
+            for stage in ('bars', 'meter', 'notes', 'signs'):
+                mcp.tool('mark_checked', song=song, stage=stage, rows=['p1r1', 'p1r2', 'p1r3', 'p1r4'], unsure=[dict(measure=3, note='かすれている')] if stage == 'notes' else [])
+            act('ai')
+            page.locator('#aiSettle').click()
+            until(lambda: '確認済みにしました' in page.inner_text('.ai-done'))
+            assert total == 15 and ev('K.checks()') == 1, (total, ev('K.checks()'))
+            shot('ai-settled')
+            page.locator('#modal [data-do="close"]').first.click()
+            ev('K.undo()')
+            until(lambda: ev('K.checks()') == total)
+            act('ai')
+            page.locator('#aiSettle').scroll_into_view_if_needed()
+            shot('ai-settle')
             page.locator('#aiPane summary', has_text='この楽譜を開く').click()
             page.locator('#aiStop').click()
             until(lambda: not page.locator('#aiStop').count())

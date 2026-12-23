@@ -8,6 +8,7 @@ import {bars,rowsOf,permille} from './ai-bars.mjs';
 import {setClef} from './clefs.mjs';
 import {finishEdit,hydrate} from './document.mjs';
 import {reviewAudit} from './rehearsal.mjs';
+import {pendingChecks} from './checks.mjs';
 export {rowsOf};
 
 const steps='CDEFGAB',marks={'-2':'bb','-1':'b',0:'',1:'#',2:'##'};
@@ -291,6 +292,14 @@ export function coverage(c,progress={}){
    out[stage]={done:total-left.length,total,left:spansText(left),first:left[0]??null};
  }
  return out;
+}
+/** Open checks of measures the AI has compared at every stage as they stand now.
+ * What it could not decide, what waits for an answer or a memo stays with the user. */
+export function comparedChecks(c,progress={},open=[]){
+ const checked=progress.checked??{},held=new Set([...(progress.unsure??[]).map(u=>u.id),...open.flatMap(p=>Object.keys(p.base??{}))]);
+ const all=pendingChecks(c),done=all.filter(p=>!p.request&&!p.pitch&&c.measures.slice(p.i,p.i+p.count).every(m=>
+   !held.has(m.id)&&Object.keys(stages).every(s=>checked[m.id]?.[s]===stageMark(m,s))));
+ return {done,left:all.length-done.length};
 }
 /** Findings of 結 the user has not yet settled, by position. */
 export function openFindings(c){

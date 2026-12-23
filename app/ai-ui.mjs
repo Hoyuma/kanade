@@ -2,7 +2,8 @@
 // the source system by system and accept or decline in one go.
 import {desktop,post} from './sync.mjs';
 import {record} from './document.mjs';
-import {touched,handWork,markOf,stack,stages,coverage,rowsOf} from './ai-edits.mjs';
+import {touched,handWork,markOf,stack,stages,coverage,comparedChecks,rowsOf} from './ai-edits.mjs';
+import {settleCheck} from './checks.mjs';
 import {printedFrames} from './ai-bars.mjs';
 import {layout,system} from './system.mjs';
 import {esc} from './score.mjs';
@@ -141,6 +142,7 @@ export async function aiDialog(o,view={}){
  const open=state.proposals.filter(p=>p.status==='open'),done=state.proposals.filter(p=>p.status!=='open').reverse();
  const {after,problems}=stack(c,open),usable=open.filter(p=>!problems.has(p.id)),groups=groupsOf(c,after,usable),broken=open.filter(p=>problems.has(p.id));
  const cover=state.progress&&coverage(after,state.progress),unsure=(state.progress?.unsure??[]).map(u=>({...u,at:after.measures.findIndex(m=>m.id===u.id)+1})).filter(u=>u.at);
+ const compared=state.progress?comparedChecks(c,state.progress,open):{done:[],left:0};
  const kind=view.kind??'all',ready=o.ready,others=state.songs.filter(s=>s.song!==c.id),any=['claude','codex'].some(k=>setup[k]==='ready');
  const label={ready:'設定済み',none:'未設定',other:'別の場所の奏を指しています',off:'Codex 側でオフになっています',absent:'このアプリの設定が見つかりません'};
  const intro='<details class="panel"'+(state.shared?'':' open')+'><summary><b>この楽譜を開く</b>　'+(state.shared?'開いています':'まだ開いていません')+'</summary><p>Claude Code か Codex のチャットで「奏の'+esc('「'+c.title+'」')+'を校訂して」と頼むと、ここに確認が出ます。先に開いておくこともできます。AI は提案を送るだけで、採用するまで譜面は変わりません。</p>'+consent+
@@ -149,10 +151,10 @@ export async function aiDialog(o,view={}){
    '<p role="status" id="aiStatus">'+(state.shared?'開いています'+(state.pages?'（原譜つき）':'（編集譜のみ）')+'。奏で直した内容は自動で伝わります。':'開いていません')+'</p>'+
    (others.length?'<p class="hint">ほかに開いている曲　'+others.map(s=>esc(s.title)+' <button class="quiet" data-close="'+esc(s.song)+'">消す</button>').join('　')+'</p>':'')+'</details>',
   covered=(cover?'<section class="panel"><h3>AI が見た範囲</h3><div class="ai-cover">'+Object.entries(stages).map(([k,t])=>'<div><b>'+t+'</b><progress max="'+cover[k].total+'" value="'+cover[k].done+'"></progress><small>'+(cover[k].done===cover[k].total?'全 '+cover[k].total+' 小節':cover[k].done+' / '+cover[k].total+'　まだ　第'+esc(cover[k].left.slice(0,60))+(cover[k].left.length>60?'…':'')+'小節')+'</small></div>').join('')+'</div>'+
-     (unsure.length?'<p class="review-hint">AI が判断できなかった所　'+unsure.length+' 件</p><ul class="ai-unsure">'+unsure.map(u=>'<li><button class="quiet" data-go="'+(u.at-1)+'">第'+u.at+'小節</button> '+stages[u.stage]+'　'+esc(u.note)+'</li>').join('')+'</ul>':'')+'<p class="hint">「見た」は AI の記録です。誤りが残っていないことの保証ではありません。</p></section>':''),
+     (unsure.length?'<p class="review-hint">AI が判断できなかった所　'+unsure.length+' 件</p><ul class="ai-unsure">'+unsure.map(u=>'<li><button class="quiet" data-go="'+(u.at-1)+'">第'+u.at+'小節</button> '+stages[u.stage]+'　'+esc(u.note)+'</li>').join('')+'</ul>':'')+(compared.done.length?'<div class="ai-settle"><button id="aiSettle">AI が見比べた '+compared.done.length+' 件を確認済みにする</button><p class="hint">確認リストから外します。音は変わりません。'+(compared.left?'AI が判断できなかった小節、提案やメモの残る小節など '+compared.left+' 件は残ります。':'')+'</p></div>':'')+'<p class="hint">「見た」は AI の記録です。誤りが残っていないことの保証ではありません。</p></section>':''),
   proposed='<section><h3>提案　'+open.length+' 件</h3>'+(view.message?'<p class="ai-done" role="status">'+esc(view.message)+(view.undo?' <button id="aiUndo">この採用を取り消す</button>':'')+'</p>':'')+
    '<div class="ai-tools"><div class="row">'+[['all','すべて'],...Object.entries(stages)].map(([k,t])=>{const n=k==='all'?usable.length:usable.filter(p=>p.kind===k).length;return '<button data-kind="'+k+'" aria-pressed="'+(k===kind)+'" class="'+(k===kind?'on':'')+'"'+(n?'':' disabled')+'>'+t+' '+n+'</button>'}).join('')+'<button id="aiRefresh">更新</button></div>'+
-   (usable.length?'<div class="row"><label><input type="checkbox" id="aiAll" checked> 表示中をすべて選ぶ</label><span class="push"></span><button class="prime" id="aiTake"></button><button id="aiSkip"></button></div><label class="check-memo">見送る理由・正しい直し方（任意。AI に頼み直すと伝わります）<input id="aiWhy" maxlength="240" placeholder="例　2拍目はミ♭ではなくミ"></label>':'')+'</div><div class="ai-list"></div>'+
+   (usable.length?'<div class="row"><label><input type="checkbox" id="aiAll" checked> 表示中をすべて選ぶ</label><span class="push"></span><button class="prime" id="aiTake"></button><button id="aiSkip"></button></div><label class="check-memo">見送る理由・正しい直し方（任意。AI に頼み直すと伝わります）<input id="aiWhy" maxlength="240" placeholder="例　2拍目はミ♭ではなくミ"></label>':'')+'<p class="check-note ai-fault" role="alert"></p></div><div class="ai-list"></div>'+
    (broken.length?'<details open><summary>今の譜面に使えない提案　'+broken.length+' 件</summary><p class="hint">提案の後で対象の小節が変わったか、土台の提案を見送ったためです。必要なら AI にもう一度頼んでください。</p>'+broken.map(p=>'<p>第'+spanText(p.measures)+'小節　'+esc(p.summary.slice(0,160))+'<br><small>'+esc(problems.get(p.id))+'</small></p>').join('')+'<button id="aiDrop">まとめて見送る</button></details>':'')+
    (done.length?'<details><summary>処理済み　'+done.length+' 件</summary>'+done.slice(0,80).map(p=>'<p><b>'+states[p.status]+'</b>　第'+spanText(p.measures)+'小節　'+esc(p.summary.slice(0,160))+(p.declineNote?'<br><small>理由　'+esc(p.declineNote)+'</small>':'')+(p.status==='withdrawn'?'':' <button class="quiet" data-reopen="'+p.id+'">もう一度確認する</button>')+'</p>').join('')+'</details>':'')+'</section>';
  dialog('AI と校訂','<div id="aiPane">'+(open.length||view.message?proposed+covered+intro:intro+covered+proposed)+
@@ -182,6 +184,13 @@ export async function aiDialog(o,view={}){
    el.querySelector('#aiSetup').textContent=apps[b.dataset.app]+' に追加しました。'+apps[b.dataset.app]+' を終了して開き直してください。'+(r.done.backup?'　元の設定の控え　'+r.done.backup:'');
  });
  run(get('aiDrop'),async()=>{await ask({action:'decide',song:c.id,list:broken.map(p=>({id:p.id,status:'declined'}))});await reload()});
+ run(get('aiSettle'),async()=>{
+   if(current()!==c)throw Error('曲が切り替わりました。');
+   const {done,left}=comparedChecks(c,state.progress,open);
+   if(!done.length)return reload();
+   if(!o.settle(()=>{for(const p of done)settleCheck(c,p.i)}))throw Error('確認済みにできませんでした。');
+   await follow(c);await reload({message:done.length+' 件を確認済みにしました。'+(left?'残りは '+left+' 件です。':'')+'「取消」で一度に戻せます。'});
+ });
  run(get('aiUndo'),async()=>{
    if(!view.undo.revert())throw Error('採用の後に別の編集をしています。「取消」で順に戻してください。');
    await follow(c,view.undo.ids.map(id=>({id,status:'open'})));await reload({message:'採用を取り消し、確認待ちに戻しました。'});
@@ -203,8 +212,9 @@ export async function aiDialog(o,view={}){
    const hand=handWork(c,next);
    if((hand||extra)&&!confirm((extra?'土台になる提案 '+extra+' 件も一緒に採用します。\n':'')+(hand?'手で直した音 '+hand+' 個も、提案の内容に変わります。\n':'')+'採用しますか？'))return;
    const at=touched(c,next)[0]?.i??0;
-   // One edit, so one 取消 returns all of it.
-   if(!edit(()=>{c.measures=next.measures;c.notes=next.notes},at))throw Error('採用できませんでした。「更新」を押して確かめてください。');
+   // One edit, so one 取消 returns all of it. stack() has checked every step.
+   try{edit(()=>{c.measures=next.measures;c.notes=next.notes},at)}
+   catch(e){throw Error('採用できませんでした。譜面は変わっていません。理由　'+e.message)}
    const revert=o.undoLast(),taken=chosen.map(p=>p.id);
    await follow(c,taken.map(id=>({id,status:'applied'})));
    await reload({message:taken.length+' 件を採用しました。「取消」でも一度に戻せます。',undo:{ids:taken,revert}});
