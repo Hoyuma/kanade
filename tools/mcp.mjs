@@ -21,6 +21,7 @@ const guide=`校訂の進め方。上から順に、段（row）ごとに漏れ�
 3 notes 音とリズム　see_row の part を left、right で拡大し、下に描いた読み取り（音名:音価。1 全、2 2分、4 4分、8、16。. は付点、r は休符、~ はタイ、(3) は連符）と一音ずつ比べる。読みにくい所は see_source で拡大する。要確認（オレンジ）は理由を読み、特に注意する。緑も1〜4%ほど誤りがあるので省かない。見落としやすいのは、2分音符の和音の片方、重変・重嬰記号、前打音、付点、2声部の小節。
 4 signs 記号　強弱、奏法、スラー、タイ、運指、練習番号、反復線。
 各段で違いを propose_edits で提案し、もう一度見て直ったことを確かめ、mark_checked で記録する。提案は採用を待たずに下書きへ重なり、続きの番号・id は下書きのものを使う。読めない所は推測で直さず unsure に書く。
+review_status の userRequests と小節の userRequest は、利用者が奏で書いた直し方の指示。最優先で原譜と見比べ、その小節の校訂として提案する。原譜と食い違うときは勝手に決めず利用者に尋ねる。declinedWithReason は見送りの理由なので、同じ提案を繰り返さず、理由に沿って直す。
 途中で止まっても review_status に残りが出る。全段階の left が空になるまで続け、最後に件数・判断できなかった小節・見ていない所を利用者に伝え、奏の「AI と校訂」で採用してもらう。`;
 const editHelp=`edits は順に適用する操作の配列。音は note id、小節は measure id で指す。x・at・w などの位置はページの1000分率（画像の目盛り）。
 音: {"op":"set_note","note":id,"pitch":"F#4"?,"rest":bool?,"chord":["A4"]?,"articulations":["staccato"]?,"dynamic":"mf"?,"fingering":"2"?,"bow":"up-bow"?,"text":""?,"tempo":106?,"tie":bool?}　書いた項目だけ変わる
@@ -70,11 +71,13 @@ async function status(name,full){
  const unseen=numbers.filter(n=>!p.pages[n]),at=new Map(c.measures.map((m,i)=>[m.id,i+1])),count=k=>w.proposals.filter(x=>x.status===k).length;
  const stageLeft=Object.keys(stages).find(k=>done[k].done<done[k].total),rows=rowsOf(c);
  const row=stageLeft&&rows.find(r=>r.measures.includes(done[stageLeft].first-1));
- const next=!numbers.length?'原譜の画像がない曲です。read_score と see_score で、音の並びや拍の不自然な所だけを確かめてください。':
+ const userRequests=c.measures.flatMap((m,i)=>m.request?[{measure:i+1,request:m.request,...(w.edited.has(m.id)?{hasProposal:true}:{})}]:[]),first=userRequests.find(r=>!r.hasProposal);
+ const declined=w.proposals.filter(x=>x.status==='declined'&&x.declineNote).map(x=>({measures:x.measures,summary:x.summary,reason:x.declineNote}));
+ const next=first?'利用者の指示がある第'+first.measure+'小節を原譜で確かめ、提案する':!numbers.length?'原譜の画像がない曲です。read_score と see_score で、音の並びや拍の不自然な所だけを確かめてください。':
    unseen.length?'see_page で '+unseen[0]+'ページを見る':
    stageLeft?stages[stageLeft]+'　'+(row?'段 '+row.id+' を see_row で見る':'第'+done[stageLeft].first+'小節（枠なし）を確かめる'):'全段階を確認済み。利用者に結果を伝える';
  return {title:w.title,part:w.part,totalMeasures:c.measures.length,pages:numbers,unseenPages:unseen,rows:rows.map(r=>r.id+':'+(r.measures[0]+1)+'-'+(r.measures.at(-1)+1)).join(' '),stages:done,
-   next,needsReview:{measures:grouped(found.measures),wholeScore:found.global},unsure:p.unsure.filter(u=>at.has(u.id)).map(u=>({measure:at.get(u.id),stage:u.stage,note:u.note})),
+   next,...(userRequests.length?{userRequests}:{}),...(declined.length?{declinedWithReason:declined}:{}),needsReview:{measures:grouped(found.measures),wholeScore:found.global},unsure:p.unsure.filter(u=>at.has(u.id)).map(u=>({measure:at.get(u.id),stage:u.stage,note:u.note})),
    proposals:{waiting:count('open'),accepted:count('applied'),declined:count('declined')},...(w.problems.size?{outdatedProposals:[...w.problems].map(([proposal,reason])=>({proposal,reason}))}:{}),
    ...(full?{guide}:{}),rule:guard};
 }

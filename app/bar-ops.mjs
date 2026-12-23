@@ -74,6 +74,7 @@ export function joinMeasures(c,i){
  const total=a.events.concat(b.events).reduce((v,n)=>v+ticks(n),0);
  if(total>meterLength(a.meter)*6)throw Error('合わせた長さが拍子を超えています');
  a.events.push(...b.events);
+ if(b.request)a.request=[a.request,b.request].filter(Boolean).join(' ／ ').slice(0,500);
  if(b.routeEdited)a.routeEdited=true;
  for(const n of a.events)delete n.u;
  a.pickup=total<meterLength(a.meter)*6?total:null;

@@ -1,5 +1,5 @@
 import {reviewCoverage,groupedReasons,ranges} from './jobs.mjs';
-import {crop,pages} from './paper.mjs';
+import * as paper from './paper.mjs';
 import {tone,name,parse} from './score.mjs';
 import {staff} from './staff.mjs';
 import {typeOf} from './model.mjs';
@@ -141,7 +141,7 @@ export function confirmCoverage(coverage){
  });
 }
 
-export function showReview(root,result,source,start=0,full=false){
+export function showReview(root,result,source,start=0,full=false,{crop,pages}=paper){
  const rows=reviewRows(result.xml);
  const coverage=full?recognitionCoverage(result,rows):reviewCoverage(result,rows.length);
  const holds=coverage.local;

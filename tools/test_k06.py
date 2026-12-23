@@ -183,12 +183,22 @@ def decisions(p):
         print(p.locator("#jobMessage").inner_text())
         raise
     capture(p,"review")
-    click(p,"decision:held")
-    click(p,"decision:accepted")
-    assert 'ファ♯4' in p.inner_text(".focus")
-    click(p,"undo")
-    p.locator(".palette").filter(has_text='保留').wait_for()
-    click(p,"redo")
+    if p.viewport_size["width"]<=680:
+        # Phones decide in the compare window, not in the narrow strip.
+        click(p,"checkup")
+        p.locator('[data-check="accept"]').click()
+        click(p,"close")
+        click(p,"select:1:0")
+        assert 'ファ♯4' in p.inner_text(".focus")
+        click(p,"undo")
+        click(p,"redo")
+    else:
+        click(p,"decision:held")
+        click(p,"decision:accepted")
+        assert 'ファ♯4' in p.inner_text(".focus")
+        click(p,"undo")
+        p.locator(".palette").filter(has_text='保留').wait_for()
+        click(p,"redo")
     assert 'ファ♯4' in p.inner_text(".focus")
     click(p,"hear")
     click(p,"loop")

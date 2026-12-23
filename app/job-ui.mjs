@@ -1,3 +1,4 @@
+import * as paper from './paper.mjs';
 import {openRecognition} from './recognition-ui.mjs';
 import {showReview,confirmCoverage} from './result-review.mjs';
 import {isMusic} from './asset.mjs';
@@ -47,7 +48,7 @@ const description=row=>{
 const range=spec=>spec.op==='transcribe'?'打ち込み ・ '+(spec.pages?spec.pages+' ページ':'全ページ'):
  '校訂 ・ 第 '+spec.targets.map(t=>t.index+1).join('、')+' 小節';
 
-export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt,source=false,batch=false,redraw}){
+export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt,source=false,batch=false,redraw,reader:openReader=null,straighten=null}){
  const remote=!desktop();
  const {state,save:saveValue}=await draftsFor(db,x);
  const version=originals.list(x).find(m=>x.sourceId?m.version===x.sourceId:isMusic(m.kind));
@@ -261,6 +262,8 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
        let resume=null;
        const current=()=>checkCurrent(resume);
        const result=resultData(await jobApi(remote,'result',body,spec.id));
+       const reader=openReader?await openReader():paper;
+       const readable=source&&!!reader&&x.sourceId===spec.version&&x.sourceHash===spec.hash;
        if(!active()||!section.isConnected)return;
        section.querySelector('.job-result')?.remove();
        const view=document.createElement('div');view.className='job-result';section.append(view);
@@ -349,11 +352,12 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
                ensure(active()&&root.isConnected&&signedIn());
                return jobApi(true,op,{...data,attempt,reader:1,base:spec.base,resultHash},spec.id);
              }:null;
-             await openRecognition(root,{result,spec,transfer,preview:display,song:x.id,attempt,db,source:source&&x.sourceId===spec.version&&x.sourceHash===spec.hash,
-               commit:async(score,alive,draft,summary)=>{
+             await openRecognition(root,{result,spec,transfer,preview:display,song:x.id,attempt,db,source:readable,reader:reader??undefined,
+               commit:async(score,alive,draft,summary,memos={})=>{
                  await current();
                  const next=await prepareReview(x,row,score,result);
-                 const kept=next.measures.flatMap((m,k)=>x.measures.some(n=>n.id===m.id&&JSON.stringify(n)===JSON.stringify(m))?[k+1]:[]);
+                 for(const [k,text] of Object.entries(memos))if(next.measures[k])next.measures[k].request=text;
+                 const kept=next.measures.flatMap((m,k)=>x.measures.some(n=>n.id===m.id&&JSON.stringify({...n,request:0})===JSON.stringify({...m,request:0}))?[k+1]:[]);
                  if(kept.length&&!confirm('手修正・確認履歴を残す小節　'+kept.join('、')+'。これらの小節の下書きは反映しません。続けますか？'))return;
                  await accept(next,alive,draft,summary);
                }});
@@ -364,7 +368,7 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
        };
        try{
          if(result.xml.length>4194304)throw Error('譜面の表示上限を超えています。');
-         display=showReview(preview,result,source&&x.sourceId===spec.version&&x.sourceHash===spec.hash,spec.targets[0]?.index||0,full);
+         display=showReview(preview,result,readable,spec.targets[0]?.index||0,full,reader??undefined);
          if(full&&ref?.audit&&ref.id===spec.id&&ref.attempt===attempt&&ref.audit.source===spec.version&&ref.audit.base===spec.base){
            ensure(ref.resultHash===await fingerprint(result)&&ref.hash===await digest(new Blob([result.xml])));
            const left=new Set(ref.audit.groups.filter(g=>g.reason==='部分採用で元の小節を維持').flatMap(g=>g.ids));
@@ -574,6 +578,7 @@ export async function jobDialog({x,index,originals,dialog,db,notice,legacy,adopt
  }
  async function send(op){
    const full=op==='transcribe';
+   if(full&&straighten&&!await straighten())return;
    if(!full&&x.bars.some(b=>b.some(n=>n.chord?.length)))throw Error('小節ごとの依頼は単旋律に対応しています。');
    const pages=full?by('requestPages').value.trim():'';
    if(!full&&!state.targets.length)throw Error('対象の小節を追加してください。');

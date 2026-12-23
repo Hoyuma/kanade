@@ -84,8 +84,10 @@ export function requiresVersion(spec,asset,revision){
  ensure(!isMusic(asset.kind)||spec.op==='batch');
 }
 export const maxResult=4*1024*1024;
+// A note on how to correct a measure is an instruction, not a change of the music.
 export async function jobBase(score){
- const data=new TextEncoder().encode(JSON.stringify([score.id,score.sourceId,score.sourceHash,score.measures]));
+ const measures=score.measures.map(m=>{if(m.request==null)return m;const {request,...music}=m;return music});
+ const data=new TextEncoder().encode(JSON.stringify([score.id,score.sourceId,score.sourceHash,measures]));
  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),v=>v.toString(16).padStart(2,'0')).join('');
 }
 
