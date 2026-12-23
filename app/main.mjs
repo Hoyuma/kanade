@@ -14,7 +14,7 @@ import {zoomStep,swipe,nearby} from './turn.mjs';
 import {rowsFrom} from './engraving.mjs';
 import {previewDialog,thumbnail,scanThumbnail,untouched,infoFields,cleanInfo,credit} from './preview.mjs';
 import {inspect,rebuild,uprightDialog} from './upright.mjs';
-import {claudeDialog} from './claude-ui.mjs';
+import {aiDialog,requestDialog,watchAI} from './ai-ui.mjs';
 import {fitDialog} from './fit-ui.mjs';
 import {insertEmpty,insertBlank,removeMeasure,splitMeasure,joinMeasures,copyRange,pasteRange} from './bar-ops.mjs';
 import {receipts} from './receipt.mjs';
@@ -643,6 +643,11 @@ function back(){
  act(last.op).then(()=>requestAnimationFrame(()=>{const el=scroller();if(el)el.scrollTop=last.top})).catch(fail);
  return true;
 }
+const fileOf=x=>io((s,f)=>f.get(x.id));
+const aiPanel=()=>aiDialog({c,ready,dialog,dlg,notice,fileOf,items:()=>items,current:()=>c,isReady:()=>ready,
+ show:i=>{goto(i,0);render(true)},
+ edit:(change,i)=>{const steps=undo.length,last=undo.at(-1);edit(()=>{change();u.rangeId=null;goto(Math.min(i,c.measures.length-1),0)});return undo.length>steps||undo.at(-1)!==last},
+ undoLast:()=>{const mine=undo.at(-1),song=c;return ()=>{if(c!==song||undo.at(-1)!==mine)return false;swap(undo,redo);return true}}});
 function appSettings(section=0){
  dlg.section=section;
  dialog('設定',preferences(u));
@@ -1343,9 +1348,8 @@ async function act(key){
  case 'marks':onlySong=v==='current';tab='book';break;
  case 'storage':tab='storage';break;
  case 'request':if((c!==x||opening)&&!await activate(x))return;return yuiDialog();
- case 'claude':return claudeDialog({c,ready,dialog,dlg,notice,current:()=>c,
-   show:i=>{goto(i,0);render(true)},
-   edit:(change,i)=>{const steps=undo.length,last=undo.at(-1);edit(()=>{change();u.rangeId=null;goto(Math.min(i,c.measures.length-1),0)});return undo.length>steps||undo.at(-1)!==last}});
+ case 'ai':return aiPanel();
+ case 'aiAsk':return requestDialog({items:()=>items,dialog,dlg,notice,activate,fileOf});
  case 'upright':if(!ready||!c.file)return notice('先に原譜（PDF・画像）を追加してください');return openUpright();
  case 'import':return dialog('ファイルから取り込む','<div class="row">'+(c&&!c.file?btn('file','開いている曲に原譜を追加（編集を保持）',false,'prime'):'')+btn('pdf','PDF・画像で別の曲を作る')+btn('new','MusicXML・新規作成')+btn('receive','持ち出しを読込')+'</div><p>'+(desktop()?'受領原本を PC 保管庫とこのブラウザに保存します。':'この端末に保存します。')+'初期設定はローカル限定です。取り込み後、「設定」→「保存と同期」で曲ごとにクラウド同期を許可できます。</p>');
  case 'more':dialog('この楽譜　'+c.title,songTools());dlg.className='song-tools';return;
@@ -1994,6 +1998,7 @@ async function init(){
    if(!desktop())setInterval(()=>{if(tab==='shelf')refreshJobLabels(items,originals)},20000);
    if(!desktop())mobileProfile(db).catch(()=>notice('ログインを復元できません。接続後に再試行するか、設定からログインしてください。'));
  }
+ if(db)watchAI({items:()=>items});
  if(db&&desktop())startPC(db,notice).catch(()=>notice('PC 設定から接続とログインを確認してください。'));
  if(!items.length){tab='shelf';render();return}
  let position;
