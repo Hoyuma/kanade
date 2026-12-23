@@ -7,18 +7,53 @@ const families=()=>Object.entries(Object.groupBy(Object.entries(instruments),([,
 export const ensembles={
  'EDM':['kitn','sbass','sub','saws','pluck','stab','spad','fx'],'ダブステップ':['kitd','wobble','growl','sub','saws','spad','stab','fx'],'ロック':['kitr','ebass','egd','egl','egc','organ'],'フュージョン':['kitr','eslap','epiano','egc','egl','synbr','organ'],
  'シンセウェーブ':['kitn','sbass','spad','slead','synbr','bell'],'ローファイ':['kitl','ebass','epiano','egc','spad','fx'],'ドラムンベース':['kitn','reese','sub','spad','stab','pluck','fx'],'ハイブリッド映画音楽':['kitd','fx','sub','reese','spad','pluck','boom','braam','riser','choir','hn','tp','tb','tu','timp','perc','vln1','vln2','vla','vc','cb'],
- 'ピアノ独奏':['piano'],'弦楽四重奏':['vln1','vln2','vla','vc'],'弦楽合奏':['vln1','vln2','vla','vc','cb'],
+ 'ロック（録音）':['rkit','rbass','rgd','rgl','rgc'],'バンドとオーケストラ':['rkit','rbass','rgd','rgl','hn','tp','tb','timp','perc','vln1','vln2','vla','vc','cb'],'ピアノ独奏':['piano'],'弦楽四重奏':['vln1','vln2','vla','vc'],'弦楽合奏':['vln1','vln2','vla','vc','cb'],
  '木管五重奏':['fl','ob','cl','hn','bn'],'金管合奏':['tp','hn','tb','tu'],
  '金管八重奏':['tp','hn','tb','euph','tu'],'サクソフォン四重奏':['ssax','asax','tsax','bsax'],
  '吹奏楽':['pic','fl','ob','ecl','cl','acl','bcl','bn','asax','tsax','bsax','hn','tp','tb','euph','tu','cb','timp','perc','glock'],
  'オーケストラ':['fl','ob','cl','bn','hn','tp','tb','tu','timp','perc','harp','vln1','vln2','vla','vc','cb'],
  '映画音楽':['fl','ob','cl','bn','hn','tp','tb','tu','timp','perc','harp','piano','choir','pad','pulse','boom','braam','riser','vnsolo','vln1','vln2','vla','vc','cb']};
+// One card for each stage of the work: what to use now, and when to go on.
+export const stages={
+ idea:()=>`構想。決めるのは、長さ・調・テンポ・区間と盛り上がり（0〜10）・4小節ほどの動機・編成。
+piece action=start text に key・tempo・section（ねらい付き）・motif・part を書く。書き方は topic=text。編成の型は ensemble、楽器の音域と奏法は topic=instruments。型は film electronic orchestration。
+雰囲気が曖昧でも決めて始め、方針を1〜2文で伝える。
+終わり　区間ごとの役割が一言で言え、動機が歌える。→ draft`,
+ draft:()=>`骨格。全区間に、主旋律・低音・和音だけを write する。
+和音の配置は shape op=voice args={"chords":"Dm | Bb/D","parts":["vc","vla","vln2"],"from":1}（案が返る。直して write）。
+見る　inspect look=["harmony"]、listen。
+終わり　旋律が通り、低音が動き、区間に差がある。versions name を付ける。→ layers`,
+ layers:()=>`重ね。区間ごとに主役1つ、対旋律は1つまで。詳しくは topic=orchestration。
+shape op=copy select={"parts":["vln1"],"from":9,"to":16} args={"part":"fl","semitones":12,"art":"leg"}／transpose／thin／arpeggiate／voicing args={"how":"open"}／repeat args={"value":0.25}（刻み）／gliss。
+主役を決めて書く　shape op=direct args={"text":"lead 9-16 hn"}。書かないと、高さ・動き・強さから推定する。
+見る　inspect look=["harmony","balance"]。終わり　頂点の前が薄く、主役が隠れない。→ express`,
+ express:()=>`表情。音符は変えず、弾き方だけを決める。規則（フレーズの山・緊張・長短）と、互いに聴き合う合奏は、何もしなくても入っている。足すのは、曲のねらいがある所だけ。
+強弱の大きな流れ　shape op=dynamics args={"points":[[9,"p"],[15,"f"],[17,"mp"]]}、重ねるなら op=curve args={"how":"add","points":[[9,0],[13,12],[17,0]]}。
+奏法　歌う線は op=art args={"art":"leg"} か & のスラー。刻みは spic・stac。
+指示　op=direct args={"text":"…"}。行は
+ play 9-16 [パート,…] phrase=1.6（強弱の山）rubato=1.2（テンポの揺れ）final=1（終わりの伸びと間）tension contrast meter lead=10（主役の先行ms）spread=14（奏者のずれms）legato glide gap swing=1.8 grid=8 push=10 tune vibrato vary
+ lead 9-16 hn／phrase vln1 9 13.5 17（フレーズの始まり）／flow 15.5-17 1>0.8（速さの倍率）／flow 16.75 hold=0.4（止まる秒数）／drop play 9
+テンポの揺れは控えめから。大きな揺れは、ない方がましなことがある。ドラムのある所は自動では揺れない。
+1音だけ　op=play args={"push":-10,"vel":80}。理由は inspect why={"part":"vln1","bar":9}。
+見る　inspect look=["timing","dynamics","articulation","phrase"]。終わり　意図しない指摘がなく、頂点が1つ。→ finish`,
+ finish:()=>`仕上げ。席・遠近・響きは初期値で入っている。直すのは1〜3 dB。項目は topic=mix。
+mix vln1 gain=1.5 wet=1.1／master target=-16 hall=2.3 は write で。群は shape op=direct args={"text":"bus drums rkit para=0.5 sat=0.2 comp=-22"}（para 並列の圧縮、sat 温かい歪み）。ギターの歪みは mix … grit=-1〜1。
+頂点の前の空白　op=cut at=25 gap=0.5。衝撃音の下を空けるには mix … duck=0.5（kick と impact に合わせて沈む）。
+見る　listen、inspect look=["balance","space","integrity"]。終わり　主役が埋もれず、割れない。→ review`,
+ review:()=>`検査と聴き比べ。
+1 inspect（全部）。意図どおりのものは残す。指摘ゼロは目標ではない。
+2 compare a=前の版 b=今の版 clip:true from to で、表情なし・前・今の3つの WAV。同じ音量なので、大きい方が良く聞こえる誤りがない。
+3 同じ所の直しは3回まで。数値がほとんど変わらなくなったら止める。
+4 利用者に WAV の場所と、ねらいと、聴いてほしい所を2つまで伝える。測ったことと、耳でしか決められないことを分けて言う。
+戻す　versions restore version=N parts=["hn"] from=9 to=16（一部だけも可）。`
+};
 export const topics={
  paper:()=>`移調楽器と、総譜・パート譜の書き出し。
 ・write・read・画面の打ち込みは、いつも実音。移調は印刷と MusicXML だけに効く。B♭クラリネットの旋律も、鳴る高さで書く。
 ・ふつうの読み方は決まっている。クラリネット B♭、E♭・アルト E♭、バス B♭（1オクターブ高いト音）、サックス S=B♭ A=E♭ T=B♭ Bar=E♭、ホルン F、トランペット B♭、ピッコロ・グロッケン・コントラバス・ギター・ベースはオクターブ。ユーフォニアムは実音のヘ音記号。
 ・奏者に合わせて変えるときは part の行で　part tp pitch=C ／ part euph pitch=Bb8 clef=g（ト音の B♭ 譜）／ part cl abbr=Cl.1。pitch= だけ書くと元に戻る。使える値　${pitchChoices.map(c=>c.id+' '+c.name).join('、')}。clef は g f c（アルト）t（テノール）gf（大譜表）。
 ・ほかに譜面だけに出るもの　by 作曲者名／tempo 1 120 Allegro のように速さの後ろに言葉／音の印 &（スラー）。スラーを1つも付けないと {leg} の続きから自動で付く。練習記号は section の区切りから A、B、C。
+layout の項目　what score|part|parts|all、part、parts、size A4|A3|B4|B5、wide（横）、pitch written|concert、staff 五線の高さ mm 2〜9、marks letters|names|bars|none、numbers system|all、slurs auto|marked|none、cues（長い休みの後の合図）、start right|left|none（1ページ目の位置）、one（全パートを1つに）、double（両面用）。
 確かめ方　see kind=page layout={"what":"part","part":"cl"} page=1 で紙面の画像と、めくりの前後の休みの秒数。細かい所は area=[0,0.3,0.6,0.6] で拡大する。総譜は layout={"what":"score","size":"A3"}。
 見る所　めくりに休みがあるか（turns の seconds が 2 以上）、最後のページが数小節だけでないか、詰まりすぎ・空きすぎ、記号の重なり、総譜の五線が 3.7 mm 以上か（notes に出る）。
 直し方　めくりが悪い → start を left、size や staff を変える。詰まる → staff を小さく。長い休みで迷う → cues:true。レガートのスラーが多い → 付けたい所だけ & を付け slurs:"marked"。
@@ -79,7 +114,8 @@ master　target 音量 LUFS（映画・クラシック -18〜-14）／hall 残�
 EDM 124〜130　kitn の kick を4分、clap を2・4拍、hat か open を裏拍。saws の和音は付点8分＋付点8分＋8分。pluck で動機、drop で saws に渡す。
 ダブステップ 140（半分のノリ）　kitd の kick は1拍目、snare は3拍目。wobble は {w4} {w8} {w8t} {w16} を1〜2拍ごとに替え、growl の {yoi} {wah} と掛け合う。休符を多く。sub は同じ音で下を支える。
 ドラムンベース 170〜176　kick 1拍目と3拍目の裏、snare 2・4拍、hat は16分で強弱を付ける。reese は長い音で動きを少なく。
-ロック 90〜170　egd は [e2 b2 e3] のような5度と8度だけ（3度は濁る）。{mute} の8分刻みに {sus} の和音を差し込む。ebass は根音、kick とそろえる。egl は {leg} {bend} {vib は自動}。kitr の crash は区切りの頭。
+録音のバンド　rgc クリーン・rgk クランチ・rgd ひずみ・rgl リード・rbass・rkit は本物の録音。押さえられる形に自動で割り振り、弾けない所は inspect が言う。rkit は 強さで音色が変わるので、ghost（弱いスネア）と {p}{f} を使い分ける。{mute} は手のひらで消す刻み、{leg} はハンマリング、{bend} は1音下から。録音がないときは egc egd egl ebass kitr（合成）。
+ロック 90〜170　rgd・egd は [e2 b2 e3] のような5度と8度だけ（3度は濁る）。{mute} の8分刻みに {sus} の和音を差し込む。ebass は根音、kick とそろえる。egl は {leg} {bend} {vib は自動}。kitr の crash は区切りの頭。
 フュージョン 95〜125　epiano に 9th・13th の和音を裏拍で。eslap は sus（親指）と {pop}（オクターブ上）を交ぜる。kitr は弱い snare（{p}）を間に。egl と synbr が主題を分け合う。
 シンセウェーブ 84〜110　sbass を8分か16分で同じ音、kitn の snare は wet を多め、spad と bell。ローファイ 70〜88　kitl、epiano の maj9、fx の crackle を長い音で敷く、mix … lp=5000 crush=0.1、少し後ろに（transform play push=15）。
 ハイブリッド　オーケストラの刻みに pluck や reese を重ね、perc と kitd・fx の impact を頂点に。低音は cb と sub の両方を同時に強くしない。`,

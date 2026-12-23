@@ -28,7 +28,7 @@ async function pool(kind,jobs,done,signal){
  let next=0;const live=new Set(),results=Array(jobs.length);
  const stop=()=>{for(const w of live)w.terminate()};signal?.addEventListener('abort',stop);
  try{await Promise.all(Array.from({length:Math.min(jobs.length,threads())},()=>new Promise((ok,no)=>{
-   const w=new Worker(self,{workerData:{studio:kind}});live.add(w);let mine;const give=()=>{if(signal?.aborted)return no(Error('中断しました'));if(next<jobs.length){mine=next++;w.postMessage(jobs[mine])}else{live.delete(w);w.terminate();ok()}};
+   const w=new Worker(self,{workerData:{studio:kind},execArgv:[]});live.add(w);let mine;const give=()=>{if(signal?.aborted)return no(Error('中断しました'));if(next<jobs.length){mine=next++;w.postMessage(jobs[mine])}else{live.delete(w);w.terminate();ok()}};
    w.on('message',m=>{if(m.error)return no(Error(m.error));results[mine]=m.result;done?.();give()});w.on('error',no);w.on('exit',()=>{if(signal?.aborted)no(Error('中断しました'))});give();
  })))}finally{stop();signal?.removeEventListener('abort',stop)}
  return results;

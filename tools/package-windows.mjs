@@ -22,15 +22,18 @@ for(const file of ['serve.mjs','vault.mjs','jobs.mjs','practice.mjs','history.mj
  copyFileSync('tools/'+file,join(root,'tools',file));
 }
 // The music engine and its MCP server. Recordings are never packaged.
-for(const file of ['compose.mjs','compose-mcp.mjs','compose-guide.mjs','compose-picture.mjs','compose-sound.mjs','compose-api.mjs','compose-phone.mjs','paper.mjs','pieces.mjs','my-sounds.mjs','sounds.mjs','sounds-prepare.mjs']){
+for(const file of ['compose.mjs','compose-mcp.mjs','compose-guide.mjs','compose-picture.mjs','compose-sound.mjs','compose-api.mjs','compose-phone.mjs','paper.mjs','pieces.mjs','my-sounds.mjs','sounds.mjs','sounds-prepare.mjs','flac.mjs','sound-files.mjs','studio.mjs','jobs-sound.mjs','taste.mjs']){
  assert(tracked.has('tools/'+file),file);
  copyFileSync('tools/'+file,join(root,'tools',file));
 }
 mkdirSync(join(root,'engine'));
-for(const file of readdirSync('engine').filter(f=>f.endsWith('.mjs'))){
+for(const file of readdirSync('engine').filter(f=>/\.(mjs|wasm|json)$/.test(f))){
  assert(tracked.has('engine/'+file),file);
  copyFileSync('engine/'+file,join(root,'engine',file));
 }
+// The sound core as a program. Without it the packaged WebAssembly plays the same.
+execFileSync('cargo',['build','--release','--locked','--bin','kanade-core'],{cwd:'core',stdio:'inherit'});
+copyFileSync('core/target/release/kanade-core.exe',join(root,'kanade-core.exe'));
 copyFileSync('package.json',join(root,'package.json'));
 copyFileSync(process.execPath,join(root,'node.exe'));
 const license=process.env.KANADE_NODE_LICENSE||join(dirname(process.execPath),'LICENSE');

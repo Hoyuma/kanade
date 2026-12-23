@@ -137,8 +137,11 @@ fn amplify(x: &mut Pair, kind: usize, grit: f64, half: &Half) {
     x.each(|v| {
         filter(v, biquad(Kind::High, a.cut, 0.7, 0.0)); filter(v, biquad(Kind::Peak, a.push.0, 0.7, a.push.1));
         for g in a.stages {
-            let (k, lean) = (g * dig, a.lean); let zero = tanh(lean); shape(v, half, |s| (tanh(s * k + lean) - zero) * 0.7);
+            let (k, lean) = (g * dig, a.lean); let zero = tanh(lean); shape_at(v, half, if k > 10.0 { 4 } else if k > 3.0 { 3 } else { 2 }, |s| (tanh(s * k + lean) - zero) * 0.7);
             filter(v, biquad(Kind::High, 25.0, 0.7, 0.0));
+            // As between the valves of a real one: what is left up there would
+            // beat against its own mirror image in the next stage.
+            if a.stages.len() > 1 { filter(v, biquad(Kind::Low, 9500.0, 0.54, 0.0)); filter(v, biquad(Kind::Low, 9500.0, 1.31, 0.0)); }
         }
         for (hz, g, q) in a.tone { filter(v, biquad(Kind::Peak, *hz, *q, *g)); }
     });

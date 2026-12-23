@@ -139,6 +139,9 @@ fn down(x: &[f64], h: &[f64]) -> Vec<f64> {
 impl Half {
     pub fn new() -> Self { Half { wide: odd(16, 8.0), short: odd(6, 7.0) } }
     pub fn up4(&self, x: &[f64]) -> Vec<f64> { up(&up(x, &self.wide), &self.short) }
+    /// Eight and sixteen times, for an amplifier turned up: its harmonics reach far.
+    fn far(&self, x: &[f64], n: usize) -> Vec<f64> { let mut y = self.up4(x); for _ in 2..n { y = up(&y, &self.short); } y }
+    fn near(&self, x: &[f64], n: usize) -> Vec<f64> { let mut y = x.to_vec(); for _ in 2..n { y = down(&y, &self.short); } self.down4(&y) }
     pub fn down4(&self, x: &[f64]) -> Vec<f64> { down(&down(x, &self.short), &self.wide) }
 }
 /// Work through a signal at four times its rate, in blocks that overlap enough
@@ -152,14 +155,15 @@ fn quadruple(x: &[f64], half: &Half, above: f64, mut f: impl FnMut(usize, &[f64]
         let up = half.up4(&x[a..b]); f(start, &up[(start - a) * 4..(end - a) * 4]);
     }
 }
-/// Bend a wave at four times the rate, so what folds back stays inaudible.
-pub fn shape(x: &mut [f64], half: &Half, f: impl Fn(f64) -> f64) {
+/// Bend a wave at 2^n times the rate, so what folds back stays inaudible.
+pub fn shape(x: &mut [f64], half: &Half, f: impl Fn(f64) -> f64) { shape_at(x, half, 2, f) }
+pub fn shape_at(x: &mut [f64], half: &Half, n: usize, f: impl Fn(f64) -> f64) {
     const B: usize = 1 << 14; const E: usize = 96; let src = x.to_vec(); let still = f(0.0) == 0.0;
     for start in (0..x.len()).step_by(B) {
         let end = (start + B).min(x.len()); let a = start.saturating_sub(E); let b = (end + E).min(x.len());
         if still && src[a..b].iter().all(|v| v.abs() < 1e-9) { x[start..end].fill(0.0); continue; }
-        let bent: Vec<f64> = half.up4(&src[a..b]).into_iter().map(&f).collect();
-        x[start..end].copy_from_slice(&half.down4(&bent)[start - a..end - a]);
+        let bent: Vec<f64> = half.far(&src[a..b], n).into_iter().map(&f).collect();
+        x[start..end].copy_from_slice(&half.near(&bent, n)[start - a..end - a]);
     }
 }
 pub fn compress(x: &mut Pair, threshold: f64, ratio: f64, attack: f64, release: f64) {

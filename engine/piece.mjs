@@ -1,7 +1,7 @@
 // Work on a whole piece: choose notes, change them together, voice chords,
 // check the writing, compare two versions, write MIDI. No sound, no files.
 import {artsOf,instruments} from './library.mjs';
-import {Q,articulations,barOf,clock,diatonic,dynamicsOf,format,keyAt,keyOf,levels,masterRange,mixRange,nameIn,nameOf,settle,writingOf} from './notation.mjs';
+import {Q,articulations,barOf,clock,diatonic,dynamicsOf,format,headText,keyAt,keyOf,levels,masterRange,mixRange,nameIn,nameOf,parse,settle,writingOf} from './notation.mjs';
 const fail=m=>{throw Error(m)};
 const whole=(x,name,lo,hi)=>Number.isInteger(x)&&x>=lo&&x<=hi?x:fail(name+' は '+lo+'〜'+hi+' の整数です');
 const number=(x,name,lo,hi)=>Number.isFinite(x)&&x>=lo&&x<=hi?x:fail(name+' は '+lo+'〜'+hi+' です');
@@ -160,7 +160,7 @@ export function check(piece,{from=1,to=piece.bars}={}){
  return remarks;
 }
 // ---- Two writers at once --------------------------------------------------------------
-const fields=['title','by','key','keys','meters','tempos','sections','motifs','master','bars'],text=x=>JSON.stringify(x??null);
+const fields=['title','by','key','keys','meters','tempos','sections','motifs','master','bars','sound','play','leads','phrases','flows','buses'],text=x=>JSON.stringify(x??null);
 /** Join two edits of the same piece. Parts are the grain: if both sides changed one part, it is named. */
 export function merge(base,mine,theirs){
  const out=structuredClone(theirs),conflicts=[],changed=(a,b)=>text(a)!==text(b),list=p=>new Map(p.parts.map(x=>[x.id,x])),[b,m,t]=[base,mine,theirs].map(list);
@@ -201,6 +201,11 @@ export function accept(raw){
    while(piece.parts.at(-1).dynamics[0]?.ramp)piece.parts.at(-1).dynamics.shift();
  }
  for(const [id,m] of Object.entries(raw.mix??{}))if(seen.has(id)){const r=strip(m,mixRange,'mix');if(Object.keys(r).length)piece.mix[id]=r}
+ // Directions are checked by writing them out and reading them again.
+ if(raw.sound===2)piece.sound=2;settle(piece);
+ const has=['play','leads','phrases','flows','buses'].filter(k=>raw[k]&&Object.keys(raw[k]).length);
+ if(has.length){const copy={...piece};for(const k of has){if(JSON.stringify(raw[k]).length>60000)bad(k);copy[k]=structuredClone(raw[k])}
+   let lines;try{lines=headText(copy).split('\n').filter(l=>/^(play|lead|phrase|flow|bus) /.test(l)).join('\n')}catch{bad('演奏の指示')}const read=parse(lines,piece);for(const k of has)piece[k]=read[k]}
  settle(piece);format(piece,{head:false}); // Whatever is stored must also be readable as text.
  return piece;
 }
@@ -218,7 +223,7 @@ export function compare(a,b){
    if(JSON.stringify(writingOf(p))!==JSON.stringify(writingOf(q)))row.writing=writingOf(q);
    if(Object.keys(row).length>1)out.push(row);
  }
- const head={};for(const k of ['title','by','key','keys','meters','tempos','sections','master','bars'])if(JSON.stringify(a[k])!==JSON.stringify(b[k]))head[k]=true;
+ const head={};for(const k of ['title','by','key','keys','meters','tempos','sections','master','bars','sound','play','leads','phrases','flows','buses'])if(JSON.stringify(a[k])!==JSON.stringify(b[k]))head[k]=true;
  return {parts:out,head:Object.keys(head)};
 }
 
