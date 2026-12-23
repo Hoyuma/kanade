@@ -62,7 +62,7 @@ export function leadersOf(piece){
      const def=instruments[p.inst],own=p.notes.filter(n=>n.at>=a&&n.at<z);if(!own.length)continue;
      const times=new Set(own.map(n=>n.at)).size,pitch=own.reduce((s,n)=>s+n.midi,0)/own.length,kinds=new Set(own.map(n=>n.midi%12)).size,loud=own.reduce((s,n)=>s+level.get(p.id)(n.at),0)/own.length,filled=Math.min(1,own.reduce((s,n)=>s+n.dur,0)/(z-a));
      // A tune is high, moves, is heard, and is one note at a time. Drums and pads are not.
-     const w=(def.strokes||['pad','riser','boom','braam','pulse','timp'].includes(def.synth??p.inst)?-6:0)+pitch/26+Math.min(kinds,6)*.35+loud*3.4+filled+Math.min(2,times/(k.to-k.from+1)/3)-Math.max(0,own.length/times-1)*.8-(own.filter(n=>['trem','spic','pizz'].includes(n.art)).length/own.length)*1.6-(new Set(own.map(n=>n.dur)).size<2&&times>12?.8:0)+(def.solo?.7:0)+(p.id===before?.6:0);
+     const w=(def.strokes||['pad','riser','boom','braam','pulse','timp'].includes(def.synth??p.inst)?-6:0)+pitch/26+Math.min(kinds,6)*.35+loud*(3.4+({'金管':1.2,'弦':.8,'エレキ・ギター':.6}[def.family]??0))+filled+Math.min(2,times/(k.to-k.from+1)/3)-Math.max(0,own.length/times-1)*.8-(own.filter(n=>['trem','spic','pizz'].includes(n.art)).length/own.length)*1.6-(new Set(own.map(n=>n.dur)).size<2&&times>12?.8:0)+(def.solo?.7:0)+(p.id===before?.6:0);
      if(!best||w>best.w)best={w,part:p.id};
    }
    before=best?.part??before;return {...k,part:before};

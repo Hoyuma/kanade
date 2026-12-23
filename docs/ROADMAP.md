@@ -1,5 +1,12 @@
 # 奏 - Kanade - 開発ロードマップ
 
+## 0.20.0　演奏エンジンの高度化
+
+- 達成　演奏の解釈（`engine/express.mjs`・`play.mjs`）、音の核（`core/`、Rust。PC は実行ファイル、同じ核の WASM）、監査と直し（`inspect.mjs`・`shape.mjs`）、好みの学習（`prefer.mjs`）、録音のバンドと運指（`band.mjs`・`fret.mjs`）、MCP の入口を13に整理。設計・測定・できていないことは [ENGINE](ENGINE.md)。
+- 確認　`npm test`、`tools/test_compose.py`・`tools/test_taste.py`（Edge の3画面幅）。古い曲は見本3曲の全サンプルが 0.19.0 と一致。
+- 未確認　人が聴いた評価、実機のスマホ、Claude Code と Codex の会話だけでの作曲。
+- 次の一手　利用者の聴き比べの感想で既定の値を決める。その後、演奏に合わせて伴奏が追従する機能。
+
 ## 0.19.0　移調譜と、総譜・パート譜の書き出し
 
 - 達成　移調楽器の記譜（画面・紙面・MusicXML）、総譜とパート譜の PDF、MusicXML、実寸の見本、MCP の `export`（pdf・musicxml）と `see`（page）。仕様と、紙面に出ないものの一覧は [COMPOSE 10章](COMPOSE.md#10-移調譜と楽譜の書き出し)。

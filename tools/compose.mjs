@@ -42,8 +42,8 @@ export async function renderPiece(piece,options={},each,mute=[]){
  // Longest first keeps the threads evenly busy.
  order.sort((a,b)=>piece.parts[b.i].notes.length-piece.parts[a.i].notes.length);
  await Promise.all(Array.from({length:Math.min(order.length,Math.max(1,Math.min(10,availableParallelism()-4)))},()=>new Promise((ok,no)=>{
-   const w=new Worker(self,{workerData:{kanadeStem:true},execArgv:[]}),give=()=>{if(next<order.length)w.postMessage({piece,...order[next++],seconds,options});else{w.terminate();ok()}};
-   w.on('message',m=>{if(m.error){w.terminate();no(Error(m.error))}else give()});w.on('error',no);give();
+   const w=new Worker(self,{workerData:{kanadeStem:true},execArgv:[]}),give=()=>{if(next<order.length)w.postMessage({piece,...order[next++],seconds,options});else{w.once('exit',ok);w.postMessage(null)}};
+   w.on('message',m=>{if(m.error)w.terminate().then(()=>no(Error(m.error)));else give()});w.on('error',no);give();
  })));
  const mix=mixer(Math.ceil(seconds*RATE)),stems=[];
  for(const [i,file] of files.entries()){const {L,R,...meta}=openStem(file);if(!mute.includes(piece.parts[i].id))mix.add({...meta,L,R});each?.(piece.parts[i],{L,R});stems.push(meta)}
@@ -53,7 +53,7 @@ export async function renderPiece(piece,options={},each,mute=[]){
 }
 if(!isMainThread&&workerData?.kanadeStem){
  loadMine();const idx=index(),files=new Map(),load=id=>{let d=files.get(id);if(!d){const b=readFileSync(id.startsWith('mine:')?myFile(id):join(soundHome,'ready',id+'.pcm'));files.set(id,d=new Int16Array(b.buffer,b.byteOffset,b.length/2))}return d};
- parentPort.on('message',({piece,i,file,seconds,options})=>{try{
+ parentPort.on('message',m=>{if(!m)return parentPort.close();const {piece,i,file,seconds,options}=m;try{
    const t=Date.now(),s=stem(piece,piece.parts[i],idx,load,seconds,options);
    s.bands=energy(s.L,s.R,RATE,piece);s.lufs=loudness(s.L,s.R,RATE).integrated;s.ms=Date.now()-t;
    const {L,R,...meta}=s,head=Buffer.from(JSON.stringify({...meta,length:L.length})),pad=(4-(4+head.length)%4)%4,size=Buffer.alloc(4);size.writeUInt32LE(head.length);

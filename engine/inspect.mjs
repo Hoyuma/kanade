@@ -60,6 +60,10 @@ export function inspect(piece,{look,parts,from=1,to=piece.bars,sound}={}){
     if(!sound)return add('balance',0,'音がまだない',null,whole,'render か listen の後に見られます');const keys=['sub','low','lowMid','mid','high','air'],db=x=>10*Math.log10(x+1e-12),e=sound.stems.map(s=>s.bands);if(!e[0]?.low?.length)return;
     for(const p of mine){const i=piece.parts.indexOf(p),hidden=[],who=new Map();for(let b=from;b<=to;b++){if(!p.notes.some(n=>n.at<piece.starts[b+1]&&n.at+n.dur>piece.starts[b]))continue;const own=keys.reduce((x,k)=>e[i][k][b-1]>e[i][x][b-1]?k:x),rest=piece.parts.map((q,j)=>[q.id,j===i?0:e[j][own][b-1]]).sort((x,y)=>y[1]-x[1]),over=db(rest.reduce((s,r)=>s+r[1],0))-db(e[i][own][b-1]);if(over>14){hidden.push(b);who.set(rest[0][0],(who.get(rest[0][0])??0)+1)}}
       if(hidden.length>1){const lead=read.leaders.some(l=>l.part===p.id&&hidden.some(b=>b>=l.from&&b<=l.to)),top=[...who].sort((x,y)=>y[1]-x[1])[0][0];add('balance',lead?4.5:1.5+Math.min(1,hidden.length/16),lead?'主役が埋もれる':'埋もれる',p.id,hidden,'いちばん強い帯域でも 14dB 以上負ける。主に '+top+' に隠れる',{mix:p.id,gain:lead?3:2})}}
+    // A tune is followed by its beginnings: the first 50 ms of each of its notes
+    // against everyone else at that moment.
+    if(sound.moment)for(const p of mine){const i=piece.parts.indexOf(p),l=(read.notes.get(p.id)??[]).filter(x=>x.lead&&within(x.n)),step=Math.max(1,Math.ceil(l.length/40)),lost=[];let seen=0;for(let k=0;k<l.length;k+=step){const w=sound.moment(l[k].at);if(!w)break;seen++;const rest=w.reduce((s,v,j)=>s+(j===i?0:v),0);if(db(rest)-db(w[i])>13)lost.push(bar(l[k].n))}
+      if(seen>5&&lost.length>seen*.4)add('balance',3.4,'出だしの埋もれ',p.id,lost,'主役の音の '+Math.round(100*lost.length/seen)+'% で、出だし50ミリ秒が周りに 13dB 以上負ける',{op:'marks',args:{add:['accent']},select:{parts:[p.id],from:Math.min(...lost),to:Math.max(...lost)}},'アクセントで足りなければ、周りの同じ拍の打点を薄くする')}
     const all=sound.out?.meta?.bands??null;if(all){const m=[];for(let b=from;b<=to;b++){const t=keys.reduce((s,k)=>s+all[k][b-1],0);if(t>0&&all.lowMid[b-1]/t>.55)m.push(b)}if(m.length>2)add('balance',1.8,'こもり',null,m,'250〜800Hz が半分を超える',null,'中低域の和音を開く・抜く、mix の mid を下げる')}
   },
   space(){

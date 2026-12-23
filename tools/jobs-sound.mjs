@@ -1,10 +1,10 @@
 // Finished sound as work in the background: one at a time, the newest wish
 // first, with progress, and stopped at once when it is no longer wanted.
-import {existsSync} from 'node:fs';
+import {closeSync,existsSync,openSync,readSync} from 'node:fs';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {sound,soundFile} from './compose-sound.mjs';
+import {sound} from './compose-sound.mjs';
 import {renderPiece,wavFile} from './compose.mjs';
 export function jobs(store){
  const all=new Map(),heard=new Map();let busy=null;
@@ -29,7 +29,11 @@ export function jobs(store){
    async status(id,wait=0){const j=all.get(id);if(!j)throw Error('その job はありません');if(['waiting','working'].includes(j.state)&&wait)await Promise.race([j.wait,new Promise(ok=>setTimeout(ok,wait*1000).unref())]);return view(j)},
    stop(id){const j=all.get(id);if(!j)throw Error('その job はありません');if(j.state==='waiting'){j.state='stopped';j.done()}else if(j.state==='working')j.stop.abort();return view(j)},
    /** What was measured of a version, if it was made here. */
-   async known(piece,version){return heard.get(piece+'/'+version)??null}
+   async known(piece,version){const s=heard.get(piece+'/'+version);return s?{...s,moment:t=>momentOf(s.stems,t)}:null}
  };
 }
-void soundFile;
+/** The power of every part in the 50 ms after a moment, read from the kept stems. */
+function momentOf(stems,t){
+ if(!stems[0]?.file||!stems.every(s=>existsSync(s.file)))return null;
+ return stems.map(s=>{const f=openSync(s.file,'r');try{const h=Buffer.alloc(4);readSync(f,h,0,4,0);const n=h.readUInt32LE(0),at=4+n+(4-(4+n)%4)%4,b=Buffer.alloc(2400*4);let e=0;for(const side of [0,s.length])if(readSync(f,b,0,b.length,at+(side+Math.round(t*48000))*4)===b.length)for(let i=0;i<2400;i++)e+=b.readFloatLE(i*4)**2;return e/2400}finally{closeSync(f)}});
+}

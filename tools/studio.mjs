@@ -26,11 +26,11 @@ const threads=()=>Math.max(1,Math.min(10,availableParallelism()-4));
 /** Run jobs on a pool of workers of this file. */
 async function pool(kind,jobs,done,signal){
  let next=0;const live=new Set(),results=Array(jobs.length);
- const stop=()=>{for(const w of live)w.terminate()};signal?.addEventListener('abort',stop);
+ const stop=()=>Promise.all([...live].map(w=>w.terminate()));signal?.addEventListener('abort',stop);
  try{await Promise.all(Array.from({length:Math.min(jobs.length,threads())},()=>new Promise((ok,no)=>{
-   const w=new Worker(self,{workerData:{studio:kind},execArgv:[]});live.add(w);let mine;const give=()=>{if(signal?.aborted)return no(Error('中断しました'));if(next<jobs.length){mine=next++;w.postMessage(jobs[mine])}else{live.delete(w);w.terminate();ok()}};
+   const w=new Worker(self,{workerData:{studio:kind},execArgv:[]});live.add(w);let mine;const give=()=>{if(signal?.aborted)return no(Error('中断しました'));if(next<jobs.length){mine=next++;w.postMessage(jobs[mine])}else{w.once('exit',()=>{live.delete(w);ok()});w.postMessage(null)}};
    w.on('message',m=>{if(m.error)return no(Error(m.error));results[mine]=m.result;done?.();give()});w.on('error',no);w.on('exit',()=>{if(signal?.aborted)no(Error('中断しました'))});give();
- })))}finally{stop();signal?.removeEventListener('abort',stop)}
+ })))}finally{await stop();signal?.removeEventListener('abort',stop)}
  return results;
 }
 /** Bars and kicks of a piece in seconds of its own performance. */
@@ -85,12 +85,14 @@ function readHead(file){const f=openSync(file,'r');try{const n=Buffer.alloc(4);r
 function tidy(home,keep){let total=0;for(const f of readdirSync(home).map(f=>{try{return {f:join(home,f),s:statSync(join(home,f))}}catch{}}).filter(Boolean).sort((a,b)=>b.s.mtimeMs-a.s.mtimeMs)){total+=f.s.size;if(total>4e9&&!keep.has(f.f))rmSync(f.f,{force:true})}}
 const run=(core,list,tick,signal)=>new Promise((ok,no)=>{
  if(signal?.aborted)return no(Error('中断しました'));const c=spawn(core,[list],{stdio:['ignore','pipe','pipe'],windowsHide:true});let e='',rest='';const stop=()=>c.kill();signal?.addEventListener('abort',stop);
- c.stdout.on('data',d=>{const l=(rest+d).split('\n');rest=l.pop();l.forEach(tick)});c.stderr.on('data',d=>e+=d);c.on('error',no);c.on('close',n=>{signal?.removeEventListener('abort',stop);signal?.aborted?no(Error('中断しました')):n?no(Error('音の核が止まりました　'+e.slice(0,300))):ok()});
+ c.stdout.on('data',d=>{const l=(rest+d).split('\n');rest=l.pop();l.forEach(tick)});c.stderr.on('data',d=>{e+=d;if(process.env.KANADE_TRACE)process.stderr.write(d)});c.on('error',no);c.on('close',n=>{signal?.removeEventListener('abort',stop);signal?.aborted?no(Error('中断しました')):n?no(Error('音の核が止まりました　'+e.slice(0,300))):ok()});
 });
 if(!isMainThread&&workerData?.studio){
  let core;const load=()=>core??=new WebAssembly.Instance(new WebAssembly.Module(readFileSync(wasmPath))).exports,give=b=>{const p=core.room(b.byteLength);new Uint8Array(core.memory.buffer,p,b.byteLength).set(new Uint8Array(b.buffer,b.byteOffset,b.byteLength));return p},keep=(n,to)=>{const t=to+'.'+process.pid+randomUUID().slice(0,6);writeFileSync(t,new Uint8Array(core.memory.buffer,core.result(),n));renameSync(t,to)};
  const files=new Map(),open=f=>{if(!files.has(f))files.set(f,readFileSync(f));return files.get(f)};
- parentPort.on('message',j=>{try{
+ // A thread that ends by itself leaves nothing half done; stopping one from
+ // outside just before the program ends can bring Node down on Windows.
+ parentPort.on('message',j=>{if(!j)return parentPort.close();try{
    if(workerData.studio==='synth'){const parts=[],lengths=[];for(const v of j.voices){
      // Choirs and pads take seconds to sing; they are kept by themselves.
      const slow=v.synth!=='patch',kept=slow&&join(j.home,'syn-'+createHash('sha1').update(stamp+JSON.stringify([v.synth,v.midi,v.dur,v.release,v.seed,[...v.curve]])).digest('hex')+'.f32');
