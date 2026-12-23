@@ -42,6 +42,7 @@ export function validExpression(n){
  (n.fermataShape==null||['angled','square'].includes(n.fermataShape))&&
  (n.tech==null||!n.r&&Object.hasOwn(playingMarks,n.tech))&&
  (n.tempo==null||Number.isInteger(n.tempo)&&n.tempo>=20&&n.tempo<=360)&&
+ ['artSide','slurSide'].every(k=>n[k]==null||['above','below'].includes(n[k]))&&
  (n.beam==null||['begin','continue','end','none'].includes(n.beam));
 }
 export function catalogOp(x){

@@ -11,6 +11,7 @@ import {preferences,songTools} from './preferences.mjs';
 import {musicText} from './mxl.mjs';
 import {printedBars,restStart} from './multirest.mjs';
 import {zoomStep,swipe,nearby} from './turn.mjs';
+import {keepStrips} from './strips.mjs';
 import {rowsFrom} from './engraving.mjs';
 import {previewDialog,thumbnail,scanThumbnail,untouched,infoFields,cleanInfo,credit} from './preview.mjs';
 import {inspect,rebuild,uprightDialog} from './upright.mjs';
@@ -319,7 +320,7 @@ function desk(fresh){
  if(u.concert){
    try{concertSheet(c)}catch{u.concert=false;notice('実音が表示範囲を越えたため記譜音に戻しました')}
  }
- u.canFrame=ready&&!!c.file;
+ u.canFrame=ready&&!!c.file;u.rangeSize=u.rangeId?selection(selectedVoice(),u.rangeId,focusedEvent()).length:0;
  if(u.picks&&u.picks[1]>=c.measures.length)u.picks=null;
  const state=board(c,{...u,rows:shown.length,scroll},at,j,start,view,ready);
  if(u.layout==='page'&&!state.list.length&&!u.stand){
@@ -330,15 +331,12 @@ function desk(fresh){
  const oldPane=page.querySelector('.folio');
  const align=!fresh&&oldPane&&+oldPane.dataset.zoom!==u.zoom?zoomAnchor(oldPane):null;
  const scrollX=page.querySelector('.folio')?.scrollLeft||0,top=page.querySelector('.folio')?.scrollTop||0;
- const commandX=page.querySelector('.command')?.scrollLeft||0,inkX=page.querySelector('.inktools')?.scrollLeft||0;
+ const putStrips=keepStrips(page);
  const routeFocus=document.activeElement?.closest('.route-panel');
  const scrollY=page.querySelector('.palette')?.scrollTop||0,fixY=page.querySelector('.fix-body')?.scrollTop||0;
- const transportX=page.querySelector('.transport')?.scrollLeft||0;
- const playerX=page.querySelector('.playerbar')?.scrollLeft||0;
  const practiceY=page.querySelector('.practice-panel')?.scrollTop||0;
  u.event=j;
- const viewX=page.querySelector('.viewbar')?.scrollLeft||0;
- const familyX=page.querySelector('.families')?.scrollLeft||0,detailY=page.querySelector('.palette .details')?.scrollTop||0;
+ const detailY=page.querySelector('.palette .details')?.scrollTop||0;
  const tools=!u.stand&&u.route?routePanel(c,u):!u.stand&&u.workspace==='correct'&&u.palette?palette(c,u,at,j):'';
  if(oldPane){oldPane.fitObserver?.disconnect();oldPane.cardObserver?.disconnect();oldPane.observers?.forEach(o=>o.disconnect());paper.unmount(oldPane)}
  const panel=!u.route&&!u.stand&&u.workspace==='practice'?practicePanel(c,practice,u,bpm,logs,at):'';
@@ -373,26 +371,15 @@ function desk(fresh){
  if(!fresh){
    folio.scrollLeft=scrollX;folio.scrollTop=top;
    align?.(folio);
-   if(page.querySelector('.command'))page.querySelector('.command').scrollLeft=commandX;
-   if(page.querySelector('.inktools'))page.querySelector('.inktools').scrollLeft=inkX;
    if(panel)page.querySelector('.practice-panel').scrollTop=practiceY;
-   if(page.querySelector('.transport')){
-     page.querySelector('.transport').scrollLeft=transportX;
-     page.querySelector('.playerbar').scrollLeft=playerX;
-   }
  }
  swipe(folio,{active:()=>!scroll&&!dlg.open&&(u.mode!=='pen'||u.stylus)&&!folio.classList.contains('inking'),turn:dir=>act('flip:'+dir).catch(fail)});
  if(u.stand)folio.onclick=e=>u.standInk&&u.mode!=='select'?null:act(e.clientX<innerWidth/2?'prev':'next').catch(fail);
  page.querySelectorAll('details').forEach((d,i)=>{if(open[i]!=null)d.open=open[i]});
  if(tools&&!u.route&&page.querySelector('.palette'))page.querySelector('.palette').scrollTop=scrollY;
  const fixBody=page.querySelector('.fix-body');if(fixBody&&fixTab===u.fix)fixBody.scrollTop=fixY;fixTab=u.fix;
- const strip=page.querySelector('.families'),details=page.querySelector('.palette .details');
- if(!fresh&&page.querySelector('.viewbar'))page.querySelector('.viewbar').scrollLeft=viewX;
- if(strip){
-   strip.scrollLeft=familyX;
-   const tabEl=strip.querySelector('.on');
-   if(u.freshFamily&&tabEl)strip.scrollLeft=tabEl.offsetLeft-strip.offsetLeft-(strip.clientWidth-tabEl.offsetWidth)/2;
- }
+ const details=page.querySelector('.palette .details');
+ putStrips();
  if(details&&!u.freshFamily)details.scrollTop=detailY;
  u.freshFamily=false;
  if(u.workspace==='correct'&&!u.stand)for(const el of page.querySelectorAll('rect.hit[data-do="select:'+at+':'+j+'"]'))el.dataset.chosen='';
@@ -709,12 +696,14 @@ const aiPanel=()=>aiDialog({c,ready,dialog,dlg,notice,fileOf,items:()=>items,cur
  undoLast:()=>{const mine=undo.at(-1),song=c;return ()=>{if(c!==song||undo.at(-1)!==mine)return false;swap(undo,redo);return true}}});
 function appSettings(section=0){
  dlg.section=section;
+ const put=keepStrips(dlg);
  dialog('設定',preferences(u));
  dlg.className='preferences';
  const panes=dlg.querySelectorAll('[data-pref]');
  for(const pane of panes)pane.hidden=+pane.dataset.pref!==section;
  for(const b of dlg.querySelectorAll('[data-do^="pref:"]'))b.classList.toggle('on',b.dataset.do==='pref:'+section);
  if(section===2)updateControls(panes[2],originals.beforeUpgrade);
+ put();
  dlg.scrollTop=0;
 }
 function settings(fresh,target=c){
@@ -1165,7 +1154,8 @@ async function act(key){
    return render();
  }
  if(c&&u.lane>1&&['clearLane','undo','redo','workspace'].includes(op))u.laneSlur=null;
- if(c&&['workspace','lane','clearLane','mode','tool','prev','next','flip'].includes(op))u.rangeId=null;
+ // In the focus view a range may reach over the few measures on the screen.
+ if(c&&['workspace','lane','clearLane','mode','tool',...u.fixing?[]:['prev','next','flip']].includes(op))u.rangeId=null;
  if(c&&op==='detail'&&v==='curve'&&u.lane===1){
    const range=selection(c.bars,u.rangeId,n());
    if(view==='source')view='both';
@@ -1222,7 +1212,7 @@ async function act(key){
  if(op==='tempo')return tempo(+v);
  if(op==='loop'){loop=!loop;if(u.rehearse?.id)savePractice();page.querySelector('[data-do="loop"]').classList.toggle('on',loop);return}
  stop();
- if(!['select','slur','next','prev','view'].includes(op))u.from=null;
+ if(!['select','slur','next','prev','flip','view'].includes(op))u.from=null;
  switch(op){
  case 'figureRepeat':{
    return edit(()=>{
@@ -1279,6 +1269,7 @@ async function act(key){
  case 'soloVoice':u.soloVoice=!u.soloVoice;break;
  case 'tint':u.tint=u.tint===false;break;
  case 'clearRange':u.rangeId=null;break;
+ case 'cancelSlur':u.from=u.laneSlur=null;break;
  case 'nextUnit':return dialog('次に入力する音価','<div class="signs next-units">'+durations.map(([d,t])=>signButton([t,'unitLength:'+d,()=>noteSign(d)],u.duration===d)).join('')+'</div><p>選択中の音は変わりません。</p>');
  case 'unitLength':u.duration=+v;break;
  case 'kind':{
@@ -1325,6 +1316,18 @@ async function act(key){
    const row=selectedVoice(),before=row.slice(0,at+1).flat(),i=before.indexOf(e),near=e.r?before.slice(0,i<0?0:i).findLast(t=>!t.r)?.p??(c.clefs[at]?20:32):e.p;
    const p=[-1,0,1].map(k=>(Math.floor(near/7)+k)*7+Number(v)).filter(p=>p>=7&&p<=56).sort((a,b)=>Math.abs(a-near)-Math.abs(b-near))[0];
    return edit(()=>{if(u.lane===1)prepareRest();const t=focusedEvent();t.r=false;t.p=p;t.a=keyAlter(activeFifths(),p)});
+ }
+ case 'side':{
+   const row=selectedVoice(),current=focusedEvent(),chosen=new Set(selection(row,u.rangeId,current).concat(current??[])),all=row.flat();
+   if(v==='art'){
+     const notes=all.filter(n=>chosen.has(n)&&!n.r&&!n.slot);
+     if(!notes.length)return notice('音符を選択してください');
+     return edit(()=>{for(const n of notes)if(i==='auto')delete n.artSide;else n.artSide=i});
+   }
+   // A slur is chosen by any note under it. Its first note keeps the side.
+   const found=spans(row).filter(([a,b,kind])=>kind==='slur'&&all.slice(a,b+1).some(n=>chosen.has(n)));
+   if(!found.length)return notice('スラーの付いた音を選択してください');
+   return edit(()=>{for(const [a] of found)if(i==='auto')delete all[a].slurSide;else all[a].slurSide=i});
  }
  case 'pitchBy':{
    const delta=+v,range=u.lane===1?selection(c.bars,u.rangeId,n()):[];
@@ -1466,7 +1469,7 @@ async function act(key){
  if(+v<0)list.reverse();
  const r=list.find(r=>(r.i-at)*+v>0)||list[0];return act('review:'+r.i+':'+r.j)
  }
- case 'review':goto(+v,+i);u.mode='select';u.workspace='correct';u.card=true;if(u.fixing){u.fix=null;break}u.palette=true;u.layout='reflow';if(ready)view='overlay';break;
+ case 'review':goto(+v,+i);u.mode='select';u.workspace='correct';u.card=true;if(u.fixing)break;u.palette=true;u.layout='reflow';if(ready)view='overlay';break;
  case 'hearHarmony':{
    const e=focusedEvent(),m=c.measures[at];
    if(!e||e.r||e.drum!=null||e.cue)return notice('発音する主音を選択してください');
@@ -1899,7 +1902,7 @@ async function act(key){
    if(v==='frame')return act('frames:'+at);
    u.fix=v==='check'||!u.fixing&&u.fix===v?null:v;u.picks=null;
    if(v==='notes'&&!u.fixing)u.family=0;
-   if(v==='signs')u.family=u.family&&u.family!==11?u.family:4;
+   if(v==='signs'&&u.family===11)u.family=4;
    if(['notes','signs'].includes(v)){u.palette=true;u.folded=false;u.mode='select';u.freshFamily=true}
    break;
  case 'settle':{
@@ -1910,7 +1913,8 @@ async function act(key){
    edit(()=>settleCheck(c,old,{accept:v==='accept',confirmManual:manual}),false);
    if(undo.at(-1)===last)return;
    const rest=pendingChecks(c).filter(p=>!p.request),next=rest.find(p=>p.i>old)??rest[0];
-   u.fix=u.picks=null;if(next)goto(next.i,0);
+   // The same tools stay open for the next measure.
+   u.picks=null;if(!u.fixing)u.fix=null;if(next)goto(next.i,0);
    notice('第 '+(old+1)+' 小節を確定しました。'+(rest.length?'残り '+rest.length:'確認はすべて済みました'));break;
  }
  case 'memoBar':{
@@ -1921,7 +1925,7 @@ async function act(key){
      e.preventDefault();const text=$('memoText').value;dlg.close();
      edit(()=>setRequest(c,i,text),false);
      const rest=pendingChecks(c).filter(p=>!p.request),next=rest.find(p=>p.i>i)??rest[0];
-     if(text.trim()&&next){u.fix=null;goto(next.i,0);render()}
+     if(text.trim()&&next){if(!u.fixing)u.fix=null;goto(next.i,0);render()}
      notice(text.trim()?'第 '+(i+1)+' 小節をメモ付きで保留しました。':'メモを消しました。');
    };
    return;
@@ -2028,7 +2032,7 @@ async function act(key){
  case 'redo':return swap(redo,undo);
  case 'pitch':return edit(()=>{if(!(u.lane>1))prepareRest();const note=focusedEvent();note.p=Math.max(7,fit(note.p+Number(v),56));note.r=false});
  case 'alt':return edit(()=>{if(!(u.lane>1))prepareRest();const note=focusedEvent();note.r=false;note.a=+v});
- case 'rest':return edit(()=>{prepareRest();n().r=!n().r;n().finger=n().art=n().bow='';n().grace=n().a=0;delete n().courtesy;delete n().tremolo;delete n().roll;delete n().graces;delete n().chord;delete n().extraArts;for(const key of [...techniqueKeys,...detailKeys.filter(k=>!['curve','curvePhase'].includes(k)),'stem','tech','arpeggio','parenthesized','graceType','longGrace','fermataShape','head','string','fret','drum','cue','beam'])delete n()[key]});
+ case 'rest':return edit(()=>{prepareRest();n().r=!n().r;n().finger=n().art=n().bow='';n().grace=n().a=0;delete n().courtesy;delete n().tremolo;delete n().roll;delete n().graces;delete n().chord;delete n().extraArts;for(const key of [...techniqueKeys,...detailKeys.filter(k=>!['curve','curvePhase'].includes(k)),'artSide','stem','tech','arpeggio','parenthesized','graceType','longGrace','fermataShape','head','string','fret','drum','cue','beam'])delete n()[key]});
  case 'append':if(c.bars.length>=512)throw Error('512小節が上限です');return edit(()=>{insertBlank(c,c.bars.length);reset(c.bars.length-1)});
  case 'parts':return partDialog({c,io,originals,dialog,at,stop});
  case 'export':return exportMusic(c,io,originals);

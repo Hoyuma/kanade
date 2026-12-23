@@ -252,10 +252,11 @@ export function xml(c,legacy=false,oldNumbering=false,oldTies=oldNumbering,print
  if(printCount===true&&n.beam==='none')marks+='<other-notation type="single" print-object="no">kanade/beam-break</other-notation>';
  if(n.ratio)marks+=tupletXML(n);
  if(n.tri&&n.tri!==2)marks+='<tuplet type="'+(n.tri===1?'start':'stop')+'"/>';
+ const side=n.artSide?' placement="'+n.artSide+'"':'';
  for(const art of marksOf(n)){
- if(art==='fermata')marks+=n.fermataShape?'<fermata>'+n.fermataShape+'</fermata>':'<fermata/>';
+ if(art==='fermata'){const type=n.artSide?' type="'+(n.artSide==='below'?'inverted':'upright')+'"'+side:'';marks+=n.fermataShape?'<fermata'+type+'>'+n.fermataShape+'</fermata>':'<fermata'+type+'/>'}
  else if(orn[art])marks+='<ornaments><'+orn[art]+'/></ornaments>';
- else marks+='<articulations><'+art+'/></articulations>';
+ else marks+='<articulations><'+art+side+'/></articulations>';
  }
  if(n.tremolo&&!n.r)marks+='<ornaments><tremolo type="'+(n.pair||'single')+'">'+n.tremolo+'</tremolo></ornaments>';
  if(n.roll)marks+='<ornaments><tremolo type="unmeasured">0</tremolo></ornaments>';
@@ -609,6 +610,8 @@ export function parse(text,{roles}={}){
  if(dynamic.length)n.extraDynamics=dynamic.splice(0);
  if(grace.length){putGraces(n,grace);grace=[]}
  const marks=[...x.querySelectorAll('fermata,trill-mark,turn,mordent,inverted-turn,inverted-mordent,articulations > *')].map(e=>e.tagName==='trill-mark'?'trill':e.tagName);
+ const placed=[...x.querySelectorAll('articulations > *,fermata')].map(e=>e.getAttribute('placement')).find(p=>p==='above'||p==='below');
+ if(placed)n.artSide=placed;
  if(n.short&&marks.includes('staccatissimo'))marks.splice(marks.indexOf('staccatissimo'),1);
  if(n.ornament==='trill'&&marks.includes('trill'))marks.splice(marks.indexOf('trill'),1);
  n.art=marks.shift()||'';

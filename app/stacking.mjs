@@ -127,7 +127,7 @@ export function arrange(c,g,lanes,{lines,hairpins}={}){
    const stemless=n.d>=8,voiceAbove=shared?lane.voice%2===1:null;
    const above=p.tab?true:voiceAbove??(stemless?p.level>=4:p.sgn<0);
    for(const mark of list.sort((a,b)=>nearOrder.indexOf(a)-nearOrder.indexOf(b))){
-     const top=above||mark==='strong-accent'&&!shared,sky=top?up:down,dir=top?-1:1;
+     const top=n.artSide?n.artSide==='above':above||mark==='strong-accent'&&!shared,sky=top?up:down,dir=top?-1:1;
      const name=mark==='stroke'?null:near[mark]+(top?'Above':'Below');
      const [,b,,t]=name?signBox(name):[0,0,0,9],height=t-b;
      const w=name?(signBox(name)[2]-signBox(name)[0])/2+.5:2;
@@ -152,7 +152,8 @@ export function arrange(c,g,lanes,{lines,hairpins}={}){
      if(!between.length)continue;
      const a=byEvent.get(all[from]),b=byEvent.get(all[to]);
      const sounding=between.filter(p=>!p.n.r);
-     const below=shared?lane.voice%2===0:sounding.length>0&&sounding.every(p=>p.sgn>0&&p.n.d<8);
+     const side=all[from].slurSide;
+     const below=side?side==='below':shared?lane.voice%2===0:sounding.length>0&&sounding.every(p=>p.sgn>0&&p.n.d<8);
      const sky=below?down:up,dir=below?1:-1;
      const x=a?a.x+(a.beam||a.n.d>=8||below===a.sgn>0?0:3):g.bars[0].left-5,z=b?b.x:g.end-1;
      const limit=below?-Infinity:Infinity;
@@ -182,6 +183,10 @@ export function arrange(c,g,lanes,{lines,hairpins}={}){
    const [a,b,r,t]=signBox(name),w=(r-a)/2+1;
    const y=up.at(x-w,x+w,topLine-1)-4+Math.min(0,b);
    p.marks+=middle(name,x,y,1,extra);up.add(x-w,x+w,y-t);
+ };
+ const under=(p,name,extra='')=>{
+   const [a,b,r,t]=signBox(name),w=(r-a)/2+1,y=down.at(p.x-w,p.x+w,line+1)+4-Math.min(0,b);
+   p.marks+='<g '+extra+' transform="translate(0 '+2*y+') scale(1 -1)">'+middle(name,p.x,y)+'</g>';down.add(p.x-w,p.x+w,y+t);
  };
  // 3. Fingering, bowing and ornaments stay attached to one note.
  for(const lane of lanes)for(const p of lane.points){
@@ -239,7 +244,10 @@ export function arrange(c,g,lanes,{lines,hairpins}={}){
  for(const lane of lanes)for(const p of lane.points){
    const {n}=p;
    if(n.slot||p.bar.restSpan)continue;
-   if(marksOf(n).includes('fermata'))over(p,n.fermataShape==='angled'?'fermataShort':n.fermataShape?'fermataLong':'fermata',p.x,'data-art="fermata"');
+   if(marksOf(n).includes('fermata')){
+     const name=n.fermataShape==='angled'?'fermataShort':n.fermataShape?'fermataLong':'fermata';
+     n.artSide==='below'?under(p,name,'data-art="fermata"'):over(p,name,p.x,'data-art="fermata"');
+   }
    for(const mark of marksOf(n))if(mark==='breath-mark'||mark==='caesura')
      over(p,mark==='caesura'?'caesura':'breath',p.x+Math.min(p.step*.42,18),'data-art="'+mark+'"');
  }

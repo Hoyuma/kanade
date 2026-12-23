@@ -59,13 +59,14 @@ body.editing.fixing #notice{top:calc(56px + env(safe-area-inset-top));bottom:aut
 .fix-view .folio{padding:6px 10px 14px}.fix-view .sheet{padding:4px 6px;min-height:0;box-shadow:none;border:0;background:transparent}
 .fix-view .pair{background:#fff;border-radius:10px;overflow:visible}
 .fix-panel{min-width:0;flex:0 0 clamp(330px,30vw,430px);display:flex;flex-direction:column;min-height:0;background:#fff;border-left:1px solid var(--line)}
-.fix-panel .fix-tabs{position:static;order:0;flex:none;display:flex;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--line);background:#fbfaff}
+.fix-panel .fix-tabs{position:static;order:0;flex:none;display:flex;flex-wrap:nowrap;gap:0;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--line);background:#fbfaff}
 .fix-tabs::-webkit-scrollbar{display:none}
 #screen .fix-tabs button{flex:1 0 auto;min-height:46px;border:0;border-bottom:3px solid transparent;border-radius:0;background:transparent;padding:4px 9px;font-size:13px;font-weight:600;color:var(--dim);white-space:nowrap}
 #screen .fix-tabs .on{color:var(--accent);border-bottom-color:var(--accent);background:#fff}
 .fix-tabs .likely:after{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:#d06a00;margin-left:4px;vertical-align:2px}
 .fix-body{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:10px 12px}
 .fix-body .issue-card{border-top:0}.fix-panel>.issue-foot{flex:none;margin:0;padding:8px 12px max(8px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+.fix-panel>.fix-why{border-top:1px solid var(--line)}#screen .fix-why{flex:none;display:block;width:100%;min-height:34px;padding:5px 12px;border:0;border-top:1px solid var(--line);border-radius:0;background:#faf9fd;color:var(--dim);font-size:12.5px;font-weight:400;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.fix-why+.issue-foot{border-top:0!important;padding-top:3px!important}
 .fix-done{text-align:center;padding:22px 6px}
 .fix-now{display:flex;align-items:center;gap:8px}.fix-now strong{flex:1;text-align:center;font-size:16px}.fix-now small{display:block;color:var(--dim);font-weight:400;font-size:12px}
 .fix-body h4{font-size:12px;font-weight:600;color:var(--dim);margin:10px 0 4px}
@@ -83,6 +84,9 @@ body.editing.fixing #notice{top:calc(56px + env(safe-area-inset-top));bottom:aut
 @media(max-height:530px){.fix-top{padding-block:1px}.fix-top button{min-height:36px}.fix-panel{flex-basis:340px}.fix-view .folio{padding:2px 6px}#screen .fix-tabs button{min-height:38px}}
 
 .check-ways{display:grid;grid-template-columns:1fr 1fr;gap:6px}.check-ways .way{text-align:left;border-left:5px solid var(--k);font-size:13px}.check-ways .likely{background:color-mix(in srgb,var(--k) 10%,#fff);font-weight:650}
+/* What is waited for stays in sight until it is done */
+.fix-step{flex:none;display:flex;align-items:center;gap:8px;margin:0;padding:6px 12px;background:#fff2de;color:#6e3d00;font-size:13.5px}#screen .fix-step button{margin-left:auto;min-height:38px;background:#fff;white-space:nowrap}
+.fix-range{gap:8px;margin:2px 0 4px}#screen .fix-range button{min-height:42px;border-color:#d8d5e2;background:#fff;white-space:nowrap}#screen .fix-range .on{background:#edeaff;border-color:#9f92ec}
 /* Note names, and lengths that do not fit any more */
 .name-keys{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}#screen .name-keys button{min-width:0;min-height:44px;padding:3px 1px;border:1px solid #d8d5e2;background:#fff;color:var(--ink);font-size:13px;white-space:nowrap}#screen .name-keys .on{background:#edeaff;border-color:#9f92ec;color:#4630a8}
 #screen .fix-keys .over{opacity:.38;border-style:dashed}
