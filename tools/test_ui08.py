@@ -9,7 +9,7 @@ window.K={
  reset(){
   dlg.close();c=demo(0);items=[c];tab='desk';ready=false;view='edit';start=at=j=0;undo=[];redo=[];
   Object.assign(u,{workspace:'correct',layout:'reflow',mode:'select',lane:1,laneIndex:0,rangeId:null,from:null,laneSlur:null,
-   route:false,insert:false,concert:false,palette:true,family:0,folded:false,soloVoice:false,tint:true,duration:2,stand:false,viewbar:false,expand:true});
+   route:false,insert:false,concert:false,palette:true,family:0,folded:false,soloVoice:false,tint:true,duration:2,stand:false,viewbar:null,expand:true});
   render(true);
  },
  state:()=>JSON.stringify([c.measures,c.notes]),

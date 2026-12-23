@@ -118,6 +118,7 @@ def check(browser, origin, width, height):
             item = page.locator(selector).first
             item.tap() if touch else item.click()
 
+        click('.families [data-do="family:11"]')
         click('.voice-strip [data-do="playingTech"]')
         click('#playingTech [name="glide"]')
         click('#playingTech .prime')

@@ -23,7 +23,7 @@
 .familybar>button{flex:none;border-color:var(--line);background:#fff;font-size:13px}
 .side-closed .inspector{display:none}
 .select-line{flex:none;display:flex;align-items:center;gap:10px;min-height:38px;padding:3px 14px;background:#fff;border-top:1px solid var(--line);font-size:12px}
-.select-line span{flex:1;min-width:0;color:#54468c}
+.select-line b{white-space:nowrap}.select-line span{flex:1;min-width:0;color:#54468c;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* Pinned selection */
 .correcting .palette{display:flex;flex-direction:column;overflow:hidden;flex:0 0 clamp(276px,21vw,316px);background:#fff}
@@ -63,6 +63,21 @@
 .family-list button{display:flex;width:100%;gap:12px;align-items:center;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;min-height:44px;background:transparent}
 .family-list span{flex:1}.family-list .on{background:#efecfc;color:var(--accent)}
 
+/* Order of play: numbered steps first, settings folded above them. */
+.route-panel .route-edit{border-bottom:1px solid var(--line);padding:4px 0 8px}
+.route-panel .route-edit summary{min-height:36px;display:flex;align-items:center;font-size:13px;color:var(--accent);cursor:pointer}
+.route-panel .route-edit summary:before{content:'▸';margin-right:6px}.route-panel .route-edit[open] summary:before{content:'▾'}
+.route-panel .route-edit .row{margin:6px 0}.studio .route-edit button{border-color:var(--line);background:#fff;font-size:12.5px}
+.route-panel .visit{position:relative;padding:9px 6px 9px 44px;border-top:0;border-bottom:1px solid #efeff4}
+.route-panel .visit:before{content:attr(data-step);position:absolute;left:6px;top:9px;min-width:24px;height:24px;padding:0 3px;border:1px solid #d8d7e3;border-radius:12px;background:#fff;color:#737182;font:600 11px/22px var(--sans);text-align:center;z-index:1}
+.route-panel .visit:after{content:'';position:absolute;left:18px;top:0;bottom:0;width:1px;background:#dddce8}
+.route-panel .visit:last-of-type:after{bottom:calc(100% - 12px)}
+.route-panel .visit strong{font-size:15px}.route-panel .visit small{margin-left:6px}
+.route-panel .visit .row{margin-top:4px;font-size:12px}
+.route-panel .visit[aria-current]{background:#efecfc;box-shadow:inset 4px 0 var(--accent);padding-left:44px}
+.route-panel .visit[aria-current]:before{background:var(--accent);border-color:var(--accent);color:#fff}
+.studio .visit .row button{border-color:#d8d1ef;color:var(--accent);background:#fff}
+
 /* Voices in the score */
 .solo-1 .system [data-voice],.solo-1 .system [data-link],.solo-1 .system [data-link],
 .solo-2 .system .first-voice,.solo-3 .system .first-voice,.solo-4 .system .first-voice,
@@ -98,7 +113,7 @@ body.dragging-note,body.dragging-note *{cursor:ns-resize!important;user-select:n
  .signs{grid-template-columns:repeat(auto-fill,minmax(48px,1fr))}
  .studio .signs .sign{min-height:44px}
  .details{padding:8px 10px}.details h3+.hint{display:none}.details h4{margin-top:8px}
- .select-line{min-height:34px;padding:0 8px;font-size:11px}.studio .select-line button{min-height:32px;padding:2px 8px}
+ .select-line{min-height:34px;padding:0 8px;font-size:11px}.studio .select-line button{min-height:32px;padding:2px 6px;font-size:12px}.select-line [data-do="zoom:1"]{display:none!important}
  .correcting .pitch-row strong{font-size:15px}.studio .pitch-row .fold-pane{border-color:var(--line);color:var(--ink)}
  .voice-keys{display:none}
 }

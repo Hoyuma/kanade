@@ -37,7 +37,7 @@ import {manualReview} from './manual-review.mjs';
 import {board,palette,transport} from './ui.mjs';
 import {families,familyList,durations,signButton,noteSign,loadSigns} from './palettes.mjs';
 import {scoreGestures} from './gestures.mjs';
-import {top,workspace,recent,commands,categories,shortcut,transpose,reviews,checkList} from './workspace.mjs';
+import {top,workspace,recent,commands,categories,shortcut,transpose,reviews,checkList,viewOpen} from './workspace.mjs';
 import {wire,inkGroups} from './ink.mjs';
 import {wirePage,bindPageInk} from './page-ink.mjs';
 import {navigatorDialog,jumpMatches} from './navigator.mjs';
@@ -1018,7 +1018,7 @@ async function act(key){
  case 'beam':return notice('範囲選択で2音以上を指定してください');
  case 'family':u.family=Math.max(0,Math.min(families.length-1,+v||0));u.folded=false;if(!u.palette)u.palette=true;u.workspace='correct';u.freshFamily=true;break;
  case 'families':return dialog('分類を選択',familyList(u.family||0)+'<p>'+btn('commands','名前から検索')+'</p>');
- case 'viewbar':u.viewbar=!u.viewbar;break;
+ case 'viewbar':u.viewbar=!viewOpen(u);break;
  case 'sidebar':
    if(innerWidth<=1240)return act('checks');
    u.sidebar=page.querySelector('.studio')?.classList.contains('side-closed');break;
@@ -1262,7 +1262,8 @@ async function act(key){
  case 'visible':u.visible=!u.visible;if(!u.visible&&u.workspace==='ink')u.mode='select';break;
  case 'prefix':case 'prefixTime':u[op]=!u[op];break;
  case 'layout':
- u.whole=false;
+ // Keep the row open while its own controls are used.
+ u.whole=false;u.viewbar=v==='page'?null:viewOpen(u)||null;
  if(v==='page'&&!ready)return notice('先に原譜を追加してください');
  u.layout=v;
  if(v==='page')u.page=c.measures[at].regions[0]?.page||u.page;

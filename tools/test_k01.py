@@ -60,6 +60,10 @@ def screen(browser, width, height):
     page.context.set_offline(True)
 
     def tap(op):
+        # The display controls fold away on the correction screen.
+        opener=page.locator('[data-do="viewbar"]:visible')
+        if opener.count() and not page.locator('[data-do="'+op+'"]:visible').count() and not page.locator('#modal[open]').count():
+            opener.click()
         page.locator(f'[data-do="{op}"]:visible').first.tap()
 
     tap("workspace:correct")
@@ -160,6 +164,8 @@ def pdf_restore(browser):
     page.locator('[data-do=import]').click()
     choose("pdf","test.pdf",pdf)
     page.locator('.original').wait_for()
+    if not page.locator('.viewbar').count():
+        page.locator('[data-do="viewbar"]').click()
     page.locator('.viewbar [data-do="layout:reflow"]').click()
     page.locator('[data-do="map:0"]').first.click()
     page.locator("#bind:enabled").wait_for()
@@ -183,6 +189,8 @@ def pdf_restore(browser):
     choose('file','test.pdf',pdf)
     page.locator('canvas[data-cut]').first.wait_for()
     page.reload()
+    if not page.locator('.viewbar').count():
+        page.locator('[data-do="viewbar"]').click()
     page.locator('[data-do="view:both"]').click()
     page.locator('canvas[data-cut]').first.wait_for()
     assert not errors, errors

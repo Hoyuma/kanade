@@ -77,7 +77,7 @@ export function palette(c,u,at,j){
  const body=familySections(family).map(([title,items])=>'<h4>'+title+'</h4><div class="signs">'+items.map(x=>signButton(x,pressed(x[1],n,measure,c,at,u))).join('')+'</div>').join('');
  const extra=family===11?voicePanel(measure,lane,pos)+(c.bars?'<p class="hint">'+esc((n.chord??[]).map(name).join('・'))+'</p>':''):
    family===13?'<div class="draft-editor"></div>':'';
- return '<aside class="palette'+(u.folded?' folded':'')+'"><div class="focus"><div class="row between"><small>第'+(at+1)+'小節　'+beat+'拍目'+(c.sourceHash&&n.u==null?'　横位置は推定':'')+'</small>'+b('more','この楽譜')+b('palette','×',false,'校訂欄を閉じる','close-pane')+'</div>'+
+ return '<aside class="palette'+(u.folded?' folded':'')+'"><div class="focus"><div class="row between"><small>第'+(at+1)+'小節　'+beat+'拍目'+(c.sourceHash&&n.u==null?'　横位置は推定':'')+'</small>'+b('palette','×',false,'校訂欄を閉じる','close-pane')+'</div>'+
   '<div class="pitch-row">'+b('rhythm',kind+' ▾',false,'選択した音価を変更','kind-chip')+'<strong>'+(n.slot?'':n.r?'':name(n))+'</strong>'+step('semi:-1','↓','半音下げる')+step('semi:1','↑','半音上げる')+b('foldPane',u.folded?'詳細 ▴':'畳む ▾',false,'','fold-pane')+'</div></div>'+
   '<div class="input-row"><div class="kind-pair" role="group" aria-label="選択中の種類">'+pick(false,'音符')+pick(true,'休符')+'</div>'+b('nextUnit','次 '+lengthName(next)+' ▾',false,'次に入力する音価')+b('addNext',n.slot?'＋ 音符を入力':'＋ 次の音',false,'','append-note')+'</div>'+
   '<div class="voice-row"><span class="v'+lane+'">声部'+lane+' 固定</span>'+voiceKeys(lane)+b('soloVoice',u.soloVoice?'声部'+lane+'のみ ✓':'この声部のみ',!!u.soloVoice,'選択声部のみ表示')+b('tint',u.tint===false?'色分け':'色分け ✓',u.tint!==false,'声部の色分け')+'</div>'+

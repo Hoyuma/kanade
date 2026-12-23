@@ -24,7 +24,7 @@ def exercise(browser,w,h):
             page.screenshot(path=f"{label}{w}.png")
 
     tap('workspace:correct')
-    page.locator('.palette [data-do="more"]').tap()
+    page.locator('[data-do="more"]:visible').first.tap()
     assert not page.locator('#modal [data-do="sync"]').count()
     snap('song')
     tap('marks:current')

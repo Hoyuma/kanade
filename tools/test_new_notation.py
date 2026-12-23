@@ -72,6 +72,8 @@ def check(browser, origin, width, height):
 
         # Two voices, one time range, from the visible route panel.
         page.evaluate('pickRange();openRoute()')
+        if not page.locator('.route-edit[open]').count():
+            click('.route-edit summary')
         click('[data-do="figureRepeat:all"]')
         assert page.evaluate('marks()') == [2, 1, 4], page.evaluate('marks()')
         page.evaluate("run('undo')")
