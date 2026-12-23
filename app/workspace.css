@@ -505,3 +505,8 @@ html,body,.folio{overscroll-behavior-x:none}
 @media(max-width:640px){.sync-row{grid-template-columns:minmax(0,1fr) auto}.sync-name{grid-column:1/-1}.album .thumb{height:200px}}
 .upright-page{background:var(--desk);padding:8px;border-radius:8px;text-align:center;overflow:auto;max-height:52dvh}.upright-page canvas{max-width:100%;max-height:50dvh;background:#fff}
 #uprightForm .row{margin:8px 0}
+.claude-command{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f1ec;padding:10px;border-radius:8px;font-size:12.5px}
+.claude-card{margin-top:12px}.claude-reason{white-space:pre-wrap;overflow-wrap:anywhere}
+.claude-compare{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;border-top:1px solid var(--line);padding:8px 0}
+.claude-compare>b,.claude-source{grid-column:1/-1}.claude-compare canvas{display:block;max-width:100%;max-height:150px}
+#modal:has(#claudePane){width:min(96vw,900px)}

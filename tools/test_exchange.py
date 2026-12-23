@@ -342,8 +342,9 @@ def exercise(browser, url, folder):
     restored.set_default_timeout(6000)
     restored.goto(url)
     restored.locator(".hit").first.wait_for()
-    for op in ("recent", "library", "preferences", "sync", "vault"):
-        tap(restored, op)
+    for op in ("recent", "library", "preferences", "syncList", "vault"):
+        scope = restored.locator("#modal[open]" if op in ("library", "syncList", "vault") else "body")
+        scope.locator('[data-do="'+op+'"]:visible').first.tap()
     restored.locator("#versions button").filter(has_text="夕陽の小径").first.click()
     restored.locator(".song").filter(has_text="夕陽の小径").wait_for()
     assert restored.locator(".hit").count() == 1

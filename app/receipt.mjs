@@ -425,7 +425,7 @@ export function receipts({db,items,dialog,render,notice,activate,eraseCloud,open
    }
    return songs;
  }
- const badges={missing:['↓ 未取得','missing'],update:['⟳ 更新あり','update'],conflict:['! 競合','conflict'],waiting:['↑ 送信待ち','waiting'],current:['✓ 取得済み・最新','current'],trash:['この端末のごみ箱','off'],local:['この端末だけ','off'],off:['同期オフ','off'],check:['クラウド未確認','off']};
+ const badges={missing:['↓ 未取得','missing'],update:['⟳ 更新あり','update'],conflict:['! 競合','conflict'],waiting:['↑ 送信待ち','waiting'],current:['✓ 取得済み・最新','current'],trash:['この端末のごみ箱','off'],local:['この端末だけ','off'],off:['この端末の変更は未送信','off'],check:['クラウド未確認','off']};
  const badge=(state,label)=>'<span class="sync-badge '+badges[state][1]+'">'+(label??badges[state][0])+'</span>';
  const enabled=x=>{const all=list(x),d=drafts.get(primary(x)?.version);return all.length>0&&all.every(m=>m.allowed)&&!!d?.grant};
  async function turnOn(x){
@@ -461,7 +461,7 @@ export function receipts({db,items,dialog,render,notice,activate,eraseCloud,open
  async function overview(filter='all'){
    if(!db())throw Error('一時モードです。');
    dialog('設定',tabs(true)+'<div class="sync-scroll"><section class="pref-row"><div><h3>アカウント</h3></div>'+footer+'</section>'+
-     '<p class="hint">オンにした曲だけ、原本・編集譜・書き込みをクラウドに送り、ほかの端末で開けるようにします。オフにすると以後の送受信が止まり、クラウドの複製は残ります。</p>'+
+     '<p class="hint">オンにした曲だけ、原本・編集譜・書き込みをクラウドに送り、ほかの端末で開けるようにします。オフの曲は、取得はできますが、この端末での変更は送りません。クラウドの複製は残ります。</p>'+
      '<div class="sync-filters" role="group" aria-label="表示する楽譜"></div><div class="row sync-bulk"></div><div class="sync-list" aria-live="polite"></div>'+
      '<div class="row">'+(sync.desktop()?b('vault','PC 保管庫を見る')+b('pcSettings','この PC の設定・接続診断'):'')+b('cloud','版ごとに取得・削除')+'</div></div>');
    $('modal').className='preferences';
@@ -494,7 +494,7 @@ export function receipts({db,items,dialog,render,notice,activate,eraseCloud,open
      const cloud=remote?await cloudState(remote.rows,remote.heads):new Map(),rows=[];
      for(const x of items()){
        const item=cloud.get(x.id),on=enabled(x);
-       const state=!item?(on?(sync.signedIn()?'waiting':'check'):'local'):!on&&!['update','conflict','missing'].includes(item.state)?'off':item.state;
+       const state=!item?(on?(sync.signedIn()?'waiting':'check'):'local'):!on&&item.state==='waiting'?'off':item.state;
        rows.push({x,item,on,state,title:x.title,part:x.part});
      }
      for(const item of cloud.values())if(!items().some(x=>x.id===item.song))rows.push({item,on:false,state:item.state,title:item.title,part:item.part});
@@ -503,22 +503,28 @@ export function receipts({db,items,dialog,render,notice,activate,eraseCloud,open
      if(!kinds[filter])filter='all';
      chips.innerHTML=Object.entries(kinds).map(([k,[label,test]])=>'<button type="button" data-filter="'+k+'" aria-pressed="'+(k===filter)+'" class="'+(k===filter?'on':'')+'">'+label+' '+rows.filter(test).length+'</button>').join('');
      for(const el of chips.children)el.onclick=()=>{filter=el.dataset.filter;paint()};
-     const missing=rows.filter(r=>r.state==='missing'),stale=rows.filter(r=>r.x&&r.on&&['update','waiting'].includes(r.state));
+     const missing=rows.filter(r=>r.state==='missing'),stale=rows.filter(r=>r.x&&(r.state==='update'||r.on&&r.state==='waiting'));
      bulk.innerHTML=(missing.length?'<button type="button" id="getAll">未取得 '+missing.length+' 曲をまとめて取得</button>':'')+(stale.length?'<button type="button" id="renewAll">'+stale.length+' 曲を最新にする</button>':'')+'<button type="button" id="recheck">状態を確認し直す</button>';
+     // Without permission to send, an update is only received.
+     const refreshed=async r=>{
+       if(r.on)return renew(r.x,r.item);
+       await obtain(r.item);
+       if(opened()===r.x)await activate(r.x);
+     };
      const many=(list,fn)=>async()=>{
        const failed=[];
        for(const [i,r] of list.entries()){msg.textContent=(i+1)+' / '+list.length+'　'+r.title;try{await fn(r)}catch(e){failed.push(r.title+'（'+e.message+'）')}}
        if(failed.length)throw Error(failed.join('、'));
      };
      if($('getAll'))$('getAll').onclick=()=>work('取得しています…',many(missing,r=>obtain(r.item)));
-     if($('renewAll'))$('renewAll').onclick=()=>work('同期しています…',many(stale,r=>renew(r.x,r.item)));
+     if($('renewAll'))$('renewAll').onclick=()=>work('同期しています…',many(stale,refreshed));
      $('recheck').onclick=()=>work('確認しています…',async()=>{});
      const shown=rows.filter(kinds[filter][1]);
      pane.innerHTML=shown.map(r=>'<article class="sync-row'+(r.x&&r.x===opened()?' current':'')+'"><div class="sync-name"><strong>'+esc(r.title)+'</strong><small>'+esc(r.part)+(r.x&&r.x===opened()?'　·　開いている楽譜':'')+'</small></div>'+
        '<div class="sync-state">'+badge(r.state)+(r.item?'<small>'+(r.item.saved?'自宅 PC に保存済み':'自宅 PC への保存待ち')+'</small>':'')+'</div>'+
        '<label class="switch">'+(r.x?'<input type="checkbox" role="switch" aria-label="'+esc(r.title)+'を同期する"'+(r.on?' checked':'')+'><span>'+(r.on?'同期する':'同期しない')+'</span>':'<span>端末にありません</span>')+'</label>'+
        '<div class="row"><button type="button" class="look">プレビュー</button>'+
-       (r.state==='missing'?'<button type="button" class="get prime">取得する</button>':r.x&&r.on&&['update','waiting'].includes(r.state)?'<button type="button" class="renew prime">'+(r.state==='update'?'更新を取得':'今すぐ同期')+'</button>':'')+
+       (r.state==='missing'?'<button type="button" class="get prime">取得する</button>':stale.includes(r)?'<button type="button" class="renew prime">'+(r.state==='update'?'更新を取得':'今すぐ同期')+'</button>':'')+
        (r.x?b('sync:'+r.x.id,'詳細・履歴'):'')+'</div></article>').join('')||'<p>該当する楽譜はありません。</p>';
      [...pane.querySelectorAll('.sync-row')].forEach((el,i)=>{
        const r=shown[i],box=el.querySelector('input');
@@ -532,7 +538,7 @@ export function receipts({db,items,dialog,render,notice,activate,eraseCloud,open
          work('読み込んでいます…',()=>remotePreview(r.item,'syncList:'+filter));
        };
        if(el.querySelector('.get'))el.querySelector('.get').onclick=()=>work(r.title+' を取得しています…',()=>obtain(r.item));
-       if(el.querySelector('.renew'))el.querySelector('.renew').onclick=()=>work(r.title+' を同期しています…',()=>renew(r.x,r.item));
+       if(el.querySelector('.renew'))el.querySelector('.renew').onclick=()=>work(r.title+' を同期しています…',()=>refreshed(r));
      });
    }
    await paint();

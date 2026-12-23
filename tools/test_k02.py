@@ -46,8 +46,12 @@ def client(browser, mobile, width, height):
 def tap(page, op):
     if op in ('sync','cloud','vault'):
         page.locator('#top [data-do="preferences"]').tap()
-        if op!='sync':
-            page.locator('#modal [data-do="sync"]').tap()
+        page.locator('#modal [data-do="syncList"]').tap()
+        if op=='sync':
+            # The list names every score. Details of the open one come next.
+            page.locator('.sync-row.current [data-do^="sync:"]').tap()
+            page.locator('#syncSong').wait_for()
+            return
     target = page.locator('#modal[open] [data-do="'+op+'"]:visible')
     if op not in ("sync", "cloud", "vault") and not target.count():
         target = page.locator('[data-do="'+op+'"]:visible')
