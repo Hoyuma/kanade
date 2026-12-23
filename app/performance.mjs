@@ -215,10 +215,13 @@ export function scheduleNote(sound,events,index,t,total,beat,volume,instrument,c
        marks.includes('detached-legato')?.72:marks.includes('breath-mark')?.78:e.pedal?1.35:
        marks.includes('tenuto')||strikes===1&&!tone.tie&&(e[joined]&(1<<member))?1:.98;
      const soft=['hammer','pull'].includes(events[index-1]?.delivery);
+     const want={short:!!e.short||marks.includes('staccato')||marks.includes('staccatissimo'),pizz:!!e.pizz||['snap-pizzicato','left-pizzicato'].includes(e.tech),
+       accent:marks.includes('strong-accent')?2:marks.includes('accent')?1:0,vibrato:!!e.vibrato,mute:e.mute,
+       join:!!(e[joined]&(1<<member))||r+1<strikes&&!!(pattern||trill||e.trillPhase),drum:tone.drum};
      const touch=e.delivery==='ghost'?.23:e.delivery==='slap'?1.35:e.delivery==='pop'?1.22:soft?.7:1;
      sound(t+lead+(exact?point(r):r*span)+lag,hz(pitch)*(e.partial??1),(span-lag)*length,
        (marks.includes('strong-accent')?volume*1.5:marks.includes('accent')?volume*1.35:marks.includes('stress')?volume*1.18:marks.includes('unstress')?volume*.82:volume)*touch*ratio**(r/strikes)/Math.sqrt(audible),tone.drum!=null?drumSound(tone.drum):instrument,
-       {glideTo,vibrato:e.vibrato,effect:e.effect,mute:e.mute,contact:e.contact,delivery:e.delivery,levelRatio:ratio**(1/strikes)});
+       {glideTo,vibrato:e.vibrato,effect:e.effect,mute:e.mute,contact:e.contact,delivery:e.delivery,levelRatio:ratio**(1/strikes),audible,want});
    }
  }
 }

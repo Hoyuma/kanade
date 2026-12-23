@@ -22,7 +22,7 @@ const tool=(name,description,properties,required=[])=>({name,description,inputSc
 const tools=[
  tool('guide','作曲の手引きを1つ読む。初めて書く前に process と text。必要になったら instruments（音域と奏法）orchestration expression mix film electronic（EDM・ロックなど）sounds（音色を作る）。',{topic:{type:'string',enum:Object.keys(topics)}},['topic']),
  tool('start_piece','新しい曲を作る。ensemble か text の part 行で編成を決める。text には key・tempo・section・motif と、書ける所まで音を書ける。',{title:str('曲名'),ensemble:{type:'string',enum:Object.keys(ensembles)},text:str('譜面テキスト')},['title']),
- tool('list_pieces','曲の一覧と、利用者が固定した所。',{}),
+ tool('list_pieces','曲の一覧と、利用者が固定した所。requests は、まだ返事をしていない依頼（PC の画面とスマホで書かれたもの）を全曲分。',{}),
  tool('read','曲を読む。parts・from・to で絞る。outline:true は音を出さず、頭の行と、どのパートがどの小節で鳴るかだけ（最初はこれ）。',{piece,parts,from,to,outline:{type:'boolean'},version:int('過去の版')},['piece']),
  tool('write','譜面テキストで書く。書いた小節は置き換わり、ほかは変わらない。複数のパートと区間、tempo・mix などの頭の行を1回にまとめてよい。text の書き方は guide の text。返る checks は機械的な指摘で、意図どおりなら無視してよい。',{piece,base,text:str('譜面テキスト'),summary},['piece','base','text','summary']),
  tool('transform','選んだ音をまとめて変える。同じ旋律を重ねる、オクターブを移す、強弱の曲線を複数パートへ描くときは write より短く済む。\n'+Object.entries(operations).map(([k,v])=>k+'　'+v).join('\n'),{piece,base,summary,
@@ -44,7 +44,9 @@ const range=(p,x)=>{const a=x.from??1,b=Math.min(x.to??p.bars,p.bars);if(!(a>=1&
 const known=(p,list)=>{for(const id of list??[])if(!p.parts.some(q=>q.id===id))throw Error('パート '+id+' がありません。あるパート　'+p.parts.map(q=>q.id).join(' '))};
 const near=(p,list)=>{const bars=Object.values(p.written??{}).flat();return bars.length?check(p,{from:Math.min(...bars),to:Math.max(...bars)}).slice(0,12):list??[]};
 async function space(id,name){const d=join(store.dir(id),name);await mkdir(d,{recursive:true});return d}
-const open=m=>(m.requests??[]).filter(r=>!r.done).map(({at,...r})=>r);
+// Requests as the AI reads them. One about an older version says so: bars may have moved since.
+const shown=new Map();
+const open=(m,id=m.id,now=m.version??m.versions?.at(-1)?.version)=>(m.requests??[]).filter(r=>!r.done).map(({at,phone,rev,told,...r})=>{shown.set(id+'/'+r.id,rev??1);return {...r,...(phone?{from_phone:true}:{}),...(r.heard?{heardVersion:r.heard,currentVersion:now,...(r.heard!==now?{caution:'第'+r.heard+'版を聴いて書かれた。その後に小節がずれていないか、compare で確かめる'}:{})}:{}),heard:undefined}});
 const inside=(bars,a,b)=>!bars||String(bars).split(',').some(s=>{const [x,y=x]=s.split('-').map(Number);return x<=b&&y>=a});
 const call={
  async guide(x){return say((topics[x.topic]??(()=>{throw Error('topic を確認してください')})())())},
@@ -55,7 +57,7 @@ const call={
    const made=await store.create(p,{by:client,summary:'曲を作る'});
    return say({piece:made.id,version:made.version,title:p.title,bars:p.bars,parts:p.parts.map(q=>q.id).join(' '),checks:near(p),next:'guide の process と text を読んでから、骨格を write する'});
  },
- async list_pieces(){const l=await store.list();return say(l.length?l:'まだ曲がありません。start_piece で作ります。')},
+ async list_pieces(){const l=await store.list();return say(l.length?l.map(p=>({...p,requests:open(p,p.piece,p.version)})):'まだ曲がありません。start_piece で作ります。')},
  async read(x){
    const {meta,piece:p}=await store.load(x.piece,x.version);known(p,x.parts);const [a,b]=range(p,x);
    const info={version:meta.version,...(x.version&&x.version!==meta.version?{reading:x.version}:{}),bars:p.bars,seconds:Math.round(clock(p)(p.end)),locks:meta.locks,...(open(meta).length?{userRequests:open(meta)}:{})};
@@ -94,7 +96,14 @@ const call={
    await drop(x.sound,store);return say('片付けました。保存先の sounds/trash に残っています。');
  },
  async finish_request(x){
-   let hit;await store.requests(x.piece,l=>l.map(r=>r.id===x.request&&(hit=true)?{...r,done:new Date().toISOString(),reply:String(x.reply).slice(0,600)}:r));if(!hit)throw Error('その依頼はありません');return say('返事を画面に出しました。');
+   const {version}=await store.meta(x.piece);let hit;
+   await store.requests(x.piece,l=>{
+     hit=l.find(r=>r.id===x.request);if(!hit)throw Error('その依頼はありません。取り下げられたかもしれません。list_pieces で読み直してください');
+     if(hit.done)throw Error('その依頼には返事をしてあります　'+(hit.reply??''));
+     // Written again on the phone after it was read here.
+     const key=x.piece+'/'+hit.id;if(shown.has(key)&&shown.get(key)!==(hit.rev??1)){shown.set(key,hit.rev??1);throw Error('この依頼は、読んだ後に書き直されています。今の内容　'+hit.text+(hit.from?'（第'+hit.from+'〜'+hit.to+'小節）':'')+'。これに合わせて直してから、もう一度 finish_request してください')}
+     return l.map(r=>r===hit?{...r,done:new Date().toISOString(),reply:String(x.reply).slice(0,600),doneVersion:version}:r)});
+   return say('返事を画面に出しました。'+(hit.phone?'スマホにも、返事と第'+version+'版の音が届きます（PC の奏を開いてログインしている間）。':''));
  },
  async versions(x){
    if(x.action==='list'){const m=await store.meta(x.piece);return say({version:m.version,locks:m.locks,versions:m.versions.slice(-60).reverse()})}
@@ -117,7 +126,7 @@ async function answer({method,params}){
  if(method==='initialize'){
    client=String(params?.clientInfo?.title??params?.clientInfo?.name??'AI').slice(0,60);
    return {protocolVersion:supported.includes(params?.protocolVersion)?params.protocolVersion:supported[0],capabilities:{tools:{}},serverInfo:{name:'kanade-compose',title:'奏　作曲',version},
-     instructions:'奏の作曲の道具。「曲を作って」「映画のような壮大な曲を」などと頼まれたら、guide の process と text を読み、start_piece で始め、骨格 → 重ね方 → 表情 → 聴き取りと直しの順に、listen で確かめながら仕上げる。頼まれたら最後まで書き、途中で細かく許可を求めない。版が残るので、大きく変えてよい。終わったら WAV の場所と、ねらい、聴いて確かめてほしい所を短く伝える。「奏の依頼を進めて」と言われたら list_pieces の requests を読んで直し、finish_request で返事をする。音は聴けないので、聴いたように言わない。利用者の楽譜の校訂は別のサーバー kanade で行う。'};
+     instructions:'奏の作曲の道具。「曲を作って」「映画のような壮大な曲を」などと頼まれたら、guide の process と text を読み、start_piece で始め、骨格 → 重ね方 → 表情 → 聴き取りと直しの順に、listen で確かめながら仕上げる。頼まれたら最後まで書き、途中で細かく許可を求めない。版が残るので、大きく変えてよい。終わったら WAV の場所と、ねらい、聴いて確かめてほしい所を短く伝える。「奏の依頼を進めて」「奏に指示を書いておいたからやっておいて」と言われたら、list_pieces で全曲の requests を読む → 曲と区間ごとにまとめて read し、section・from・to・parts の所を直す → listen で確かめる → finish_request で1件ずつ、何をどう変えたかを返事する。聞き返さず、読み取れる範囲で直す。caution があれば compare で小節のずれを確かめる。スマホで書かれた依頼（from_phone）の返事はスマホに出るので、短く書く。音は聴けないので、聴いたように言わない。利用者の楽譜の校訂は別のサーバー kanade で行う。'};
  }
  if(method==='ping')return {};
  if(method==='tools/list')return {tools};

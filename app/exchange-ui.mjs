@@ -135,7 +135,7 @@ export function prepareImport(form,io){
  refresh().catch(()=>status.textContent='端末の保存を確認できません');
 }
 
-async function original(c,io,originals){
+export async function original(c,io,originals){
  const link=c.measures[0].xmlLink;
  if(!link?.returned)return originals.xmlFile(c);
  return io((s,f)=>f.get(key(c.id,link.hash)));
