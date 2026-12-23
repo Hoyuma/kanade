@@ -4,7 +4,8 @@ import json, os, pathlib, shutil, socket, subprocess, sys, tempfile, time, trace
 from concurrent.futures import ThreadPoolExecutor
 from playwright.sync_api import sync_playwright
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+# KANADE_TEST_ROOT で、配布物の runtime フォルダーをそのまま試せる。
+ROOT = pathlib.Path(os.environ.get('KANADE_TEST_ROOT', pathlib.Path(__file__).resolve().parent.parent))
 SHOTS = os.environ.get('KANADE_SHOTS')
 SOUNDS = pathlib.Path(os.environ.get('KANADE_SOUNDS', pathlib.Path.home() / 'KanadeSounds'))
 
