@@ -35,7 +35,7 @@ export function removeSlur(a,b,number=1){
 export function slurXML(n,renumber){
  return slurs(n).map(([type,id],i)=>{
    const number=renumber?.get(n)?.[i]??id;
-   return '<slur type="'+type+'"'+(number===1&&n.slurNumber!==1?'':' number="'+number+'"')+'/>';
+   return '<slur type="'+type+'"'+(type==='start'&&n.slurSide?' placement="'+n.slurSide+'"':'')+(number===1&&n.slurNumber!==1?'':' number="'+number+'"')+'/>';
  }).join('');
 }
 
@@ -94,6 +94,8 @@ export function readSlurs(el,n){
    if(tag.parentElement.localName!=='notations'||tag.parentElement.parentElement!==el||
       !['start','stop','continue'].includes(type)||!/^\+?\d+$/.test(num)||+num<1||+num>16)
      throw Error('スラーの位置と番号を原文で確認してください');
+   const side=tag.getAttribute('placement');
+   if(type==='start'&&['above','below'].includes(side))n.slurSide=side;
    if(type!=='continue')list.push([type,+num]);
  }
  if(list.length)writeSlurs(n,list);

@@ -7,6 +7,7 @@ import {ticks} from './model.mjs';
 import {io} from './storage.mjs';
 import {digest,uid} from './document.mjs';
 import * as paper from './paper.mjs';
+import {reveal} from './strips.mjs';
 
 const btn=(op,title,cls='')=>'<button type="button" data-repair="'+op+'" class="'+cls+'">'+title+'</button>';
 const first=issues=>[...issues.keys()].sort((a,b)=>a-b)[0]??0;
@@ -173,6 +174,7 @@ export async function openRecognition(root,{result,song,spec,attempt,db,source,c
      fragment.bar.map((t,k)=>'<option value="'+k+'">'+(k+1)+'個目の'+esc(name(t))+'の前</option>').join('')+
      '<option value="'+fragment.bar.length+'">最後の音の後</option></select></label>'+btn('place','仮の休符を入れる')+'</div>':
      draft.state.placed?.[i]&&!draft.state.confirmed?.[i]?'<p>不足分を原譜と照合し、音符・休符と長さを修正してください。</p>'+btn('approveGap','不足分の位置と音を確認した'):'';
+   const notesX=panel.querySelector('.repair-notes')?.scrollLeft??0;
    panel.innerHTML='<div class="row between"><strong>第 '+(i+1)+' / '+score.bars.length+' 小節</strong>'+
      (issues.size?btn('next','要修正 '+issues.size+' 件 ›'):'<small>構造の修正不要</small>')+'</div>'+
      '<p class="hint">'+esc(coverage.summary)+' ・ 原譜要確認 '+coverage.local.size+' 小節</p>'+
@@ -203,7 +205,7 @@ export async function openRecognition(root,{result,song,spec,attempt,db,source,c
    disable('undo',!history.length);disable('redo',!future.length);disable('apply',!!issues.size);
    const canvas=panel.querySelector('canvas');
    const strip=panel.querySelector('.repair-notes');
-   strip.scrollLeft=Math.max(0,(j+.5)*48+56-strip.clientWidth/2);
+   strip.scrollLeft=notesX;reveal(strip);
    if(canvas)crop(canvas,loc).catch(()=>canvas.replaceWith('原譜を表示できません。'));
  }
  root.oninput=e=>{

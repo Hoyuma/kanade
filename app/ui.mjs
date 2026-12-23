@@ -42,6 +42,7 @@ export function pressed(op,n,m,c,at,u){
  if(k==='art')return v.split(',').every(t=>marksOf(n).includes(t));
  if(['words','dyn','bow','finger','wedge','head','tech'].includes(k))return v!=null&&String(n[k])===v;
  if(k==='string')return n.string===+v;
+ if(k==='side')return (v==='art'?n.artSide:n.slurSide??(n.slur==='start'?undefined:''))===(x==='auto'?undefined:x);
  if(k==='tie')return !!n.tie;
  if(k==='slur')return hasSlur(n)||!!u.from||!!u.laneSlur;
  if(k==='triplet')return !!n.tri;
