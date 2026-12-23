@@ -288,6 +288,12 @@ def flows(origin, w, h):
             ev("K.act('fixView')"); page.locator('.fix-view').wait_for()
             assert not page.locator('.grip,[data-home]').count()
             ev("K.act('fixView')")
+        # A command that leads to another mode ends the focus view.
+        for op, mode in (('pick', 'practice'), ('tool:pen', 'ink')):
+            ev("K.act('fixView')"); page.locator('.fix-view').wait_for()
+            ev(f"K.act('{op}')")
+            assert ev('K.is()')['workspace'] == mode and not page.locator('.fix-view').count(), op
+            ev("K.act('workspace:correct')")
         menu_flows(page, ev, do, shot, w, h)
         assert not errors, errors
         b.close()

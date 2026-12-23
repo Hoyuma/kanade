@@ -297,6 +297,8 @@ function edit(change,manual=true,markVoice=true){
 }
 function swap(a,b){if(!a.length)return;b.push(snap());restore(a.pop());save();render()}
 function desk(fresh){
+ // The focus view is for correcting. Any command that leads elsewhere ends it.
+ if(u.fixing&&u.workspace!=='correct')leaveFix();
  const refocus=keepFocus(page);
  const range=position(c,u.rehearse);
  if(u.rehearse)u.rehearse.label=range?.label||'範囲を再指定';
@@ -2203,7 +2205,7 @@ async function init(){
 let wide=roomy();
 addEventListener('resize',()=>{
  const now=roomy(),turned=now!==wide;wide=now;
- if(c&&tab==='desk'&&(u.stand||u.auto||u.fit||turned&&u.workspace==='correct'&&!u.fixing))render();
+ if(c&&tab==='desk'&&(u.stand||u.auto||u.fit||turned&&u.workspace==='correct'&&!u.fixing&&!document.activeElement?.matches('input,textarea')))render();
  if(dlg.open)placeMenu(dlg,dlg.now?.op);
 });
 document.addEventListener('visibilitychange',async()=>{
