@@ -124,3 +124,21 @@ test('the compose server registers beside the correction server',()=>{
  assert.deepEqual(readCodex(toml).args,['mcp.mjs']);assert.deepEqual(readCodex(toml,'kanade-compose').args,['compose-mcp.mjs']);assert.equal(editCodex(editCodex(toml,a),b).match(/mcp_servers/g).length,2);
  assert.deepEqual(Object.keys(JSON.parse(editClaude(editClaude('{}',a),b)).mcpServers),['kanade','kanade-compose']);
 });
+test('requests from a phone enter the same list once, are never lost while they wait, and are answered through MCP',async t=>{
+ const {phone}=await import('../tools/compose-phone.mjs'),home=await mkdtemp(join(tmpdir(),'kanade-phone-'));t.after(()=>rm(home,{recursive:true,force:true}));
+ const store=pieceStore(home),{id}=await store.create(start('@vc 1 c3:1'),{by:'x',summary:'作る'}),note=(n,x={})=>phone(store,'phoneNote',id,{note:{id:n,rev:1,text:'もっと静かに',from:1,to:1,heard:1,...x}}),all=async()=>(await store.meta(id)).requests??[];
+ assert.equal((await note('a')).state,'open');await note('a');await note('a',{rev:2,text:'もっと前へ',parts:['vc'],section:'頂点'});await note('a');assert.deepEqual((await all()).map(r=>[r.id,r.rev,r.text,r.heard]),[['a',2,'もっと前へ',1]]);
+ assert.equal((await phone(store,'phoneNote','p-ffffffff',{note:{id:'z',rev:1,text:'x',heard:1}})).state,'elsewhere');
+ await note('b');assert.equal((await note('b',{rev:2,cancel:true})).state,'cancelled');assert.equal((await all()).length,1);
+ // 70 answered ones do not push out the one that waits.
+ await store.requests(id,l=>[...l,...Array.from({length:70},(_,i)=>({id:'o'+i,text:'済み',done:'x'}))]);assert.ok((await all()).some(r=>r.id==='a')&&(await all()).length===60);
+ await store.edit(id,1,p=>{p.title='次';return p},{by:'x',summary:'進める'});
+ const c=spawn(process.execPath,['tools/compose-mcp.mjs'],{env:{...process.env,KANADE_COMPOSE:home},stdio:['pipe','pipe','inherit']});t.after(()=>c.kill());let buffer='';const waiting=[];c.stdout.on('data',d=>{buffer+=d;let i;while((i=buffer.indexOf('\n'))>=0){waiting.shift()(JSON.parse(buffer.slice(0,i)));buffer=buffer.slice(i+1)}});
+ let n=0;const rpc=(method,params)=>new Promise(ok=>{waiting.push(ok);c.stdin.write(JSON.stringify({jsonrpc:'2.0',id:++n,method,params})+'\n')}),tool=async(name,args)=>(await rpc('tools/call',{name,arguments:args})).result;
+ const hello=await rpc('initialize',{clientInfo:{name:'claude-code'}});assert.match(hello.result.instructions,/指示を書いておいた/);
+ const listed=JSON.parse((await tool('list_pieces',{})).content[0].text)[0].requests;assert.equal(listed.length,1);assert.deepEqual([listed[0].text,listed[0].section,listed[0].heardVersion,listed[0].currentVersion,listed[0].from_phone],['もっと前へ','頂点',1,2,true]);assert.match(listed[0].caution,/ずれ/);
+ await note('a',{rev:3,text:'やっぱり静かに'});const late=await tool('finish_request',{piece:id,request:'a',reply:'前へ出しました'});assert.ok(late.isError);assert.match(late.content[0].text,/やっぱり静かに/);
+ assert.ok(!(await tool('finish_request',{piece:id,request:'a',reply:'静かにしました'})).isError);assert.ok((await tool('finish_request',{piece:id,request:'a',reply:'二度目'})).isError);
+ await phone(store,'phoneSet',id,{on:true});await phone(store,'phoneSent',id,{version:1,parcel:'s'});let p=(await phone(store,'phones')).pieces[0];assert.deepEqual([p.due,p.answers[0].reply,p.answers[0].version,p.answers[0].rev],[true,'静かにしました',2,3]);
+ assert.equal((await note('a',{rev:4,text:'まだ'})).state,'done');await phone(store,'phoneTold',id,{request:'a',rev:3});await phone(store,'phoneSent',id,{version:2,parcel:'s'});p=(await phone(store,'phones')).pieces[0];assert.deepEqual([p.due,p.answers.length],[false,0]);
+});

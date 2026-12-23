@@ -281,6 +281,9 @@ def exercise(browser, folder):
     phone.locator('#modal [data-do="meta"]').click()
     phone.fill('[name="concert"]', "冬の演奏会")
     phone.click("#meta .prime")
+    # Saving goes back to the menu it was opened from.
+    phone.locator("#modal.song-tools").wait_for()
+    tap(phone, "close")
     phone.context.set_offline(False)
     tap(phone, "sync")
     login(phone)

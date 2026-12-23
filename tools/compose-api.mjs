@@ -17,6 +17,7 @@ import {ensembles} from './compose-guide.mjs';
 import {renderPiece,soundsReady,wavFile} from './compose.mjs';
 import {plan,soundHome} from './sounds.mjs';
 import {pdfOf,sheets,writePaper,writeXml} from './paper.mjs';
+import {phone} from './compose-phone.mjs';
 const here=dirname(fileURLToPath(import.meta.url)),store=pieceStore(),jobs=new Map(),me='あなた';
 const server={name:'kanade-compose',command:process.execPath,args:[join(here,'compose-mcp.mjs')]};
 const list=x=>{if(!Array.isArray(x)||x.length>64||x.some(p=>!/^\w{1,24}$/.test(p)))throw Error('パートを確認してください');return x};
@@ -54,17 +55,19 @@ async function answer({action,piece:id,...x}){
  if(action==='keepSound'){await keep(x.sound);return {mine:catalogue()}}
  if(action==='dropSound'){await drop(x.sound,store);return {mine:catalogue()}}
  if(action==='home')return {pieces:await store.list(),sounds:soundsReady(),more:await newSounds(),place:store.home,ensembles:Object.keys(ensembles),mine:catalogue()};
+ if(action==='ready')return {ready:soundsReady()};
  if(action==='sounds'){if(x.start)await prepareSounds();return {ready:soundsReady(),more:await newSounds(),place:soundHome,...setup}}
- if(action==='create'){const made=await store.create(x.next?accept(x.next):pieceFrom((ensembles[x.ensemble]??[]).map(p=>'part '+p).join('\n')),{by:me,summary:'曲を作る'});return {piece:made.id,version:made.version}}
+ if(action==='create'){const made=await store.create(x.next?accept(x.next):pieceFrom((ensembles[x.ensemble]??[]).map(p=>'part '+p).join('\n')),{by:me,summary:String(x.summary??'曲を作る').slice(0,200)});return {piece:made.id,version:made.version}}
  if(action==='load'){const {meta,piece}=await store.load(id,x.version);return {meta,piece,sounds:soundsReady(),mine:catalogue()}}
- if(action==='head'){const m=await store.meta(id),v=m.versions.at(-1);return {version:m.version,by:v.by,summary:v.summary,locks:m.locks,requests:m.requests??[]}}
+ if(action==='head'){const m=await store.meta(id),v=m.versions.at(-1);return {version:m.version,by:v.by,summary:v.summary,locks:m.locks,requests:m.requests??[],phone:m.phone??null}}
  if(action==='save')return store.save(id,x.base,accept(x.next),{by:me,summary:String(x.summary??'').slice(0,200)});
  if(action==='lock')return {locks:await store.lock(id,{part:x.part})};
  if(action==='unlock')return {locks:await store.unlock(id,x.part)};
  if(action==='name'){await store.name(id,x.version,x.name);return {ok:true}}
  if(action==='restore'){const m=await store.meta(id),old=(await store.load(id,x.version)).piece;return {version:(await store.edit(id,m.version,()=>old,{by:me,user:true,summary:'第'+x.version+'版に戻す',from:x.version})).version}}
  if(action==='ask'){if(typeof x.text!=='string'||!x.text.trim()||x.text.length>2000)throw Error('依頼を2000字以内で書いてください');return {requests:await store.requests(id,l=>[...l,{id:Date.now().toString(36),text:x.text.trim(),...(Number.isInteger(x.from)&&Number.isInteger(x.to)?{from:x.from,to:x.to}:{}),at:new Date().toISOString()}])}}
- if(action==='unask')return {requests:await store.requests(id,l=>l.filter(r=>r.id!==x.request))};
+ if(action==='unask')return {requests:await store.requests(id,l=>l.flatMap(r=>r.id!==x.request?[r]:r.phone?[{...r,done:new Date().toISOString(),reply:'PC で取り下げました。'}]:[]))};
+ if(action.startsWith('phone'))return phone(store,action,id,x);
  if(action==='trash'){await store.trash(id);return {ok:true}}
  if(action==='render'){const mute=list(x.mute??[]),f=soundFile(store,id,x.version,mute);await store.load(id,x.version);if(existsSync(f.wav))return {state:'ready'};const j=render(id,x.version,mute);return {state:j.state,error:j.error}}
  if(action==='paper'){const {piece:p}=await store.load(id,x.version),[d]=await sheets(p,{...x.options,away:true}),{pages,...info}=d;return {...info,mm:[pages[0].w,pages[0].h].map(v=>Math.round(v*254/72)/10),pdf:pdfOf([d],p.title,x.options).toString('base64')}}
@@ -81,17 +84,18 @@ async function answer({action,piece:id,...x}){
  if(action==='register')try{return {done:await register(x.app,server),...await setupState(server)}}catch(e){return {error:e.message}}
  throw Error('できない操作です');
 }
-/** The small kit for one instrument: a JSON line, then mono 16-bit samples. */
+/** A kit for one instrument: a JSON line, then mono 16-bit samples. `fine` has
+ *  every layer, for a score with a few instruments. */
 let index;
-async function kit(inst){
+async function kit(inst,fine){
  loadMine();
  if(!Object.hasOwn(instruments,inst))throw Error();const def=instruments[inst];if(def.synth||def.patch)return Buffer.from('{}\n');
  index??=existsSync(join(soundHome,'ready','index.json'))?JSON.parse(await readFile(join(soundHome,'ready','index.json'),'utf8')):{groups:{}};const all={...index.groups,...myGroups()};
  const groups={},data=[];let at=0;
  for(const key of [...new Set([...Object.values(def.arts??{}),...Object.entries(def.strokes??{}).filter(([,v])=>Array.isArray(v)||typeof v==='string').map(([k,v])=>typeof v==='string'?v:inst+'/'+k)])]){
    const g=all[key];if(!g)continue;const file=await open(g.id.startsWith('mine:')?myFile(g.id):join(soundHome,'ready',g.id+'.pcm'));
-   try{const takes=[];for(const t of takesOf(g,true)){
-     const n=Math.min(t.frames,t.loop?t.loop[1]+2:Math.round(t.rate*4)),b=Buffer.alloc(n*4);await file.read(b,0,b.length,t.offset);const s=new Int16Array(b.buffer,b.byteOffset,n*2),m=new Int16Array(n);for(let i=0;i<n;i++)m[i]=(s[2*i]+s[2*i+1])>>1;
+   try{const takes=[];for(const t of takesOf(g,fine?'fine':true)){
+     const n=Math.min(t.frames,t.loop?t.loop[1]+2:Math.round(t.rate*(fine?8:4))),b=Buffer.alloc(n*4);await file.read(b,0,b.length,t.offset);const s=new Int16Array(b.buffer,b.byteOffset,n*2),m=new Int16Array(n);for(let i=0;i<n;i++)m[i]=(s[2*i]+s[2*i+1])>>1;
      data.push(Buffer.from(m.buffer));takes.push({...t,frames:n,offset:at});at+=n;
    }groups[key]={id:key,layers:g.layers,takes}}finally{await file.close()}
  }
@@ -101,7 +105,7 @@ export async function composeApi(url,bytes,res){
  try{
    const x=JSON.parse(bytes.toString());
    if(url==='/vault/compose-sound'){const b=await readFile(soundFile(store,x.piece,x.version,list(x.mute??[])).wav);return res.writeHead(200,{'content-type':'audio/wav','content-length':b.length}).end(b)}
-   if(url==='/vault/compose-kit'){const b=await kit(x.inst);return res.writeHead(200,{'content-type':'application/octet-stream','content-length':b.length}).end(b)}
+   if(url==='/vault/compose-kit'){const b=await kit(x.inst,!!x.fine);return res.writeHead(200,{'content-type':'application/octet-stream','content-length':b.length}).end(b)}
    res.setHeader('content-type','application/json');res.end(JSON.stringify(await answer(x)));
  }catch(e){res.writeHead(400,{'content-type':'application/json'}).end(JSON.stringify({error:e.message||'処理できませんでした'}))}
 }

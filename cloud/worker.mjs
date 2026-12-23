@@ -2,6 +2,7 @@ import {setupRemoval,inventory,erase,drain} from './removal.mjs';
 import {setup,editions} from './editions.mjs';
 import {jobs} from './jobs.mjs';
 import {registry} from './registry.mjs';
+import {setupSounds,sounds,tidySounds} from './sounds.mjs';
 import {identity} from './auth.mjs';
 import {asset,chunkSize,hex,manifest} from '../app/asset.mjs';
 
@@ -26,15 +27,16 @@ async function route(request,env){
    try{data=JSON.parse(raw||'{}')}catch{return fail(400)}
  }
  const decision=await manager.fetch('https://directory.invalid/internal',{
-   method:'POST',body:JSON.stringify({uid,id,action:admin?admin[1]:'authorize',data})
+   method:'POST',body:JSON.stringify({uid,id,action:admin?admin[1]:'authorize',data:!admin&&path.startsWith('/api/sound')?{phones:true}:data})
  });
  if(admin||!decision.ok)return decision;
- const {role}=await decision.json();
+ const {role,phones=[]}=await decision.json();
  if(path.startsWith('/api/revoke/')&&uid!==env.OWNER_UID)return fail(403);
  const req=new Request(request);
  req.headers.delete('authorization');
  req.headers.set('x-device',id);
  req.headers.set('x-role',role);
+ req.headers.set('x-phones',phones.join());
  return env.LIBRARY.get(env.LIBRARY.idFromName(owner)).fetch(req);
 }
 export default {fetch(request,env){return route(request,env)}};
@@ -46,7 +48,7 @@ export class Library {
    this.prefix=ctx.id.toString()+'/';
    this.storage=ctx.storage;
    this.sql=ctx.storage.sql;
-   setup(this.sql);setupRemoval(this.sql);this.writers=0;
+   setup(this.sql);setupRemoval(this.sql);setupSounds(this.sql);this.writers=0;
    this.sql.exec('CREATE TABLE IF NOT EXISTS revoked (device TEXT PRIMARY KEY)');
    this.sql.exec(`CREATE TABLE IF NOT EXISTS uploads (
      version TEXT PRIMARY KEY, song TEXT NOT NULL, metadata TEXT NOT NULL,
@@ -61,6 +63,8 @@ export class Library {
    if(write)this.writers++;
    try{return await this.route(req)}finally{if(write)this.writers--}
  }
+ // Only sounds that wait for a phone have an end. Scores never expire.
+ async alarm(){await tidySounds(this)}
  async route(req){
    if(new URL(req.url).pathname==='/internal'){
      try{return registry(this.sql,this.env,await req.json())}catch{return fail(503)}
@@ -72,6 +76,10 @@ export class Library {
    const path=/^\/api\/([a-z]+)(?:\/([\w-]{1,128})(?:\/(\d{1,2}))?)?$/.exec(new URL(req.url).pathname);
    if(!path)return fail(404);
    const [,op,version,num]=path;
+   if(op.startsWith('sound')){
+     const reply=await sounds(this,{req,pc,device,denied,op:op.slice(5),id:version,num,mobiles:(req.headers.get('x-phones')||'').split(',').filter(Boolean)});
+     return denied()?revoked():reply;
+   }
    if(op==='erased'){
      // Retry incomplete R2 cleanup after an interrupted response.
      for(const {song} of this.sql.exec('SELECT DISTINCT song FROM purge LIMIT 3').toArray())

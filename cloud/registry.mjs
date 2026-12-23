@@ -27,7 +27,14 @@ export function registry(sql,env,{uid,id,action,data={}}){
  if(!checksum(id)||typeof uid!=='string'||!uid)return deny();
  if(revoked(id))return reply({code:'DEVICE_REVOKED'},403);
  const allowed=member(uid),role=allowed?roleFor(uid,id):null,admin=!!role&&uid===owner;
- if(action==='authorize')return role?reply({role}):deny(allowed?403:401);
+ if(action==='authorize'){
+   if(!role)return deny(allowed?403:401);
+   if(!data.phones)return reply({role});
+   // The phones of this user that may receive now: a sound waits for all of them.
+   const phones=[...uid===owner?Object.keys(bootstrap).filter(key=>checksum(key)&&legacy(key)==='mobile'):[],
+     ...q("SELECT id FROM devices WHERE uid=? AND kind='mobile' AND approved=1",uid).toArray().map(r=>r.id).filter(key=>!legacy(key))].filter(key=>!revoked(key));
+   return reply({role,phones});
+ }
  if(action==='who')return reply({uid,id,allowed,role,admin,pending:allowed&&get(id)?.uid===uid&&!role});
  if(!allowed||!data||typeof data!=='object')return deny();
  if(action==='apply'){
