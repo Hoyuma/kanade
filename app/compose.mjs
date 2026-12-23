@@ -63,10 +63,11 @@ async function watch(){
 async function reload(){const {meta,piece,mine}=await api('load',{piece:S.id});register(mine);S.meta=meta;S.piece=settle(piece);S.version=meta.version;S.sel=new Set([...S.sel].filter(id=>part()?.notes.some(n=>n.id===id)));if(!part())S.part=S.piece.parts[0]?.id;if(sound.kind()==='final')sound.stop();S.bar=Math.min(S.bar,S.piece.bars);S.report=null;draw();report()}
 async function report(){const s=S,{report:r}=await api('report',{piece:s.id,version:s.version}).catch(()=>({}));if(s===S&&r){s.report={...r,version:s.version};sides()}}
 // ---- Opening --------------------------------------------------------------------------
-export async function openCompose(host,back){
+export async function openCompose(host,back,id){
  root=host;leave=back;document.body.classList.add('composing');
  if(!root.dataset.ready){root.dataset.ready=1;root.addEventListener('click',guard(press));root.addEventListener('input',guard(slide));root.addEventListener('change',guard(changed));document.addEventListener('keydown',e=>{if(!root.hidden)keys(e)},true);document.addEventListener('keyup',e=>{if(!root.hidden)keyUp(e)},true);addEventListener('resize',()=>{if(!root.hidden&&S){clearTimeout(openCompose.t);openCompose.t=setTimeout(draw,90)}});addEventListener('beforeunload',e=>{if(S?.dirty){save();e.preventDefault()}});requestAnimationFrame(tick);midiKeys()}
  root.hidden=false;clearInterval(poll);poll=setInterval(()=>watch().catch(()=>{}),2500);
+ if(id&&id!==S?.id){if(S)await save();return openPiece(id)}
  const last=localStorage.getItem('kanade-compose');if(S)return draw();if(last)try{return await openPiece(last)}catch{}
  await showHome();
 }

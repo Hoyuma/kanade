@@ -1,5 +1,15 @@
 # 奏 - Kanade - 開発ロードマップ
 
+## 開発中　棚の楽譜を新しい音で鳴らす・作曲で開く（C5）
+
+- できたもの　`engine/live.mjs`（決まった時刻・高さ・長さの演奏をエンジンの音へ）、`app/sound-names.mjs`（楽器名の対応表）、`app/sound-choice.mjs`・`app/sound-ui.mjs`（新旧の切り替えと代用の表示）、`app/shelf-sound.mjs`、`app/sound-voices.mjs`（作曲の仮の音と共用）、`app/arrange.mjs`・`app/arrange-ui.mjs`（作曲で開く）。
+- 音源がない・読めないときは今の音へ戻す。スマホは今の音のまま。英語や略記のパート名は、今までの音でも楽器を選べるようにした。
+- 確認　`tests/shelf-sound.mjs`・`tests/arrange.mjs`、`tools/test_shelf_sound.py`（Edge の3画面幅）。発音時刻・音高・長さは今の再生と一致。
+- 違い　細かいトレモロは録音のトレモロに替えず、今までどおり1打ずつ鳴らす。
+- 未確認　人が聴いた評価、実機のタブレット、実在の楽譜、Windows 版の配布物。
+
+次の一手　COMPOSE・DESIGN の更新、段階2（C4。PC で仕上げた音をスマホへ中継）。未着手。
+
 ## 2026-12-24　0.17.0　吹奏楽・電子音・AI が送る音
 
 - 達成　吹奏楽の楽器9種と外していた奏法、合成の楽器31（シンセ・鍵盤・ギター・ドラム・効果音）、アンプ・キックで沈む効果など、MCP の `make_sound`・`add_samples`・`my_sounds`、画面での試聴と整理、ジャンル別の手引き、見本曲2つ（`neon-rain`・`afternoon-highway`）。

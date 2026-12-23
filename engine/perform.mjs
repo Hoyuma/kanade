@@ -10,6 +10,17 @@ const family={'弦':{range:20,top:3,release:.2},'木管':{range:17,top:0,release
 export const oneShot=new Set(['spic','stac','pizz']);
 export function takesOf(group,light){
  if(!light)return group.takes;
+ // The practice kit: every layer, roots at least a minor third apart. Small
+ // enough to load at once, with the loudness of the note still in its tone.
+ if(light==='fine'){
+   const list=[];let last=-99,kept=-99;
+   for(const t of [...group.takes].sort((a,b)=>(a.root??0)-(b.root??0)||a.layer-b.layer||a.take-b.take)){
+     const root=t.root??0;if(root!==last){if(root-kept>=2.5)kept=root;last=root}
+     if(root!==kept||list.filter(x=>x.root===t.root&&x.layer===t.layer).length>=(t.loop?1:2))continue;
+     list.push(t);
+   }
+   return list;
+ }
  // The phone kit: one layer, one take, roots about a fourth apart.
  const layer=Math.floor((group.layers-1)*.6),list=[];let last=-99;
  for(const t of [...group.takes].sort((a,b)=>(a.root??0)-(b.root??0)||Math.abs(a.layer-layer)-Math.abs(b.layer-layer)||a.take-b.take)){
@@ -32,7 +43,7 @@ export function perform(piece,part,index,{light=false}={}){
    const K=clamp(Math.ceil(dur/.08),2,160),curve=new Float32Array(K+1);
    for(let k=0;k<=K;k++){
      const r=k/K,s=n.swell===2?Math.sin(Math.PI*r)*.2:n.swell===1?r*.24:n.swell===-1?-r*.24:0;
-     curve[k]=clamp((n.play?.vel!=null?n.play.vel/100:level(n.at+n.dur*r)+bias)+s,.03,1.05);
+     curve[k]=clamp((n.play?.vel!=null?(n.play.vel+((n.play.to??n.play.vel)-n.play.vel)*r)/100:level(n.at+n.dur*r)+bias)+s,.03,1.05);
    }
    const loud=curve[0];
    if(!chordTop)group0={shift:0,late:gauss()};
@@ -43,12 +54,12 @@ export function perform(piece,part,index,{light=false}={}){
    const own=def.strokes?.[n.stroke],patch=def.patch?mergePatch(def.patch,def.styles?.[art]??def.styles?.sus):own?.patch;
    if(patch){
      // Electronic timing is tight; a strummed chord opens from its lowest string.
-     const lane=n.layer??1,before=ends.get(lane),tied=art==='leg'&&!chordTop&&before&&Math.abs(before.off-t)<.03,chord=notes.filter(m=>m.at===n.at&&(m.layer??1)===lane),strum=(def.strum??0)*(chord.length>1?chord.findIndex(m=>m===n):0);
+     const lane=n.layer??1,before=ends.get(lane),tied=art==='leg'&&!chordTop&&before&&Math.abs(before.off-t)<.03,chord=notes.filter(m=>m.at===n.at&&(m.layer??1)===lane),strum=(piece.exact?0:def.strum??0)*(chord.length>1?chord.findIndex(m=>m===n):0);
      const short=n.short&&!def.styles?.stac?dur*.45:dur;
-     voices.push({synth:'patch',patch,key:part.inst+'.'+(n.stroke??art),when:t+group0.late*.0025*(mix.human??1)+strum+(n.play?.push??0)/1000,dur:Math.max(.03,short),midi:n.midi,curve,from:tied?before.midi:null,beat:sec(n.at+10080)-t,release:.1,gain:fam.top+(def.gain??0),range:fam.range,seed:hash(n.id)});
+     voices.push({synth:'patch',patch,key:part.inst+'.'+(n.stroke??art),when:t+group0.late*.0025*(mix.human??1)+strum+(n.play?.push??0)/1000,dur:Math.max(.03,short),midi:n.midi,curve,from:tied?before.midi:null,beat:sec(n.at+10080)-t,release:.1,gain:fam.top+(def.gain??0),range:fam.range,seed:hash(n.id),id:n.id});
      if(!chordTop)ends.set(lane,{off,midi:n.midi});continue;
    }
-   if(def.synth){voices.push({synth:def.synth,when,dur,midi:n.midi,curve,release:def.synth==='choir'||def.synth==='pad'?.7:.3,gain:fam.top+def.gain,range:fam.range,seed:hash(n.id)});continue}
+   if(def.synth){voices.push({synth:def.synth,when,dur,midi:n.midi,curve,release:def.synth==='choir'||def.synth==='pad'?.7:.3,gain:fam.top+def.gain,range:fam.range,seed:hash(n.id),id:n.id});continue}
    let g=index.groups[def.strokes?typeof own==='string'?own:part.inst+'/'+n.stroke:def.arts[art==='leg'?'sus':art]??def.arts.sus];
    if(!def.strokes&&!def.arts[art==='leg'?'sus':art]&&art!=='leg'&&n.id&&!oneShot.has(art))art='sus';
    if(!g)throw Error(def.name+' の音がありません。音源の準備を確かめてください');
@@ -64,7 +75,7 @@ export function perform(piece,part,index,{light=false}={}){
      if(short&&!def.strokes&&takes.filter(x=>x.root===near[rank%near.length]).length/g.layers<2)rank+=used%Math.min(2,near.filter(r=>Math.abs(r-want)<=3).length||1);
      const root=near[rank%near.length],pool=takes.filter(x=>x.root===root),layers=[...new Set(pool.map(x=>x.layer))].sort((a,b)=>a-b);
      const pos=loud**.9*(layers.length-1),at=clamp(Math.round(pos),0,layers.length-1);
-     const chosen=short||layers.length===1||light?[[layers[at],null]]:layers.length===2?[[layers[0],[1,.42,.78]],[layers[1],[0,.42,.78]]]:
+     const chosen=short||layers.length===1||light===true?[[layers[at],null]]:layers.length===2?[[layers[0],[1,.42,.78]],[layers[1],[0,.42,.78]]]:
        (()=>{const lo=clamp(Math.floor(pos),0,layers.length-2),edge=(lo+.5)/(layers.length-1);return [[layers[lo],[1,edge-.13,edge+.13]],[layers[lo+1],[0,edge-.13,edge+.13]]]})();
      const late=p?.004+rnd()*.014:0,cents=(p?gauss()*7:gauss()*2.5)+(mix.tune??0),spread=players>1?(p/(players-1)-.5)*.3:0;
      for(const [layer,fade] of chosen){
@@ -79,7 +90,7 @@ export function perform(piece,part,index,{light=false}={}){
        voices.push({take,file:g.id,start:Math.max(0,start),skip,ratio:2**((n.midi-(take.root??n.midi)+cents/100)/12),hold:Math.min(hold,looped?1e9:natural),
          fadeIn:joined?.075:skip>.004?Math.min(attack,.09):.001,release:looped?fam.release*(art==='leg'?1:.8):def.keys?.22:def.ring?.5:def.hit?.05:.09,
          glide:joined&&!def.keys?clamp((before.midi-n.midi)*.3,-.9,.9)*(n.play?.glide??30)/30:0,vib:((n.play?.vib??50)-50)/50,curve,curveFrom:when,curveDur:dur,fade,
-         gain:fam.top+def.gain-db20(take.level)-20-10*Math.log10(players)-(chordTop||notes[i+1]?.at===n.at?1.5:0),range:fam.range,spread,seed:hash(n.id)+p*77,move:looped});
+         gain:fam.top+def.gain-db20(take.level)-20-10*Math.log10(players)-(chordTop||notes[i+1]?.at===n.at?1.5:0),range:fam.range,spread,seed:hash(n.id)+p*77,id:n.id,move:looped});
      }
    }
    if(!chordTop)ends.set(lane,{off,midi:n.midi});

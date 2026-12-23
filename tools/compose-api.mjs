@@ -53,8 +53,9 @@ async function answer({action,piece:id,...x}){
  if(action==='keepSound'){await keep(x.sound);return {mine:catalogue()}}
  if(action==='dropSound'){await drop(x.sound,store);return {mine:catalogue()}}
  if(action==='home')return {pieces:await store.list(),sounds:soundsReady(),more:await newSounds(),place:store.home,ensembles:Object.keys(ensembles),mine:catalogue()};
+ if(action==='ready')return {ready:soundsReady()};
  if(action==='sounds'){if(x.start)await prepareSounds();return {ready:soundsReady(),more:await newSounds(),place:soundHome,...setup}}
- if(action==='create'){const made=await store.create(x.next?accept(x.next):pieceFrom((ensembles[x.ensemble]??[]).map(p=>'part '+p).join('\n')),{by:me,summary:'曲を作る'});return {piece:made.id,version:made.version}}
+ if(action==='create'){const made=await store.create(x.next?accept(x.next):pieceFrom((ensembles[x.ensemble]??[]).map(p=>'part '+p).join('\n')),{by:me,summary:String(x.summary??'曲を作る').slice(0,200)});return {piece:made.id,version:made.version}}
  if(action==='load'){const {meta,piece}=await store.load(id,x.version);return {meta,piece,sounds:soundsReady(),mine:catalogue()}}
  if(action==='head'){const m=await store.meta(id),v=m.versions.at(-1);return {version:m.version,by:v.by,summary:v.summary,locks:m.locks,requests:m.requests??[]}}
  if(action==='save')return store.save(id,x.base,accept(x.next),{by:me,summary:String(x.summary??'').slice(0,200)});
@@ -78,17 +79,18 @@ async function answer({action,piece:id,...x}){
  if(action==='register')try{return {done:await register(x.app,server),...await setupState(server)}}catch(e){return {error:e.message}}
  throw Error('できない操作です');
 }
-/** The small kit for one instrument: a JSON line, then mono 16-bit samples. */
+/** A kit for one instrument: a JSON line, then mono 16-bit samples. `fine` has
+ *  every layer, for a score with a few instruments. */
 let index;
-async function kit(inst){
+async function kit(inst,fine){
  loadMine();
  if(!Object.hasOwn(instruments,inst))throw Error();const def=instruments[inst];if(def.synth||def.patch)return Buffer.from('{}\n');
  index??=existsSync(join(soundHome,'ready','index.json'))?JSON.parse(await readFile(join(soundHome,'ready','index.json'),'utf8')):{groups:{}};const all={...index.groups,...myGroups()};
  const groups={},data=[];let at=0;
  for(const key of [...new Set([...Object.values(def.arts??{}),...Object.entries(def.strokes??{}).filter(([,v])=>Array.isArray(v)||typeof v==='string').map(([k,v])=>typeof v==='string'?v:inst+'/'+k)])]){
    const g=all[key];if(!g)continue;const file=await open(g.id.startsWith('mine:')?myFile(g.id):join(soundHome,'ready',g.id+'.pcm'));
-   try{const takes=[];for(const t of takesOf(g,true)){
-     const n=Math.min(t.frames,t.loop?t.loop[1]+2:Math.round(t.rate*4)),b=Buffer.alloc(n*4);await file.read(b,0,b.length,t.offset);const s=new Int16Array(b.buffer,b.byteOffset,n*2),m=new Int16Array(n);for(let i=0;i<n;i++)m[i]=(s[2*i]+s[2*i+1])>>1;
+   try{const takes=[];for(const t of takesOf(g,fine?'fine':true)){
+     const n=Math.min(t.frames,t.loop?t.loop[1]+2:Math.round(t.rate*(fine?8:4))),b=Buffer.alloc(n*4);await file.read(b,0,b.length,t.offset);const s=new Int16Array(b.buffer,b.byteOffset,n*2),m=new Int16Array(n);for(let i=0;i<n;i++)m[i]=(s[2*i]+s[2*i+1])>>1;
      data.push(Buffer.from(m.buffer));takes.push({...t,frames:n,offset:at});at+=n;
    }groups[key]={id:key,layers:g.layers,takes}}finally{await file.close()}
  }
@@ -98,7 +100,7 @@ export async function composeApi(url,bytes,res){
  try{
    const x=JSON.parse(bytes.toString());
    if(url==='/vault/compose-sound'){const b=await readFile(soundFile(store,x.piece,x.version,list(x.mute??[])).wav);return res.writeHead(200,{'content-type':'audio/wav','content-length':b.length}).end(b)}
-   if(url==='/vault/compose-kit'){const b=await kit(x.inst);return res.writeHead(200,{'content-type':'application/octet-stream','content-length':b.length}).end(b)}
+   if(url==='/vault/compose-kit'){const b=await kit(x.inst,!!x.fine);return res.writeHead(200,{'content-type':'application/octet-stream','content-length':b.length}).end(b)}
    res.setHeader('content-type','application/json');res.end(JSON.stringify(await answer(x)));
  }catch(e){res.writeHead(400,{'content-type':'application/json'}).end(JSON.stringify({error:e.message||'処理できませんでした'}))}
 }

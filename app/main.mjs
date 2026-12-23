@@ -69,7 +69,9 @@ import {staff} from './staff.mjs';
 import {detailKeys,validDetails} from './expression.mjs';
 import {shiftPitch,setFormat,insertBefore,duplicateSelection,concertSheet} from './engraving.mjs';
 import {instrumentRange} from './instrument-range.mjs';
-import {instruments,instrument,toneOptions,sound as synth} from './orchestra.mjs';
+import {instruments,instrument,toneOptions,chosenTone,sound as synth} from './orchestra.mjs';
+import {wantsNew,instrumentsIn} from './sound-choice.mjs';
+import {soundPicker,bindSoundPicker} from './sound-ui.mjs';
 import * as paper from './paper.mjs';
 import {menuOf,stays,swaps,holdPlace,keepFocus,placeMenu,closeOutside} from './menus.mjs';
 import {placeCard,bindCard} from './card.mjs';
@@ -942,7 +944,7 @@ async function uprightFirst(){
  notice('横向きの原譜を縦に直し、新しい楽譜として棚に追加しました。');
  return true;
 }
-let previewIds,visitOffset,playback,finishAudio,currentVisit;
+let previewIds,visitOffset,playback,finishAudio,currentVisit,live=null;
 function followNote(i,k){
  const target=c.measures[i].regions[0]?.page;
  if(u.layout==='page'&&!target&&c.measures[i].sampleIndex==null){
@@ -959,10 +961,11 @@ function followNote(i,k){
 }
 function playbackOptions(){
  const pos=position(c,u.rehearse);
- dialog('音源と再生範囲','<form id="playOptions"><label class="field">楽器（合成音）<select id="voice">'+toneOptions(u.tone)+'</select></label>'+
+ dialog('音源と再生範囲','<form id="playOptions">'+soundPicker(heardOn())+'<label class="field">楽器<select id="voice">'+toneOptions(u.tone)+'</select></label>'+
    '<label class="field">練習倍率（楽譜の速度指定にも適用）<select id="practiceRate">'+practiceRates.map(p=>'<option value="'+p+'"'+(p===(u.rate??100)?' selected':'')+'>'+p+'%</option>').join('')+'</select></label>'+
    '<div class="fields">'+['開始小節','終了小節'].map((s,i)=>'<label class="field">'+s+'<input id="bound'+i+'" type="number" required min="1" max="'+c.bars.length+'" value="'+(i?pos?.last??c.bars.length:pos?.first??at+1)+'"></label>').join('')+
    '</div><p>楽器と倍率は、選ぶとすぐに反映します。範囲はページをまたいで指定できます。反復をオンにすると停止まで繰り返します。</p><div class="row"><button type="button" id="entire">全曲</button><button type="button" id="free">選択小節から曲末まで</button><button class="prime">範囲を固定</button></div></form>');
+ bindSoundPicker(dlg,heardOn,()=>{if(playing)stop()});
  let rateChanged=false;
  const showRate=()=>{
    if(rateChanged)return;
@@ -971,7 +974,7 @@ function playbackOptions(){
  };
  $('bound0').oninput=$('bound1').oninput=showRate;
  const chooseTone=()=>{u.rate=Number($('practiceRate').value);localStorage.setItem('kanade-tone:'+c.id,$('voice').value);u.tone=instrument(c)};
- $('voice').onchange=()=>{chooseTone();render()};
+ $('voice').onchange=()=>{chooseTone();render();bindSoundPicker(dlg,heardOn)};
  $('practiceRate').onchange=()=>{rateChanged=true;chooseTone();if(u.rehearse?.id)savePractice();render()};
  $('entire').onclick=()=>{$('bound0').value=1;$('bound1').value=c.bars.length;showRate()};
  $('free').onclick=()=>{chooseTone();dlg.close();act('unpin').catch(fail)};
@@ -995,7 +998,18 @@ function stop(){
  playback=null;currentVisit=null;
  previewIds=null;
  playing=false;seq++;for(const o of voices)try{o.stop()}catch{}voices=new Set();
+ live?.end();live=null;
  const b=page.querySelector('.play');if(b)b.textContent='▶ 再生'
+}
+const toneNamed=name=>instruments.find(t=>t.name===name);
+const heardOn=()=>instrumentsIn(c.measures,u.tone,chosenTone(c)?'':c.part,toneNamed);
+// The engine's sound, or null where the old one is wanted or has to do.
+async function openLive(){
+ if(!desktop()||!wantsNew())return null;
+ try{
+   const {shelfSound}=await import('./shelf-sound.mjs');
+   return await shelfSound(ac,heardOn().map(x=>x.inst),{part:chosenTone(c)?null:{tone:u.tone,name:c.part}});
+ }catch(e){notice('今までの音で再生します。'+e.message);return null}
 }
 import {scheduleNote,playCost,sustainPlan,playingStyles,cutSilences,releaseTails} from './performance.mjs';
 async function play(preview,offset){
@@ -1009,11 +1023,13 @@ async function play(preview,offset){
  let lead=offset==null&&!preview&&u.rehearse?.lead;
  ac??=new AudioContext();const id=++seq;playing=true;await ac.resume();if(seq!==id)return;
  page.querySelector('.play').textContent='■ 停止';
+ const player=await openLive();if(seq!==id)return player?.end();
+ live=player;
  const origin=at;
  do{
- let t=ac.currentTime+.05;let beat=60/bpm;
- const sounds=[],markers=[];
- const sound=(...args)=>sounds.push(args);
+ let t=ac.currentTime+(live?.12:.05);let beat=60/bpm;
+ const sounds=[],markers=[];let line=1;
+ const sound=(...args)=>{args.from={lane:line};sounds.push(args)};
  let activeTone=u.tone;
  const range=preview||u.rehearse?.ids;
  const costs=new Map(),shown=[];
@@ -1066,7 +1082,7 @@ async function play(preview,offset){
      const entryLevels=timing.dynamics[visit];
      let volume=entryLevels[0];
      for(const [number,lane] of Object.entries(measure.layers??{})){
-       const local=timing.voiceClock[visit](lane);
+       const local=timing.voiceClock[visit](lane);line=+number;
        let offset=0,level=entryLevels[number-1]??volume;
        for(let k=0;k<lane.length;k++){
          const voice=timbres.findLast(([q])=>q<=offset)?.[1]??activeTone;
@@ -1078,6 +1094,7 @@ async function play(preview,offset){
 
        }
      }
+     line=1;
      if(tick)for(const [k,accent] of inlineClicks(measure))sound(t+seconds(k),accent?1440:980,.08,.08);
      for(const [index,e] of events.entries()){
      beat=timing.beats[cursor];activeTone=timbres[index][1];
@@ -1119,8 +1136,13 @@ async function play(preview,offset){
          fill();
        }
        while(next<sounds.length&&sounds[next][0]<now+1.5){
+         // A few seconds at a time: a long piece starts as fast as a short one.
+         if(live&&sounds[next].voices===undefined)try{
+           let stop=next;while(stop<sounds.length&&sounds[stop][0]<sounds[next][0]+3)stop++;
+           live.prepare(sounds.slice(next,stop));
+         }catch(e){live.end();live=null;notice('今までの音に戻しました。'+e.message)}
          const args=sounds[next++];
-         if(args[0]+args[2]>now)synth(ac,voices,...args);
+         if(args[0]+args[2]>now){if(live&&args.voices)live.play(args,args[0],voices);else synth(ac,voices,...args)}
        }
        while(mark<markers.length&&markers[mark].t<=now)mark++;
        const cursor=markers[mark-1];
@@ -1171,14 +1193,15 @@ function usePlan(plan){
  render(true);
 }
 // 作曲 is a screen of its own over the desk. It needs the PC, so only there.
-async function compose(){
+async function compose(id){
  if(!desktop())return notice('作曲モードは PC の奏で使えます。');
  stop();const {openCompose}=await import('./compose.mjs');
- await openCompose($('compose'),to=>{if(to==='shelf')tab='shelf';else if(['practice','correct','ink'].includes(to)&&c){tab='desk';act('workspace:'+to).catch(fail);return}render()});
+ await openCompose($('compose'),to=>{if(to==='shelf')tab='shelf';else if(['practice','correct','ink'].includes(to)&&c){tab='desk';act('workspace:'+to).catch(fail);return}render()},id);
 }
 async function act(key){
  const [op,v,i]=key.split(':'),x=items.find(t=>t.id===v);
  if(op==='compose')return compose();
+ if(op==='arrange'){if(!desktop())return notice('作曲モードは PC の奏で使えます。');const {arrangeDialog}=await import('./arrange-ui.mjs');return arrangeDialog({c,io,originals,dialog,dlg,bpm,open:compose})}
  if(opening&&!['open','recent','library','close','recall','request'].includes(op))return;
  if(u.stand&&!['unlock','leaveStand','keepStand','turn','prev','next','flip','standInk','close'].includes(op)&&
    !(u.standInk&&['tool','mode','color','thick','stylus','stamps','stamp','inkGroup','group','solo','undo','redo','visible','removeMark'].includes(op)))return;
