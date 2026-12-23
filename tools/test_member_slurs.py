@@ -139,6 +139,10 @@ def check(browser, origin, width, height):
         page.evaluate('memberSlurFixture()')
 
         def click(key):
+            family = {'memberSlur': 2, 'triplet': 1, 'step': 0}.get(key.split(':')[0])
+            if family is not None:
+                tab = page.locator(f'.families [data-do="family:{family}"]')
+                tab.tap() if touch else tab.click()
             item = page.locator('[data-do="'+key+'"]:visible').first
             item.tap() if touch else item.click()
 

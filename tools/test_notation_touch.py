@@ -180,6 +180,7 @@ def check(browser, origin, width, height):
             item = page.locator(selector).first
             item.tap() if touch else item.click()
 
+        click('.families [data-do="family:11"]')
         click('.voice-strip [data-do="lane:2"]')
         click('.voice-strip [data-do="memberTie:1"]')
         assert page.evaluate("notationStatus().slice(0,2)") == [True, False], (page.inner_text("#notice"), errors, page.evaluate("notationStatus()"))
@@ -201,7 +202,7 @@ def check(browser, origin, width, height):
         assert members()==[0]*4
         click('[data-do="redo"]:visible')
         assert members()==[.5]*4
-        click('.palette [data-do="route"]')
+        click('.transport [data-do="route"]')
         seek = page.locator(".route-seek")
         seek.get_by_label("検索小節").fill("4")
         seek.get_by_label("通過回数").fill("10002")
@@ -222,7 +223,8 @@ def check(browser, origin, width, height):
             !commands('simile','音高').includes('data-do="words:simile"');
         }""")
         page.evaluate("replayFixture()")
-        click('[data-do="routeEdit"]:visible')
+        click('.families [data-do="family:3"]')
+        click('.palette [data-do="routeEdit"]')
         page.select_option('#editRoute [name=replay]','yes')
         click('#editRoute .prime')
         replay = [True, True, [1,2,1,2,3,4,1,2,1,2,3]]
@@ -232,19 +234,25 @@ def check(browser, origin, width, height):
         click('[data-do="redo"]:visible')
         assert page.evaluate("replayState()")==replay
         page.evaluate("figureFixture()")
-        click('.palette [data-do="rangeSelect"]')
+        click('.keybar [data-do="rangeSelect"]')
         click('[data-do="select:0:2"]')
-        click('.palette [data-do="route"]')
+        click('.transport [data-do="route"]')
+        if not page.locator('.route-edit[open]').count():
+            click('.route-edit summary')
         click('[data-do="figureRepeat"]')
         assert page.evaluate("figureStatus()") == [6, 3, 3], page.inner_text("#notice")
-        click('.palette [data-do="route"]')
+        click('.transport [data-do="route"]')
+        if not page.locator('.route-edit[open]').count():
+            click('.route-edit summary')
         click('[data-do="figureRepeat"]')
         assert page.evaluate("figureStatus()") == [6, None, 3]
         assert not errors, errors
         page.evaluate("spanFixture()")
-        click('.palette [data-do="rangeSelect"]')
+        click('.keybar [data-do="rangeSelect"]')
         click('[data-do="select:1:1"]')
-        click('.palette [data-do="route"]')
+        click('.transport [data-do="route"]')
+        if not page.locator('.route-edit[open]').count():
+            click('.route-edit summary')
         click('[data-do="figureRepeat"]')
         assert page.evaluate("spanStatus()")==[4,32,3,1,2], (page.evaluate("spanStatus()"),page.inner_text("#notice"),errors)
         click('[data-do="undo"]:visible')
@@ -252,10 +260,13 @@ def check(browser, origin, width, height):
         click('[data-do="redo"]:visible')
         assert page.evaluate("spanStatus()")==[4,32,3,1,2]
         page.evaluate("voiceFigure()")
+        click('.families [data-do="family:11"]')
         click('.voice-strip [data-do="lane:3"]')
-        click('.palette [data-do="rangeSelect"]')
+        click('.keybar [data-do="rangeSelect"]')
         click('.lane-notes [data-do="laneSelect:1"]')
-        click('.palette [data-do="route"]')
+        click('.transport [data-do="route"]')
+        if not page.locator('.route-edit[open]').count():
+            click('.route-edit summary')
         click('[data-do="figureRepeat"]')
         expected_voice = [4,[21,22,21,22,24],3,2,2]
         assert page.evaluate("voiceState()") == expected_voice, (page.evaluate("voiceState()"),page.inner_text("#notice"),errors)
@@ -264,7 +275,9 @@ def check(browser, origin, width, height):
         click('[data-do="redo"]:visible')
         assert page.evaluate("voiceState()") == expected_voice
         page.evaluate("polyFixture()")
-        click('.palette [data-do="route"]')
+        click('.transport [data-do="route"]')
+        if not page.locator('.route-edit[open]').count():
+            click('.route-edit summary')
         click('.route-panel [data-do="pattern:1"]')
         assert page.evaluate("polyStatus()") == [1, 31, 27, 28, 29], (page.inner_text("#notice"), errors)
         click('[data-do="undo"]:visible')

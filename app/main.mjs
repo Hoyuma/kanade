@@ -35,7 +35,9 @@ import {studyDialog} from './study-ui.mjs';
 import {recordTake} from './recording.mjs';
 import {manualReview} from './manual-review.mjs';
 import {board,palette,transport} from './ui.mjs';
-import {top,workspace,recent,commands,categories,shortcut,transpose,reviews,checkList} from './workspace.mjs';
+import {families,familyList,durations,signButton,noteSign,loadSigns} from './palettes.mjs';
+import {scoreGestures} from './gestures.mjs';
+import {top,workspace,recent,commands,categories,shortcut,transpose,reviews,checkList,viewOpen} from './workspace.mjs';
 import {wire,inkGroups} from './ink.mjs';
 import {wirePage,bindPageInk} from './page-ink.mjs';
 import {navigatorDialog,jumpMatches} from './navigator.mjs';
@@ -43,7 +45,7 @@ import {annotatedPdf,printPdf} from './annotated-pdf.mjs';
 import {density,detect,previewScan,bindScan,spread,standPower,zoomAnchor} from './reader.mjs';
 import {time,meterLength,keyAlter,clickPositions,expandRepeats,spans,setSlur,changeMeter,addTriplet,neighbor,stride,advance,marksOf,compound,restFill} from './model.mjs';
 import {attachSource,annotatedSvg,portable,unpack,download,local} from './transfer.mjs';
-import {tone,study,resize,changeLength,xml,esc,midi,types} from './score.mjs';
+import {tone,study,resize,changeLength,xml,esc,midi,types,name} from './score.mjs';
 import {indexMusic,project,projectVoices,linkSource} from './exchange.mjs';
 import {partDialog,prepareImport,musicDialog,exportMusic,outputMusic} from './exchange-ui.mjs';
 import {staff} from './staff.mjs';
@@ -310,6 +312,9 @@ function desk(fresh){
  const transportX=page.querySelector('.transport')?.scrollLeft||0;
  const playerX=page.querySelector('.playerbar')?.scrollLeft||0;
  const practiceY=page.querySelector('.practice-panel')?.scrollTop||0;
+ u.event=j;
+ const viewX=page.querySelector('.viewbar')?.scrollLeft||0;
+ const familyX=page.querySelector('.families')?.scrollLeft||0,detailY=page.querySelector('.palette .details')?.scrollTop||0;
  const tools=!u.stand&&u.route?routePanel(c,u):!u.stand&&u.workspace==='correct'&&u.palette?palette(c,u,at,j):'';
  if(oldPane){oldPane.fitObserver?.disconnect();paper.unmount(oldPane)}
  const panel=!u.route&&!u.stand&&u.workspace==='practice'?practicePanel(c,practice,u,bpm,logs,at):'';
@@ -351,6 +356,16 @@ function desk(fresh){
  if(u.stand)folio.onclick=e=>act(e.clientX<innerWidth/2?'prev':'next').catch(fail);
  page.querySelectorAll('details').forEach((d,i)=>{if(open[i]!=null)d.open=open[i]});
  if(tools&&!u.route)page.querySelector('.palette').scrollTop=scrollY;
+ const strip=page.querySelector('.families'),details=page.querySelector('.palette .details');
+ if(!fresh&&page.querySelector('.viewbar'))page.querySelector('.viewbar').scrollLeft=viewX;
+ if(strip){
+   strip.scrollLeft=familyX;
+   const tabEl=strip.querySelector('.on');
+   if(u.freshFamily&&tabEl)strip.scrollLeft=tabEl.offsetLeft-strip.offsetLeft-(strip.clientWidth-tabEl.offsetWidth)/2;
+ }
+ if(details&&!u.freshFamily)details.scrollTop=detailY;
+ u.freshFamily=false;
+ if(u.workspace==='correct'&&!u.stand)for(const el of page.querySelectorAll('rect.hit[data-do="select:'+at+':'+j+'"]'))el.dataset.chosen='';
  if(playing&&currentVisit){
    const badge=page.querySelector('.route-now');
    if(badge)badge.textContent=currentVisit.label;
@@ -892,7 +907,7 @@ async function act(key){
  const [op,v,i]=key.split(':'),x=items.find(t=>t.id===v);
  if(opening&&!['open','recent','library','close','recall','request'].includes(op))return;
  if(u.stand&&!['unlock','leaveStand','keepStand','turn','prev','next'].includes(op))return;
- if(view==='source'&&['semi','respell','dot','pitch','dur','art','tie','slur','wedge','grace','dyn','finger','bow','meter','key','courtesy','tremolo','clef','alt','rest','triplet'].includes(op))view='both';
+ if(view==='source'&&['addNext','pitchBy','kind','semi','respell','dot','pitch','dur','art','tie','slur','wedge','grace','dyn','finger','bow','meter','key','courtesy','tremolo','clef','alt','rest','triplet'].includes(op))view='both';
  if(op==='play')return play();
  if(op==='route'){
    u.route=!u.route;
@@ -1003,6 +1018,66 @@ async function act(key){
    return notice('第 '+(at+1)+' 小節の弾き直しを記録しました。');
  case 'tick':tick=!tick;if(u.rehearse?.id)savePractice();break;
  case 'beam':return notice('範囲選択で2音以上を指定してください');
+ case 'family':u.family=Math.max(0,Math.min(families.length-1,+v||0));u.folded=false;if(!u.palette)u.palette=true;u.workspace='correct';u.freshFamily=true;break;
+ case 'families':return dialog('分類を選択',familyList(u.family||0)+'<p>'+btn('commands','名前から検索')+'</p>');
+ case 'viewbar':u.viewbar=!viewOpen(u);break;
+ case 'sidebar':
+   if(innerWidth<=1240)return act('checks');
+   u.sidebar=page.querySelector('.studio')?.classList.contains('side-closed');break;
+ case 'foldPane':u.folded=!u.folded;break;
+ case 'soloVoice':u.soloVoice=!u.soloVoice;break;
+ case 'tint':u.tint=u.tint===false;break;
+ case 'clearRange':u.rangeId=null;break;
+ case 'nextUnit':return dialog('次に入力する音価','<div class="signs next-units">'+durations.map(([d,t])=>signButton([t,'unitLength:'+d,()=>noteSign(d)],u.duration===d)).join('')+'</div><p>選択中の音は変わりません。</p>');
+ case 'unitLength':u.duration=+v;break;
+ case 'kind':{
+   const e=focusedEvent();
+   if(!e||e.slot)return act(v==='rest'?'laneRest':'laneAdd');
+   if(!!e.r===(v==='rest'))return;
+   return act('rest');
+ }
+ case 'laneAt':goto(+v,0);u.laneIndex=+i;u.mode='select';u.palette=true;{
+   const pos=(c.measures[at].layers?.[u.lane]??[]).slice(0,+i).reduce((s,t)=>s+time(t),0);let end=0;
+   j=Math.max(0,c.bars[at].findIndex(t=>(end+=time(t))>pos+1e-9));
+ }break;
+ case 'addNext':{
+   const e=focusedEvent(),lane=u.lane||1;
+   if(!e||e.slot)return act('laneAdd');
+   const rows=selectedVoice(),k=rows[at].indexOf(e);
+   const [m,q]=k+1<rows[at].length?[at,k+1]:[at+1,0];
+   if(m>=c.measures.length)return notice('曲の末尾です。「小節・配置」の「末尾に追加」で小節を足せます');
+   const select=()=>{goto(m,lane===1?q:0);if(lane>1)u.laneIndex=q};
+   const target=rows[m]?.[q];
+   if(!target||target.slot){select();u.laneIndex=0;return act('laneAdd')}
+   if(!target.r){select();notice('次の音を選びました。音を短くすると空いた位置に入力できます');break}
+   if(c.measures[m].restSpan||target.tri||target.ratio)return notice('長休符か連符の中です。対象を選んで直接入力してください');
+   const d=u.duration||2;
+   // Fill free time only. A longer entry must never overwrite a later note.
+   let free=0;
+   for(const t of rows[m].slice(q)){if(!t.r||t.slot||t.tri||t.ratio)break;free+=t.d}
+   if(d>free+1e-9)return notice('空いている長さより長いため入力できません。「次」の音価を短くしてください');
+   return edit(()=>{
+     select();
+     if(target.d!==d)changeLength(selectedVoice(),m,q,d,c.meters[m]);
+     const note=selectedVoice()[m][q];
+     note.r=false;note.p=e.r?note.p:e.p;note.a=e.r?0:e.a;
+     if(e.drum!=null)note.drum=e.drum;
+     if(lane>1){
+       for(const t of c.measures[m].layers[lane])t.id??='n-'+crypto.randomUUID();
+       c.measures[m].voicesEdited=true;
+     }
+   });
+ }
+ case 'pitchBy':{
+   const delta=+v,range=u.lane===1?selection(c.bars,u.rangeId,n()):[];
+   if(!delta)return;
+   return edit(()=>{
+     for(let k=0;k<Math.abs(delta);k++){
+       if(range.length>1)applyRange(c,range,'semi',Math.sign(delta),transpose);
+       else transpose(focusedEvent(),Math.sign(delta));
+     }
+   });
+ }
  case 'rangeSelect':u.mode='select';u.from=null;u.rangeId=u.rangeId?null:focusedEvent()?.id;break;
  case 'rangeMeasure':u.mode='select';u.from=null;u.rangeId=c.bars[at][0].id;j=c.bars[at].length-1;break;
  case 'select':{
@@ -1194,7 +1269,8 @@ async function act(key){
  case 'visible':u.visible=!u.visible;if(!u.visible&&u.workspace==='ink')u.mode='select';break;
  case 'prefix':case 'prefixTime':u[op]=!u[op];break;
  case 'layout':
- u.whole=false;
+ // Keep the row open while its own controls are used.
+ u.whole=false;u.viewbar=v==='page'?null:viewOpen(u)||null;
  if(v==='page'&&!ready)return notice('先に原譜を追加してください');
  u.layout=v;
  if(v==='page')u.page=c.measures[at].regions[0]?.page||u.page;
@@ -1586,6 +1662,11 @@ async function act(key){
 }
 function fail(e){stop();notice(e.message||'処理を完了できませんでした')}
 dlg.onclose=()=>{if(!dlg.open)dlg.replaceChildren()};
+scoreGestures(document,{
+ active:()=>!!c&&u.workspace==='correct'&&u.mode==='select'&&(u.lane||1)===1&&!u.stand&&!dlg.open&&!u.from,
+ note:(a,b)=>c.bars[a]?.[b],selected:(a,b)=>at===a&&j===b||!!u.rangeId&&selection(c.bars,u.rangeId,n()).includes(c.bars[a]?.[b]),
+ label:(e,delta)=>{const t=copy(e);for(let k=0;k<Math.abs(delta);k++)transpose(t,Math.sign(delta));return name(t)},
+ select:(a,b)=>{u.rangeId=null;goto(a,b)},move:delta=>act('pitchBy:'+delta).catch(fail),refresh:()=>render()});
 let dragAnchor;
  document.addEventListener('pointerdown',e=>{
    dragAnchor=null;
@@ -1607,7 +1688,7 @@ let dragAnchor;
    act(b.dataset.do).then(()=>appSettings()).catch(fail);return;
  }
  if(dlg.contains(b)&&!b.dataset.do.startsWith('size:'))dlg.close();
- if(e.shiftKey&&!u.rangeId&&(b.dataset.do?.startsWith('select:')||b.dataset.do?.startsWith('laneSelect:')))u.rangeId=focusedEvent()?.id;
+ if(e.shiftKey&&!u.rangeId&&(b.dataset.do?.startsWith('select:')||b.dataset.do?.startsWith('laneSelect:')||b.dataset.do?.startsWith('laneAt:')))u.rangeId=focusedEvent()?.id;
  act(b.dataset.do).catch(fail);
 };
 document.onkeydown=e=>{
@@ -1686,6 +1767,8 @@ document.addEventListener('visibilitychange',async()=>{
    notice('消灯抑制を再開できません。端末の設定を確認してください。');
 });
 init().catch(fail);
+// Signs are centred by their outline, which needs the font.
+loadSigns().then(ok=>{if(ok&&c&&tab==='desk'&&u.workspace==='correct'&&!playing)render()}).catch(()=>{});
 function travel(){
  dialog('この曲を持ち出す','<h3>'+esc(c.title)+'</h3><p>編集譜・手書き・メモ・範囲を .kanade に保存します。音楽棚の「持ち出しを読込」で別の曲として開けます。原譜を含めない場合、同じ PDF・画像を選ぶと枠が戻ります。</p>'+
  (c.file?'<label><input type="checkbox" id="withFile"> 原譜も含める（'+(c.file.size/1048576).toFixed(1)+' MiB）</label>':'')+'<p class="hint">暗号化されません。貸譜や持ち出せない資料の取り扱いに注意してください。</p><button class="prime" id="take">この端末に保存</button><p>編集譜と書き込みを、奏の外で読める画像にします。原譜は含みません。</p><button id="svgExport">書き込み付き SVG</button><h3>編集譜を印刷</h3><p>記譜音で A4 縦の PDF にします。原譜・書き込みは含みません。横 '+u.cols+' 小節、最大 '+u.rows+' 段。指定した改段・改ページと段の高さに合わせて分けます。</p><button id="printScore">印刷用 PDF を保存</button><p role="alert" id="packmsg"></p>');

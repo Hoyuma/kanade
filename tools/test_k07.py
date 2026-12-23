@@ -14,6 +14,10 @@ def exercise(browser, width, height, label):
     p.context.set_offline(True)
 
     def tap(op):
+        # The display controls fold away on the correction screen.
+        opener = p.locator('[data-do="viewbar"]:visible')
+        if not p.locator('#modal[open]').count() and opener.count() and not p.locator('[data-do="'+op+'"]:visible').count():
+            opener.click()
         p.locator(f'[data-do="{op}"]:visible').first.tap()
 
     def selected():

@@ -1,22 +1,16 @@
-import {techniques,symbols} from './expression.mjs';
+import {familySections,signButton,families,tips,durations} from './palettes.mjs';
+import {hasSlur} from './connections.mjs';
 import {voicePanel} from './voices.mjs';
 import {sampleBox,pages,pageRatio} from './paper.mjs';
 import {openReview,summary,outstanding} from './rehearsal.mjs';
 import {padded,spread} from './reader.mjs';
 import {region,fragments,reflowFragments} from './alignment.mjs';
 import {esc,name} from './score.mjs';
-import {sum,groups,dynamics,meters,dotted,baseDuration,marksOf} from './model.mjs';
+import {sum,groups,baseDuration,marksOf} from './model.mjs';
 import {system,layout,prefixGlyphs} from './system.mjs';
 import {colors,inkGroups,shown,strokeStyle} from './ink.mjs';
 export const button=(op,s,on=false,title='',cls='')=>'<button type="button" data-do="'+op+'" class="'+cls+(on?' on':'')+'" '+(title?'aria-label="'+esc(title)+'" title="'+esc(title)+'"':'')+'>'+s+'</button>';
 const b=button;
-function icon(d){
- const dot=dotted(d)?'<circle cx="22" cy="18" r="1.6"/>':'';
- d=baseDuration(d);
- const lines=d<=1?Array.from({length:1+Math.log2(1/d)},(_,k)=>'<path d="M15 '+(2+4*k)+'q12 6 5 13q1 -5 -5 -6Z"/>').join(''):'';
- return '<svg viewBox="0 0 26 28" width="24" height="27" fill="currentColor" aria-hidden="true"><ellipse cx="10" cy="'+(d===8?15:21)+'" rx="5.3" ry="3.5" fill="'+(d>=4?'none':'currentColor')+'" stroke="currentColor" stroke-width="1.7" transform="rotate(-20 10 '+(d===8?15:21)+')"/>'+(d===8?'':'<path d="M15 20V2" stroke="currentColor" stroke-width="1.7"/>')+lines+dot+'</svg>'
-}
-export const lengths=[[8,'全音符'],[6,'付点二分音符'],[4,'二分音符'],[3,'付点四分音符'],[2,'四分音符'],[1.5,'付点八分音符'],[1,'八分音符'],[.75,'付点十六分音符'],[.5,'十六分音符'],[.25,'三十二分音符'],[.125,'六十四分音符']];
 const tabs=(key,list,now)=>list.map(([v,s])=>b(key+':'+v,s,v===now)).join('');
 export function inkTools(u){
  const brush=u.mode==='pen'?u.tool:'';
@@ -28,34 +22,66 @@ export function inkTools(u){
  b('inkGroup',inkGroups[u.group]+(u.solo?' だけ':' ・ 全組表示'),u.solo)+
  (brush==='pencil'?'':colors.map((color,i)=>b('color:'+i,'<span class="swatch" style="background:'+strokeStyle({color:i,tool:brush}).stroke+'"></span>',i===u.color,palette[i])).join(''))+b('thick','太線',u.thick)+b('stylus','指でスクロール',u.stylus,'ペンで書いて指でスクロール')+'</div>'
 }
+export const voiceKeys=now=>[1,2,3,4].map(v=>'<button type="button" data-do="lane:'+v+'" class="voice-key v'+v+(v===now?' on':'')+'" aria-label="声部'+v+'に固定" aria-pressed="'+(v===now)+'" data-tip="声部'+v+'に固定">'+v+'</button>').join('');
+const lengthName=d=>{
+ const base=baseDuration(d),k=durations.find(([v])=>v===base)?.[1]??({16:'倍全音符',32:'ロンガ'})[base]??'';
+ return (base===d?'':base*1.5===d?'付点':'複付点')+k.replace('音符','');
+};
+// The state of an entry, read from the selected event and measure.
+function pressed(op,n,m,c,at,u){
+ const [k,v,x]=op.split(':');
+ if(k==='dur')return +v===(n.slot||u.mode==='input'?u.duration:n.d);
+ if(k==='rest')return !!n.r;
+ if(k==='alt')return !n.r&&n.a===+v;
+ if(k==='art')return v.split(',').every(t=>marksOf(n).includes(t));
+ if(['words','dyn','bow','finger','wedge','head','tech'].includes(k))return v!=null&&String(n[k])===v;
+ if(k==='string')return n.string===+v;
+ if(k==='tie')return !!n.tie;
+ if(k==='slur')return hasSlur(n)||!!u.from||!!u.laneSlur;
+ if(k==='triplet')return !!n.tri;
+ if(['cue','courtesy','parenthesized','arpeggio','lyric','fret','pair'].includes(k))return n[k]!=null&&n[k]!==false;
+ if(k==='tremolo')return n.tremolo===+v;
+ if(k==='mode')return u.mode===v&&!u.insert;
+ if(k==='insertMode')return !!u.insert;
+ if(k==='concertPitch')return !!u.concert;
+ if(k==='expand')return !!u.expand;
+ if(k==='meter')return !m.free&&(['common','cut'].includes(v)?m.timeSymbol===v:!m.timeSymbol&&c.meters[at]===v);
+ if(k==='key')return !m.atonal&&(m.fifths??0)===+v;
+ if(k==='clef')return !m.cLine&&!m.clefShift&&!m.staffKind&&+c.clefs[at]===+v;
+ if(k==='staffClef')return v[0]==='C'?'C'+m.cLine===v:m.staffKind===v||!!m.clefShift&&(c.clefs[at]?'F':'G')+m.clefShift===v;
+ if(k==='break')return m.breakBefore===v;
+ if(k==='barline')return (m.barline??'regular')===v;
+ if(op==='repeat:start')return !!m.repeatStart;
+ if(op==='repeat:end')return !!m.repeatEnd;
+ if(k==='pattern')return m.pattern===+v;
+ if(k==='detail'&&v==='octave')return n.octave===+x;
+ if(k==='detail'&&v==='glide')return !!n.glide;
+ return false;
+}
 export function palette(c,u,at,j){
- const measure=c.measures?.[at]??{};
- const row=u.lane>1?measure.layers?.[u.lane]??[]:c.bars[at];
- const pos=u.lane>1?Math.max(0,Math.min(row.length-1,u.laneIndex||0)):j;
+ const measure=c.measures?.[at]??{},lane=u.lane||1,family=u.family||0;
+ const row=lane>1?measure.layers?.[lane]??[]:c.bars[at];
+ const pos=lane>1?Math.max(0,Math.min(row.length-1,u.laneIndex||0)):j;
  const n=row[pos]??{slot:true,r:true,d:u.duration||2};
- const actions='<div class="row review-tools">'+b('route','演奏順')+b('routeEdit','反復・ジャンプ')+b('hear','前後を聴く')+b('magnify','原譜ルーペ')+b('yui','結に依頼')+'</div>'+
-   (measure.candidates?.length?'<div class="row review-tools">'+(!measure.regions.length?b('useFrame','候補枠を採用'):'')+b('skipFrame','候補枠を外す')+'</div>':'');
  const concerns=c.measures?outstanding(c,measure):[];
  const currentIssue=concerns.length&&measure.review&&measure.review.job===c.measures.find(b=>b.recognition)?.recognition.id&&!measure.review?.changes.length;
  const decisions=(concerns.length?'<div class="review-tools">原譜未確認　'+esc(concerns.join(' ・ '))+b('reviewedSource','原譜で確認した')+'</div>':'')+(measure.review&&!currentIssue?'<div class="review-tools">'+esc(summary(measure))+(openReview(measure)?
-   '<div class="row">'+(measure.review.changes.length?b('decision:accepted','採用'):'')+b('decision:held','保留')+b('decision:kept',measure.review.changes.length?'このまま':'確認した')+'</div>':'')+'</div>':'');
- const grid=(key,list,now,cls='')=>'<div class="cells '+cls+'">'+list.map(([v,s,t])=>b(key+':'+v,s,key==='art'?marksOf(n).includes(v):v===now,t||'')).join('')+'</div>';
- const group=(label,body,open=true)=>'<details '+(open?'open':'')+'><summary>'+label+'</summary>'+body+'</details>';
+   '<div class="row">'+(measure.review.changes.length?b('decision:accepted','採用'):'')+b('decision:held','保留')+b('decision:kept',measure.review.changes.length?'このまま':'確認した')+'</div>':'')+'</div>':'')+
+   (measure.candidates?.length?'<div class="row review-tools">'+(!measure.regions.length?b('useFrame','候補枠を採用'):'')+b('skipFrame','候補枠を外す')+'</div>':'');
  const beat=+(1+sum(row.slice(0,pos))/2).toFixed(2);
- return '<aside class="palette"><div class="focus"><div class="row between"><small>第'+(at+1)+'小節　'+beat+'拍目'+(c.sourceHash&&n.u==null?'　横位置は推定':'')+'</small>'+b('more','この楽譜')+'</div><div class="row between"><strong>'+(n.slot?'未入力':name(n))+'</strong>'+b('step:-1','‹',false,'前の音')+b('step:1','›',false,'次の音')+b('palette','×',false,'校訂欄を閉じる')+'</div></div>'+
- group('音高 ・ 臨時記号','<div class="cells sym">'+b('semi:-1','↓',false,'半音下げる')+b('semi:1','↑',false,'半音上げる')+b('respell','異名')+'</div>'+grid('alt',[[-1,'♭','フラット'],[0,'♮','ナチュラル'],[1,'♯','シャープ']],n.r?null:n.a,'sym'))+
- (measure.events?voicePanel(measure,u.lane||1,pos):'')+(u.lane===1?'<div class="row">'+b('rangeSelect','範囲選択',!!u.rangeId)+b('rangeMeasure','小節全体')+(u.rangeId?b('beam:join','連桁を結ぶ')+b('beam:break','切る')+b('beam:auto','自動'):'')+'</div>':row.length?'<div class="row">'+b('rangeSelect','音型の範囲選択',!!u.rangeId)+'</div>':'')+decisions+actions+'<div class="draft-editor"></div>'+group('音価','<div class="cells">'+lengths.slice().reverse().map(([d,t])=>b('dur:'+d,icon(d),d===(u.mode==='input'?u.duration:n.d),t)).join('')+b('rest','休',n.r,'休符と音符を切り替え')+'</div>')+
- group('つながり ・ 入力','<div class="cells wide">'+b('tie','タイ',n.tie)+b('slur',u.laneSlur&&u.lane>1?'終点を選び再度押す':'スラー',!!n.slur||!!u.from||!!u.laneSlur)+b('triplet','3連符',!!n.tri)+b('mode:input','音符入力',u.mode==='input')+'</div>')+
- group('演奏指示・奏法',grid('words',techniques.map(x=>[x,x]),n.words,'wide')+b('words','譜表テキスト')+b('tempoMark','速度指定')+b('cue','キュー音符',n.cue,'キュー音符。和音全体と前後打音を含め、選択音・範囲を通常の演奏と奏者の音数から除外')+b('pair','2音間トレモロ',!!n.pair)+b('tremolo:4','64分トレモロ',n.tremolo===4),false)+
- group('符頭・弦・歌詞',grid('head',Object.entries(symbols),n.head,'wide')+grid('string',[1,2,3,4,5,6].map(x=>[x,x+'弦']),n.string)+b('fret','フレット')+b('lyric','歌詞')+b('break:system','改段')+b('break:page','改ページ'),false)+
- group('強弱記号',grid('dyn',dynamics.slice(1).map(t=>[t,t]),n.dyn,'dynamics')+grid('wedge',[['crescendo','＜','クレッシェンド'],['diminuendo','＞','ディミヌエンド']],n.wedge,'wide'))+
- group('アーティキュレーション',grid('art',[['staccato','•','スタッカート'],['tenuto','–','テヌート'],['accent','>','アクセント'],['strong-accent','∧','マルカート'],['staccatissimo','▾','スタッカティッシモ'],['fermata','𝄐','フェルマータ']],n.art,'sym'))+
- group('装飾音・装飾記号',grid('grace',[[1,'上の前打音'],[-1,'下の前打音']],n.grace,'wide')+grid('art',[['trill','tr','トリル'],['turn','∽','ターン'],['mordent','⌁','モルデント']],n.art,'sym'))+
- group('弓順・'+(c.bass?'ポジション':'運指'),grid('bow',[['down-bow','Π 下げ弓'],['up-bow','∨ 上げ弓']],n.bow,'wide')+grid('finger',(c.bass?'1234567':'01234').split('').map(s=>[s,s]),n.finger))+
- group('拍子・音部記号',grid('meter',[...new Set([...Object.keys(meters),c.meters[at]])].map(t=>[t,t]),c.meters[at])+b('customMeter','拍子を作る')+grid('clef',[[0,'ト音'],[1,'ヘ音']],measure.cLine||measure.clefShift?null:+c.clefs[at],'wide')+grid('staffClef',[['C3','アルト'],['C4','テノール']],measure.cLine?'C'+measure.cLine:null,'wide')+'<small>選択小節のみ変更</small>')+
- group('和音',grid('chord',[2,3,4,5,6,7,8].map(k=>[k,k+'度']))+b('clearChord','追加音を外す')+'<p>'+esc((n.chord??[]).map(name).join('・'))+'</p>',false)+
- group('小節と記号','<div class="cells wide">'+b('restGroup','長休符')+b('rehearsal','練習番号')+b('expand','反復展開',u.expand)+b('repeat:start','反復開始',measure.repeatStart)+b('repeat:end','反復終了',!!measure.repeatEnd)+b('alt:-2','♭♭')+b('alt:2','×',false,'ダブルシャープ')+b('courtesy','括弧付き',n.courtesy)+b('tremolo:'+(((n.tremolo||0)+1)%4),'トレモロ '+(n.tremolo||0))+'</div>',false)+
- group('調号',grid('key',[0,1,2,3,4,5,6,7,-1,-2,-3,-4,-5,-6,-7].map(k=>[k,k?(k>0?'♯':'♭')+Math.abs(k):'♮']),c.measures?.[at]?.fifths??0)+'<small>選択小節の調号を変更し、音高を維持します。</small>',false)+'</aside>'
+ const kind=n.slot?'未入力':lengthName(n.d)+(n.r?'休符':'音符');
+ const quiet=n.r?' disabled':'';
+ const step=(op,arrow,label)=>b(op,'<b>'+arrow+'</b> 半音',false,label).replace('<button','<button'+quiet);
+ const pick=(rest,label)=>'<button type="button" data-do="kind:'+(rest?'rest':'note')+'" class="'+(!n.slot&&!!n.r===rest?'current':'')+'" aria-pressed="'+(!n.slot&&!!n.r===rest)+'">'+label+'</button>';
+ const next=u.duration||2;
+ const body=familySections(family).map(([title,items])=>'<h4>'+title+'</h4><div class="signs">'+items.map(x=>signButton(x,pressed(x[1],n,measure,c,at,u))).join('')+'</div>').join('');
+ const extra=family===11?voicePanel(measure,lane,pos)+(c.bars?'<p class="hint">'+esc((n.chord??[]).map(name).join('・'))+'</p>':''):
+   family===13?'<div class="draft-editor"></div>':'';
+ return '<aside class="palette'+(u.folded?' folded':'')+'"><div class="focus"><div class="row between"><small>第'+(at+1)+'小節　'+beat+'拍目'+(c.sourceHash&&n.u==null?'　横位置は推定':'')+'</small>'+b('palette','×',false,'校訂欄を閉じる','close-pane')+'</div>'+
+  '<div class="pitch-row">'+b('rhythm',kind+' ▾',false,'選択した音価を変更','kind-chip')+'<strong>'+(n.slot?'':n.r?'':name(n))+'</strong>'+step('semi:-1','↓','半音下げる')+step('semi:1','↑','半音上げる')+b('foldPane',u.folded?'詳細 ▴':'畳む ▾',false,'','fold-pane')+'</div></div>'+
+  '<div class="input-row"><div class="kind-pair" role="group" aria-label="選択中の種類">'+pick(false,'音符')+pick(true,'休符')+'</div>'+b('nextUnit','次 '+lengthName(next)+' ▾',false,'次に入力する音価')+b('addNext',n.slot?'＋ 音符を入力':'＋ 次の音',false,'','append-note')+'</div>'+
+  '<div class="voice-row"><span class="v'+lane+'">声部'+lane+' 固定</span>'+voiceKeys(lane)+b('soloVoice',u.soloVoice?'声部'+lane+'のみ ✓':'この声部のみ',!!u.soloVoice,'選択声部のみ表示')+b('tint',u.tint===false?'色分け':'色分け ✓',u.tint!==false,'声部の色分け')+'</div>'+
+  decisions+'<div class="details"><h3>'+families[family]+'</h3>'+(tips[family]?'<p class="hint">'+tips[family]+'</p>':'')+extra+body+'<p class="hint">記号の名前は長押しでも確認できます。</p></div></aside>';
 }
 import {regroup,concertSheet} from './engraving.mjs';
 export function board(c,u,at,j,start,view,ready){
@@ -93,6 +119,8 @@ export function board(c,u,at,j,start,view,ready){
  const layer=source?'source':'edit',raw=source&&(!!c.file||ids.some(i=>c.measures[i].regions.length||!c.ref?.[c.measures[i].sampleIndex]));
  const sheet=source&&!raw?{measures:c.measures,bars:c.measures.map(m=>c.ref[m.sampleIndex]??m.events),meters:c.measures.map(()=>'4/4'),clefs:c.measures.map(()=>c.bass)}:display;
  const g=rawRows.get(ids)??layout(sheet,ids,u.cols,u);
+ if(!source&&u.workspace==='correct')g.solo=!!u.soloVoice;
+ if(!source&&u.workspace==='correct'&&u.lane>1)g.focus={voice:u.lane,index:u.laneIndex||0};
  let svg=system(sheet,g,at,j,source);
  if(raw){
  const pieces=g.bars.map(({i,left,width})=>{

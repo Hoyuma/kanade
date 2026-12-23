@@ -4,7 +4,8 @@ import {jobLabel} from './job-ui.mjs';
 import {tabs as draftTabs} from './job-drafts.mjs';
 import {openReview,summary,outstanding,reviewAudit} from './rehearsal.mjs';
 import {esc,midi} from './score.mjs';
-import {button as b,inkTools} from './ui.mjs';
+import {button as b,inkTools,voiceKeys} from './ui.mjs';
+import {noteSign,glyph,durations,familyTabs} from './palettes.mjs';
 import {dynamics,meters} from './model.mjs';
 import {staff} from './staff.mjs';
 import {spread} from './reader.mjs';
@@ -21,6 +22,25 @@ export function top(c,u,at,tab,status){
    nav(u.workspace)+'<div class="actions">'+b('checks','要確認 '+reviews(c).length,false,'確認リスト','checks')+
    '<small class="state">'+esc(status)+'</small>'+b('commands','⌕ <span>コマンド</span>',false,'コマンド Ctrl+Shift+K')+b('preferences','設定')+'</div>';
 }
+// Original pages need their page controls, so that layout opens them itself.
+export const viewOpen=u=>u.viewbar??u.layout==='page';
+// The correction toolbar keeps frequent entries still while families scroll.
+function keybar(c,u,at,view){
+ const m=c.measures[at],row=u.lane>1?m.layers?.[u.lane]??[]:m.events;
+ const n=row[u.lane>1?u.laneIndex||0:u.event||0],now=!n||n.slot||u.mode==='input'?u.duration:n.d;
+ const tool=(op,face,label,on=false,cls='')=>'<button type="button" data-do="'+op+'" class="'+cls+(on?' on':'')+'" aria-label="'+label+'" data-tip="'+label+'" aria-pressed="'+!!on+'">'+face+'</button>';
+ return '<div class="command keybar">'+b('commands','⌕ <span>検索</span>',false,'コマンド検索 Ctrl+Shift+K')+b('undo','↶ <span>取消</span>',false,'取り消す')+b('redo','↷',false,'やり直す')+'<i></i>'+
+   durations.slice(2).map(([d,t])=>tool('dur:'+d,noteSign(d),t,now===d,'note-key')).join('')+b('rhythm','音価 ▾',false,'音価・付点・連符')+tool('rest',glyph(0xe4e5),'音符と休符を切り替え',!!n?.r&&!n.slot,'note-key')+
+   b('family:1','連符 ▾',u.family===1)+b('family:3','反復 ▾',u.family===3)+'<i></i><span class="voice-keys"><small>声部</small>'+voiceKeys(u.lane||1)+'</span><i></i>'+
+   b('viewbar','表示 '+(viewOpen(u)?'▴':'▾'),viewOpen(u),'原譜・編集譜の表示と配置')+b('view:overlay','原譜と重ねる',view==='overlay')+b('sidebar','確認リスト',u.sidebar??reviews(c).length>0)+b('yui','結の結果')+
+   '<span class="push"></span>'+b('rangeSelect',u.rangeId?'範囲選択中':'範囲選択',!!u.rangeId)+b('rangeMeasure','小節全体')+b('more','この楽譜')+'</div>'+
+  '<div class="familybar"><div class="families" role="group" aria-label="コマンドの分類">'+familyTabs(u.family||0)+'</div>'+b('families','全分類 ▾')+'</div>';
+}
+function selectionLine(c,u,at){
+ const m=c.measures[at],k=u.lane>1?u.laneIndex||0:u.event||0,row=u.lane>1?m.layers?.[u.lane]??[]:m.events,n=row[k];
+ const text=u.from||u.laneSlur?'スラーの終点を選び、もう一度スラーを押す':u.rangeId?'終点の音を選択':u.mode==='input'?'A〜G か譜面を押して入力':!n||n.slot?'音価を選び「＋ 音符を入力」':n.r?'「音符」で同じ長さの音に戻す':u.lane>1?'↑↓ で半音移動':'音符を上下にドラッグで半音移動';
+ return '<div class="select-line"><b>第'+(at+1)+'小節　'+(k+1)+'番目</b><span>'+text+'</span>'+(u.rangeId?b('clearRange','解除'):'')+b('hear','前後を聴く')+b('magnify','原譜ルーペ')+(u.zoom>1?b('zoom:0','戻す'):b('zoom:1','拡大'))+'</div>';
+}
 export function workspace(c,u,at,view,ready,pages,body,tools,transport,practicePanel=''){
  if(u.stand){
    const label=spread(u)===2&&u.page<pages?u.page+'–'+(u.page+1):u.page;
@@ -30,7 +50,7 @@ export function workspace(c,u,at,view,ready,pages,body,tools,transport,practiceP
      '<div class="standbar">'+b('prev','‹ 前へ')+'<small>'+marker+'</small>'+b('unlock','編集ロックを解除')+b('next','次へ ›')+'</div></div>';
  }
  const page=u.layout==='page', layer=(key,t)=>b('view:'+key,t,key===view);
- const bar='<div class="command viewbar">'+(u.workspace==='correct'&&u.palette?'':b('more','この楽譜'))+'<small>配置</small><div class="segment">'+b('layout:page','原譜どおり',page)+b('layout:reflow','小節で組む',!page)+'</div>'+b('fit','全体表示',u.fit)+b('pagination','行・小節数')+
+ const bar='<div class="command viewbar">'+(u.workspace==='correct'?'':b('more','この楽譜'))+'<small>配置</small><div class="segment">'+b('layout:page','原譜どおり',page)+b('layout:reflow','小節で組む',!page)+'</div>'+b('fit','全体表示',u.fit)+b('pagination','行・小節数')+
  (page?b('turn:-1','‹',false,'前の原譜ページ')+u.page+' / '+pages+b('turn:1','›',false,'次の原譜ページ'):
  '<div class="segment">'+[1,2,3,4,6].map(n=>b('cols:'+n,n,!u.auto&&n===u.cols)).join('')+b('cols:auto','自動',u.auto)+'</div><small>小節/行</small>')+
  (!page&&ready?b('margin','余白＋',!!u.margin,'上下の余白を広げる・戻す'):'')+
@@ -40,13 +60,14 @@ export function workspace(c,u,at,view,ready,pages,body,tools,transport,practiceP
  b('zoom:-1','−',false,'縮小')+b('zoom:0',Math.round(u.zoom*100)+'%',false,'等倍')+b('zoom:1','＋',false,'拡大')+
  b('navigator','ナビゲーター')+(page&&c.notes.some(a=>a.page===u.page)?b('bindInk','ページのメモを小節へ'):'')+
  '<span class="push"></span>'+b('map:'+at,ready?'枠を調整':'原譜を追加')+(ready&&c.file?b('scan','枠を検出'):'')+b('palette','校訂欄',u.workspace==='correct'&&u.palette)+b('stand','譜面台')+'</div>';
- const left=u.workspace==='correct'?'<aside class="inspector">'+draftTabs(checkList(c,at)+b('yui','結に依頼'))+'</aside>':'';
- return '<div class="studio '+view+'-view '+(u.visible?'':'hide-ink')+'" data-workspace="'+u.workspace+'" data-mode="'+u.mode+'" style="--opacity:'+u.opacity/100+'">'+bar+
+ const correct=u.workspace==='correct';
+ const left=correct?'<aside class="inspector">'+draftTabs(checkList(c,at)+b('yui','結に依頼'))+'</aside>':'';
+ return '<div class="studio '+view+'-view '+(u.visible?'':'hide-ink')+(correct?' correcting'+(u.sidebar??reviews(c).length>0?'':' side-closed')+(u.tint===false?' plain-voices':'')+(u.soloVoice?' solo-'+(u.lane||1):''):'')+'" data-workspace="'+u.workspace+'" data-mode="'+u.mode+'" style="--opacity:'+u.opacity/100+'">'+(correct?keybar(c,u,at,view)+(viewOpen(u)?bar:''):bar)+
  (u.workspace==='ink'?inkTools(u):'')+'<div class="stage">'+practicePanel+left+
  '<section class="scorepane"><div class="folio"><div class="sheet" style="width:'+u.zoom*100+'%">'+
  (page?'':'<div class="parthead"><span>'+esc(c.part)+'</span><strong>'+esc(c.title)+'</strong><span>'+esc(c.concert)+'</span></div>')+body+
- '</div></div></section>'+tools+'</div><div class="playerbar">'+transport+
- '<div class="history">'+b('undo','↶',false,'元に戻す')+b('redo','↷',false,'やり直す')+'</div></div>'+nav(u.workspace,true)+'</div>';
+ '</div></div>'+(correct?selectionLine(c,u,at):'')+'</section>'+tools+'</div><div class="playerbar">'+transport+
+ (correct?'':'<div class="history">'+b('undo','↶',false,'元に戻す')+b('redo','↷',false,'やり直す')+'</div>')+'</div>'+nav(u.workspace,true)+'</div>';
 }
 export function recent(items,status){
  return '<div class="row">'+b('library','棚をすべて見る　'+items.length+' 件')+b('import','＋ 取り込む',false,'','prime')+'</div>'+

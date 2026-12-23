@@ -39,6 +39,10 @@ def exercise(browser, width, height, label):
     p.goto(URL)
 
     def tap(action):
+        # The display controls fold away on the correction screen.
+        opener = p.locator('[data-do="viewbar"]:visible')
+        if not p.locator('#modal[open]').count() and opener.count() and not p.locator('[data-do="'+action+'"]:visible').count():
+            opener.click()
         scope = p.locator('#modal[open]')
         (scope if scope.count() else p).locator('[data-do="'+action+'"]:visible').first.tap()
 

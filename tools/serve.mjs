@@ -10,7 +10,7 @@ const python=fileURLToPath(new URL('../../qwen-local-harness/.venv/'+
   (process.platform==='win32'?'Scripts/python.exe':'bin/python'),import.meta.url));
 if(!process.env.KANADE_PACKAGED&&!process.env.KANADE_PYTHON&&existsSync(python))process.env.KANADE_PYTHON=python;
 configure();
-const types={js:'text/javascript',html:'text/html',mjs:'text/javascript',css:'text/css',txt:'text/plain',ttf:'font/ttf',pfb:'application/octet-stream',bcmap:'application/octet-stream'};
+const types={js:'text/javascript',html:'text/html',mjs:'text/javascript',css:'text/css',txt:'text/plain',woff2:'font/woff2',ttf:'font/ttf',pfb:'application/octet-stream',bcmap:'application/octet-stream'};
 // The page sets its CSP by meta. Framing and referrers can only be limited by header.
 const guard={'content-security-policy':"frame-ancestors 'none'",'x-frame-options':'DENY','x-content-type-options':'nosniff','referrer-policy':'no-referrer'};
 const port=Number(process.env.KANADE_TEST_PORT||(process.env.KANADE_DESKTOP==='1'?5179:5178));
@@ -25,7 +25,7 @@ if(process.env.KANADE_DESKTOP==='1'){
 http.createServer(async(req,res)=>{
  if(req.headers.host===host&&/^\/(vault|api)\//.test(req.url))return localApi(req,res,'http://'+host);
  const f=req.url==='/'?'index.html':req.url.slice(1);
- if(req.headers.host!==host||!/^(?:(?:cmaps|standard_fonts)\/)?[-_a-zA-Z0-9.]+\.(html|css|js|mjs|txt|ttf|pfb|bcmap)$/.test(f))return res.writeHead(403).end();
+ if(req.headers.host!==host||!/^(?:(?:cmaps|standard_fonts)\/)?[-_a-zA-Z0-9.]+\.(html|css|js|mjs|txt|woff2|ttf|pfb|bcmap)$/.test(f))return res.writeHead(403).end();
  try{
  let b=await readFile((process.env.KANADE_DIST||(port===5179?'desktop/target/client':'dist'))+'/'+f);
  if(f==='sync.mjs'&&port!==5178)b=b.toString().replace('127.0.0.1:5178',host);
