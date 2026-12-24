@@ -134,6 +134,9 @@
 !/engine/pieces/dawn-fleet.txt
 !/engine/pieces/neon-rain.txt
 !/engine/pieces/afternoon-highway.txt
+!/docs/design/UX14.html
+!/docs/design/UX14.js
+!/docs/design/UX14-data.js
 !/docs/design/UX13.html
 !/docs/design/UX13.js
 !/docs/design/UX13-data.js
