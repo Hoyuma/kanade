@@ -15,6 +15,9 @@ import {inspect,midiErrors} from '../engine/inspect.mjs';
 import {plain,shape,smoothCurve} from '../engine/shape.mjs';
 import {learn,nextPair,scaled} from '../engine/prefer.mjs';
 import {mixJob,stemJob} from '../engine/job.mjs';
+import {voicesOf} from '../engine/play.mjs';
+import {perform as performed} from '../engine/perform.mjs';
+import {instruments} from '../engine/library.mjs';
 import {random} from '../engine/dsp.mjs';
 import {sourceOf} from '../tools/core-build.mjs';
 import {corePath,renderTwo} from '../tools/studio.mjs';
@@ -126,3 +129,11 @@ test('three ways to hear the same bars are equally loud, the old sound among the
  const c=spawn(process.execPath,['--input-type=module','-e',src,new URL('../',import.meta.url).href],{env:{...process.env,KANADE_COMPOSE:join(home,'p'),KANADE_SOUNDS:join(home,'s')},stdio:['ignore','pipe','inherit']});let b='';c.stdout.on('data',d=>b+=d);const end=await new Promise(ok=>c.on('close',(n,s)=>ok([n,s])));assert.deepEqual(end,[0,null]);const l=JSON.parse(b);assert.equal(l.length,3);assert.ok(Math.max(...l)-Math.min(...l)<.1,l.join());
 });
 void renderTwo;
+test('a timpani roll stops where it is written to stop, and a single stroke still rings',()=>{
+ const take=file=>({file,layers:1,takes:[{root:45,layer:0,level:.1,frames:RATE*7,rate:RATE,onset:.01,loop:null,offset:0}]}),index={groups:{}};
+ for(const id of Object.values(instruments.timp.arts))index.groups[id]={id,...take(id)};
+ const p=parse('title t\nsound 2\nmeter 1 4/4\ntempo 1 120\npart timp\n@timp 1 {roll f} a2:2 {sus} a2:4 r'),sec=clock(p),[roll,hit]=voicesOf(p,p.parts[0],index),end=sec(p.parts[0].notes[0].at+p.parts[0].notes[0].dur);
+ assert.ok(Math.abs(roll.start+roll.hold-end)<.1,'止まる所 '+(roll.start+roll.hold)+' 譜面 '+end);assert.ok(roll.release>=.3&&roll.release<=.7);
+ assert.ok(hit.hold>6);
+ const old=performed({...p,sound:undefined},p.parts[0],index);assert.ok(Math.abs(old[0].start+old[0].hold-1)<.1);assert.ok(old[1].hold>6);
+});
