@@ -33,7 +33,7 @@ export function voicesOf(piece,part,index,{light=false}={}){
    if(def.synth){out.push({...base,synth:def.synth,when,dur,midi:n.midi,release:def.synth==='choir'||def.synth==='pad'?.7:.3,gain:fam.top+def.gain});continue}
    const muted=art==='mute'&&def.pluck;let g=index.groups[def.strokes?typeof own==='string'?own:part.inst+'/'+n.stroke:def.arts[art==='leg'?'sus':art]??def.arts.sus];
    if(!g)throw Error(def.name+' の音がありません。音源の準備を確かめてください');
-   const looped=g.takes.some(t=>t.loop),short=!looped,takes=takesOf(g,light),spot=frets?.at(n),ring=def.hit||def.ring||short,want=n.midi-(def.shift??0);
+   const looped=g.takes.some(t=>t.loop),short=!looped,takes=takesOf(g,light),spot=frets?.at(n),rolled=def.hit&&art==='roll',ring=!rolled&&(def.hit||def.ring||short),want=n.midi-(def.shift??0);
    const joined=!!prev?.tied&&!chord.some(c=>c!==x)&&(looped||def.pluck)&&prev.n.midi!==n.midi,players=light?1:Math.max(1,Math.round(mix.players??def.players));
    const reach=(a,b)=>clamp(Math.min(a.written[1]-a.written[0],b.written[1]-b.written[0])*(def.family==='弦'?.28:.2),.025,def.family==='弦'?.1:.065)*Math.max(.3,b.legato);
    const over=joined?reach(prev,x):0,overNext=x.tied&&next&&looped&&next.n.midi!==n.midi?reach(x,next):0;
@@ -57,10 +57,11 @@ export function voicesOf(piece,part,index,{light=false}={}){
        const skip=looped?joined?Math.min(take.onset+.14,take.loop?take.loop[0]/take.rate:take.onset+.14):Math.max(0,take.onset-attack):joined?take.onset+.02:Math.max(0,take.onset-.03);
        // What is heard as the start lies inside the attack; the take begins that much sooner.
        const rise=joined?looped?over:.012:skip>.004?Math.min(attack,.12):.001,heard=joined?null:lag(take,skip,ratio,rise),begin=when+stroke+late-(joined&&looped?over*.5:heard!=null?Math.min(heard,.16):looped?attack*.5:joined?0:Math.min(take.onset-skip,.03)),start=Math.max(0,begin),natural=(take.frames/take.rate-skip)/ratio;
+       // A roll lasts as long as it is written; only a single stroke rings out.
        let hold=ring?def.hit?natural:def.pluck?dur-stroke:short?Math.max(dur,.12)+(def.ring?1.6:art==='pizz'?.7:.25):dur:overNext?next.at-overNext*.5-start:off-start;
        if(def.keys){const bar=piece.starts.findIndex(s=>s>n.at);hold=mix.pedal?Math.max(dur,sec(piece.starts[bar])-when+.05):dur}
        const vib=(((n.play?.vib??50)-50)*.32+(x.alone&&def.family==='弦'&&dur>.6?3*x.vibrato:0)+(def.pluck&&(art==='vib'||def.amp==='lead'&&dur>.45)?(art==='vib'?24:15)*x.vibrato:0)),v={...base,take,file:g.id,start,skip:begin<0?skip-begin*ratio:skip,ratio,cents:cents+x.cents,settle:cents+x.settled,hold:Math.max(.015,Math.min(hold,looped?1e9:natural)),
-         fadeIn:rise,joined:joined&&looped,seam:overNext>0,release:overNext||(looped?fam.release*(x.edge||next&&!x.tied?1:1.4):def.keys?.22:def.pluck?.07:def.ring?.5:def.hit?.05:.09),
+         fadeIn:rise,joined:joined&&looped,seam:overNext>0,release:overNext||(looped?fam.release*(x.edge||next&&!x.tied?1:1.4):def.keys?.22:def.pluck?.07:def.ring?.5:rolled?fam.release:def.hit?.05:.09),
          glide:joined&&!def.keys?clamp(prev.n.midi-n.midi,-9,9)*Math.min(1,x.glide)*(n.play?.glide??30)/30:art==='bend'&&def.pluck?-2:0,glideTime:art==='bend'&&!joined?Math.min(.3,dur*.6):(def.family==='弦'||def.pluck?.03+.004*Math.min(12,Math.abs((prev?.n.midi??0)-n.midi)):.022)*Math.max(.5,x.glide),before:prev?440*2**((prev.n.midi-69)/12):0,
          vib,vibHz:5.3+rnd()*.7,vibIn:.45,fade,tone:muted?-1.3:joined&&!looped?-.5:0,damp:muted?.17:0,gain:fam.top+def.gain-db20(take.level)-20-10*Math.log10(players)-(chord.length>1?1.5:0)+(muted?7:joined&&!looped?-3:0),spread,move:looped};
        if(!fade||v.curve.some(l=>fade[0]?l<fade[2]:l>fade[1]))out.push(v);if(spot)Object.assign(v,{string:spot.string,fret:spot.fret});

@@ -86,11 +86,13 @@ export function perform(piece,part,index,{light=false}={}){
        const skip=looped?joined?take.onset+.04:Math.max(0,take.onset-attack):Math.max(0,take.onset-.03);
        const start=when+late-(joined?.045:looped?Math.min(attack*.5,.07):Math.min(take.onset-skip,.03));
        const natural=(take.frames/take.rate-skip)/2**((n.midi-(take.root??n.midi))/12);
-       let hold=ring?def.hit?natural:short?Math.max(dur,.12)+(def.ring?1.6:art==='pizz'?.7:.25):dur:off-start;
+       // A roll lasts as long as it is written; only a single stroke rings out.
+       const rolled=def.hit&&art==='roll';
+       let hold=rolled?off-start:ring?def.hit?natural:short?Math.max(dur,.12)+(def.ring?1.6:art==='pizz'?.7:.25):dur:off-start;
        if(def.keys){const bar=piece.starts.findIndex(s=>s>n.at);hold=mix.pedal?Math.max(dur,sec(piece.starts[bar])-t+.05):dur}
        if(looped)hold=off-start+(joined?.0:0);
        voices.push({take,file:g.id,start:Math.max(0,start),skip,ratio:2**((n.midi-(take.root??n.midi)+cents/100)/12),hold:Math.min(hold,looped?1e9:natural),
-         fadeIn:joined?.075:skip>.004?Math.min(attack,.09):.001,release:looped?fam.release*(art==='leg'?1:.8):def.keys?.22:def.ring?.5:def.hit?.05:.09,
+         fadeIn:joined?.075:skip>.004?Math.min(attack,.09):.001,release:looped?fam.release*(art==='leg'?1:.8):def.keys?.22:def.ring?.5:rolled?fam.release:def.hit?.05:.09,
          glide:joined&&!def.keys?clamp((before.midi-n.midi)*.3,-.9,.9)*(n.play?.glide??30)/30:0,vib:((n.play?.vib??50)-50)/50,curve,curveFrom:when,curveDur:dur,fade,
          gain:fam.top+def.gain-db20(take.level)-20-10*Math.log10(players)-(chordTop||notes[i+1]?.at===n.at?1.5:0),range:fam.range,spread,seed:hash(n.id)+p*77,id:n.id,move:looped});
      }
