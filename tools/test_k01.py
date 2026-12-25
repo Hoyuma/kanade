@@ -45,6 +45,8 @@ def migration(browser):
       db.close();
     }""")
     page.goto(URL)
+    page.locator('[data-do="shelf:score"]').click()
+    page.locator('.album [data-do^="open:"]').first.click()
     page.locator(".marks text").first.wait_for()
     page.close()
     print("IDB abort, retry and reload OK")
@@ -156,7 +158,6 @@ def pdf_restore(browser):
     pdf=page.pdf()
     page.goto(URL)
     page.locator('.hit').first.wait_for()
-    page.locator('[data-do=recent]:visible').click()
     page.locator('[data-do=library]').click()
     def choose(op,name,data):
         with page.expect_file_chooser() as fc: page.locator('[data-do="'+op+'"]').click()
@@ -176,7 +177,6 @@ def pdf_restore(browser):
     with page.expect_download() as dl:page.locator('#take').click()
     backup=Path(dl.value.path()).read_bytes()
     assert b'%PDF' not in backup and b'test.pdf' not in backup
-    page.locator('[data-do=recent]:visible').click()
     page.locator('[data-do=library]').click()
     choose('receive','bad.kanade',backup[:-1])
     page.locator("#notice").filter(has_text="形式").wait_for()

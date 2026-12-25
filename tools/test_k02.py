@@ -59,7 +59,6 @@ def tap(page, op):
 
 
 def library(page):
-    tap(page, "recent")
     tap(page, "library")
 
 
@@ -112,12 +111,14 @@ def ui(browser):
         tap(p,"layout:page")
         p.locator(".original-page.edit .hit").first.wait_for()
         tap(p,"layout:reflow")
+        tap(p,"library")
         tap(p,"recent")
         assert p.locator(".mini").count()==3
         if name == "PC":
             capture(p,"recent")
         p.locator(".mini button:first-child").nth(1).click()
         p.locator(".song").filter(has_not_text="木漏れ日").wait_for()
+        tap(p,"library")
         tap(p,"recent")
         p.locator(".mini button:first-child").nth(1).click()
         p.locator(".song").filter(has_text="第 2 小節").wait_for()

@@ -3,6 +3,7 @@
 import json, os, pathlib, shutil, socket, subprocess, sys, tempfile, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from playwright.sync_api import sync_playwright
+from nav import open_piece
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SHOTS = os.environ.get('KANADE_SHOTS')
@@ -28,8 +29,7 @@ def flow(size):
             browser = pw.chromium.launch(channel='msedge', args=['--autoplay-policy=no-user-gesture-required'])
             page = browser.new_context(viewport=dict(width=w, height=h), has_touch=name != 'pc').new_page(); page.set_default_timeout(20000)
             errors = []; page.on('pageerror', lambda e: errors.append(str(e)))
-            page.goto(origin); page.wait_for_selector('#top [data-do]'); page.evaluate("id=>localStorage.setItem('kanade-compose',id)", piece)
-            page.wait_for_selector('#top [data-do="compose"]', state='attached'); page.evaluate("document.querySelector('#top [data-do=\"compose\"]').click()")
+            page.goto(origin); open_piece(page, piece)
             page.wait_for_selector('#compose .cside .seg')
             if name != 'pc' and page.locator('#compose .cside.low').count(): page.locator('#compose [data-c="low"]').click()
             page.locator('#compose [data-c="side:ai"]').click()

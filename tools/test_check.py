@@ -220,12 +220,13 @@ def flows(origin, w, h):
         assert ev(state + '.some(m=>m.recognition)') is False and ev('K.where()') == ['shelf', '確認曲']
         # The side view stays too, and opening afterwards leads to the window.
         ev("K.act('open:'+K.song('確認曲').id)")
-        page.locator('.seal').click()
+        page.locator('[data-do="library"]:visible').first.click()
+        page.locator('[data-do="recent"]:visible').last.click()
         page.locator(f'#modal.drawer [data-do="request:{song}"]').click()
         page.get_by_text('結果を確認').first.wait_for()
         page.locator('#modal [data-do="close"]').click()
         page.locator('#modal.drawer[open]').wait_for()
-        assert ev('K.where()') == ['desk', '確認曲']
+        assert ev('K.where()') == ['shelf', '確認曲']
         page.locator(f'#modal.drawer [data-do="request:{song}"]').click()
         open_result()
         page.get_by_text('全小節を採用', exact=True).click()

@@ -153,7 +153,6 @@ with tempfile.TemporaryDirectory(prefix="kanade-webview-") as tmp, sync_playwrig
             const {load}=await import('/remember.mjs');const db=await openLibrary();
             const r=await load(db);db.close();return !r}""")
         p.click('[data-do="close"]')
-        p.locator('[data-do="recent"]:visible').first.click()
         p.locator('[data-do="library"]').click()
         p.locator('[data-do="new"]').click()
         xml = p.evaluate("""async()=>{const {study,xml}=await import('/score.mjs');

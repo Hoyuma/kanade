@@ -2,6 +2,7 @@
 npm run build の後に python tools/test_transport.py。--measure は数字だけを出す。"""
 import json, os, pathlib, random, shutil, socket, subprocess, sys, tempfile, time, urllib.request
 from playwright.sync_api import sync_playwright
+from nav import new_piece, open_piece
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 BARS = 40
@@ -31,7 +32,7 @@ def main():
                 if hold['ms']: time.sleep(hold['ms'] / 1000)
                 route.continue_()
             page.route('**/vault/compose-sound', slow)
-            page.goto(origin); page.wait_for_selector('#top [data-do]'); page.evaluate("id=>localStorage.setItem('kanade-compose',id)", piece); page.evaluate("()=>document.querySelector('#top [data-do=compose]').click()"); page.wait_for_selector('#compose .cbody')
+            page.goto(origin); open_piece(page, piece)
             at = lambda: page.evaluate("async()=>{const m=await import('./compose.mjs');return m.playing()}")   # {kind, position} 音の側の本当の位置（秒）
             play = lambda: page.locator('#compose [data-c=play]').click()
 
@@ -62,9 +63,10 @@ def main():
                 drag(share); play(); until(lambda r: r['kind']); page.wait_for_timeout(250); wrong.append(round(at()['position'] - share * seconds, 1)); play(); assert not at()['kind']
             out['drag_stopped'] = wrong
             # 3　音の準備中に動かす。準備を0.6秒かけさせる
-            wrong = []; page.evaluate("()=>document.querySelector('#compose [data-c=\"mute:spad\"]').click()"); hold['ms'] = 600
-            for k, share in enumerate((.7, .25)):
-                page.evaluate("p=>document.querySelector('#compose [data-c=\"mute:'+p+'\"]').click()", ('sbass', 'slead')[k]); play(); page.wait_for_timeout(60); drag(share, 4); page.wait_for_timeout(200); until(lambda r: r['kind'], 30); page.wait_for_timeout(1500); r = at(); wrong.append(None if r['position'] is None else round(r['position'] - share * seconds, 1)); at()['kind'] and play()
+            wrong = []; page.evaluate("()=>document.querySelector('#compose [data-c=\"mute:spad\"]').click()"); 
+            for k, (share, ms, steps) in enumerate(((.7, 600, 4), (.25, 600, 4), (.8, 150, 30), (.35, 150, 30))):
+                hold['ms'] = ms   # 後の2回は、つまみを持っている間に準備が終わる
+                page.evaluate("p=>document.querySelector('#compose [data-c=\"mute:'+p+'\"]').click()", ('sbass', 'slead', 'spad', 'sbass')[k]); play(); page.wait_for_timeout(60); drag(share, steps); page.wait_for_timeout(200); until(lambda r: r['kind'], 30); page.wait_for_timeout(1500); r = at(); wrong.append(None if r['position'] is None else round(r['position'] - share * seconds, 1)); at()['kind'] and play()
             hold['ms'] = 0; out['drag_opening'] = wrong
             # 4　でたらめな操作を続けても、最後の操作のとおりになる
             rnd = random.Random(7); bad = 0

@@ -121,8 +121,7 @@ def check(browser, origin, width, height, guides=False):
             click("parts")
 
         if not page.locator('[data-do="new"]:visible').count():
-            click("recent")
-            click("import")
+            click("library")
         click("new")
         page.locator("#meta [name=title]").fill("I05")
         page.locator("#meta [name=xml]").set_input_files(

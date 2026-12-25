@@ -79,7 +79,6 @@ def exercise(browser, width, height, label):
           return b.width>20&&b.height>10&&b.left>=a.left-1&&b.right<=a.right+1&&b.top>=a.top-1&&b.bottom<=a.bottom+1
         }""")
 
-    tap("recent")
     tap("library")
     tap("new")
     bars = "".join(f'<measure number="{n}"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes><note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note></measure>' for n in range(1, 25))
@@ -154,7 +153,6 @@ def exercise(browser, width, height, label):
     p.reload()
     p.locator('.song').filter(has_text='Fixture').wait_for()
     assert before == snapshot()
-    tap("recent")
     tap("library")
     p.locator('.album').filter(has_text="Fixture").locator('[data-do^="organize:"]').tap()
     p.locator('[data-do^="delete:"]').tap()

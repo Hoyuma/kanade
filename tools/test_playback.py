@@ -49,7 +49,7 @@ PHONE = '''async([many])=>{
  const P=parse(text);while(P.parts.length<many){const q=structuredClone(P.parts[P.parts.length%24]);q.id+='x'+P.parts.length;q.name+='２';q.notes.forEach(n=>n.id=q.id+n.id);P.parts.push(q)}
  const seconds=clock(P)(P.end)+1,file=await pack({piece:'p-0000000a',version:1,title:P.title,seconds,music:P,audio:wav(seconds,220)});
  await io(db,(s,f,t)=>{f.put(file,['listen','p-0000000a']);f.put(file,['listen','p-0000000a','before']);t.put({piece:'p-0000000a',id:'s1',version:2,title:P.title,seconds,size:file.size,at:new Date().toISOString(),words:'',older:{version:1,size:file.size}},['listen','p-0000000a'])});
- await L.openListen(db,()=>{});await wait(200);const t=performance.now();document.querySelector('.lcard .open').click();while(!document.querySelector('.lview canvas'))await wait(10);window.L=L;return {parts:P.parts.length,open:Math.round(performance.now()-t)}}'''
+ window.reopen=()=>L.openListen(db,()=>{window.left=true},'p-0000000a');const t=performance.now();reopen();while(!document.querySelector('.lview canvas'))await wait(10);window.L=L;return {parts:P.parts.length,open:Math.round(performance.now()-t)}}'''
 
 
 def pc(browser):
@@ -105,13 +105,14 @@ def phone(browser):
     page.evaluate("()=>{A.currentTime=30}"); page.wait_for_timeout(300); tap('[data-l=play]'); page.wait_for_timeout(400); tap('[data-l=compare]'); page.wait_for_timeout(1500)
     out['swap'] = page.evaluate("[!A.paused&&A.currentTime>30&&A.currentTime<36,L.inspect().S.older]")
     for _ in range(3): tap('[data-l=compare]')
-    page.wait_for_timeout(1500); out['swaps'] = page.evaluate("!A.paused&&A.currentTime>30&&A.currentTime<42"); tap('[data-l=compare]'); tap('[data-l=home]'); page.wait_for_timeout(1500); out['after_home'] = page.evaluate("[A.paused,!!document.querySelector('.lhome')]")
-    tap('.lcard .open'); tap('[data-l=close]'); page.wait_for_timeout(1000); out['after_close'] = page.evaluate("[A.paused,document.querySelector('#listen').hidden]"); out['errors'] = errors; print('スマホ幅・CPU 6分の1', json.dumps(out, ensure_ascii=False))
+    page.wait_for_timeout(1500); out['swaps'] = page.evaluate("!A.paused&&A.currentTime>30&&A.currentTime<42"); tap('[data-l=compare]'); tap('[data-l=close]'); page.wait_for_timeout(1500); out['after_home'] = page.evaluate("[A.paused,window.left===true]")
+    page.evaluate('void reopen()'); tap('[data-l=close]'); page.wait_for_timeout(1000); out['after_close'] = page.evaluate("[A.paused,document.querySelector('#listen').hidden]"); out['errors'] = errors; print('スマホ幅・CPU 6分の1', json.dumps(out, ensure_ascii=False))
     if not measure:
         assert out['stuck'] < 200 and max(out['stop']) < 200 and not out['parity'] and not out['tap_starts'] and not out['drag'] and out['held'] == 0 and out['swap'] == [True, True] and out['swaps'] and out['after_home'] == [True, True] and out['after_close'] == [True, True] and not errors, out
 
 
-with sync_playwright() as pw:
-    b = pw.chromium.launch(channel='msedge', args=['--autoplay-policy=no-user-gesture-required'])
-    for w in which: {'pc': pc, 'phone': phone}[w](b)
-    b.close(); print('OK' if not measure else '測定のみ')
+if __name__ == '__main__':
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(channel='msedge', args=['--autoplay-policy=no-user-gesture-required'])
+        for w in which: {'pc': pc, 'phone': phone}[w](b)
+        b.close(); print('OK' if not measure else '測定のみ')

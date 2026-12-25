@@ -1,0 +1,92 @@
+"""音楽棚の「作曲／譜面」と、曲を開いたときの画面の切り替え。合成の曲と一時フォルダーだけを使う。
+npm run build と npm run build:mobile の後に、python tools/test_shelf.py [pc|phone]。KANADE_SHOTS に場所を入れると画面を残す。"""
+import functools, http.server, json, os, pathlib, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.request
+from playwright.sync_api import sync_playwright, expect
+from test_playback import WAV
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SHOTS = os.environ.get('KANADE_SHOTS')
+SCORE = 'key C\ntempo 1 120\nsection 1-4 前半\npart slead name=主旋律\npart sbass name=低音\n@slead 1 {mf} ' + ' | '.join(['c5:4 d5 e5 g5'] * 8) + '\n@sbass 1 {p} ' + ' | '.join(['c2:1'] * 8)
+on = lambda page: page.evaluate("()=>[...document.querySelectorAll('.kinds .on')].map(e=>e.textContent).join()")
+fits = lambda page: page.evaluate("()=>document.documentElement.scrollWidth<=innerWidth")
+
+
+def pc(pw):
+    home = pathlib.Path(tempfile.mkdtemp(prefix='kanade-music-shelf-'))
+    with socket.socket() as s: s.bind(('127.0.0.1', 0)); port = s.getsockname()[1]
+    env = {**os.environ, 'KANADE_TEST_PORT': str(port), 'KANADE_VAULT': str(home / 'v'), 'KANADE_COMPOSE': str(home / 'p'), 'KANADE_SOUNDS': str(home / 's'), 'KANADE_DIST': str(ROOT / 'dist')}
+    server = subprocess.Popen(['node', 'tools/serve.mjs'], cwd=ROOT, env=env, stdout=subprocess.DEVNULL); origin = f'http://127.0.0.1:{port}'
+
+    def start(title):
+        lines = [dict(jsonrpc='2.0', id=1, method='initialize', params=dict(clientInfo=dict(name='claude-code'))), dict(jsonrpc='2.0', id=2, method='tools/call', params=dict(name='start_piece', arguments=dict(title=title, text=SCORE)))]
+        r = json.loads(subprocess.run(['node', 'tools/compose-mcp.mjs'], cwd=ROOT, env=env, input='\n'.join(map(json.dumps, lines)).encode() + b'\n', capture_output=True).stdout.splitlines()[-1])['result']; return json.loads(r['content'][0]['text'])['piece']
+    try:
+        for _ in range(80):
+            try: urllib.request.urlopen(origin + '/').read(); break
+            except OSError: time.sleep(.1)
+        one, two = start('合成の朝'), start('合成の夜')
+        ctx = pw.new_context(viewport=dict(width=1440, height=860)); page = ctx.new_page(); page.set_default_timeout(8000); errors = []; page.on('pageerror', lambda e: errors.append(str(e))); page.on('dialog', lambda d: d.accept())
+        shot = lambda n: SHOTS and page.screenshot(path=f'{SHOTS}/shelf-pc-{n}.png'); do = lambda op: page.locator(f'[data-do="{op}"]:visible').first.click(); c = lambda op: page.locator(f'#compose [data-c="{op}"]:visible').first.click()
+        # 初めての起動は見本の譜面。次からは作曲の棚
+        page.goto(origin); page.wait_for_selector('.studio'); page.close(); page = ctx.new_page(); page.set_default_timeout(8000); page.on('pageerror', lambda e: errors.append(str(e))); page.on('dialog', lambda d: d.accept())
+        page.goto(origin); page.wait_for_selector(f'[data-do="piece:{one}"]'); assert on(page) == '作曲'; shot('compose')
+        page.fill('#findPiece', '夜'); assert page.locator('.piece').count() == 1; page.fill('#findPiece', '')
+        do(f'piece:{two}'); page.wait_for_selector('#compose .cbody'); shot('practice')
+        assert page.locator('#compose .modes button:visible').all_inner_texts() == ['練習', '作曲'], page.locator('#compose .modes button').all_inner_texts()
+        assert not page.locator('#compose .cside').is_visible() and page.locator('#compose .cview canvas').is_visible()
+        # 練習では、譜面を押しても音が変わらない
+        S = "async()=>JSON.stringify((await import('./compose.mjs')).inspect().piece.parts.map(p=>p.notes))"; was = page.evaluate(S); b = page.locator('#compose .cview canvas').bounding_box()
+        for x in (.3, .5, .8): page.mouse.click(b['x'] + b['width'] * x, b['y'] + 130)
+        page.keyboard.press('Delete'); page.keyboard.press('ArrowUp'); assert page.evaluate(S) == was
+        page.locator('#compose .cshow').select_option('sbass'); expect(page.locator('#compose .cview canvas')).to_have_attribute('aria-label', '低音のパート譜')
+        c('mode:compose'); assert page.locator('#compose .cside').is_visible(); shot('edit'); c('mode:practice'); assert not page.locator('#compose .cside').is_visible()
+        c('leave:shelf'); page.wait_for_selector('.piece'); assert on(page) == '作曲'
+        # 別の曲は、別の曲として開く
+        do(f'piece:{one}'); expect(page.locator('#compose .csong b')).to_have_text('合成の朝'); c('leave:shelf')
+        do('newPiece'); page.wait_for_selector('#compose .home'); assert '作った曲' not in page.locator('#compose .home').inner_text(); c('leave:shelf')
+        # 譜面
+        do('shelf:score'); assert on(page) == '譜面'; shot('score'); page.locator('.album [data-do^="open:"]').first.click(); page.wait_for_selector('.studio')
+        assert page.locator('#top .modes button:visible').all_inner_texts() == ['練習', '校訂', '書き込み'] and not page.locator('[data-do=listen],[data-do=compose]').count(); shot('song')
+        page.reload(); page.wait_for_selector('.studio')   # 同じタブの読み直しは、開いていた譜面へ
+        do('library'); assert on(page) == '譜面'; do('shelf:compose'); do(f'pieceMenu:{two}'); shot('menu'); do(f'pieceTrash:{two}'); page.wait_for_function("()=>document.querySelectorAll('.piece').length===1")
+        do('syncAll'); expect(page.locator('#modal')).to_contain_text('作曲'); assert fits(page); assert not errors, errors; print('PC OK')
+    finally:
+        server.kill(); server.wait(); shutil.rmtree(home, ignore_errors=True)
+
+
+SEED = '''async()=>{const {openLibrary,io}=await import('./storage.mjs'),{pack}=await import('./sound-parcel.mjs'),{parse,clock}=await import('./engine-notation.mjs'),db=await openLibrary();
+ for(const [k,title] of [['p-0000000a','合成の朝'],['p-0000000b','合成の夜']]){const P=parse('title '+title+'\\n'+window.score),seconds=clock(P)(P.end)+1,file=await pack({piece:k,version:3,title,seconds,music:P,audio:wav(seconds,k.endsWith('a')?220:440)});
+  await io(db,(s,f,t)=>{f.put(file,['listen',k]);f.put(file,['listen',k,'before']);t.put({piece:k,id:'s-'+k,version:3,title,seconds,size:file.size,at:new Date().toISOString(),words:'仕上げ',fresh:k.endsWith('b'),older:{version:2,size:file.size}},['listen',k])})}db.close()}'''
+
+
+def phone(pw):
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, '.mjs': 'text/javascript'}
+
+        def log_message(self, *a): pass
+    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(ROOT / 'mobile'))); threading.Thread(target=server.serve_forever, daemon=True).start(); origin = f'http://127.0.0.1:{server.server_port}/'
+    for w, h in ((402, 874), (360, 640)):
+        ctx = pw.new_context(viewport=dict(width=w, height=h), has_touch=True, is_mobile=True, device_scale_factor=2, service_workers='block'); page = ctx.new_page(); errors = []
+        ready = lambda p: (p.set_default_timeout(8000), p.on('pageerror', lambda e: errors.append(str(e))), p.on('dialog', lambda d: d.accept()), p.add_init_script(WAV + 'window.score=' + json.dumps(SCORE)))
+        ready(page); page.goto(origin); page.wait_for_selector('.studio'); page.evaluate(SEED); page.close(); page = ctx.new_page(); ready(page)
+        shot = lambda n: SHOTS and page.screenshot(path=f'{SHOTS}/shelf-{w}-{n}.png'); do = lambda op: page.locator(f'[data-do="{op}"]:visible').first.click(); l = lambda op: page.locator(f'#listen [data-l="{op}"]:visible').first.click()
+        page.goto(origin); page.wait_for_selector('.piece'); assert on(page) == '作曲' and page.locator('.shelf-nav button').all_inner_texts() == ['音楽棚', '同期と保存', '設定']; assert fits(page); shot('compose')
+        do('piece:p-0000000b'); page.wait_for_selector('#listen .lview canvas'); expect(page.locator('#listen .lname b')).to_have_text('合成の夜'); shot('practice')
+        assert page.locator('#listen .lmodes button').all_inner_texts() == ['練習', '作曲']; l('play'); page.wait_for_timeout(500); l('list'); expect(page.locator('#listen .lnotes')).to_be_visible(); shot('notes')
+        l('practice'); expect(page.locator('#listen .lnotes')).to_be_hidden(); l('close'); page.wait_for_selector('.piece'); assert on(page) == '作曲'
+        assert page.evaluate("async()=>(await import('./listen.mjs')).inspect().audio.paused"), '棚へ戻っても鳴っている'
+        do('piece:p-0000000a'); expect(page.locator('#listen .lname b')).to_have_text('合成の朝'); l('close')
+        # 譜面を開くと、下はその譜面の切り替えだけ。別の曲へ飛ぶものはない
+        do('shelf:score'); shot('score'); assert fits(page); page.locator('.album [data-do^="open:"]').first.click(); page.wait_for_selector('.studio')
+        assert page.locator('.studio .bottom button:visible').all_inner_texts() == ['練習', '校訂', '書き込み']; shot('song'); do('workspace:correct'); do('workspace:ink'); do('library'); assert on(page) == '譜面'
+        do('syncAll'); page.wait_for_selector('#modal[open]'); do('close'); do('shelf:compose'); do('syncAll'); expect(page.locator('#modal')).to_contain_text('この端末'); shot('sync'); do('close')
+        do('pieceMenu:p-0000000a'); shot('menu'); do('pieceForget:p-0000000a'); page.wait_for_function("()=>document.querySelectorAll('.piece [data-do^=\"piece:\"]').length===1")
+        small = page.evaluate("()=>[...document.querySelectorAll('.shelf-nav button,.kinds button,.piece button')].filter(e=>e.offsetHeight<38).map(e=>e.textContent)"); assert not small, small
+        assert not errors, errors; ctx.close(); print('スマホ幅', w, 'OK')
+
+
+if __name__ == '__main__':
+    with sync_playwright() as p:
+        edge = p.chromium.launch(channel='msedge', args=['--autoplay-policy=no-user-gesture-required'])
+        for k in [a for a in sys.argv[1:]] or ['pc', 'phone']: {'pc': pc, 'phone': phone}[k](edge)
+        edge.close()

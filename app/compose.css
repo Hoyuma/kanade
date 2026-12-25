@@ -36,3 +36,8 @@
 @media(max-width:860px){#compose dialog.wide{overflow:auto;height:auto;max-height:96dvh}#compose .scoreout{display:flex;flex-direction:column;height:auto}#compose dialog.wide>div{height:auto}#compose .pset{overflow:visible}#compose .pview{min-height:62dvh}#compose .psheet{min-height:50dvh}}
 #compose .bad{color:#a3341f;font-weight:600}#compose progress{width:100%;accent-color:var(--accent)}#phonePanel{display:grid;gap:10px}
 #compose .tasteTwo{display:grid;grid-template-columns:1fr 1fr;gap:10px}#compose .tasteTwo button{min-height:72px;font-size:17px}#compose .tastePick{display:grid;grid-template-columns:1fr 1fr;gap:8px}#compose .tastePick button{min-height:44px}#compose .tasteTable{width:100%;border-collapse:collapse}#compose .tasteTable td{padding:5px 4px;border-bottom:1px solid #e6e1d6}
+
+/* 練習　譜面と再生だけにする */
+#compose.practising .cbody{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}#compose.practising :is(.csub,.cparts,.cside,.ctabs){display:none}#compose .cshow{max-width:38vw}
+#compose .cmodes{display:none}
+@media(max-width:860px){#compose .ctop .modes{display:none}#compose .cmodes{display:grid;grid-template-columns:1fr 1fr;flex:none;background:var(--panel);border-top:1px solid var(--line);padding:3px 4px max(4px,env(safe-area-inset-bottom))}#compose .cmodes button{border:0;border-radius:0;background:none;color:var(--dim);min-height:44px}#compose .cmodes .on{color:var(--accent);box-shadow:inset 0 3px var(--accent)}}

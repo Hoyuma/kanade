@@ -39,6 +39,7 @@ def exercise(browser,w,h):
     tap('pref:2')
     assert page.locator('.update-tools').is_visible()
     tap('close')
+    tap('library')
     tap('recent')
     assert not page.locator('.drawer .update-tools').count()
     tap('library')
