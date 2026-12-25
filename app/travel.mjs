@@ -80,8 +80,8 @@ export function firstRun({db,start='role',done=()=>location.reload()}){
    const finish=()=>{clearTimeout(timer);root.remove();document.body.classList.remove('first-running');done()};
    const pages={
      role(){
-       show(0,'<h1>この PC の役割を選んでください</h1><div class="fr-pick"><button type="button" data-role="travel"><b>持ち出し用にする</b><span>家のホスト PC とは別に使う PC。</span><ul><li>同期を許可した楽譜の写しを持ち、圏外でも使える</li><li>つながると、直した所をホストへ届ける</li><li>結の読み取りはホストに頼む</li></ul></button>'+
-         '<button type="button" data-role="host"><b>ホストにする</b><span>楽譜の正本を置く、家の PC。1台だけ。</span><ul><li>結をこの PC で動かす</li><li>スマホと持ち出し用の受け取り先になる</li><li>使わない間も、奏を開いておくと受け取れる</li></ul></button></div>'+
+       show(0,'<h1>この PC の役割を選んでください</h1><div class="fr-pick"><button type="button" data-role="travel"><b>持ち出し用にする</b><span>家のホスト PC とは別に使う PC。</span><ul><li>曲と楽譜の写しを持ち、圏外でも使える</li><li>つながると、直した所をホストへ届ける</li><li>結の読み取りはホストに頼む</li></ul></button>'+
+         '<button type="button" data-role="host"><b>ホストにする</b><span>曲と楽譜の正本を置く、家の PC。1台だけ。</span><ul><li>結をこの PC で動かす</li><li>スマホと持ち出し用の受け取り先になる</li><li>使わない間も、奏を開いておくと受け取れる</li></ul></button></div>'+
          '<div class="row"><small class="push-left">この PC だけで使う場合はホストを選びます。</small><button type="button" class="prime" id="frNext">次へ</button></div>');
        const mark=()=>root.querySelectorAll('[data-role]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.role===role));mark();
        root.querySelectorAll('[data-role]').forEach(b=>b.onclick=()=>{role=b.dataset.role;mark()});
@@ -138,9 +138,9 @@ export function firstRun({db,start='role',done=()=>location.reload()}){
      },
      async keep(){
        if(role==='host'){await readRole({role:'host'});return finish()}
-       show(3,'<h1>この PC に置くもの</h1><div class="fr-box"><p><b>クラウドとの同期を許可した楽譜と書き込み</b><br><small>すべて届き、圏外でも開いて直せます。許可していない曲は届きません。ホストの「同期と保存」で選べます。</small></p><p><b>この PC で取り込んだ楽譜</b><br><small>この PC に保存してから、クラウドを通してホストへ送ります。送りたくない曲は「同期と保存」で外せます。</small></p>'+
-         '<label class="fr-check"><input type="checkbox" id="frSounds" checked><span>楽器の録音（圏外でも、新しい音で聴けます）<small>配布元から約3.0 GB を取得し、整えた後に約2.0 GB を使います。取得した元のファイルも残るので、合わせて約5 GB です。途中で閉じても続きから。Cloudflare は通りません。</small></span></label></div>'+
-         '<p class="fr-box note">作曲した曲は、まだ PC の間で同期しません。この PC で作った曲は、この PC だけに残ります。</p><div class="row"><span class="push-left"></span><button type="button" class="prime" id="frDone">はじめる</button></div>');
+       show(3,'<h1>この PC に置くもの</h1><div class="fr-box"><p><b>作曲した曲と、その版</b><br><small>すべて届き、圏外でも開いて直せます。直した所は、つながるとホストへ届きます。</small></p><p><b>クラウドとの同期を許可した楽譜と書き込み</b><br><small>すべて届き、圏外でも開いて直せます。許可していない曲は届きません。ホストの「同期と保存」で選べます。</small></p><p><b>この PC で取り込んだ楽譜</b><br><small>この PC に保存してから、クラウドを通してホストへ送ります。送りたくない曲は「同期と保存」で外せます。</small></p>'+
+         '<label class="fr-check"><input type="checkbox" id="frSounds" checked><span>楽器の録音（入れると、圏外でも仕上げの音まで作れます）<small>配布元から約3.0 GB を取得し、整えた後に約2.0 GB が残ります。準備の間は合わせて6 GB の空きが要ります。途中で閉じても続きから。Cloudflare は通りません。</small></span></label></div>'+
+         '<div class="row"><span class="push-left"></span><button type="button" class="prime" id="frDone">はじめる</button></div>');
        on('#frDone',async()=>{
          const sounds=$('#frSounds').checked;
          await readRole({role:'travel'});

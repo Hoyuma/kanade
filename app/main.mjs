@@ -2277,7 +2277,9 @@ async function init(){
    document.addEventListener('visibilitychange',()=>{if(!document.hidden)reconnect()});
    setInterval(()=>{if(tab==='shelf'||dlg.open&&dlg.now?.op==='jobs')refreshJobLabels(items,originals)},20000);
    if(desktop()){setInterval(()=>shareJobs(db,items,originals),20000);onLogin(()=>setTimeout(()=>shareJobs(db,items,originals),4000));
-     const pass=()=>import('./sound-send.mjs').then(m=>m.relay()).catch(()=>{});setInterval(pass,20000);onLogin(()=>setTimeout(pass,3000))}
+     const pass=()=>import('./sound-send.mjs').then(m=>m.relay()).catch(()=>{});setInterval(pass,20000);onLogin(()=>setTimeout(pass,3000));
+     // Composed pieces, between the host and the computers taken along.
+     const pieces=()=>import('./piece-sync.mjs').then(m=>m.passPieces()).catch(()=>{});setInterval(pieces,20000);onLogin(()=>setTimeout(pieces,2000));addEventListener('online',()=>setTimeout(pieces,1500));setTimeout(pieces,2500)}
    if(!desktop()){const pass=()=>import('./listen-store.mjs').then(m=>m.sync(db)).catch(()=>{});onLogin(()=>setTimeout(pass,1500));addEventListener('online',()=>setTimeout(pass,1500));document.addEventListener('visibilitychange',()=>{if(!document.hidden)pass()});setInterval(()=>{if(!document.hidden)pass()},30000)}
    if(!desktop())mobileProfile(db).catch(()=>notice('ログインを復元できません。接続後に再試行するか、設定からログインしてください。'));
  }

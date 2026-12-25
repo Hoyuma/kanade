@@ -126,7 +126,7 @@ export async function localApi(req,res,origin){
      const headers={authorization:req.headers.authorization||'','x-device':req.headers['x-device']||''};
      // Tells the cloud which computer this is. The page never sees it.
      try{headers['x-kanade-pc']=loadRole().mark}catch{}
-     let payload=await body(req,req.url.startsWith('/api/publish/')?4*chunkSize:chunkSize);
+     let payload=await body(req,/^\/api\/(publish|pieceoffer)\//.test(req.url)?4*chunkSize:chunkSize);
      // One outstanding, cancellable request per window. The Node clock owns
      // the next read even when the WebView throttles timers while minimized.
      if(receiver){

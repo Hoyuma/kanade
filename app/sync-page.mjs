@@ -7,8 +7,13 @@ const left=(until,now)=>Math.max(0,Math.ceil((until-now)/86400000)),many=(l,none
 /** 作曲　PC → クラウド → 受け取る端末 */
 async function pieces(db){
  const send=await import('./sound-send.mjs'),{sizeText}=send;
- // Pieces do not travel between computers yet. Say so instead of offering it.
- if(travelling())return {error:'',cloud:null,sizeText,rows:(await send.compose('home')).pieces.map(p=>({id:p.piece,title:p.title,info:'第'+p.version+'版',stages:[{name:'この PC',state:'ok',text:'第'+p.version+'版 保存済み'},{name:'クラウド',state:'',text:'まだ送れない'},{name:'ホスト',state:'',text:'なし'}]}))};
+ if(travelling()){
+   const {pieceState,versionText}=await import('./piece-sync.mjs');
+   return {error:pieceState.error,cloud:null,sizeText,rows:(await send.compose('home')).pieces.map(p=>{const q=p.pair??{},mine=q.own+q.wishes,held=pieceState.held.has(p.piece),away=mine||!q.official;
+     return {id:p.piece,title:p.title,info:versionText(p.version),act:q.clash?b('pieceClash:'+p.piece,'選ぶ',false,'','prime'):'',stages:[{name:'この PC',state:'ok',text:mine?'直した所 '+mine+' 件':'保存済み'},
+       q.clash?{name:'クラウド',state:'bad',text:'選ぶまで送らない'}:{name:'クラウド',state:!away||held?'ok':'now',text:!away?'渡して消去済み':held?'受付済み':signedIn()?'つながると送る':'ログインが必要'},
+       q.clash?{name:'ホスト',state:'bad',text:'両方で直しました'}:q.hostOld?{name:'ホスト',state:'bad',text:'奏の更新待ち'}:{name:'ホスト',state:!away?'ok':held?'now':'',text:!away?'第'+q.official+'版 保存済み':held?'受け取り待ち':'まだ'}]}})};
+ }
  if(desktop()){
    const [home,phones]=await Promise.all([send.compose('home'),send.compose('phones')]);let cloud=null,error='';if(signedIn())try{cloud=await send.cloudSounds()}catch(e){error=e.message}
    return {error,cloud,sizeText,rows:home.pieces.map(p=>{
@@ -48,7 +53,7 @@ export function syncPage({page,db,kind,shown,scores,act,notice}){
        put(rows,l.map(r=>'<article class="panel sync-song"><div><b>'+esc(r.title)+'</b><small>'+esc(r.part)+'</small></div>'+way(r.stages)+'<div>'+b('sync:'+r.id,'設定')+'</div></article>').join(''));note.hidden=!!l.length;note.textContent='譜面がありません。';return;
      }
      const {pieces:_,...x}={pieces:0,...await pieces(db)},send=await import('./sound-send.mjs');if(!rows.isConnected)return;
-     if(travelling()){put(head,'<h2>作曲　この PC だけ</h2><p>作曲した曲は、まだ PC の間で同期しません。この PC で作った曲は、この PC だけに残ります。</p>');}
+     if(travelling()){put(head,'<h2>作曲　この PC からホストへ</h2><p>直した所は自動で送ります。ホストが保存すると、クラウドから消えます。それまで、この PC の曲を消さないでください。</p>'+login);}
      else put(head,'<h2>作曲　PC からスマホへ</h2><p>スマホが受け取るか14日たつと、クラウドから消えます。PC の曲は消えません。</p>'+login+(x.cloud?'<div class="row"><span class="grow">クラウドの置き場</span><small>'+x.sizeText(x.cloud.used)+' / '+x.sizeText(x.cloud.limits.total)+'</small></div><progress max="'+x.cloud.limits.total+'" value="'+x.cloud.used+'"></progress>':'')+
        (desktop()?'<label class="row"><input type="checkbox" data-sync="auto"'+(send.autoSend.on?' checked':'')+'><span><b>AI が完成の印を付けた版を、自動で送る</b><small>途中の版と自分の編集は送りません。</small></span></label>':'<div class="row"><span class="grow">この端末の曲</span><small>'+x.sizeText(x.used)+'</small></div><label class="row"><input type="checkbox" data-sync="take"'+(localStorage.getItem('kanade-listen-auto')==='off'?'':' checked')+'><span><b>届いた曲を自動で受け取る</b><small>1分あたり約1.2MB。分けたパートがあると増えます。</small></span></label>'));
      put(rows,x.rows.map(r=>'<article class="panel sync-song"><div><b>'+esc(r.title)+'</b><small>'+esc(r.info)+'</small></div>'+way(r.stages)+'<div>'+(r.on!=null?'<label class="sync-on"><input type="checkbox" data-sync="on:'+r.id+'"'+(r.on?' checked':'')+' aria-label="'+esc(r.title)+'をスマホと連携する"><small>連携</small></label>':r.act??'')+'</div>'+(r.error?'<div class="why"><p>'+esc(r.error)+(r.full?'。空くと自動で送り直します。':'')+'</p><button type="button" data-sync="again:'+r.id+'">今すぐ送り直す</button></div>':'')+'</article>').join('')+
@@ -70,5 +75,6 @@ export function syncPage({page,db,kind,shown,scores,act,notice}){
  };
  const timer=setInterval(refresh,6000);
  if(kind==='compose')(desktop()?import('./sound-send.mjs').then(m=>m.onWork(refresh)):import('./listen-store.mjs').then(m=>{m.sync(db);return m.onChange(refresh)})).then(f=>off.push(f)).catch(()=>{});
+ if(kind==='compose'&&travelling())import('./piece-sync.mjs').then(m=>off.push(m.onPieces(refresh)));
  refresh();return refresh;
 }

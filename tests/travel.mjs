@@ -17,8 +17,9 @@ export function cloud(){
  const storage={sql,transactionSync(f){db.exec('BEGIN');try{f();db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}},async getAlarm(){return null},async setAlarm(){},async deleteAlarm(){}};
  const bucket={async put(k,v){objects.set(k,Buffer.from(v))},async get(k){const b=objects.get(k);return b?{size:b.length,body:new Response(b).body,arrayBuffer:async()=>Uint8Array.from(b).buffer}:null},async delete(l){for(const k of [l].flat())objects.delete(k)}};
  const lib=new Library({id:{toString:()=>'u'},storage},{ORIGINALS:bucket});
- return (device,role)=>async(path,body='')=>{const data=typeof body==='string'||Buffer.isBuffer(body)?body:JSON.stringify(body);
-   return lib.fetch(new Request('https://x/api/'+path,{method:'POST',body:data,headers:{'content-length':String(Buffer.byteLength(data)),'x-device':device,'x-role':role,'x-phones':''}}))};
+ const as=(device,role)=>async(path,body='')=>{const data=typeof body==='string'||Buffer.isBuffer(body)?body:JSON.stringify(body);
+   return lib.fetch(new Request('https://x/api/'+path,{method:'POST',body:data,headers:{'content-length':String(Buffer.byteLength(data)),'x-device':device,'x-role':role,'x-phones':'','x-travels':as.travels.join()}}))};
+ as.travels=[];as.objects=objects;return as;
 }
 test('a travel PC hands in scores and requests; only the host vouches for them and runs Yui',async()=>{
  const as=cloud(),away=as('e','travel'),home=as('b','pc');
@@ -42,4 +43,27 @@ test('a travel PC hands in scores and requests; only the host vouches for them a
  assert.equal((await (await away('jobsummary')).json())[0].state,'running');
  assert.equal((await (await away('shelf')).json())[0].saved,true,'ホストに届いたことが見える');
  assert.equal((await away('soundbegin/s1',{})).status,403);assert.equal((await away('revoke/'+'a'.repeat(64))).status,404);
+});
+
+test('composed pieces pass through the cloud and leave it; a PC that is cut off gets and gives nothing',async()=>{
+ const as=cloud(),home=as('b','pc'),one=as('e','travel'),two=as('f','travel'),phone=as('a','mobile'),P='p-00000001',sum='1'.repeat(64),json=async r=>(await r).json();
+ const head={piece:P,version:2,title:'合成'},gz=Buffer.from('synthetic');
+ assert.equal((await phone('piecestate','{}')).status,403,'スマホには渡さない');
+ assert.equal((await json(home('piecehead/'+P,{head,sum}))).need,false,'持ち出し用がなければ預けない');
+ as.travels=['e','f'];assert.equal((await json(home('piecestate','{}'))).heads[P].same,false,'新しい PC のために送り直す');
+ assert.equal((await one('piecehead/'+P,{head,sum})).status,403);assert.equal((await json(home('piecehead/'+P,{head,sum}))).need,true);
+ assert.equal((await json(home('piecefile/'+P+'_9',gz))).kept,false,'頼まれていない版は置かない');await home('piecefile/'+P+'_2',gz);assert.equal(as.objects.size,1);
+ for(const [i,pc] of [one,two].entries()){
+   const s=await json(pc('piecestate','{}'));assert.deepEqual(s.heads,[{piece:P,sum,version:2}]);assert.equal(s.files[0].file,P+'_2');
+   assert.equal((await json(pc('piecetake/'+P))).head.title,'合成');assert.equal(Buffer.from(await (await pc('piecefetch/'+P+'_2')).arrayBuffer()).toString(),'synthetic');
+   await pc('piecewant/'+P,{versions:i?[]:[1]});await pc('piecehave/'+P+'_2');await pc('piecegot/'+P,{sum});assert.equal(as.objects.size,i?0:1,'全員が受け取ると消える');
+ }
+ assert.equal((await one('piecetake/'+P)).status,404);const s=await json(home('piecestate','{}'));assert.equal(s.heads[P].same,true);assert.deepEqual(s.wants,[P+'_1']);
+ const O='o-'+'a'.repeat(12),body={piece:P,data:'x'};
+ assert.equal((await home('pieceoffer/'+O,body)).status,403);for(let i=0;i<2;i++)assert.equal((await json(one('pieceoffer/'+O,body))).state,'cloud');
+ assert.equal((await two('pieceoffer/'+O,body)).status,409);assert.equal((await one('pieceoffer/'+O,{...body,data:'y'})).status,409);
+ assert.deepEqual((await json(home('piecestate','{}'))).offers,[{id:O,piece:P}]);assert.equal((await two('pieceoffered/'+O)).status,403);assert.deepEqual(await json(home('pieceoffered/'+O)),body);
+ await home('pieceanswer/'+O,{state:'done',version:3});assert.equal(as.objects.size,0,'受け取ると中身は消える');
+ assert.deepEqual((await json(one('piecestate','{}'))).offers[0].answer,{state:'done',version:3});await two('pieceread/'+O);await one('pieceread/'+O);assert.deepEqual((await json(one('piecestate','{}'))).offers,[]);
+ await one('pieceoffer/o-'+'b'.repeat(12),body);as.travels=['f'];assert.deepEqual((await json(home('piecestate','{}'))).offers,[],'切り離した PC の、まだ受け取っていない変更は受け取らない');assert.equal(as.objects.size,0);
 });

@@ -1,11 +1,21 @@
 // What this computer is: the host that keeps the originals, or one taken along.
 // Kept beside the vault, never in it, so that a copied vault or a restored
 // backup does not make a second host.
-import {existsSync,mkdirSync,readFileSync,readdirSync,renameSync,writeFileSync} from 'node:fs';
+import {existsSync,mkdirSync,readFileSync,readdirSync,renameSync,rmSync,writeFileSync} from 'node:fs';
 import {randomBytes} from 'node:crypto';
 import {homedir} from 'node:os';
 import {dirname,join} from 'node:path';
-import {pieceHome} from './pieces.mjs';
+// Not under AppData: apps in the Windows store sandbox see a private copy of it.
+export const pieceHome=(env=process.env)=>env.KANADE_COMPOSE||join(homedir(),'KanadeCompose');
+// Claude and Codex start the composing tools by themselves, and may not see
+// AppData. So a PC taken along also says so beside its pieces.
+const sign=home=>join(home,'travel.json');
+export const awayAt=home=>existsSync(sign(home));
+function mark(role,env){
+ const home=pieceHome(env);
+ if(role==='travel'){if(!awayAt(home)){mkdirSync(home,{recursive:true,mode:0o700});writeFileSync(sign(home),'{}')}}
+ else if(role==='host')rmSync(sign(home),{force:true});
+}
 
 const base=env=>join(env.LOCALAPPDATA||homedir(),'Kanade');
 export const roleFile=(env=process.env)=>env.KANADE_TEST_PORT?join(env.KANADE_VAULT,'role.json'):join(base(env),'role.json');
@@ -39,6 +49,7 @@ export function chooseRole({role,name,origin},env=process.env){
  if(role!==undefined){if(!['host','travel'].includes(role))throw Error('役割を選んでください');x.role=role}
  if(name!==undefined){const n=String(name).trim();if(!n||n.length>40||/[\x00-\x1f]/.test(n))throw Error('この PC の名前を40字以内で入れてください');x.name=n}
  if(origin!==undefined)x.origin=origin?cloudOrigin(origin):'';
+ if(role!==undefined)mark(role,env);
  return save(x,env);
 }
 /** The address that was typed in on this PC. One set by hand in Windows goes first. */

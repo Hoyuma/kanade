@@ -58,7 +58,11 @@ export function registry(sql,env,{uid,id,mark,action,data={}},now=Date.now()){
    // The phones of this user that may receive now: a sound waits for all of them.
    const phones=[...uid===owner?Object.keys(bootstrap).filter(key=>checksum(key)&&legacy(key)==='mobile'):[],
      ...q("SELECT id FROM devices WHERE uid=? AND kind='mobile' AND approved=1",uid).toArray().map(r=>r.id).filter(key=>!legacy(key))].filter(key=>!revoked(key));
-   return reply({role,phones});
+   // And the computers taken along, which wait for composed pieces. A PC that is
+   // registered as 'pc' but is not the host counts as one of them.
+   const h=host(),travels=[...q("SELECT id FROM devices WHERE uid=? AND kind='travel' AND approved=1",uid).toArray().map(r=>r.id),
+     ...h?keepers().filter(k=>info(k).mark&&info(k).mark!==h.mark):[]].filter(k=>!revoked(k));
+   return reply({role,phones,travels});
  }
  if(action==='who')return reply({uid,id,allowed,role,admin,pending:allowed&&get(id)?.uid===uid&&!role,...(allowed?{name:info(id).name??'',kind:get(id)?.kind??role,host:place()}:{})});
  if(!allowed||!data||typeof data!=='object')return deny();

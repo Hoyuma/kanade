@@ -22,8 +22,8 @@ http.createServer(async(q,r)=>{
  if(down)return r.destroy();
  if(path==='/api/config')return r.end('{"apiKey":"synthetic"}');
  const id=hash(q.headers['x-device']||''),uid=(q.headers.authorization||'').replace('Bearer ',''),admin=/^\/api\/(who|apply|devices|adduser|setuser|approve|remove|rename|host)$/.exec(path);
- const reply=registry(sql,env,{uid,id,mark:q.headers['x-kanade-pc'],action:admin?admin[1]:'authorize',data:admin?JSON.parse(body.toString()||'{}'):path.startsWith('/api/sound')?{phones:true}:{}});
+ const reply=registry(sql,env,{uid,id,mark:q.headers['x-kanade-pc'],action:admin?admin[1]:'authorize',data:admin?JSON.parse(body.toString()||'{}'):/^\/api\/(sound|piece)/.test(path)?{phones:true}:{}});
  if(admin||!reply.ok)return send(reply);
- const {role,phones=[]}=await reply.json();calls.push([role,path.split('/')[2]]);
- try{send(await lib.fetch(new Request('http://x'+path,{method:'POST',body,headers:{'content-length':String(body.length),'x-device':id,'x-role':role,'x-phones':phones.join(),...(q.headers['x-kanade-receiving']?{'x-kanade-receiving':'1'}:{})}})))}catch(e){console.error(e);r.writeHead(500).end()}
+ const {role,phones=[],travels=[]}=await reply.json();calls.push([role,path.split('/')[2]]);
+ try{send(await lib.fetch(new Request('http://x'+path,{method:'POST',body,headers:{'content-length':String(body.length),'x-device':id,'x-role':role,'x-phones':phones.join(),'x-travels':travels.join(),...(q.headers['x-kanade-receiving']?{'x-kanade-receiving':'1'}:{})}})))}catch(e){console.error(e);r.writeHead(500).end()}
 }).listen(+port,'127.0.0.1',()=>console.log('ready'));

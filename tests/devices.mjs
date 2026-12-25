@@ -72,6 +72,7 @@ test('a second computer cannot become a host; as a travel PC it cannot vouch or 
  assert.equal(admin('approve',{uid:'owner',id,kind:'pc'}).status,409);
  assert.equal(admin('approve',{uid:'owner',id,kind:'travel'}).status,200);
  assert.equal((await away('authorize').json()).role,'travel');
+ assert.deepEqual((await home('authorize',{phones:true}).json()).travels,[id]);
  for(const [op,data] of [['remove',{uid:'owner',id:'b'.repeat(64)}],['approve',{uid:'owner',id:'f'.repeat(64),kind:'mobile'}],['adduser',{uid:'x'}],['host',{}]])assert.notEqual(away(op,data).status,200,op);
  const rows=(await home('devices').json()).rows,row=rows.find(r=>r.id===id);
  assert.deepEqual([row.name,row.kind,row.host],['ノート','travel',false]);assert.equal(rows.find(r=>r.id==='b'.repeat(64)).host,true);

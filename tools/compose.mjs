@@ -11,7 +11,7 @@ import {energy,listen} from '../engine/listen.mjs';
 import {RATE,finish,kicks,mixer,stem} from '../engine/render.mjs';
 import {loudness} from '../engine/dsp.mjs';
 import {check} from '../engine/piece.mjs';
-import {soundHome} from './sounds.mjs';
+import {soundHome,thrifty} from './sounds.mjs';
 import {loadMine,myFile,myGroups} from './my-sounds.mjs';
 import {instruments} from '../engine/library.mjs';
 import {renderTwo} from './studio.mjs';
@@ -48,7 +48,7 @@ export async function renderPiece(piece,{gain,...options}={},each,mute=[]){
  const mix=mixer(Math.ceil(seconds*RATE)),stems=[];
  for(const [i,file] of files.entries()){const {L,R,...meta}=openStem(file);if(!mute.includes(piece.parts[i].id))mix.add({...meta,L,R});each?.(piece.parts[i],{L,R});stems.push(meta)}
  // Keep the newest few gigabytes, and never what this piece just used.
- let total=0;for(const f of readdirSync(cache()).map(f=>({f:join(cache(),f),s:statSync(join(cache(),f))})).sort((a,b)=>b.s.mtimeMs-a.s.mtimeMs)){total+=f.s.size;if(total>4e9&&!files.includes(f.f))rmSync(f.f)}
+ let total=0;for(const f of readdirSync(cache()).map(f=>({f:join(cache(),f),s:statSync(join(cache(),f))})).sort((a,b)=>b.s.mtimeMs-a.s.mtimeMs)){total+=f.s.size;if(total>(thrifty()?1e9:4e9)&&!files.includes(f.f))rmSync(f.f)}
  return {stems,out:finish(mix,piece,gain),seconds,reused:files.length-order.length};
 }
 if(!isMainThread&&workerData?.kanadeStem){

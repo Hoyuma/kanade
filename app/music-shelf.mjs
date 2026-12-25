@@ -2,7 +2,7 @@
 // 譜面の棚は main.mjs にあり、上の「作曲／譜面」と下のタブを共有する。
 import {esc} from './score.mjs';
 import {button as b} from './ui.mjs';
-import {desktop,signedIn} from './sync.mjs';
+import {desktop,signedIn,travelling} from './sync.mjs';
 import {jobInfo} from './job-ui.mjs';
 import {untouched} from './preview.mjs';
 import {pendingChecks} from './checks.mjs';
@@ -51,6 +51,12 @@ const link=(state,text)=>'<span class="link '+state+'">'+esc(text)+'</span>';
 const day=s=>new Date(s).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
 /** What is known of the pieces, from this PC or from what this phone has received. */
 async function gather(db){
+ if(travelling()){
+   const [{compose},{pieceState,versionText}]=await Promise.all([import('./sound-send.mjs'),import('./piece-sync.mjs')]),home=await compose('home');
+   return {error:pieceState.error,rows:home.pieces.map(p=>{const q=p.pair??{},held=pieceState.held.has(p.piece);
+     return {piece:p.piece,title:p.title,at:p.changed,open:true,line:versionText(p.version)+(q.own&&q.official&&!q.clash?'（第'+q.official+'版から）':'')+'　'+day(p.changed),note:p.requests.length?'依頼 '+p.requests.length+'件':'',act:q.clash?b('pieceClash:'+p.piece,'選ぶ',false,'','prime'):'',
+       link:q.clash?link('bad','両方で直しました'):q.closed?link('off','この PC の奏を更新すると直せます'):q.hostOld?link('wait','ホストの奏の更新待ち'):q.own||q.wishes?held?link('wait','クラウドが受付　ホストの受け取り待ち'):link('wait','この PC に '+(q.own+q.wishes)+' 件　未送信'):q.official?link('on','ホストに保存済み'):link('wait','この PC だけ　未送信')}})};
+ }
  if(desktop()){
    const send=await import('./sound-send.mjs'),{compose,cloudSounds,work}=send,[home,phones]=await Promise.all([compose('home'),compose('phones')]);let cloud=null;
    if(signedIn())cloud=await cloudSounds().catch(()=>null);
@@ -89,17 +95,19 @@ export function composeShelf({page,db,shown,find,onfind}){
  box.oninput=()=>{onfind(box.value);draw()};
  let off=[],timer=setInterval(refresh,8000);function stop(){clearInterval(timer);for(const f of off)f();off=[]}
  (desktop()?import('./sound-send.mjs').then(m=>m.onWork(refresh)):import('./listen-store.mjs').then(m=>{m.sync(db);return m.onChange(refresh)})).then(f=>off.push(f)).catch(()=>{});
+ if(travelling())import('./piece-sync.mjs').then(m=>off.push(m.onPieces(refresh)));
  refresh();return refresh;
 }
 /** The rest of what can be done with one piece. */
 export async function pieceMenu({db,piece,dialog}){
  const p=(await gather(db)).rows.find(p=>p.piece===piece);if(!p)throw Error('この曲が見つかりません');
- if(desktop())return dialog(p.title,'<p>'+p.link+'</p><p>スマホへ送る・やめる設定は、曲を開いて「スマホへ」から変えられます。</p><div class="row">'+b('piece:'+piece,'曲を開く',false,'','prime')+b('pieceTrash:'+piece,'片付ける')+'</div>'+folderPick(piece));
+ if(desktop())return dialog(p.title,'<p>'+p.link+'</p><p>スマホへ送る・やめる設定は、曲を開いて「スマホへ」から変えられます。'+(travelling()?'送るのはホストです。片付けると、ホストでも片付きます。':'')+'</p><div class="row">'+b('piece:'+piece,'曲を開く',false,'','prime')+b('pieceTrash:'+piece,'片付ける')+'</div>'+folderPick(piece));
  const {sizeText}=await import('./listen-store.mjs'),older=p.row?.older;
  return dialog(p.title,'<p>'+p.link+'</p>'+(p.open?'<div class="row">'+b('piece:'+piece,'曲を開く',false,'','prime')+b('pieceAsk:'+piece,'最新の版を PC に頼む')+'</div><h3>この端末</h3><div class="row">'+(older?b('pieceOlder:'+piece,'前の版（第'+older.version+'版・'+sizeText(older.size)+'）を消す'):'')+b('pieceForget:'+piece,'端末から消す',false,'','danger')+'</div><p class="hint">PC にある曲は消えません。</p>':'<div class="row">'+(p.act??'')+'</div>')+folderPick(piece));
 }
 export async function pieceAct({op,piece,db,dialog,dlg,notice}){
  if(op==='pieceMenu')return pieceMenu({db,piece,dialog});
+ if(op==='pieceClash')return (await import('./piece-clash.mjs')).clashDialog({piece,dialog,dlg,notice});
  if(op==='pieceTrash'){
    const {compose}=await import('./sound-send.mjs'),p=(await gather(db)).rows.find(p=>p.piece===piece);
    if(!confirm('「'+p.title+'」を片付けますか？　一覧から外し、保存先の trash フォルダーへ移します。'))return;

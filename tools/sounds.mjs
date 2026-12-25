@@ -2,11 +2,12 @@
 // checked against the Git blob hash. They stay outside the repository.
 import {createHash} from 'node:crypto';
 import {existsSync} from 'node:fs';
-import {mkdir,readFile,rename,stat,writeFile} from 'node:fs/promises';
+import {mkdir,readFile,rename,rm,stat,writeFile} from 'node:fs/promises';
 import {homedir} from 'node:os';
 import {basename,dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {folders,sources} from '../engine/library.mjs';
+import {folders,foldersFor,needed,sources} from '../engine/library.mjs';
+import {awayAt,pieceHome} from './role.mjs';
 export const soundHome=process.env.KANADE_SOUNDS||join(homedir(),'KanadeSounds');
 const blob=b=>createHash('sha1').update('blob '+b.length+'\0').update(b).digest('hex');
 export async function plan(){
@@ -30,8 +31,20 @@ export async function plan(){
  }
  return list;
 }
+// A PC taken along keeps only what it plays from. The files as they were
+// fetched are cleared once they are prepared, and only missing ones come again.
+export const thrifty=()=>awayAt(pieceHome());
+export async function planMissing(){
+ const have=JSON.parse(await readFile(join(soundHome,'ready','index.json'),'utf8').catch(()=>'null'))?.groups??{},open=new Set(needed().filter(k=>!have[k]).flatMap(foldersFor));
+ return (await plan()).filter(t=>open.has(t.id+':'+dirname(t.path)));
+}
+export async function clearFetched(){
+ const missing=new Set((await planMissing()).map(t=>t.file));let freed=0;
+ for(const t of await plan())if(!missing.has(t.file)&&(await stat(t.file).catch(()=>null))?.isFile()){await rm(t.file);freed+=t.size}
+ return freed;
+}
 export async function fetchSounds(say=console.log){
- const list=await plan(),total=list.reduce((n,t)=>n+t.size,0);let done=0,count=0,next=0;
+ const list=await (thrifty()?planMissing():plan()),total=list.reduce((n,t)=>n+t.size,0);let done=0,count=0,next=0;
  say(list.length+' ファイル、'+Math.round(total/1e6)+' MB → '+soundHome);
  const failed=[];
  await Promise.all(Array.from({length:10},async()=>{

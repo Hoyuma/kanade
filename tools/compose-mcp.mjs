@@ -155,7 +155,7 @@ const call={
    return say('返事を画面に出しました。'+(hit.phone?'スマホにも、返事と第'+version+'版の音が届きます（PC の奏を開いてログインしている間）。':''));
  },
  async versions(x){
-   if(x.action==='list'){const m=await store.meta(x.piece);return say({version:m.version,locks:m.locks,versions:m.versions.slice(-60).reverse()})}
+   if(x.action==='list'){const m=await store.meta(x.piece);return say({version:m.version,locks:m.locks,versions:m.versions.filter(v=>!v.became).slice(-60).reverse()})}
    if(x.action==='name'){if(!x.name)throw Error('name を指定してください');const m=await store.meta(x.piece);await store.name(x.piece,x.version??m.version,x.name);return say('第'+(x.version??m.version)+'版に名前を付けました。')}
    if(x.action==='lock')return say({locks:await store.lock(x.piece,x)});
    if(x.action!=='restore'||!x.version)throw Error('action と version を確認してください');

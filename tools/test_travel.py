@@ -83,6 +83,54 @@ def nudge(page):
     page.evaluate("dispatchEvent(new Event('online'))")
 
 
+PASS = "async()=>{const m=await import('./piece-sync.mjs');await m.passPieces();return m.pieceState.error}"
+API = "async x=>{const r=await fetch('/vault/compose',{method:'POST',headers:{'x-kanade':'1'},body:JSON.stringify(x)});const j=await r.json();if(!r.ok)throw Error(j.error);return j}"
+# 1つのパートの最初の音を変える。画面の打ち込みと同じ保存を通す
+EDIT = "async([piece,part,midi])=>{const api=" + API + ",l=await api({action:'load',piece});l.piece.parts.find(p=>p.id===part).notes[0].midi=midi;return api({action:'save',piece,base:l.meta.version,next:l.piece,summary:part+' '+midi})}"
+
+
+def sound_of(page, piece, part): return page.evaluate(API, dict(action='load', piece=piece))['piece']['parts'][[p['id'] for p in page.evaluate(API, dict(action='load', piece=piece))['piece']['parts']].index(part)]['notes'][0]['midi']
+
+
+def swap(home, away, times=3):
+    for _ in range(times):
+        for p in (away, home): assert not p.evaluate(PASS), p.evaluate(PASS)
+    assert not away.evaluate(PASS)
+
+
+def compose_shelf(page):
+    if page.locator('#modal[open]').count(): page.keyboard.press('Escape')
+    page.locator('#top [data-do="library"]').click()
+    page.locator('[data-do="shelf:compose"]').first.click()
+
+
+def composing(home, away):
+    """作曲した曲が2台を行き来する"""
+    text = dict(title='合成の曲', key=dict(name='C'), bars=2, keys=[], meters=[dict(bar=1, meter='4/4')], tempos=[dict(bar=1, end=1, **{'from': 100, 'to': 100})], sections=[], motifs={}, mix={}, master={},
+                parts=[dict(id=i, inst=i, name=n, notes=[dict(at=0, dur=40320, midi=m, art='leg')], dynamics=[]) for i, n, m in (('vln1', 'ヴァイオリン', 72), ('hn', 'ホルン', 60), ('vc', 'チェロ', 48))])
+    piece = home.evaluate(API, dict(action='create', next=text))['piece']
+    swap(home, away, 1); compose_shelf(away)
+    card = away.locator(f'[data-piece="{piece}"]'); card.wait_for(); until('届いた曲の状態', lambda: 'ホストに保存済み' in card.inner_text()); assert '第1版' in card.inner_text()
+    print('OK 作曲した曲が届く')
+    ask('/test/down', b'1'); away.evaluate(EDIT, [piece, 'vc', 50]); home.evaluate(EDIT, [piece, 'vln1', 74]); away.evaluate(PASS)
+    until('圏外で直した印', lambda: '未送信' in card.inner_text()); assert '手元の1' in card.inner_text(); shot(away, 'piece-off')
+    ask('/test/down', b'0'); swap(home, away)
+    for p in (home, away): assert (sound_of(p, piece, 'vc'), sound_of(p, piece, 'vln1')) == (50, 74)
+    until('合わさった', lambda: 'ホストに保存済み' in card.inner_text() and '第3版' in card.inner_text())
+    print('OK 別々のパートは自動で合う')
+    away.evaluate(EDIT, [piece, 'hn', 62]); home.evaluate(EDIT, [piece, 'hn', 64]); swap(home, away)
+    until('両方で直した印', lambda: '両方で直しました' in card.inner_text()); shot(away, 'piece-both'); assert sound_of(home, piece, 'hn') == 64
+    card.locator('[data-do^="pieceClash"]').click(); away.locator('.clash-pick').wait_for(); assert 'ホルン' in away.locator('.clash-pick').inner_text() and away.locator('.clash-pick').count() == 1
+    shot(away, 'piece-choose'); assert away.locator('#clashDone').is_disabled(); away.locator('.clash-pick label', has_text='この PC').click(); away.click('#clashDone')
+    until('窓が閉じる', lambda: not away.locator('.clash-pick').count() or not away.locator('.clash-pick').is_visible()); swap(home, away)
+    assert sound_of(home, piece, 'hn') == sound_of(away, piece, 'hn') == 62; m = home.evaluate(API, dict(action='load', piece=piece))['meta']; assert [v['version'] for v in m['versions']] == [1, 2, 3, 4, 5], m['versions']
+    away.locator('#top [data-do="syncAll"]').last.click(); away.locator('.sync-song li').nth(2).wait_for(); shot(away, 'piece-sync'); assert '第5版 保存済み' in away.locator('.sync-song').first.inner_text(), away.locator('.sync-song').first.inner_text()
+    compose_shelf(away); card.locator('.piece-open').click(); away.locator('#compose .state').wait_for(); until('画面の版', lambda: '第5版' in away.locator('#compose .state').text_content())
+    home.evaluate(EDIT, [piece, 'vc', 43]); swap(home, away, 1); until('開いている画面にも届く', lambda: '第6版' in away.locator('#compose .state').text_content()); shot(away, 'piece-open')
+    away.locator('#compose [data-c="leave:shelf"]').click()
+    print('OK 同じパートは選ぶまで止まり、選ぶと両方の PC で同じになる')
+
+
 def bring(page, pdf, name):
     """楽譜を取り込む"""
     page.evaluate("document.querySelector('#modal').open&&document.querySelector('#modal').close()")
@@ -162,6 +210,9 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory(ignore_cleanup_errors=
         away.locator('#top [data-do="syncAll"]').last.click(); line = away.locator('.sync-song').filter(has_text=own); line.locator('li').nth(2).wait_for()
         assert [x.split('\n') for x in line.locator('li').all_inner_texts()] == [['この PC', '保存済み'], ['クラウド', '受付済み'], ['ホスト', '保存済み']], line.inner_text()
         shot(away, 'sync'); away.locator('#top [data-do="library"]').click(); shelf(away)
+
+        composing(home, away)
+        shelf(away)
 
         # 切り離す
         home.keyboard.press('Escape'); settings(home); home.locator('#manageDevices').click()

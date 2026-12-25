@@ -16,6 +16,7 @@ import {synth} from '../engine/synth.mjs';
 import {instruments} from '../engine/library.mjs';
 import {soundHome} from './sounds.mjs';
 import {cache,index,openStem,soundsReady} from './sound-files.mjs';
+import {thrifty} from './sounds.mjs';
 import {myFile} from './my-sounds.mjs';
 const here=dirname(fileURLToPath(import.meta.url)),self=fileURLToPath(import.meta.url),exe='kanade-core'+(process.platform==='win32'?'.exe':'');
 export const corePath=()=>process.env.KANADE_CORE==='wasm'?null:[join(here,'..',exe),join(here,'..','core','target','release',exe)].find(existsSync)??null;
@@ -82,7 +83,7 @@ export async function renderTwo(piece,options={},each,mute=[]){
 }
 function renumber(n,own){let i=1;i+=1+n[i];i+=28;i+=1+n[i];let c=n[i++];while(c--){n[i]=own[n[i]];i+=33+n[i+32]}}
 function readHead(file){const f=openSync(file,'r');try{const n=Buffer.alloc(4);readSync(f,n,0,4,0);const b=Buffer.alloc(n.readUInt32LE(0));readSync(f,b,0,b.length,4);return JSON.parse(b.toString())}finally{closeSync(f)}}
-function tidy(home,keep){let total=0;for(const f of readdirSync(home).map(f=>{try{return {f:join(home,f),s:statSync(join(home,f))}}catch{}}).filter(Boolean).sort((a,b)=>b.s.mtimeMs-a.s.mtimeMs)){total+=f.s.size;if(total>4e9&&!keep.has(f.f))rmSync(f.f,{force:true})}}
+function tidy(home,keep){let total=0;for(const f of readdirSync(home).map(f=>{try{return {f:join(home,f),s:statSync(join(home,f))}}catch{}}).filter(Boolean).sort((a,b)=>b.s.mtimeMs-a.s.mtimeMs)){total+=f.s.size;if(total>(thrifty()?1e9:4e9)&&!keep.has(f.f))rmSync(f.f,{force:true})}}
 const run=(core,list,tick,signal)=>new Promise((ok,no)=>{
  if(signal?.aborted)return no(Error('中断しました'));const c=spawn(core,[list],{stdio:['ignore','pipe','pipe'],windowsHide:true});let e='',rest='';const stop=()=>c.kill();signal?.addEventListener('abort',stop);
  c.stdout.on('data',d=>{const l=(rest+d).split('\n');rest=l.pop();l.forEach(tick)});c.stderr.on('data',d=>{e+=d;if(process.env.KANADE_TRACE)process.stderr.write(d)});c.on('error',no);c.on('close',n=>{signal?.removeEventListener('abort',stop);signal?.aborted?no(Error('中断しました')):n?no(Error('音の核が止まりました　'+e.slice(0,300))):ok()});
