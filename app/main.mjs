@@ -52,6 +52,7 @@ import {studyDialog} from './study-ui.mjs';
 import {recordTake} from './recording.mjs';
 import {manualReview} from './manual-review.mjs';
 import {board,palette,transport} from './ui.mjs';
+import {composeShelf,folderAct,linkOf,loadFolders,pieceAct,quiet,readiness,readyTag,shelfNav,siftBar,sifted,soundsDialog} from './music-shelf.mjs';
 import {families,familyList,durations,signButton,noteSign,loadSigns} from './palettes.mjs';
 import {scoreGestures} from './gestures.mjs';
 import {top,workspace,recent,commands,categories,shortcut,transpose,reviews,checkList,viewOpen} from './workspace.mjs';
@@ -348,9 +349,11 @@ function desk(fresh){
  const tools=!u.stand&&u.route?routePanel(c,u):!u.stand&&u.workspace==='correct'&&u.palette?palette(c,u,at,j):'';
  if(oldPane){oldPane.fitObserver?.disconnect();oldPane.cardObserver?.disconnect();oldPane.observers?.forEach(o=>o.disconnect());paper.unmount(oldPane)}
  const panel=!u.route&&!u.stand&&u.workspace==='practice'?practicePanel(c,practice,u,bpm,logs,at):'';
+ // A score without notes has nothing to play. It offers to get them instead.
+ const stage=u.workspace!=='correct'&&untouched(c)&&readiness(c),soundless=stage&&['none','make'].includes(stage.state)?stage:null;
  const why=u.workspace==='correct'?locked(c,u.picks?.[0]??at):'';
  page.innerHTML=u.fixing?fixView(c,u,at,j,view,state.html,{ready:u.canFrame,why,start,count}):
-   workspace(c,u,at,view,ready,paper.pages(),state.html,tools,transport(c,u,start,count,bpm,loop,tick),panel,cardHere()?issueCard(c,at,{fix:u.fix,left:pendingChecks(c).filter(p=>!p.request).length,why,picks:u.picks,anchored:true}):'');
+   workspace(c,u,at,view,ready,paper.pages(),state.html,tools,soundless?quiet(c,soundless):transport(c,u,start,count,bpm,loop,tick),panel,cardHere()?issueCard(c,at,{fix:u.fix,left:pendingChecks(c).filter(p=>!p.request).length,why,picks:u.picks,anchored:true}):'');
  anchorCard();
  const folio=page.querySelector('.folio');
  wireRoute(page,c,u,offset=>{stop();play(null,offset).catch(fail)});
@@ -595,14 +598,16 @@ function slur(){
  if(n().r)throw Error('音符を選択してください');
  u.mode='select';u.from=[at,j];notice('スラーの終点を選んでください');render()
 }
+let shelfKind=sessionStorage.getItem('kanade-kind')==='score'?'score':'compose',findPiece='',freshPieces;
 function shelf(){
- const rows=items.filter(x=>filters.every((f,i)=>!f||x[keys[i]]===f));
- page.innerHTML=head('音楽棚',rows.length+' 件の楽譜',btn('trash','ごみ箱 '+library.trash.size)+btn('syncList','同期の一覧')+btn('jobs','結への依頼')+btn('cloud','クラウドから取得')+(signedIn()?btn('checkRemoved','削除を確認'):'')+btn('receive','持ち出しを読込')+btn('import','＋ 取り込む')+btn('new','＋ 新しい楽譜',false,'prime'))+
- '<div class="row"><input type="search" placeholder="曲名・パート・演奏会で探す" id="filterText" aria-label="棚を探す" value="'+esc(filterText)+'">'+keys.map((k,i)=>choose('filter'+i,[['',labels[i]+' すべて'],...[...new Set(items.map(x=>x[k]))].map(x=>[x,x])],filters[i],labels[i])).join('')+btn('clear','解除',false,'quiet')+'</div><div class="collection">'+
+ if(shelfKind==='compose'){freshPieces=composeShelf({page,db,shown:()=>tab==='shelf'&&shelfKind==='compose',find:findPiece,onfind:v=>findPiece=v});return}
+ const all=items.map(x=>({id:x.id,state:linkOf(status(x)),x})),rows=all.filter(sifted).map(r=>r.x).filter(x=>filters.every((f,i)=>!f||x[keys[i]]===f));
+ page.innerHTML=head('音楽棚',rows.length+' 件の楽譜',btn('recent','最近開いた')+btn('marks','書き込み一覧')+btn('trash','ごみ箱 '+library.trash.size)+btn('syncList','同期の一覧')+btn('jobs','結への依頼')+btn('cloud','クラウドから取得')+(signedIn()?btn('checkRemoved','削除を確認'):'')+btn('receive','持ち出しを読込')+btn('import','＋ 取り込む')+btn('new','＋ 新しい楽譜',false,'prime'))+
+ '<div class="row shelf-tools"><input type="search" placeholder="曲名・パート・演奏会で探す" id="filterText" aria-label="棚を探す" value="'+esc(filterText)+'">'+btn('import','＋ 取り込む',false,'phone-only prime')+'</div><div class="row shelf-selects">'+keys.map((k,i)=>choose('filter'+i,[['',labels[i]+' すべて'],...[...new Set(items.map(x=>x[k]))].map(x=>[x,x])],filters[i],labels[i])).join('')+btn('clear','解除',false,'quiet')+'</div><div class="sift">'+siftBar(all)+'</div><div class="collection">'+
  rows.map(x=>'<article class="album panel" data-song="'+esc(x.id)+'"><div class="cover"><span>'+esc(x.concert)+'</span><b>'+esc(x.title)+'</b></div>'+
    '<button type="button" class="thumb" data-do="peek:'+x.id+'" aria-label="'+esc(x.title)+'をプレビュー"></button>'+
    '<div class="hint">'+esc(x.part)+'　·　'+esc(x.genre)+'　·　'+x.bars.length+' 小節'+(credit(x)?'<br>'+esc(credit(x)):'')+'</div>'+
-   '<div class="row between"><small>'+esc(status(x))+'</small></div>'+
+   '<div>'+readyTag(readiness(x))+'</div><div class="row between"><span class="link '+linkOf(status(x))+'">'+esc(status(x))+'</span></div>'+
    '<div class="row">'+btn('open:'+x.id,'譜面を開く',false,'prime')+btn('metadata:'+x.id,'楽曲情報')+btn('request:'+x.id,esc(jobLabel(x)))+btn('organize:'+x.id,'整理・削除')+'</div></article>').join('')+'</div>'+(!rows.length?'<p>一致する楽譜はありません。</p>':'');
  fillThumbs(rows);
  filterShelf();
@@ -641,7 +646,7 @@ function filterShelf(){
 let onlySong=false;
 function book(){
  const scoped=onlySong&&c;
- page.innerHTML=head('書き込み一覧',scoped?c.title:'小節と原譜ページのメモ',scoped?btn('marks','全曲の書き込み'):'')+'<div class="list">'+((scoped?[c]:items).flatMap(x=>x.notes.map((m,i)=>'<article class="panel"><small>'+esc(x.concert)+'　·　'+esc(x.part)+'</small><h3>'+esc(x.title)+'　'+(m.page?m.page+' ページ':'第 '+(resolveMark(x,m).at+1)+' 小節')+' ・ '+inkGroups[m.group??'self']+'</h3><p style="white-space:pre-wrap">'+esc(m.points?'手書きメモ':m.text)+'</p><div class="row">'+btn('recall:'+x.id+':'+i,m.page?'このページを開く':'この小節を開く')+(m.needsTarget?btn('retarget:'+x.id+':'+i,'音を再指定'):'')+btn('del:'+x.id+':'+i,'削除',false,'quiet')+'</div></article>')).join('')||'<div class="panel">練習室で小節を選び、メモを残すとここから開けます。</div>')+'</div>';
+ page.innerHTML=head('書き込み一覧',scoped?c.title:'小節と原譜ページのメモ',(c?btn('back','‹ '+esc(c.title)+'に戻る'):'')+(scoped?btn('marks','全曲の書き込み'):''))+'<div class="list">'+((scoped?[c]:items).flatMap(x=>x.notes.map((m,i)=>'<article class="panel"><small>'+esc(x.concert)+'　·　'+esc(x.part)+'</small><h3>'+esc(x.title)+'　'+(m.page?m.page+' ページ':'第 '+(resolveMark(x,m).at+1)+' 小節')+' ・ '+inkGroups[m.group??'self']+'</h3><p style="white-space:pre-wrap">'+esc(m.points?'手書きメモ':m.text)+'</p><div class="row">'+btn('recall:'+x.id+':'+i,m.page?'このページを開く':'この小節を開く')+(m.needsTarget?btn('retarget:'+x.id+':'+i,'音を再指定'):'')+btn('del:'+x.id+':'+i,'削除',false,'quiet')+'</div></article>')).join('')||'<div class="panel">練習室で小節を選び、メモを残すとここから開けます。</div>')+'</div>';
 }
 function storage(){
  page.innerHTML=head('端末の保存',db?'このブラウザ内に保存':'一時モード')+'<div class="list"><div class="row">'+btn('pref:1','‹ 設定に戻る')+'</div><div class="panel"><h2>原譜は1曲に1ファイル</h2><p>ページ番号と範囲を保存し、開くたびに切り出します。原譜を外しても編集譜とメモは残ります。</p><p class="hint">端末のファイル選択画面から読み込みます。原本と編集の同期は「設定」→「保存と同期」で個別に実行します。ブラウザのデータを消すと記録が失われるため、編集譜は書き出して保管してください。</p></div>'+
@@ -658,10 +663,13 @@ function render(fresh=false){
    page.innerHTML='<p role="status">譜面を開いています…</p>';
    return;
  }
- $('top').innerHTML=top(c,u,at,tab,c?status(c):'');
+ $('top').innerHTML=top(c,u,at,tab,c?status(c):'',shelfKind);
+ try{sessionStorage.setItem('kanade-here',tab);sessionStorage.setItem('kanade-kind',shelfKind)}catch{}
+ document.body.classList.toggle('on-shelf',tab!=='desk');
  const marker=$('top').querySelector('.state');
  if(marker&&c)marker.dataset.song=c.id;
  ({desk,shelf,book,storage})[tab](fresh);
+ if(tab!=='desk')page.insertAdjacentHTML('beforeend',shelfNav());
  if(tab==='desk'&&u.rangeId){
    const selected=new Set(selection(selectedVoice(),u.rangeId,focusedEvent()));
    if(u.lane>1)for(const el of page.querySelectorAll('.lane-notes [data-do^="laneSelect:"]')){
@@ -1012,6 +1020,14 @@ async function openLive(){
  }catch(e){notice('今までの音で再生します。'+e.message);return null}
 }
 import {scheduleNote,playCost,sustainPlan,playingStyles,cutSilences,releaseTails} from './performance.mjs';
+// A phone call or another app can leave the clock of the sound standing, and
+// asking it to go on may never be answered. Then a new one is made.
+async function awake(){
+ const go=()=>Promise.race([ac.resume(),new Promise(ok=>setTimeout(ok,900))]);
+ ac??=new AudioContext();if(ac.state!=='running')await go();if(ac.state==='running')return;
+ const old=ac;ac=new AudioContext();old.close?.().catch(()=>{});await go();
+ if(ac.state!=='running')throw Error('音を始められません。もう一度「再生」を押してください。');
+}
 async function play(preview,offset){
  if(playing){
    const m=playback?.times.findLast(t=>t.start<=ac.currentTime)?.measure;
@@ -1021,7 +1037,7 @@ async function play(preview,offset){
  if(!preview&&u.rehearse&&!position(c,u.rehearse))return notice('小節構成が変わりました。練習範囲を選び直してください。');
  previewIds=preview;visitOffset=offset;
  let lead=offset==null&&!preview&&u.rehearse?.lead;
- ac??=new AudioContext();const id=++seq;playing=true;await ac.resume();if(seq!==id)return;
+ const id=++seq;playing=true;try{await awake()}catch(e){if(seq===id)stop();throw e}if(seq!==id)return;
  page.querySelector('.play').textContent='■ 停止';
  const player=await openLive();if(seq!==id)return player?.end();
  live=player;
@@ -1125,7 +1141,7 @@ async function play(preview,offset){
    finishAudio=()=>{clearTimeout(timer);resolve()};
    function pulse(){
      try{
-       const now=ac.currentTime;
+       const now=ac.currentTime,out=now-(ac.outputLatency||0); // out: what is heard at this moment
        if(positionInRoute<end&&t<now+1.5){
          sounds.splice(0,next);next=0;
          if(mark>1){markers.splice(0,mark-1);mark=1}
@@ -1144,7 +1160,7 @@ async function play(preview,offset){
          const args=sounds[next++];
          if(args[0]+args[2]>now){if(live&&args.voices)live.play(args,args[0],voices);else synth(ac,voices,...args)}
        }
-       while(mark<markers.length&&markers[mark].t<=now)mark++;
+       while(mark<markers.length&&markers[mark].t<=out)mark++;
        const cursor=markers[mark-1];
        if(cursor&&(previous!==cursor||!page.querySelector('.sounding'))){
          followNote(cursor.i,cursor.k);previous=cursor;
@@ -1173,15 +1189,18 @@ async function play(preview,offset){
    const completed=page.querySelector('.practice-panel .saved.on small');
    if(completed)completed.textContent=u.rehearse.completed+' 回';
  }
+ // Only the first round may begin in the middle.
+ offset=visitOffset=undefined;
  }while(!preview&&loop);
  stop();
 }
 function tempo(value){
- const resume=playing,preview=previewIds;
+ // Go on from the bar that is sounding, not from where it began.
+ const resume=playing,preview=previewIds,here=preview?visitOffset:currentVisit?.offset??visitOffset;
  stop();bpm=Math.min(192,Math.max(36,value));
  if(u.rehearse?.id)savePractice();
  render();
- if(resume)return play(preview,visitOffset);
+ if(resume)return play(preview,here);
 }
 function usePlan(plan){
  const pos=position(c,plan);
@@ -1196,18 +1215,29 @@ function usePlan(plan){
 async function compose(id){
  if(!desktop())return notice('作曲モードは PC の奏で使えます。');
  stop();const {openCompose}=await import('./compose.mjs');
- await openCompose($('compose'),to=>{if(to==='shelf')tab='shelf';else if(['practice','correct','ink'].includes(to)&&c){tab='desk';act('workspace:'+to).catch(fail);return}render()},id);
+ await openCompose($('compose'),to=>{void to;tab='shelf';shelfKind='compose';render()},id);
 }
 async function act(key){
  const [op,v,i]=key.split(':'),x=items.find(t=>t.id===v);
- if(op==='compose')return compose();
- if(op==='listen'){stop();const {openListen}=await import('./listen.mjs');return openListen(db,()=>render())}
+ if(op==='shelf'){stop();shelfKind=v==='score'?'score':'compose';tab='shelf';if(dlg.open)dlg.close();return render()}
+ if(op==='newPiece')return compose('new');
+ if(op==='piece'){
+   if(dlg.open)dlg.close();stop();if(desktop())return compose(v);
+   const {openListen}=await import('./listen.mjs');return openListen(db,()=>{tab='shelf';shelfKind='compose';render()},v);
+ }
+ if(/^(folder|linked)/.test(op)){const scroll=[...page.querySelectorAll('.sift .chips')].map(e=>e.scrollLeft);await folderAct({op,v,i,db,notice});if(tab==='shelf'){if(shelfKind==='score')render();else freshPieces?.();page.querySelectorAll('.sift .chips').forEach((e,k)=>e.scrollLeft=scroll[k]??0)}return}
+ if(op==='syncAll')return shelfKind==='compose'&&tab==='shelf'?soundsDialog({db,dialog,dlg}):act('syncList');
+ if(op.startsWith('piece')){await pieceAct({op,piece:v,db,dialog,dlg,notice});return freshPieces?.()}
  if(op==='arrange'){if(!desktop())return notice('作曲モードは PC の奏で使えます。');const {arrangeDialog}=await import('./arrange-ui.mjs');return arrangeDialog({c,io,originals,dialog,dlg,bpm,open:compose})}
  if(opening&&!['open','recent','library','close','recall','request'].includes(op))return;
  if(u.stand&&!['unlock','leaveStand','keepStand','turn','prev','next','flip','standInk','close'].includes(op)&&
    !(u.standInk&&['tool','mode','color','thick','stylus','stamps','stamp','inkGroup','group','solo','undo','redo','visible','removeMark'].includes(op)))return;
  if(view==='source'&&['addNext','pitchBy','kind','semi','respell','dot','pitch','putName','dur','art','tie','slur','wedge','grace','dyn','finger','bow','meter','key','courtesy','tremolo','clef','alt','rest','triplet'].includes(op))view='both';
- if(op==='play')return play();
+ if(op==='play'){
+   const r=!playing&&tab==='desk'&&c&&untouched(c)&&readiness(c);
+   if(r&&['none','make'].includes(r.state))return notice(r.text+'。'+r.note);
+   return play();
+ }
  if(op==='route'){
    u.route=!u.route;
    return render();
@@ -1474,7 +1504,7 @@ async function act(key){
  dialog('最近開いた楽譜',recent(ordered,status));
  dlg.className='drawer';return
  }
- case 'library':tab='shelf';break;
+ case 'library':stop();if(tab==='desk')shelfKind='score';tab='shelf';break;
  case 'back':tab='desk';break;
  case 'marks':onlySong=v==='current';tab='book';break;
  case 'storage':tab='storage';break;
@@ -2208,12 +2238,15 @@ page.onchange=e=>{
  render();
 };
 async function init(){
+ let first=false;
  try{
  db=await openLibrary();
+ await loadFolders(db);
  await originals.load();
  items=await loadLibrary(db,n=>setTimeout(()=>notice(n+' 曲を読み込めませんでした。元のデータは端末に残しています。'),0));
  items.forEach(originals.remember);items=await library.load(items);
  if(!items.length&&!localStorage.getItem('ka-welcome')){
+ first=true;
  items=[0,1,2].map(demo);
  await io(s=>{for(const x of items)s.add(record(x),x.id)});items.forEach(originals.remember);localStorage.setItem('ka-welcome','1');
  }
@@ -2232,6 +2265,9 @@ async function init(){
  if(db)watchAI({items:()=>items});
  if(db&&desktop())startPC(db,notice).catch(()=>notice('PC 設定から接続とログインを確認してください。'));
  if(!items.length){tab='shelf';render();return}
+ // The shelf comes first. Only a page that the browser itself loaded again goes
+ // back to the score that was open in it, and the very first start shows a sample.
+ if(!first&&sessionStorage.getItem('kanade-here')!=='desk'){tab='shelf';render();return}
  let position;
  try{position=JSON.parse(localStorage.getItem('kanade-position'))}catch{}
  await activate(items.find(x=>x.id===position?.id)||items.find(x=>x.title.startsWith('木漏れ日'))||items[0]);

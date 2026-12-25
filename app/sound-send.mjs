@@ -37,6 +37,14 @@ async function send(piece,version){
  for(let i=0;i<label.chunks.length;i++){say(piece,{text:'送っています',part:i/label.chunks.length});if(begun.state==='open'&&!begun.received.includes(i))await post('part/'+label.id+'/'+i,blob.slice(i*chunkSize,(i+1)*chunkSize)).catch(e=>{if([404,409].includes(e.status))uploads.delete(piece);throw e})}
  await post('finish/'+label.id);await compose('phoneSent',{piece,version,parcel:label.id});uploads.delete(piece);
 }
+/** Which version goes to the phones by itself, or null. A version the user asked for
+ *  comes first, then an answer to a request, then what an AI has marked as finished. */
+export function choose(p,{force,auto=true,now=Date.now(),quiet=45000}={}){
+ if(p.piece===force)return p.version;
+ if(p.on&&p.due&&(p.want||now-new Date(p.changed)>quiet))return p.version;
+ return auto&&p.finished?p.finished:null;
+}
+export const autoSend={get on(){return localStorage.getItem('kanade-auto-send')!=='off'},set on(v){localStorage.setItem('kanade-auto-send',v?'on':'off')}};
 let busy=false,again=false,failed=new Map();
 /** One round. force: a piece the user has just asked to send. */
 export async function relay(force){
@@ -56,14 +64,15 @@ export async function relay(force){
    const {pieces}=await compose('phones');
    for(const p of pieces)for(const a of p.answers){await post('reply/'+a.id,{rev:a.rev,reply:a.reply,version:a.version});await compose('phoneTold',{piece:p.piece,request:a.id,rev:a.rev})}
    for(const p of pieces){
-     const settled=Date.now()-new Date(p.changed)>relay.quiet,asked=p.want||p.piece===force;
-     if(!p.on||!(p.due&&(asked||settled)||p.piece===force)||failed.get(p.piece)===p.version)continue;
-     try{await send(p.piece,p.version);say(p.piece,null)}
+     const version=choose(p,{force,auto:autoSend.on,quiet:relay.quiet});
+     if(!version||failed.get(p.piece)===version)continue;
+     try{if(!p.on)await compose('phoneSet',{piece:p.piece,on:true});await send(p.piece,version);say(p.piece,null)}
      catch(e){
        if(!signedIn())throw e;
        say(p.piece,{error:e.message,full:e.full});
        // The line may be down: the next round tries again. Anything else waits for the user.
-       if(e.status==null&&!(e instanceof TypeError)||[400,403,404,413].includes(e.status))failed.set(p.piece,p.version);
+       // A full place is tried again too: it empties as the phones fetch.
+       if(!e.full&&(e.status==null&&!(e instanceof TypeError)||[400,403,404,413].includes(e.status)))failed.set(p.piece,version);
      }
    }
  }catch(e){if(force&&!work.get(force))say(force,{error:old(e).message})}

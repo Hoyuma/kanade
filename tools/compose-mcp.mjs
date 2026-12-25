@@ -31,7 +31,7 @@ const select={type:'object',description:'parts、from、to、low・high（MIDI�
 // not every client notices when a list of tools changes while it works.
 const tools=[
  tool('guide','手引き。stage を渡すと、その段階で使う操作・書き方・終わりの条件が短く返る（始めは idea）。topic は詳しい資料。',{stage:{type:'string',enum:Object.keys(stages)},topic:{type:'string',enum:Object.keys(topics)}}),
- tool('piece','曲を始める・探す。list 一覧と未返信の依頼（requests）と利用者が固定した所／start 新しい曲（title と、ensemble か text の part 行）／reply 利用者の依頼に返事をして閉じる（piece request reply）。',{action:{type:'string',enum:['list','start','reply']},title:str('曲名'),ensemble:{type:'string',enum:Object.keys(ensembles)},text:str('譜面テキスト'),piece:str('piece の id'),request:str('依頼の id'),reply:str('したこと。1〜3文')},['action']),
+ tool('piece','曲を始める・探す。list 一覧と未返信の依頼（requests）と利用者が固定した所／start 新しい曲（title と、ensemble か text の part 行）／reply 利用者の依頼に返事をして閉じる（piece request reply）／done 仕上がった版に完成の印（piece）。印の付いた版だけがスマホへ自動で届く。',{action:{type:'string',enum:['list','start','reply','done']},title:str('曲名'),ensemble:{type:'string',enum:Object.keys(ensembles)},text:str('譜面テキスト'),piece:str('piece の id'),request:str('依頼の id'),reply:str('したこと。1〜3文')},['action']),
  tool('read','曲を読む。parts・from・to で絞る。outline:true は頭の行と、どのパートがどの小節で鳴るかだけ（最初はこれ）。',{piece,parts,from,to,outline:{type:'boolean'},version:int('過去の版')},['piece']),
  tool('write','譜面テキストで書く。書いた小節は置き換わり、ほかは変わらない。複数のパート・区間・頭の行を1回にまとめてよい。書き方は guide の topic=text。checks は機械的な指摘で、意図どおりなら無視してよい。',{piece,base,text:str('譜面テキスト'),summary},['piece','base','text','summary']),
  tool('shape','書いた音を直す・表情を付ける。op='+[...Object.keys(shapes),'transpose','copy','move','art','marks','dynamics','louder','play','invert','reverse','stretch','thin','arpeggiate','clear','voice'].join(' ')+'。inspect の指摘は op=fix id=…。引数は guide の stage か、間違えたときの返事で分かる。voice だけは案を返し、曲を変えない。',{piece,base,summary,select,op:{type:'string'},id:str('fix の指摘の id'),args:{type:'object',description:'op ごとの引数'}},['piece','op']),
@@ -63,7 +63,11 @@ function whyOf(p,{part,bar}){
 const inside=(bars,a,b)=>!bars||String(bars).split(',').some(s=>{const [x,y=x]=s.split('-').map(Number);return x<=b&&y>=a});
 const call={
  async guide(x){if(x.stage)return say((stages[x.stage]??(()=>{throw Error('stage は '+Object.keys(stages).join(' ')+' です')})())());return say((topics[x.topic]??(()=>{throw Error('stage か topic を指定してください')})())())},
- async piece(x){return x.action==='start'?call.start_piece(x):x.action==='reply'?call.finish_request(x):call.list_pieces()},
+ async piece(x){return x.action==='start'?call.start_piece(x):x.action==='reply'?call.finish_request(x):x.action==='done'?call.mark_done(x):call.list_pieces()},
+ async mark_done(x){
+   const m=await store.meta(x.piece),version=x.version??m.version;await store.done(x.piece,version,client);
+   return say('第'+version+'版を完成としました。奏で自動の送信が入っていれば、PC の奏を開いてログインしている間に、この版の音がスマホへ届きます。');
+ },
  async sounds(x){const old={make:'make_sound',add:'add_samples'}[x.action];return old?call[old](x):call.my_sounds(x)},
  async start_piece(x){
    loadMine();
@@ -173,7 +177,7 @@ async function answer({method,params}){
  if(method==='initialize'){
    client=String(params?.clientInfo?.title??params?.clientInfo?.name??'AI').slice(0,60);
    return {protocolVersion:supported.includes(params?.protocolVersion)?params.protocolVersion:supported[0],capabilities:{tools:{}},serverInfo:{name:'kanade-compose',title:'奏　作曲',version},
-     instructions:'奏の作曲の道具。「曲を作って」「映画のような壮大な曲を」などと頼まれたら、guide の stage=idea を読み、piece action=start で始める。段階は idea → draft → layers → express → finish → review。段階ごとに guide を読めば、そのとき使う操作が分かる。順番は守らなくてよい。頼まれたら最後まで書き、途中で細かく許可を求めない。版が残るので、大きく変えてよい。同じ所を直すのは3回まで。終わったら WAV の場所と、ねらい、聴いて確かめてほしい所を短く伝える。「奏の依頼を進めて」「スマホで聴いて指示を書いておいた」と言われたら piece action=list の requests を読んで直し、action=reply で返事をする。返事は1つずつ、したことを書く。音は聴けないので、聴いたように言わない。利用者の楽譜の校訂は別のサーバー kanade で行う。'};
+     instructions:'奏の作曲の道具。「曲を作って」「映画のような壮大な曲を」などと頼まれたら、guide の stage=idea を読み、piece action=start で始める。段階は idea → draft → layers → express → finish → review。段階ごとに guide を読めば、そのとき使う操作が分かる。順番は守らなくてよい。頼まれたら最後まで書き、途中で細かく許可を求めない。版が残るので、大きく変えてよい。同じ所を直すのは3回まで。仕上がったら piece action=done で完成の印を付ける（この版だけがスマホへ自動で届く。途中の版には付けない）。終わったら WAV の場所と、ねらい、聴いて確かめてほしい所を短く伝える。「奏の依頼を進めて」「スマホで聴いて指示を書いておいた」と言われたら piece action=list の requests を読んで直し、action=reply で返事をする。返事は1つずつ、したことを書く。音は聴けないので、聴いたように言わない。利用者の楽譜の校訂は別のサーバー kanade で行う。'};
  }
  if(method==='ping')return {};
  if(method==='tools/list')return {tools};

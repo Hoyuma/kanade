@@ -64,7 +64,6 @@ def exercise(browser, width, height, label):
         rect = el.bounding_box()
         p.locator(".page-ink").first.tap(position={"x":x*rect["width"], "y":y*rect["height"]})
 
-    tap("recent")
     tap("library")
     tap("import")
     choose("pdf", "Spring Study")
@@ -279,6 +278,7 @@ def exercise(browser, width, height, label):
     choose("replaceSource","New Study")
     p.locator(".song").filter(has_text="別版").wait_for()
     assert p.locator(".page-ink text,.page-ink path").count()==0
+    tap("library")
     tap("recent")
     p.locator(".mini button:first-child").filter(has_text="Spring Study").filter(has_not_text="別版").tap()
     p.locator(".page-ink path").first.wait_for()
@@ -320,7 +320,6 @@ def verify_palm(p):
 def verify_switch(p,tap,choose):
     # Stall file verification, open a second score, then let the first finish.
     p.evaluate("window.originalPage=document.querySelector('.original').toDataURL()")
-    tap("recent")
     tap("library")
     p.evaluate("""()=>{
       const digest=crypto.subtle.digest.bind(crypto.subtle);
@@ -363,6 +362,7 @@ def verify_switch(p,tap,choose):
     tap("visible")
     p.locator(".page-ink path").first.wait_for()
     # Unexpected exceptions during activation must leave the shelf usable.
+    tap("library")
     tap("recent")
     p.evaluate("""()=>{
       const toggle=DOMTokenList.prototype.toggle;
@@ -386,7 +386,6 @@ def verify_switch(p,tap,choose):
     p.locator("#plans button").filter(has_text="削除").tap()
     tap("close")
     assert "112" in p.inner_text("#tempo")
-    tap("recent")
     tap("library")
     p.locator(".album").filter(has_text="低音のエチュード").locator('[data-do^="open:"]').tap()
     p.locator(".song").filter(has_text="低音のエチュード").wait_for()

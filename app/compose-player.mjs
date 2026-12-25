@@ -12,12 +12,21 @@ export function player({fetchSound,fetchKit,askRender,onstate}){
  function click(at,strong,nodes){const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=strong?1500:1000;g.gain.setValueAtTime(.16,at);g.gain.exponentialRampToValueAtTime(.001,at+.05);o.connect(g).connect(ac.destination);o.start(at);o.stop(at+.06);nodes.add(o)}
  function halt(){
    const old=run;run=null;seq++;held?.audio.pause();if(!old)return seq;clearInterval(old.timer);
-   for(const n of old.nodes??[])try{n.stop()}catch{}for(const b of old.buses?.values()??[])b.disconnect();return seq;
+   // A few milliseconds down to silence, so that stopping does not click. Nothing scheduled later can sound.
+   const now=ac?.currentTime??0,buses=[...old.buses?.values()??[]];for(const b of buses){b.gain.cancelScheduledValues(now);b.gain.setTargetAtTime(0,now,.004)}
+   for(const n of old.nodes??[])try{n.stop(now+.03)}catch{}setTimeout(()=>{for(const b of buses)b.disconnect()},120);return seq;
  }
  function drop(){if(!held)return;held.audio.pause();held.audio.removeAttribute('src');held.audio.load();URL.revokeObjectURL(held.url);held=null}
+ // Who plays what and when is worked out once per state of the music. A piece is
+ // never changed in place, so stopping, moving and playing again reuse it.
+ const worked=new WeakMap();
+ function takesOf(piece){
+   if(!worked.has(piece))worked.set(piece,piece.parts.filter(p=>p.notes.length).flatMap(p=>perform(piece,p,{light:true}).map(v=>({v,p:p.id,t:v.synth?Math.max(0,v.when):v.start}))).sort((a,b)=>a.t-b.t));
+   return worked.get(piece);
+ }
  async function draft(o,from){
    const id=seq,{piece}=o;await context();if(id!==seq)return;await Promise.all([...new Set(piece.parts.filter(p=>p.notes.length).map(p=>p.inst))].map(kit));if(id!==seq)return;
-   const sec=clock(piece),nodes=new Set(),buses=new Map(piece.parts.map(p=>[p.id,bus(p.inst,piece.mix[p.id])])),takes=piece.parts.filter(p=>p.notes.length).flatMap(p=>perform(piece,p,{light:true}).map(v=>({v,p:p.id,t:v.synth?Math.max(0,v.when):v.start}))).sort((a,b)=>a.t-b.t);
+   const sec=clock(piece),nodes=new Set(),buses=new Map(piece.parts.map(p=>[p.id,bus(p.inst,piece.mix[p.id])])),takes=takesOf(piece);
    const lead=o.count?(sec(piece.starts[2])-sec(0))||2:0,zero=ac.currentTime+.12+lead-from,end=sec(piece.end)+2.5;let next=0;
    for(const [pid,b] of buses)b.gain.value=o.mute.includes(pid)?0:1;
    const beats=[];if(o.click)for(let t=0;t<piece.end;t+=Q)beats.push([sec(t),piece.starts.includes(t)]);if(lead){const step=sec(Q);for(let t=0;t<lead-.01;t+=step)click(zero+from-lead+t,t<.01,nodes)}
@@ -45,7 +54,7 @@ export function player({fetchSound,fetchKit,askRender,onstate}){
  }
  function stop(){halt();onstate()}
  return {
-   playing:()=>!!run,kind:()=>run?.kind??null,position:()=>run?run.position():null,stop,
+   playing:()=>!!run,kind:()=>run?.kind??null,position:()=>run?run.position():null,piece:()=>run?.o.piece??null,stop,
    /** o: id and piece, version (null while unsaved), mute, click, count. */
    async play(o,from=0){
      const id=halt();onstate();const late=()=>id!==seq;

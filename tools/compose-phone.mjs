@@ -4,11 +4,13 @@ export async function phone(store,action,id,x){
  if(action==='phones'){
    const out=[];
    for(const p of await store.list()){
-     const m=await store.meta(p.piece),asked=(m.requests??[]).filter(r=>r.phone);if(!m.phone?.on&&!asked.length)continue;
+     const m=await store.meta(p.piece),asked=(m.requests??[]).filter(r=>r.phone);if(!m.phone?.on&&!asked.length&&!m.done)continue;
      const answers=asked.filter(r=>r.done&&!r.told).map(r=>({id:r.id,rev:r.rev??1,reply:r.reply??'',version:r.doneVersion??m.version})),sent=m.phone?.sent?.version??0;
      // A new sound goes by itself only when it answers something. Every edit would be too many.
      const due=!!m.phone?.on&&(!!m.phone.want||sent!==m.version&&asked.some(r=>r.done&&(r.doneVersion??0)>sent));
-     out.push({piece:p.piece,title:m.title,version:m.version,changed:m.versions.at(-1).at,on:!!m.phone?.on,want:!!m.phone?.want,sent:m.phone?.sent??null,due,answers});
+     // What an AI has marked as finished goes by itself, unless the user took this piece off the phone.
+     const byAI=m.versions[0]?.by!=='あなた',finished=m.done&&m.done.version>sent&&(m.phone?.on??byAI)?m.done.version:null;
+     out.push({finished,piece:p.piece,title:m.title,version:m.version,changed:m.versions.at(-1).at,on:!!m.phone?.on,want:!!m.phone?.want,sent:m.phone?.sent??null,due,answers});
    }
    return {pieces:out};
  }

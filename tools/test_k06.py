@@ -80,7 +80,6 @@ def capture(p, label):
 
 
 def score(p):
-    click(p,"recent")
     click(p,"library")
     click(p,"new")
     xml = p.evaluate("""async()=>{const {study,xml}=await import('/score.mjs');
@@ -283,7 +282,6 @@ with tempfile.TemporaryDirectory() as home:
         doc[0].render(scale=3).to_pil().convert("RGB").save(sys.stdout.buffer, format="PNG")
 """
     png = subprocess.check_output([os.environ["KANADE_PYTHON"], "-c", program], cwd="tools")
-    click(p,"recent")
     click(p,"library")
     click(p,"import")
     with p.expect_file_chooser() as chooser:
@@ -325,7 +323,6 @@ with tempfile.TemporaryDirectory() as home:
     sys.stdout.buffer.write(synthetic_pdf(Path(home)))
 """
     pdf = subprocess.check_output([os.environ["KANADE_PYTHON"], "-c", program], cwd="tools")
-    click(p,"recent")
     click(p,"library")
     click(p,"import")
     with p.expect_file_chooser() as chooser:
@@ -471,7 +468,6 @@ def round_trip(pc,mobile,home):
         raise
     click(p,"close")
     click(pc,"close")
-    click(pc,"recent")
     click(pc,"library")
     click(pc,"cloud")
     sent=[]
@@ -571,6 +567,7 @@ def exercise(browser):
             login(phone)
             click(phone,"close")
             if os.environ.get("KANADE_JOB_OMR"):
+                click(phone,"library")
                 click(phone,"recent")
                 phone.locator(".mini button:first-child").filter(has_text="Spring").click()
             click(phone,"more")

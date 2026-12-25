@@ -40,7 +40,7 @@ def flow(size):
             do = lambda op: page.evaluate("op=>{const b=[...document.querySelectorAll('[data-do=\"'+op+'\"]')];(b.find(x=>x.offsetParent)??b[0]).click()}", op)
             page.goto(origin); page.wait_for_selector('#top [data-do]')
             if not page.locator('[data-do="new"]:visible').count():
-                page.locator('[data-do="recent"]:visible').first.click(); page.locator('dialog [data-do="import"]').first.click()
+                page.locator('[data-do="library"]:visible').first.click()
             page.locator('[data-do="new"]:visible').first.click()
             page.locator('#meta [name=title]').fill('合成の合奏')
             page.locator('#meta [name=xml]').set_input_files({'name': 's.mxl', 'mimeType': 'application/vnd.recordare.musicxml', 'buffer': sample()})
@@ -95,7 +95,7 @@ def flow(size):
             page.locator('#arrange .prime').click(); page.wait_for_selector('#compose .cbody'); page.wait_for_timeout(400)
             piece = page.evaluate("async()=>{const S=(await import('./compose.mjs')).inspect();return [S.piece.title,S.piece.parts.map(p=>p.inst+p.notes.length).join(),S.piece.bars,S.meta.versions[0].summary]}")
             assert piece == ['合成の合奏', 'piano14,fl4', 4, '棚の「合成の合奏」から写す'], piece; shot('compose')
-            page.evaluate("()=>document.querySelector('#compose [data-c=\"leave:practice\"]')?.click()"); page.wait_for_function("()=>document.querySelector('#compose').hidden")
+            page.evaluate("()=>document.querySelector('#compose [data-c=\"leave:shelf\"]')?.click()"); page.wait_for_function("()=>document.querySelector('#compose').hidden"); do('back')
             expect(page.locator('.song strong')).to_have_text('合成の合奏')
             assert not errors, errors
             print('OK', name, w, h, f'発音 {len(new)}　テンポ変更から {delay:.2f}秒'); return True

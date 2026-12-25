@@ -72,7 +72,7 @@ def check(browser, url):
         sheet.set_content('<svg width="600" height="300"><path stroke="black" d="M20 70h550 M20 80h550 M20 90h550 M20 100h550 M20 110h550"/></svg>')
         pdf = sheet.pdf()
         sheet.close()
-        page.locator('[data-do="recent"]:visible').first.tap()
+        page.locator('[data-do="library"]:visible').first.tap()
         page.locator('[data-do="import"]:visible').first.tap()
         with page.expect_file_chooser() as chooser:
             page.locator('#modal [data-do="pdf"]').tap()
@@ -85,6 +85,8 @@ def check(browser, url):
             page.set_default_timeout(9500)
             response = page.goto(url)
             assert response.ok and response.from_service_worker
+            page.locator('[data-do="shelf:score"]').tap()
+            page.locator(".album").filter(has_text="Offline").locator('[data-do^="open:"]').tap()
             page.locator(".song").filter(has_text="Offline").wait_for()
             page.locator(".original").first.wait_for()
             if offline:
@@ -148,7 +150,7 @@ def upgrade(browser, url):
           throw Error('legacy cache still active');
         }""")
         retry.goto(url)
-        retry.locator(".hit").first.wait_for()
+        retry.locator('[data-do="shelf:score"]').wait_for()
         assert retry.evaluate("localStorage.getItem('fixture')") == "keep"
         print("Mobile upgrade with existing tab OK")
     finally:
@@ -170,7 +172,7 @@ def apply_update(browser,url):
         page.locator('[data-do="pref:2"]').tap()
         second=ctx.new_page()
         second.goto(url)
-        second.locator(".hit").first.wait_for()
+        second.locator('[data-do="shelf:score"]').wait_for()
         Assets.release=2
         page.locator('.update-tools button').tap()
         go=page.get_by_text('更新して再読み込み',exact=True)

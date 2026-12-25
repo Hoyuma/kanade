@@ -529,3 +529,26 @@ html,body,.folio{overscroll-behavior-x:none}
 @media(max-width:640px){
  #modal.menu{margin:auto 0 0;width:100%;max-width:100%;max-height:80dvh;border-radius:18px 18px 0 0;padding-bottom:max(16px,env(safe-area-inset-bottom))}
 }
+
+/* 音楽棚　上の「作曲／譜面」と、スマホの下のタブ */
+.kinds button{min-width:96px;font-size:1rem}#top .kinds button.on{background:var(--accent);color:#fff}.shelf-top{display:flex;gap:6px;align-items:center;min-width:0}.shelf-top [data-do=back]{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.shelf-nav{display:none}.shelf-tools input{flex:1 1 200px;min-height:44px}.shelf-tools .prime{min-height:44px}
+.piece{padding:0!important;overflow:hidden}.piece-open{all:unset;box-sizing:border-box;cursor:pointer;display:grid;gap:2px;padding:14px 16px 8px;border-left:6px solid #4a3cc0}.piece-open:disabled{cursor:default;border-color:#b9b2a5}.piece-open:focus-visible{outline:3px solid #c46932;outline-offset:-3px}.piece-open b{font:600 1.08rem/1.4 var(--serif);overflow-wrap:anywhere}.piece-open .mark{color:var(--accent);font-weight:600}.piece .row{padding:4px 8px 8px 16px;margin:0;flex-wrap:nowrap}.piece progress{width:calc(100% - 32px);margin:0 16px}.piece .row>button{min-height:42px;min-width:44px}
+.link{flex:1;font-size:.82rem;font-weight:600;line-height:1.4;display:flex;gap:7px;align-items:center}.link:before{content:"";flex:none;width:9px;height:9px;border-radius:50%;border:2px solid currentColor}.link.on{color:#1f7a5c}.link.on:before{background:currentColor}.link.wait{color:#9a5d00}.link.off{color:var(--dim)}.link.bad{color:#b0341f}.link.bad:before{background:currentColor;border-radius:2px}
+.to-shelf{white-space:nowrap}
+@media(max-width:740px),(max-height:510px){
+ .shelf-top{display:none}.on-shelf #top .kinds{flex:1}.on-shelf #top .kinds button{flex:1;min-width:0;min-height:38px}.on-shelf #top .push{display:none}
+ .shelf-nav{position:fixed;inset:auto 0 0;z-index:5;display:grid!important;background:var(--panel)}.shelf-nav button{min-height:46px}.on-shelf #screen{padding-bottom:calc(74px + env(safe-area-inset-bottom))}
+ .editing #top .seal{display:none}.to-shelf span{display:none}#top .to-shelf{font-size:1.3rem;min-width:42px;min-height:40px}
+}
+
+.sift{display:grid;gap:7px;margin:10px 0 0;min-width:0}.chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;min-width:0}.chips button{flex:none;border-radius:99px;min-height:40px;padding:4px 14px;white-space:nowrap}.chips button.on{background:var(--ink);border-color:var(--ink);color:#fff}dialog .chips{flex-wrap:wrap}
+.ready{display:inline-flex;gap:5px;align-items:center;border-radius:7px;padding:2px 9px;font-size:.8rem;font-weight:600;background:#ece8df;color:#5b554b}.ready:before{content:"—"}.ready.make{background:#ebe8fb;color:#4a3cc0}.ready.make:before{content:"…"}.ready.check{background:#fdf0d8;color:#805000}.ready.check:before{content:"?"}.ready.ok{background:#e2f1ea;color:#1f7a5c}.ready.ok:before{content:"♪"}
+.quiet{flex:1;display:flex;align-items:center;gap:10px;flex-wrap:nowrap;min-width:0}.quiet>span{flex:1;display:grid;gap:3px;justify-items:start;min-width:0}.quiet>button{flex:none;min-height:46px}.quiet small{line-height:1.35}
+@media(max-width:740px){.quiet .jump{display:none}}
+
+.phone-only{display:none!important}.shelf-tools+.shelf-selects{margin-top:8px}
+@media(max-width:740px),(max-height:510px){
+ /* 曲を先に見せ、たまに使う道具は曲の後ろに置く */
+ .on-shelf #screen:has(>.collection){display:flex;flex-direction:column}.on-shelf #screen>.heading{order:5;margin-top:26px}.on-shelf #screen>.shelf-selects{order:6}.phone-only{display:inline-block!important}
+}

@@ -106,8 +106,7 @@ def exercise(browser, origin, width, height):
     page.goto(origin)
     page.wait_for_selector('[data-do="commands"],[data-do="new"],[data-do="import"]')
     if not page.locator('[data-do="new"]:visible').count():
-        click('[data-do="recent"]:visible')
-        click('dialog [data-do="import"]')
+        click('[data-do="library"]:visible')
     click('[data-do="new"]:visible')
     page.locator('#meta [name=title]').fill('Ensemble T12')
     page.locator('#meta [name=xml]').set_input_files(
@@ -138,6 +137,8 @@ def exercise(browser, origin, width, height):
         # A second window touches the local revision after this panel opened.
         other = page.context.new_page()
         other.goto(origin)
+        other.locator('[data-do="shelf:score"]').click()
+        other.locator('.album').filter(has_text='Ensemble T12').locator('[data-do^="open:"]').click()
         expect(other.locator('.song strong')).to_have_text('Ensemble T12')
         other.evaluate("""async()=>{
             const {openLibrary,io,loadLibrary}=await import('/storage.mjs');

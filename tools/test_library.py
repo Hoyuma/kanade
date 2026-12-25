@@ -78,6 +78,10 @@ class Cloud:
             return []
         if op == 'config':
             return dict(apiKey='synthetic')
+        if path == 'soundnotes':
+            return []
+        if path == 'soundlist':
+            return dict(sounds=[], used=0, phones=1, now=0, limits=dict(total=1, piece=1))
         raise KeyError(path)
 
 

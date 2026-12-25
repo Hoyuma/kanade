@@ -78,6 +78,7 @@ def exercise(browser, folder):
     tap(phone,"close")
     receive(phone)
     assert phone.locator(".page-ink path").count()==0
+    tap(pc,"library")
     tap(pc,"recent")
     pc.locator(".mini button:first-child").filter(has_text="S09").filter(has_not_text="別版").tap()
     tap(pc,"sync")

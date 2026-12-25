@@ -3,6 +3,7 @@ KANADE_SHOTS に場所を入れると画面を残す。録音素材がないと�
 import json, os, pathlib, shutil, socket, subprocess, sys, tempfile, time, traceback, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from playwright.sync_api import sync_playwright
+from nav import new_piece, open_piece
 
 # KANADE_TEST_ROOT で、配布物の runtime フォルダーをそのまま試せる。
 ROOT = pathlib.Path(os.environ.get('KANADE_TEST_ROOT', pathlib.Path(__file__).resolve().parent.parent))
@@ -55,9 +56,7 @@ def flow(size):
                 raise AssertionError('待っても変わらない ' + js[:120])
             saved = lambda: until("document.querySelector('#compose .state')?.textContent.startsWith('保存済み')")
             page.goto(origin); page.wait_for_selector('#top [data-do]')
-            enter = lambda: (page.wait_for_selector('#top [data-do="compose"]', state='attached'), page.evaluate("document.querySelector('#top [data-do=\"compose\"]').click()"))
-            enter()
-            page.wait_for_selector('#compose .home'); shot('home')
+            new_piece(page); shot('home')
             page.fill('#nTitle', 'まっさらの曲'); page.select_option('#nKey', 'Dm'); page.select_option('#nMeter', '3/4'); page.fill('#nBars', '9')
             press('band:弦楽四重奏'); press('create')
             page.wait_for_selector('#compose .rollbox'); saved()
@@ -162,15 +161,15 @@ def flow(size):
                 press('settings'); page.fill('#sTitle', '改めた曲'); page.fill('#sectionRows input' if page.locator('#sectionRows input').count() else '#sBars', '12' if not page.locator('#sectionRows input').count() else '1')
                 press('row:section'); press('settingsYes'); assert state('S.piece.title+S.piece.bars') == '改めた曲12'
             saved(); whole = state('JSON.stringify(S.piece)')
-            page.wait_for_timeout(100); page.on('dialog', lambda d: d.accept()); page.reload(); enter(); page.wait_for_selector('#compose .cbody')
+            page.wait_for_timeout(100); page.on('dialog', lambda d: d.accept()); page.reload(); open_piece(page, piece)
             assert state('JSON.stringify(S.piece)') == whole
             if (SOUNDS / 'ready' / 'index.json').exists():
                 press('play'); until("['final','draft'].some(k=>document.querySelector('.ckind')?.classList.contains(k))", 16)
                 until("document.querySelector('.ckind').classList.contains('final')||document.querySelector('.ckind').textContent==='停止中'", 41)
                 r = api(action='render', piece=piece, version=state('S.version'), mute=[]); assert r['state'] == 'ready', r
                 if page.locator('.ckind.final').count(): press('play')
-            # Back to the older modes, unchanged.
-            if w > 860: press('leave:practice'); page.wait_for_selector('#compose', state='hidden'); assert page.locator('#top .modes .on').inner_text() == '練習'
+            # Back to the shelf it came from.
+            press('mode:practice'); press('leave:shelf'); page.wait_for_selector('#compose', state='hidden'); assert page.locator('.kinds .on').inner_text() == '作曲'
             assert not errors, errors
             browser.close()
         return name + ' OK'
