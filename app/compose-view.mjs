@@ -1,6 +1,7 @@
 // The four views of a piece. Each draws from the piece alone and reports what
 // was touched; nothing here changes the music.
 import {Q,barOf,dynamicsOf,layersOf,meterAt,segments} from './engine-notation.mjs';
+import {gridLines} from './fine-values.mjs';
 import {instruments} from './engine-library.mjs';
 import {strokeNames} from './engine-electro.mjs';
 import {clefBase as base,crossed,inKey as keyAcc,keyFor,midiAt,pageNote,readingOf,stavesOf,strokeLine as drumLine} from './engine-notate.mjs';
@@ -181,7 +182,7 @@ export function roll(v,S,on){
  const paint=g=>{
    g.fillStyle='#fffefb';g.fillRect(0,0,w,top+gh);
    for(let m=lo;m<=hi;m++){const black=!keys&&[1,3,6,8,10].includes(m%12);g.fillStyle=black?'#f4f1ea':'#fffefb';g.fillRect(kw,ny(m),W,rh);g.strokeStyle=!keys&&m%12===0?'#d8d1c2':'#eee9de';g.lineWidth=1;g.beginPath();g.moveTo(kw,ny(m)+rh);g.lineTo(w,ny(m)+rh);g.stroke();g.fillStyle=black?'#3a362f':'#fff';g.fillRect(0,ny(m),kw-2,rh-1);if(keys||!black&&rh>=13||m%12===0){g.fillStyle='#4b463d';g.font=Math.min(12,rh-2)+'px '+FONT;g.fillText(keys?strokes[keys[keys.length-1-m]]??keys[keys.length-1-m]:kana[m%12]+(Math.floor(m/12)-1),keys?6:kw-36,ny(m)+rh-(rh>18?7:3))}}
-   for(let b=first;b<=last;b++)for(let t=P.starts[b];t<P.starts[b+1];t+=S.step){const bar=t===P.starts[b];g.strokeStyle=bar?'#a9a294':(t-P.starts[b])%Q===0?'#ddd7ca':'#f0ece3';g.beginPath();g.moveTo(bx(t),top);g.lineTo(bx(t),top+gh);g.stroke();if(bar){g.fillStyle='#6c665c';g.font='12px '+FONT;g.fillText(b,bx(t)+4,14)}}
+   for(let b=first;b<=last;b++)for(const line of gridLines(P.starts[b+1]-P.starts[b],S.step,W/span)){const t=P.starts[b]+line,bar=t===P.starts[b];g.strokeStyle=bar?'#a9a294':(t-P.starts[b])%Q===0?'#ddd7ca':'#f0ece3';g.beginPath();g.moveTo(bx(t),top);g.lineTo(bx(t),top+gh);g.stroke();if(bar){g.fillStyle='#6c665c';g.font='12px '+FONT;g.fillText(b,bx(t)+4,14)}}
    if(!keys)for(const o of P.parts)if(o!==p&&!instruments[o.inst].strokes&&on.heard(o.id)){g.globalAlpha=.1;g.fillStyle=colorOf(o);for(const n of o.notes)if(n.at<z&&n.at+n.dur>a&&n.midi>=lo&&n.midi<=hi)g.fillRect(Math.max(kw,bx(n.at)),ny(n.midi)+1,bx(n.at+n.dur)-Math.max(kw,bx(n.at))-1,rh-2)}
    g.globalAlpha=1;g.save();g.beginPath();g.rect(kw,0,W,top+gh);g.clip();
    const moved=ghost?.map;for(const n0 of ghost?.fresh?[...here,ghost.fresh]:here){const n=moved?.get(n0.id)??n0,x=bx(n.at),nw=Math.max(4,bx(n.at+n.dur)-x-1.5),y=ny(rowOf(n))+1,h=rh-2,brief=['spic','stac','pizz'].includes(n.art)||n.short;g.fillStyle=col;g.globalAlpha=(locked?.45:1)*(.35+.65*(n.play?.vel!=null?n.play.vel/100:lev(n.at)));g.beginPath();g.roundRect(x,y,brief?Math.min(nw,Math.max(6,rh*.9)):nw,h,3);g.fill();
