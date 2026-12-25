@@ -283,6 +283,9 @@ export function layersOf(part){
  }
  return rows;
 }
+/** For the screen: a length without a written value takes the nearest one, so that
+ *  one odd note never keeps a whole score from opening. */
+const shown=ticks=>{try{return split(ticks).map(v=>[v,v])}catch{return [[ticks,sizes.reduce((a,b)=>Math.abs(b-ticks)<Math.abs(a-ticks)?b:a)]]}};
 /** What one line of a part looks like in a bar: notes and rests as written values. */
 export function segments(piece,notes,bar){
  const a=piece.starts[bar],z=piece.starts[bar+1],here=notes.filter(n=>n.at<z&&n.at+n.dur>a),out=[];
@@ -290,7 +293,7 @@ export function segments(piece,notes,bar){
  const cuts=[...new Set([a,z,...here.flatMap(n=>[Math.max(a,n.at),Math.min(z,n.at+n.dur)])])].sort((x,y)=>x-y);
  for(const [i,s] of cuts.slice(0,-1).entries()){
    const sound=here.filter(n=>n.at<=s&&n.at+n.dur>s);let t=s;
-   for(const v of split(cuts[i+1]-s)){const text=values.get(v),m=/^(\d+)(\.*)(?:\((\d+)\))?/.exec(text);out.push({at:t,ticks:v,value:+m[1],dots:m[2].length,tuplet:+(m[3]??0),notes:sound,first:sound[0]?.at===t,tied:!!sound[0]&&t+v<sound[0].at+sound[0].dur});t+=v}
+   for(const [v,w] of shown(cuts[i+1]-s)){const text=values.get(w),m=/^(\d+)(\.*)(?:\((\d+)\))?/.exec(text);out.push({at:t,ticks:v,value:+m[1],dots:m[2].length,tuplet:+(m[3]??0),notes:sound,first:sound[0]?.at===t,tied:!!sound[0]&&t+v<sound[0].at+sound[0].dur});t+=v}
  }
  return out;
 }
