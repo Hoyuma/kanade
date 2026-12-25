@@ -87,7 +87,9 @@ function staves(b,W,H,p){
    const R=Math.floor(p*.6),good=[],ys=[];c.forEach((a,i)=>{let v=-9,o=0;for(let q=-R;q<=R;q++){const w=a[clamp(k+q,0,H-1)];if(w>v){v=w;o=q}}if(v>.35){good.push(mid[i]);ys.push(k+o)}});if(good.length<6)continue;
    let yy=mid.map(x=>lerp(good,ys,x));yy=yy.map((v,i)=>.25*(yy[i-1]??v)+.5*v+.25*(yy[i+1]??v));
    const path=new Float64Array(W);for(let x=0,i=1;x<W;x++){while(i<K-1&&mid[i]<x)i++;path[x]=x<=mid[0]?yy[0]:x>=mid[K-1]?yy[K-1]:yy[i-1]+(yy[i]-yy[i-1])*(x-mid[i-1])/(mid[i]-mid[i-1])}
-   const n=Math.floor(p*2),cs=new Int32Array(W+1);for(let x=0;x<W;x++){let l=0;for(let q=-2;q<=2;q++){const y=clamp(Math.round(path[x]+q*p),1,H-2)*W+x;l+=b[y]|b[y-W]|b[y+W]}cs[x+1]=cs[x]+(l>=4?1:0)}
+   const n=Math.floor(p*2),cs=new Int32Array(W+1);for(let x=0;x<W;x++){let l=0;for(let q=-2;q<=2;q++){const y=clamp(Math.round(path[x]+q*p),1,H-2)*W+x;l+=b[y]|b[y-W]|b[y+W]}
+     // Solid black, as the shadow at the edge of a scan, is no staff: there is paper between lines.
+     let full=0;if(x<W*.05||x>W*.95)for(const q of [-1.5,-.5,.5,1.5])full+=b[clamp(Math.round(path[x]+q*p),0,H-1)*W+x];cs[x+1]=cs[x]+(l>=4&&full<4?1:0)}
    const g=[];for(let x=0;x+n<=W;x++)if((cs[x+n]-cs[x])/n>.75)g.push(x);if(g.length<p*8)continue;out.push({path,x0:g[0],x1:g.at(-1)+n});
  }
  return out;
