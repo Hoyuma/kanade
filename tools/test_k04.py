@@ -386,7 +386,8 @@ def verify_switch(p,tap,choose):
     p.once("dialog", lambda d:d.accept())
     p.locator("#plans button").filter(has_text="削除").tap()
     tap("close")
-    assert "112" in p.inner_text("#tempo")
+    # 音のない原譜には再生の帯がないので、テンポは範囲の窓で確かめる
+    tap("practicePlan");assert p.input_value('#practicePlan [name="bpm"]')=="112";tap("close")
     tap("library")
     p.locator(".album").filter(has_text="低音のエチュード").locator('[data-do^="open:"]').tap()
     p.locator(".song").filter(has_text="低音のエチュード").wait_for()
