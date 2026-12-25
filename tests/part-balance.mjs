@@ -17,3 +17,8 @@ test('2つを「大きく」にすると、どちらも残りに並ぶ。消し�
 test('「ふつう」だけなら元の音のまま。鳴らないパートや、ほかが無音でも壊れない',()=>{
  const l=[tone(900,.5),tone(1200,.1)];assert.deepEqual(run(l,['','']),[1,1]);assert.deepEqual(run(l,['','mute']),[1,0]);for(const x of [[tone(900,.5),tone(1,0)],[tone(1,0),tone(900,.5)]])assert.ok(run(x,['','up']).every(v=>Number.isFinite(v)&&v>0));
 });
+test('つまみは、自動で決めた差に足される。端まで動かしても、2つ上げても割れず、全体は急に変わらない',()=>{
+ const l=[tone(900,.55),tone(1200,.06),tone(700,.3)].map(t=>measure(t,RATE)),raw=[tone(900,.55),tone(1200,.06),tone(700,.3)],gap=g=>db(g[1]/g[0]),zero=balance(l,['','up',''],[0,0,0]);assert.deepEqual(zero,balance(l,['','up','']));
+ let last=null;for(let d=-12;d<=12;d++){const g=balance(l,['','up',''],[0,d,0]);assert.ok(Math.abs(gap(g)-gap(zero)-d)<.01,d+'');const all=mixed(raw,g),loud=db(rms(all,0,12));assert.ok(peak(all)<=.98);if(last!=null)assert.ok(Math.abs(loud-last)<1,d+' '+(loud-last));last=loud}
+ for(const d of [[0,12,12],[0,-12,12],[0,-12,-12]])assert.ok(peak(mixed(raw,balance(l,['','up','up'],d)))<=.98);assert.deepEqual(balance(l,['','',''],[0,9,9]),[1,1,1]);
+});

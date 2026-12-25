@@ -50,6 +50,11 @@ def pc(pw):
         # 行を固定。休みの楽器も同じ所に残る。鳴る楽器だけにも切り替えられ、選んだ方を覚える
         R = "async()=>(await import('./compose.mjs')).inspect().rows"; rows = page.evaluate(R); assert len(rows) == 3; page.keyboard.press('ArrowRight'); assert page.evaluate(R) == rows; c('return')
         page.locator('#compose .cshow').select_option(':sounding'); assert len(page.evaluate(R)) == 2; page.locator('#compose .cshow').select_option(''); assert page.evaluate(R) == rows
+        # 1ページの小節数。どの数でも行は動かず、曲ごとに覚え、パート譜との行き来でも保つ
+        for n in ('1', '2', '8', '16', '4'):
+            page.locator('#compose .cspan').select_option(n); assert page.evaluate(T)[1] == at[1]; many = page.evaluate(R); page.keyboard.press('ArrowRight'); assert page.evaluate(R) == many; page.keyboard.press('ArrowLeft')
+        page.locator('#compose .cspan').select_option('8'); page.locator('#compose .cshow').select_option('sbass'); assert not page.locator('#compose .cspan').count(); page.locator('#compose .cshow').select_option(''); assert page.locator('#compose .cspan').input_value() == '8'
+        c('leave:shelf'); do(f'piece:{two}'); page.wait_for_selector('#compose .cspan'); assert page.locator('#compose .cspan').input_value() == '8'; page.locator('#compose .cspan').select_option('4')
         c('full'); assert not page.locator('#compose .ctop').is_visible() and not page.locator('#compose .cplay').is_visible(); shot('full'); b = page.locator('#compose .cview').bounding_box(); assert b['height'] > 840
         page.mouse.click(b['width'] * .9, 300); assert page.evaluate(T) == [5, at[1]], page.evaluate(T); page.mouse.click(b['width'] * .1, 300); page.mouse.click(b['width'] * .5, 300); assert page.locator('#compose .cplay').is_visible(); shot('hud')
         page.keyboard.press('Escape'); assert page.locator('#compose .ctop').is_visible()

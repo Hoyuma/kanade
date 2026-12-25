@@ -59,8 +59,15 @@ function reach(P,l,mode){
 }
 export const rowsKept=()=>{try{return localStorage.getItem('kanade-rows')!=='sounding'}catch{return true}};
 export const keepRows=on=>{try{localStorage.setItem('kanade-rows',on?'steady':'sounding')}catch{}};
+// How many bars a page of the score shows, song by song, on this device.
+export const barChoices=[1,2,4,8,16];
+export const barsKept=id=>{try{const n=+localStorage.getItem('kanade-bars:'+id);return barChoices.includes(n)?n:null}catch{return null}};
+export const keepBars=(id,n)=>{try{localStorage.setItem('kanade-bars:'+id,n)}catch{}};
+export const barsSelect=(now,attr)=>'<select '+attr+' aria-label="1ページの小節数">'+[...new Set([...barChoices,now])].sort((a,b)=>a-b).map(n=>'<option value="'+n+'"'+(n===now?' selected':'')+'>'+n+'小節</option>').join('')+'</select>';
 export function score(v,S,on){
- const P=S.piece,one=S.layout==='part',small=phone(),sp=one?(small?8:10):small?6:6.8,w=Math.max(330,v.clientWidth-2),lw=one?10:small?46:118,first=S.bar,last=Math.min(P.bars,first+S.span-1),me=P.parts.find(p=>p.id===S.part)??P.parts[0],steady=!one&&S.steady!==false;
+ const P=S.piece,one=S.layout==='part',small=phone(),w=Math.max(330,v.clientWidth-2),lw=one?10:small?46:118,full=small?6:6.8,
+   // Many bars on a page: everything gets smaller, the same on every page.
+   sp=one?(small?8:10):Math.max(3.1,full*Math.min(1,(w-lw-full*10)/S.span/(full*12))),first=S.bar,last=Math.min(P.bars,first+S.span-1),me=P.parts.find(p=>p.id===S.part)??P.parts[0],steady=!one&&S.steady!==false;
  const shown=one?[me]:P.parts.filter(p=>steady||p.id===S.part||p.notes.some(n=>n.at<P.starts[last+1]&&n.at+n.dur>P.starts[first]));
  const lines=shown.flatMap(p=>stavesOf(p,S.pitch).map((s,i,all)=>({...s,p,i,all:all.length}))),hits=[],top0=steady?82:one||first===1?102:54;
  // A staff takes the height its own notes need, so nothing runs into its neighbour.
@@ -81,14 +88,14 @@ export function score(v,S,on){
    const f=Math.max(...lines.map(l=>Math.abs(keyFor(P,row[0].from,l.shift.semi)))),m=meterAt(P,row[0].from),time=m.bar===row[0].from,x0=lw+sp*(4.6+f*.95+(time?2.6:0)),W=w-x0-14,sum=row.reduce((a,c)=>a+c.need,0),fill=one&&k===systems.length-1?Math.min(1,sum/(W*.75)):1,edge=[x0];for(const c of row)edge.push(edge.at(-1)+c.need/sum*W*fill);return {row,edge,x0,f,m,time,y:top0+k*sysH};
  });
  const find=t=>{const b=barOf(P,t);for(const s of geometry){const i=s.row.findIndex(c=>b>=c.from&&b<=c.to);if(i>=0)return [s,i]}return null};
- const bx=(s,i,t)=>{const c=s.row[i],l=s.edge[i],r=s.edge[i+1],a=P.starts[c.from],z=P.starts[c.to+1];let u=(t-a)/(z-a);if(c.marks){const k=Math.max(1,c.marks.findIndex(m=>m[0]>t)),m=c.marks[k]??c.marks.at(-1),n=c.marks[k-1];u=(n[1]+(m[1]-n[1])*(t-n[0])/(m[0]-n[0]||1))/c.sum}return l+sp*1.9+u*(r-l-sp*2.2)};
+ const bx=(s,i,t)=>{const c=s.row[i],l=s.edge[i],r=s.edge[i+1],a=P.starts[c.from],z=P.starts[c.to+1];let u=(t-a)/(z-a);if(c.marks){const k=Math.max(1,c.marks.findIndex(m=>m[0]>t)),m=c.marks[k]??c.marks.at(-1),n=c.marks[k-1];u=(n[1]+(m[1]-n[1])*(t-n[0])/(m[0]-n[0]||1))/c.sum}const room=r-l,pad=Math.min(sp*1.9,room*.2);return l+pad+u*(room-pad-Math.min(sp*.3,room*.03))};
  const families=[];lines.forEach((l,r)=>{const f=instruments[l.p.inst].family,g=families.at(-1);if(g?.f===f)g.b=r;else families.push({f,a:r,b:r})});
  const c=canvas(w,top0+systems.length*sysH+20,(g,w,h)=>{
    g.fillStyle='#fffefb';g.fillRect(0,0,w,h);const line=(a,b,c,d)=>{g.beginPath();g.moveTo(a,b);g.lineTo(c,d);g.stroke()},tie=(a,z,y,s)=>{g.lineWidth=1.1;g.beginPath();g.moveTo(a,y);g.quadraticCurveTo((a+z)/2,y+s*sp*.9,z,y);g.stroke()},put=(ch,x,y,k=4)=>{g.font=sp*k+'px Bravura';g.fillText(ch,x,y)};
    if(one||first===1){g.fillStyle='#1f1d1a';g.textAlign='center';g.font='600 '+(steady?18:small?20:26)+'px "Yu Mincho",serif';g.fillText(P.title,w/2,steady?26:36);g.textAlign='left';if(one){g.font='15px "Yu Mincho",serif';const tone=readingOf(me).pitch;g.fillText(me.name+((S.pitch??'written')==='written'&&tone.letter!=='C'?'　in '+tone.letter.replace('b','♭'):''),12,46)}}
    for(const sys of geometry){
      const {row,edge,time,m,y:Y0}=sys,end=edge.at(-1),rowTop=r=>Y0+lines[r].y;
-     row.forEach((c,i)=>{g.fillStyle='#8a8378';g.font='12px '+FONT;g.fillText(c.to>c.from?c.from+'–'+c.to:c.from,edge[i]+3,Y0-4);let x=edge[i]+3;const s=P.sections.find(s=>s.from===c.from);if(s){g.fillStyle='#4a3cc0';g.font='600 13px '+FONT;g.fillText(s.name,x,Y0-20);x+=g.measureText(s.name).width+10}const t=P.tempos.find(t=>t.bar===c.from);if(t){g.fillStyle='#1f1d1a';put('\uE1D5',x,Y0-21,2.1);g.font='600 12px Georgia';g.fillText(' = '+t.from+(t.ramp?' → '+t.to:''),x+sp*1.2,Y0-20)}});
+     let told=0,named=0;row.forEach((c,i)=>{g.fillStyle='#8a8378';g.font='12px '+FONT;const no=c.to>c.from?c.from+'–'+c.to:''+c.from;let x=edge[i]+3;if(x>=told){g.fillText(no,x,Y0-4);told=x+g.measureText(no).width+5}if(x<named)return;const s=P.sections.find(s=>s.from===c.from);if(s){g.fillStyle='#4a3cc0';g.font='600 13px '+FONT;g.fillText(s.name,x,Y0-20);x+=g.measureText(s.name).width+10}const t=P.tempos.find(t=>t.bar===c.from);if(t){g.fillStyle='#1f1d1a';put('\uE1D5',x,Y0-21,2.1);g.font='600 12px Georgia';g.fillText(' = '+t.from+(t.ramp?' → '+t.to:''),x+sp*1.2,Y0-20);x+=sp*1.2+g.measureText(' = '+t.from+(t.ramp?' → '+t.to:'')).width+8}if(s||t)named=x});
      // Bar lines run through a family; brackets hold it together.
      g.strokeStyle='#8b857b';g.lineWidth=.9;for(const [k,x] of [lw,...edge.slice(1)].entries())if(k||lines.length>1)for(const q of k?families:[{a:0,b:lines.length-1}])line(x,rowTop(q.a),x,rowTop(q.b)+sp*4);
      if(!one)for(const q of families){g.fillStyle='#33302a';const a=rowTop(q.a)-2,z=rowTop(q.b)+sp*4+2;if(q.b>q.a){g.fillRect(lw-7,a,3,z-a);g.fillRect(lw-7,a,8,1.6);g.fillRect(lw-7,z-1.6,8,1.6)}}
