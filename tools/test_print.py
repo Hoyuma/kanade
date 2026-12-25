@@ -103,7 +103,7 @@ try:
         press('fixUndo'); idle(); page.wait_for_timeout(150); assert kept() == [] and dots() == had and str(a) in page.locator('.pfix p b').inner_text()
         # わざと違う番号にしても、決めたとおりになり、取り消せる
         page.fill('#fixNumber', str(a + 2)); press('fixFirst'); page.wait_for_timeout(150); idle(); m = state()['print']['map']; r = state()['print']['review']; assert any(p['bar'] == a + 2 for p in kept()) and (not r or m['bars'][a + 1]['at'] is not None); page.fill('#fixNumber', '0') if page.locator('#fixNumber').count() else None
-        page.locator('.psys.mine').first.click(); expect(page.locator('.pfix')).to_contain_text('手で決めた段'); shot('fix-mine'); press('fixDrop'); page.wait_for_timeout(150); idle(); assert kept() == [] and dots() == had
+        page.locator('.psys.mine').first.click(); page.wait_for_selector('.pfix'); lines = len(m['systems'][page.evaluate("()=>+document.querySelector('.psys.on').dataset.c.split(':')[1]")]['even']) - 1; press('fixEven'); page.wait_for_timeout(150); idle(); assert [len(c) - 1 for _, c in kept()[-1]['runs']] == [lines], (lines, kept()); press('fixUndo'); page.wait_for_timeout(150); idle(); page.locator('.psys.mine').first.click(); expect(page.locator('.pfix')).to_contain_text('手で決めた段'); shot('fix-mine'); press('fixDrop'); page.wait_for_timeout(150); idle(); assert kept() == [] and dots() == had
         # 全部「合っている」と答えると、点線がなくなり、開き直しても残る
         for _ in range(8):
             if not page.locator('.pfix').count() or not dots(): break
