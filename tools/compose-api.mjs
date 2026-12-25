@@ -21,7 +21,8 @@ import {phone} from './compose-phone.mjs';
 import {pairing} from './piece-pair.mjs';
 import {index as sounds} from './sound-files.mjs';
 import {taste} from './taste.mjs';
-import {aboutView,opening,settleIdea,settleTags,useCover,userWrites} from '../app/about.mjs';
+import {aboutView,opening,putPicture,settleIdea,settleTags,sharePdf,useCover,userWrites} from '../app/about.mjs';
+import {attachPdf,readPdf} from './piece-pdf.mjs';
 import {keepTagNames} from './tag-names.mjs';
 const here=dirname(fileURLToPath(import.meta.url)),store=pieceStore(),pair=pairing(store),jobs=new Map(),me='あなた';
 const server={name:'kanade-compose',command:process.execPath,args:[join(here,'compose-mcp.mjs')]};
@@ -86,8 +87,8 @@ async function answer({action,piece:id,...x}){
  if(action==='pairClash')return pair.clash(id);
  if(action==='pairChoose')return pair.choose(id,x.picks);
  // Beside the music: who wrote it, the cover, tags that were suggested. No new version comes of it.
- if(action==='about'){const a=await store.about(id,a=>x.fields?userWrites(a,x.fields):x.idea?settleIdea(a,x.idea,!!x.take):x.tags?settleTags(a,x.tags):x.use?useCover(a,x.use):a);return {about:aboutView(a)}}
- if(action==='cover')return {svg:(await store.meta(id)).about?.cover?.[0]??null};
+ if(action==='about'){const a=await store.about(id,a=>x.fields?userWrites(a,x.fields):x.idea?settleIdea(a,x.idea,!!x.take):x.tags?settleTags(a,x.tags):x.use?useCover(a,x.use):x.picture?putPicture(a,x.kind,x.picture):typeof x.share==='boolean'?sharePdf(a,x.share):a);return {about:aboutView(a)}}
+ if(action==='cover'){const a=(await store.meta(id)).about;return {svg:a?.cover?.[0]??null,own:a?.own?.[0]??null,page:a?.pdf&&a.page?.[1]>=a.pdf[1]?a.page[0]:null}}
  if(action==='opening'){const {piece:p}=await store.load(id);return {opening:opening(p),mine:catalogue().filter(d=>p.parts.some(q=>q.inst===d.id))}}
  if(action==='tagNames'){await keepTagNames(store.home,x.names);return {ok:true}}
  if(action.startsWith('phone'))return phone(store,action,id,x);
@@ -131,10 +132,16 @@ async function kit(inst,fine){
 }
 export async function composeApi(url,bytes,res){
  try{
+   // Coming in: the length of a JSON line, the line, the file. Going out: only the line.
+   if(url==='/vault/compose-pdf'&&bytes[0]!==123){const n=bytes.readUInt32BE(0);if(n>4096)throw Error('PDF を確かめてください');const h=JSON.parse(bytes.subarray(4,4+n).toString());const about=aboutView(await attachPdf(store,h.piece,h.name,bytes.subarray(4+n),'user'));return res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({about}))}
    const x=JSON.parse(bytes.toString());
+   if(url==='/vault/compose-pdf'){const b=await readPdf(store,x.piece);return res.writeHead(200,{'content-type':'application/pdf','content-length':b.length}).end(b)}
    if(url==='/vault/compose-sound'&&x.taste){const b=await taste.clip(x.taste,x.which);return res.writeHead(200,{'content-type':'audio/wav','content-length':b.length}).end(b)}
    if(url==='/vault/compose-sound'){const b=await readFile(x.split!=null?splitFile(store,x.piece,x.version,list(x.parts??[]),x.split):soundFile(store,x.piece,x.version,list(x.mute??[])).wav);return res.writeHead(200,{'content-type':'audio/wav','content-length':b.length}).end(b)}
    if(url==='/vault/compose-kit'){const b=await kit(x.inst,!!x.fine);return res.writeHead(200,{'content-type':'application/octet-stream','content-length':b.length}).end(b)}
    res.setHeader('content-type','application/json');res.end(JSON.stringify(await answer(x)));
- }catch(e){res.writeHead(400,{'content-type':'application/json'}).end(JSON.stringify({error:e.message||'処理できませんでした'}))}
+ }catch(e){
+   // An answer that has begun cannot be begun again: that would end the server.
+   if(res.headersSent)return void res.destroy();
+   res.writeHead(400,{'content-type':'application/json'}).end(JSON.stringify({error:e.message||'処理できませんでした'}))}
 }

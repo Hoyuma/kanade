@@ -26,7 +26,9 @@ async function send(piece,version,parts=[]){
    say(piece,{text:'圧縮しています',part:0});const {file,seconds}=await encode(wav,part=>say(piece,{text:'圧縮しています',part}));
    const versionInfo=meta.versions.find(v=>v.version===version);music.words=versionInfo?.name??versionInfo?.summary??'';
    // What is known of the piece, and its cover, go along. Suggested tags stay on the PC.
-   if(meta.about)music.about={facts:meta.about.facts,cover:meta.about.cover,use:meta.about.use};
+   if(meta.about){const {facts,cover,use,own,page,pdf,share}=meta.about;music.about={facts,cover,use,own,page,pdf,share};
+     // The PDF itself only if this piece may, and never at the cost of the sound.
+     if(share?.[0]&&pdf&&pdf[0].size<=8*1048576)try{say(piece,{text:'元の PDF を添えています'});const {sourcePdf}=await import('./piece-about.mjs'),b=new Uint8Array(await (await sourcePdf(piece)).arrayBuffer());let s='';for(let i=0;i<b.length;i+=32768)s+=String.fromCharCode(...b.subarray(i,i+32768));music.pdf={name:pdf[0].name,data:btoa(s)}}catch{}}
    // Sounds that were added on this PC: the phone only needs their names and staves.
    music.mine=mine.filter(d=>music.parts.some(p=>p.inst===d.id)).map(({patch,styles,samples,...d})=>({...d,patch:{},styles:Object.fromEntries(Object.keys(styles??{}).map(k=>[k,{}]))}));
    // A part that has left the piece since it was chosen is passed over.

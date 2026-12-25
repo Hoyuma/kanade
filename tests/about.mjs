@@ -1,7 +1,7 @@
 // 曲の情報と表紙の決まり。合成の言葉だけを使う。
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {aboutView,aiWrites,blankAbout,cleanAbout,coverOf,joinAbout,missingIn,opening,settleIdea,settleTags,useCover,userWrites} from '../app/about.mjs';
+import {putPdf,putPicture,sharePdf,aboutView,aiWrites,blankAbout,cleanAbout,coverOf,joinAbout,missingIn,opening,settleIdea,settleTags,useCover,userWrites} from '../app/about.mjs';
 import {parse} from '../engine/notation.mjs';
 test('AI は空の欄に書き、利用者の欄には案を出すだけ。消した欄も利用者のもの',()=>{
  let a=userWrites(blankAbout(),{composer:'架空 一郎',memo:'終わりは静かに'},10);let r=aiWrites(a,{fields:{composer:'別の人',band:'弦楽四重奏',level:3,memo:'冒頭はチェロ',colour:'赤'}},'Claude',20);
@@ -14,7 +14,7 @@ test('AI は空の欄に書き、利用者の欄には案を出すだけ。消�
 test('別々に書いたものは、欄ごとに新しい方が残る。順番によらない',()=>{
  const base=userWrites(blankAbout(),{composer:'甲'},10),x=userWrites(base,{composer:'乙',event:'春'},20),y=aiWrites(userWrites(base,{memo:'丙'},25),{fields:{band:'金管'},tags:[{name:'静か',why:'弱い音'}]},'Claude',30).about,j=joinAbout(x,y);
  assert.deepEqual(j,joinAbout(y,x));assert.deepEqual(aboutView(j).values,{composer:'乙',event:'春',memo:'丙',band:'金管'});assert.equal(missingIn(j,x),null);assert.deepEqual(Object.keys(missingIn(x,j).facts).sort(),['band','memo']);assert.deepEqual(joinAbout(x,missingIn(x,j)),j);
- const wild=cleanAbout({facts:{composer:['丁',9e15,'a'],bad:['x',1,'a'],level:['9',5,'a'],memo:[{},5,'a']},ideas:{memo:[null,3,'a']},tags:{ok:['new','',5,'a'],x:['?','',5,'a']},cover:['<script/>',5,'a'],use:['pdf',5,'a']},1000);assert.deepEqual(wild,{facts:{composer:['丁',1000,'a']},ideas:{memo:[null,3,'a']},tags:{ok:['new','',5,'a']},cover:null,use:null});assert.deepEqual(cleanAbout('x'),blankAbout());
+ const wild=cleanAbout({facts:{composer:['丁',9e15,'a'],bad:['x',1,'a'],level:['9',5,'a'],memo:[{},5,'a']},ideas:{memo:[null,3,'a']},tags:{ok:['new','',5,'a'],x:['?','',5,'a']},cover:['<script/>',5,'a'],use:['gif',5,'a'],own:['data:text/html;base64,AA',5,'a'],page:['http://x',5,'a'],pdf:[{name:'../a',size:1,hash:'x'},5,'a'],share:[1,5,'a']},1000);assert.deepEqual(wild,{facts:{composer:['丁',1000,'a']},ideas:{memo:[null,3,'a']},tags:{ok:['new','',5,'a']},cover:null,use:null});assert.deepEqual(cleanAbout('x'),blankAbout());
 });
 test('タグの候補は、決めたら二度と聞かない',()=>{
  let a=aiWrites(blankAbout(),{tags:[{name:'行進曲',why:'刻み'},'静か',{name:''},{name:'長'.repeat(31)}]},'Claude',10).about;assert.deepEqual(aboutView(a).tags.map(t=>t.name),['行進曲','静か']);a=settleTags(a,{行進曲:true,静か:false,無い:true},20);assert.deepEqual(aboutView(a).tags,[]);assert.deepEqual(aiWrites(a,{tags:['静か','行進曲']},'Claude',30).said.tags,[]);
@@ -28,4 +28,13 @@ test('表紙の SVG は図形だけ。スクリプト・外部・文字・スタ
 test('冒頭の譜面は、音の始まる小節から、旋律と低音の2つを取る',()=>{
  const p=parse('title 合成\nkey G\ntempo 1 90\npart vln1\npart vln2\npart vc\npart tp\n@vln1 3 {mf} g5:8 a5 b5 c6 d6 c6 b5 a5 | g5:1\n@vln2 3 {p} g4:1 | g4:1\n@vc 3 {p} g2:1 | d2:1\n@tp 12 {f} c5:1'),o=opening(p);
  assert.deepEqual([o.bar,o.span,o.part,o.piece.parts.map(x=>x.id)],[3,3,'vln1',['vln1','vc']]);assert.ok(JSON.stringify(o.piece).length<JSON.stringify(p).length);assert.equal(opening(parse('title 空\npart vln1')),null);
+});
+test('表紙は、選んだ画像・PDF・AI・自動の順。選び直せ、PDF を替えると前の1ページ目は使わない',()=>{
+ const url='data:image/jpeg;base64,/9j/4AAQ',pdf=c=>({name:'架空.pdf',size:9,hash:c.repeat(64)}),svg='<svg viewBox="0 0 16 10"><rect width="16" height="10"/></svg>';let a=aiWrites(blankAbout(),{cover:svg},'Claude',10).about;assert.equal(aboutView(a).use,'ai');
+ a=putPdf(a,pdf('a'),'Claude',20);assert.equal(aboutView(a).use,'pdf','AI が入れても、PDF が先');a=useCover(a,'ai',30);a=putPdf(a,pdf('b'),'Claude',40);assert.equal(aboutView(a).use,'ai','利用者が選んだものは変えない');a=putPdf(a,pdf('c'),'user',50);assert.equal(aboutView(a).use,'pdf');
+ a=putPicture(a,'page',url,'user',60);assert.equal(aboutView(a).page,60);const b=putPdf(a,pdf('d'),'user',70);assert.equal(aboutView(b).page,0);assert.equal(putPdf(b,pdf('d'),'user',80),b,'同じ PDF なら何も変わらない');
+ a=putPicture(b,'own',url,'user',90);assert.equal(aboutView(a).use,'own');assert.equal(aboutView(useCover(a,'auto',99)).use,'auto');assert.throws(()=>useCover(blankAbout(),'own'));assert.throws(()=>putPicture(a,'own','data:image/svg+xml;base64,AA'));assert.throws(()=>putPicture(a,'own','data:image/png;base64,'+'A'.repeat(64000)));
+ assert.equal(aboutView(a).share,false,'言われるまで PDF は送らない');assert.equal(aboutView(sharePdf(a,true)).share,true);assert.deepEqual(cleanAbout(a,1e13),a);assert.deepEqual(joinAbout(b,a),joinAbout(a,b));
+ // 0.28 の奏は、画像と PDF を知らない。通っても、こちらの分は消えない
+ const old=({own,page,pdf,share,...x})=>({...x,use:null});assert.deepEqual(aboutView(joinAbout(a,cleanAbout(old(a),1e13))),aboutView(a));
 });

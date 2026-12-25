@@ -80,7 +80,7 @@ try:
         write(ph, 200, 160, '自動'); ph.wait_for_function("()=>document.querySelector('.ink-state').textContent==='ほかの端末と共有中'"); sync(pc); assert '自動' in texts(pc)
         ph.reload(); ph.wait_for_selector('.piece'); ph.locator(f'[data-do="piece:{piece}"]').click(); ph.wait_for_selector('text[data-mark]'); assert texts(ph) == sorted(want + ['自動'])
         # 曲の情報と AI の表紙も、音と一緒にスマホへ届く。候補のタグは PC に残る。知らない形の表紙は捨てて、冒頭の譜面を出す
-        SEND = '''async([piece,version,about,score])=>{const {pack,chunkSize}=await import('./sound-parcel.mjs'),{cloud}=await import('./sync.mjs'),{digest}=await import('./document.mjs'),{parse}=await import('./engine-notation.mjs'),music={...parse(score),about},audio=new Blob([new Uint8Array(4000)]),b=await pack({piece,version,title:'合成の朝',seconds:9,music,audio});
+        SEND = '''async([piece,version,about,score])=>{const {pack,chunkSize}=await import('./sound-parcel.mjs'),{cloud}=await import('./sync.mjs'),{digest}=await import('./document.mjs'),{parse}=await import('./engine-notation.mjs'),music={...parse(score),about,...(about.pdf&&about.share?.[0]?{pdf:{name:about.pdf[0].name,data:about.data}}:{})},audio=new Blob([new Uint8Array(4000)]),b=await pack({piece,version,title:'合成の朝',seconds:9,music,audio});
          const id='s-'+crypto.randomUUID(),chunks=[await digest(b)],m={id,piece,version,title:'合成の朝',seconds:9,size:b.size,hash:await digest(b),chunks};await cloud('soundbegin/'+id,JSON.stringify(m));await cloud('soundpart/'+id+'/0',b);await cloud('soundfinish/'+id,'{}')}'''
         now = int(time.time() * 1000); fact = lambda v: [v, now, 'user']; art = '<svg viewBox="0 0 160 100"><rect width="160" height="100" fill="#1b2550"/></svg>'; ph.evaluate("()=>localStorage.setItem('kanade-listen-auto','on')")
         login(ph)
@@ -88,7 +88,17 @@ try:
             pc.evaluate(SEND, [piece, version, dict(facts=dict(composer=fact('架空 一郎'), level=fact(4)), cover=[cover, now, 'Claude'], use=None, tags={'秘密': ['new', '', now, 'Claude']}), SCORE])
             if ph.locator('#listen:not([hidden])').count(): l('close')
             ph.evaluate("async()=>{const {openLibrary}=await import('./storage.mjs');await (await import('./listen-store.mjs')).sync(await openLibrary())}"); ph.wait_for_function("([v,k])=>{const c=document.querySelector('.piece');return c.textContent.includes('第'+v+'版')&&c.querySelector('img')?.src.startsWith(k)}", arg=[version, kind]); assert '架空 一郎' in ph.locator('.piece').inner_text() and '★★★★☆' in ph.locator('.piece').inner_text() and not ph.locator('.about-wait').count(); shot(ph, f'phone-cover{version}')
-        ph.locator(f'[data-do="pieceMenu:{piece}"]').click(); assert '架空 一郎' in ph.locator('.about-list').inner_text(); ph.locator('#modal [data-do=close]').click()
+        # 許した曲の PDF だけがスマホで開ける。1ページ目の絵は、許さなくても届く
+        import base64, io, warnings
+        with warnings.catch_warnings(): warnings.simplefilter('ignore'); import fitz
+        doc = fitz.open(); [doc.new_page(width=600, height=800).insert_text((60, 90), f'PAGE {i}', fontsize=50) for i in (1, 2)]; raw = doc.tobytes(); page1 = 'data:image/jpeg;base64,' + base64.b64encode(doc[0].get_pixmap(dpi=30).tobytes('jpg')).decode(); info = dict(name='架空の楽譜.pdf', size=len(raw), hash='a' * 64)
+        for version, share in ((4, False), (5, True)):
+            pc.evaluate(SEND, [piece, version, dict(facts={}, pdf=[info, now, 'user'], page=[page1, now + 1, 'user'], share=[share, now, 'user'], data=base64.b64encode(raw).decode()), SCORE]); ph.evaluate("async()=>{const {openLibrary}=await import('./storage.mjs');await (await import('./listen-store.mjs')).sync(await openLibrary())}"); ph.wait_for_function("v=>{const c=document.querySelector('.piece');return c.textContent.includes('第'+v+'版')&&c.querySelector('.paper img')?.src.startsWith('data:image/jpeg')}", arg=version); shot(ph, f'phone-pdf{version}')
+            ph.locator(f'[data-do="pieceMenu:{piece}"]').click(); ph.wait_for_selector('#modal[open] .tagpick'); see = ph.locator('#modal [data-do^="piecePdf:"]'); assert see.count() == int(share), (share, see.count())
+            if share: see.click(); ph.wait_for_selector('.preview-page canvas'); assert ph.locator('.preview output').inner_text() == '1 / 2'; shot(ph, 'phone-pdf-open')
+            ph.locator('#modal [data-do=close]').click()
+        pc.evaluate(SEND, [piece, 6, dict(facts=dict(composer=fact('架空 一郎'), level=fact(4))), SCORE]); ph.evaluate("async()=>{const {openLibrary}=await import('./storage.mjs');await (await import('./listen-store.mjs')).sync(await openLibrary())}"); ph.wait_for_function("()=>document.querySelector('.piece').textContent.includes('第6版')")
+        ph.locator(f'[data-do="pieceMenu:{piece}"]').click(); ph.wait_for_selector('#modal .about-list'); assert '架空 一郎' in ph.locator('.about-list').inner_text(); ph.locator('#modal [data-do=close]').click()
         assert ph.evaluate("document.documentElement.scrollWidth<=innerWidth"); assert not errors, errors; print('OK'); edge.close()
 finally:
     for p in running: p.kill()
