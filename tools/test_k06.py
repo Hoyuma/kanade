@@ -52,7 +52,7 @@ def page(context, mobile=False):
 
 def click(p, op):
     if op in ('sync','cloud'):
-        p.locator('#top [data-do="preferences"]').tap()
+        p.locator('[data-do="preferences"]:visible').first.tap()
         p.locator('#modal [data-do="syncList"]').tap()
         if op=='sync':
             p.locator('.sync-row.current [data-do^="sync:"]').tap()
