@@ -72,6 +72,10 @@ def exercise(browser, w, h):
     assert words(page) == words(other) and {'PCから', 'スマホから', '本番'} <= set(words(page)['弦のエチュード']), words(page); expect(card('弦の').locator('.tagline')).to_have_attribute('data-words', __import__('re').compile('スマホから'))
     # 120個でも帯は1行
     page.evaluate("async id=>{const m=await import('/tags.mjs');for(let i=0;i<120;i++){const n=m.book.make('札'+i);if(i%3)m.book.add(id,n)}await m.changed()}", ids['低音のエチュード']); page.locator('[data-do="shelf:compose"]:visible').first.click(); page.locator('[data-do="shelf:score"]:visible').first.click(); page.locator('.album').first.wait_for(); assert fits() and page.locator('.tagbar').bounding_box()['height'] < 50; shot('many'); tag('filter'); shot('many-sheet'); small = page.evaluate("()=>[...document.querySelectorAll('.tagsheet button,.tagbar button,.tagline button')].filter(e=>e.offsetWidth&&e.offsetHeight<38).map(e=>e.textContent)"); assert not small, small; tag('shut')
+    # 長い名前は、曲数を残して「…」で縮む。枠からも帯からもはみ出さない
+    page.evaluate("async id=>{const m=await import('/tags.mjs');for(const t of m.book.names())m.book.drop?.(t);const n=m.book.make('とても長い名前の演奏会のタグを付けてみた時の見え方');m.book.add(id,n);m.book.pin?.(n,true);await m.changed()}", ids['低音のエチュード']); page.locator('[data-do="shelf:compose"]:visible').first.click(); page.locator('[data-do="shelf:score"]:visible').first.click(); page.locator('.album').first.wait_for()
+    long = page.evaluate("()=>[...document.querySelectorAll('.tagbar .tagchip')].filter(e=>e.offsetWidth).map(e=>{const r=e.getBoundingClientRect(),b=e.parentElement.getBoundingClientRect(),n=e.querySelector('small');return [e.textContent.slice(0,6),e.scrollWidth<=e.clientWidth,r.right<=b.right+1,!n||n.getBoundingClientRect().right<=r.right-8]})")
+    assert any(x[0].startswith('とても') for x in long) and all(all(x[1:]) for x in long), long
     assert not page.errors + other.errors, page.errors + other.errors; print(w, 'OK')
 
 
