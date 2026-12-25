@@ -67,7 +67,7 @@ async function report(){const s=S,{report:r}=await api('report',{piece:s.id,vers
 // ---- Opening --------------------------------------------------------------------------
 export async function openCompose(host,back,id){
  root=host;leave=back;document.body.classList.add('composing');
- if(!root.dataset.ready){root.dataset.ready=1;root.addEventListener('click',guard(press));root.addEventListener('input',guard(slide));root.addEventListener('change',guard(changed));document.addEventListener('keydown',e=>{if(!root.hidden)keys(e)},true);document.addEventListener('keyup',e=>{if(!root.hidden)keyUp(e)},true);addEventListener('resize',()=>{if(!root.hidden&&S){clearTimeout(openCompose.t);openCompose.t=setTimeout(draw,90)}});addEventListener('beforeunload',e=>{if(S?.dirty){save();e.preventDefault()}});requestAnimationFrame(tick);midiKeys()}
+ if(!root.dataset.ready){root.dataset.ready=1;root.addEventListener('click',guard(press));root.addEventListener('input',guard(slide));root.addEventListener('change',guard(changed));for(const k of ['pointerup','pointercancel','touchend','touchcancel'])addEventListener(k,()=>{if(S?.held!=null)setTimeout(()=>{if(S?.held==null)return;S.at=S.held;S.held=null;if(active())guard(start)();else bar()},60)},true);document.addEventListener('keydown',e=>{if(!root.hidden)keys(e)},true);document.addEventListener('keyup',e=>{if(!root.hidden)keyUp(e)},true);addEventListener('resize',()=>{if(!root.hidden&&S){clearTimeout(openCompose.t);openCompose.t=setTimeout(draw,90)}});addEventListener('beforeunload',e=>{if(S?.dirty){save();e.preventDefault()}});requestAnimationFrame(tick);midiKeys()}
  root.hidden=false;clearInterval(poll);poll=setInterval(()=>watch().catch(()=>{}),2500);
  if(id&&id!==S?.id){if(S)await save();return openPiece(id)}
  const last=localStorage.getItem('kanade-compose');if(S)return draw();if(last)try{return await openPiece(last)}catch{}
@@ -140,7 +140,7 @@ async function setup(){const s=await api('setup'),label={none:'未設定',ready:
 const on={heard,locked:isLocked,refuse,redraw:()=>draw(),
  view:v=>{S.view=v;S.low=innerWidth<=860;S.side=v==='roll'?'note':v==='mix'?'fx':v==='form'?'ai':S.side;page(S.at);draw()},
  part:(id,quiet)=>{if(id===S.part)return;S.part=id;S.sel=new Set();S.scroll=null;const p=part();if(!arts(p).includes(S.pen))S.pen=arts(p)[0];if(S.side==='ai'&&S.view==='mix')S.side='fx';if(quiet){partsList();sides()}else draw()},
- seek:t=>{S.at=Math.max(0,Math.min(S.piece.end-1,Math.round(t)));S.follow?.(S.at);bar();if(sound.playing())guard(start)()},
+ seek:t=>{S.held=null;S.at=Math.max(0,Math.min(S.piece.end-1,Math.round(t)));S.follow?.(S.at);bar();if(active())guard(start)()},
  range:(r,name)=>{S.range=r;toast(name+'（第'+r[0]+'〜'+r[1]+'小節）を選びました');draw()},
  pick:(id,n,more)=>{S.part=id;S.sel=new Set(more?[...S.sel,n.id]:[n.id]);S.side='note';S.at=n.at;sound.note(S.piece,part(),n);draw()},
  select:(ids,full)=>{S.sel=new Set(ids);if(ids.length)S.side='note';if(full)draw();else sides()},
@@ -162,6 +162,8 @@ const page=t=>{S.bar=Math.max(1,Math.floor((barOf(S.piece,t)-1)/S.span)*S.span+1
 // The tempo map of a piece is asked for at every frame; a piece never changes in place.
 const clocks=new WeakMap(),timeOf=P=>{if(!clocks.has(P))clocks.set(P,clock(P));return clocks.get(P)};
 let ordered=0; // the number of the last order; an older one that is still waiting gives up
+// Sounding, or on its way to sound: either way a move of the place starts again from there.
+const active=()=>!!S&&(sound.playing()||!!S.opening);
 const halted=()=>{ordered++;S.opening=false;sound.stop()};
 async function start(extra={}){
  const mine=++ordered,late=()=>mine!==ordered;
@@ -175,8 +177,9 @@ async function start(extra={}){
  if(s.dirty||s.saving){await save();if(!late()&&s===S&&sound.kind()==='draft'&&!s.dirty&&!extra.click)await sound.play({id:s.id,piece:s.piece,version:s.version,mute:silenced()},Math.max(0,sound.position()))}
 }
 function tick(){
- requestAnimationFrame(tick);if(!S||root.hidden)return;const p=sound.position();if(p==null)return;
- const sec=timeOf(S.piece);let lo=0,hi=S.piece.end;for(let i=0;i<26;i++){const m=(lo+hi)/2;if(sec(m)<p)lo=m;else hi=m}
+ requestAnimationFrame(tick);if(!S||root.hidden)return;const p=sound.position();if(p==null||S.held!=null)return;
+ // What sounds may be the music before the last edit: its own clock tells the place.
+ const heardNow=sound.piece()??S.piece,sec=timeOf(heardNow);let lo=0,hi=heardNow.end;for(let i=0;i<26;i++){const m=(lo+hi)/2;if(sec(m)<p)lo=m;else hi=m}
  if(S.loop&&S.range){const a=S.piece.starts[S.range[0]],z=S.piece.starts[Math.min(S.piece.bars,S.range[1])+1];if(lo>=z-1){S.at=a;guard(start)();return}}
  S.at=Math.min(S.piece.end-1,lo);const text=$('.ctime'),seek=$('.seek');if(text)text.textContent=timeText(Math.max(0,p));if(seek)seek.value=S.at;
  if(S.view==='roll'||S.view==='score'&&S.layout==='full'){const b=barOf(S.piece,S.at);if(b<S.bar||b>=S.bar+S.span){page(S.at);drawView();return}}
@@ -223,12 +226,12 @@ function addDialog(){
 }
 const press=e=>{const b=e.target.closest('[data-c]');if(b&&!b.disabled)return act(b.dataset.c,b)};
 function slide(e){
- if(e.target.classList.contains('seek')){S.at=+e.target.value;$('.ctime').textContent=timeText(timeOf(S.piece)(S.at));S.follow?.(S.at);return}
+ if(e.target.classList.contains('seek')){S.held=S.at=+e.target.value;$('.ctime').textContent=timeText(timeOf(S.piece)(S.at));S.follow?.(S.at);return}
  if(e.target.id==='say'){S.say=e.target.value;return}
  if(e.target.dataset.s){const o=e.target.nextElementSibling;o.textContent=Math.round(e.target.value*100)/100+(o.textContent.match(/[^\d.\-]*$/)?.[0]??'')}
 }
 function changed(e){
- if(e.target.classList.contains('seek')){if(S.view==='roll'||S.view==='score'){page(S.at);draw()}if(sound.playing())return start();return}
+ if(e.target.classList.contains('seek')){S.at=S.held??+e.target.value;S.held=null;if(S.view==='roll'||S.view==='score'){page(S.at);draw()}if(active())return start();return}
  const s=e.target.dataset.s;if(!s)return;const [kind,k]=s.split('.'),v=+e.target.value;
  if(kind==='mix')return on.mix(S.part,{[k]:v});
  if(kind==='master')return edit('全体の音',P=>{P.master[k]=v},{free:true});
@@ -252,8 +255,8 @@ async function act(key,b){
  if(op==='set'){S[v]=v==='step'||v==='span'?+x:x;if(v==='span')page(S.at);if(v==='layout')drawn=null;return draw()}
  if(op==='sounding'){S.sounding=!S.sounding;return draw()}
  if(op==='turn'){const i=S.piece.parts.findIndex(p=>p.id===S.part),n=S.piece.parts.length;drawn=null;return on.part(S.piece.parts[(i+ +v+n)%n].id)}
- if(op==='page'){S.bar=Math.max(1,Math.min(Math.floor((S.piece.bars-1)/S.span)*S.span+1,S.bar+v*S.span));S.at=S.piece.starts[S.bar];if(sound.playing())await start();return draw()}
- if(op==='mute'||op==='solo'){const s=S[op];s.has(v)?s.delete(v):s.add(v);if(sound.kind()==='draft')sound.mute(silenced());else if(sound.playing())start().catch(fail);return draw()}
+ if(op==='page'){S.bar=Math.max(1,Math.min(Math.floor((S.piece.bars-1)/S.span)*S.span+1,S.bar+v*S.span));S.at=S.piece.starts[S.bar];S.held=null;if(active())guard(start)();return draw()}
+ if(op==='mute'||op==='solo'){const s=S[op];s.has(v)?s.delete(v):s.add(v);if(sound.kind()==='draft')sound.mute(silenced());else if(active())guard(start)();return draw()}
  if(op==='lock'){await save();S.meta.locks=(await api(isLocked(v)?'unlock':'lock',{piece:S.id,part:v})).locks;toast(isLocked(v)?'固定しました。Claude はこのパートを変えられません':'固定を外しました');return draw()}
  if(op==='undo')return undo();if(op==='redo')return redo();if(op==='whole'){S.range=null;return draw()}
  if(op==='low'){S.low=!S.low;return sides()}if(op==='side'){S.side=v;S.low=false;return sides()}if(op==='more'){S.more=true;return sides()}
@@ -304,4 +307,5 @@ function applySettings(){
  const next=parse('title '+(g('sTitle')||'無題')+'\nkey '+g('sKey')+'\nmeter 1 '+g('sMeter')+'\n'+tempo+'\n'+sections,{...structuredClone(P),tempos:[],sections:[],bars});delete next.written;$('dialog').close();
  return edit('曲の設定',Q=>{for(const k of Object.keys(Q))delete Q[k];Object.assign(Q,next)},{free:true});
 }
+export const playing=()=>({kind:sound.kind(),position:sound.position()});
 export const inspect=()=>S; // For tests in the real page.

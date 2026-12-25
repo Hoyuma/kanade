@@ -1012,6 +1012,14 @@ async function openLive(){
  }catch(e){notice('今までの音で再生します。'+e.message);return null}
 }
 import {scheduleNote,playCost,sustainPlan,playingStyles,cutSilences,releaseTails} from './performance.mjs';
+// A phone call or another app can leave the clock of the sound standing, and
+// asking it to go on may never be answered. Then a new one is made.
+async function awake(){
+ const go=()=>Promise.race([ac.resume(),new Promise(ok=>setTimeout(ok,900))]);
+ ac??=new AudioContext();if(ac.state!=='running')await go();if(ac.state==='running')return;
+ const old=ac;ac=new AudioContext();old.close?.().catch(()=>{});await go();
+ if(ac.state!=='running')throw Error('音を始められません。もう一度「再生」を押してください。');
+}
 async function play(preview,offset){
  if(playing){
    const m=playback?.times.findLast(t=>t.start<=ac.currentTime)?.measure;
@@ -1021,7 +1029,7 @@ async function play(preview,offset){
  if(!preview&&u.rehearse&&!position(c,u.rehearse))return notice('小節構成が変わりました。練習範囲を選び直してください。');
  previewIds=preview;visitOffset=offset;
  let lead=offset==null&&!preview&&u.rehearse?.lead;
- ac??=new AudioContext();const id=++seq;playing=true;await ac.resume();if(seq!==id)return;
+ const id=++seq;playing=true;try{await awake()}catch(e){if(seq===id)stop();throw e}if(seq!==id)return;
  page.querySelector('.play').textContent='■ 停止';
  const player=await openLive();if(seq!==id)return player?.end();
  live=player;
@@ -1125,7 +1133,7 @@ async function play(preview,offset){
    finishAudio=()=>{clearTimeout(timer);resolve()};
    function pulse(){
      try{
-       const now=ac.currentTime;
+       const now=ac.currentTime,out=now-(ac.outputLatency||0); // out: what is heard at this moment
        if(positionInRoute<end&&t<now+1.5){
          sounds.splice(0,next);next=0;
          if(mark>1){markers.splice(0,mark-1);mark=1}
@@ -1144,7 +1152,7 @@ async function play(preview,offset){
          const args=sounds[next++];
          if(args[0]+args[2]>now){if(live&&args.voices)live.play(args,args[0],voices);else synth(ac,voices,...args)}
        }
-       while(mark<markers.length&&markers[mark].t<=now)mark++;
+       while(mark<markers.length&&markers[mark].t<=out)mark++;
        const cursor=markers[mark-1];
        if(cursor&&(previous!==cursor||!page.querySelector('.sounding'))){
          followNote(cursor.i,cursor.k);previous=cursor;
@@ -1173,15 +1181,18 @@ async function play(preview,offset){
    const completed=page.querySelector('.practice-panel .saved.on small');
    if(completed)completed.textContent=u.rehearse.completed+' 回';
  }
+ // Only the first round may begin in the middle.
+ offset=visitOffset=undefined;
  }while(!preview&&loop);
  stop();
 }
 function tempo(value){
- const resume=playing,preview=previewIds;
+ // Go on from the bar that is sounding, not from where it began.
+ const resume=playing,preview=previewIds,here=preview?visitOffset:currentVisit?.offset??visitOffset;
  stop();bpm=Math.min(192,Math.max(36,value));
  if(u.rehearse?.id)savePractice();
  render();
- if(resume)return play(preview,visitOffset);
+ if(resume)return play(preview,here);
 }
 function usePlan(plan){
  const pos=position(c,plan);

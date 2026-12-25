@@ -118,13 +118,14 @@ export async function openRecognition(root,{result,song,spec,attempt,db,source,c
    if(ctx!==audio)return;
    root.querySelector('[data-repair="play"]').textContent='停止';
    const {score}=inspect(draft);
-   let k=i;
+   // One clock for the whole passage: a late timer must not push the bars back.
+   let k=i,due=ctx.currentTime+.05;
    function measure(){
      if(ctx!==audio)return;
      if(k>=score.bars.length)return stop();
      grid.querySelector('.sounding')?.classList.remove('sounding');
      grid.children[k].classList.add('sounding');
-     let t=ctx.currentTime+.03;
+     let t=Math.max(due,ctx.currentTime+.01);
      for(const n of score.bars[k]){
        const len=ticks(n)/20;
        if(!n.r)for(const p of [n,...n.chord??[]]){
@@ -136,7 +137,7 @@ export async function openRecognition(root,{result,song,spec,attempt,db,source,c
        }
        t+=len;
      }
-     k++;timer=setTimeout(measure,Math.max(5,(t-ctx.currentTime-.03)*1000));
+     k++;due=t;timer=setTimeout(measure,Math.max(5,(t-ctx.currentTime-.06)*1000));
    }
    measure();
  }
