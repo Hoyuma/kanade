@@ -12,7 +12,9 @@ const kana=['ド','ド♯','レ','ミ♭','ミ','ファ','ファ♯','ソ','ソ�
 export const pitchName=n=>n.stroke?strokes[n.stroke]??n.stroke:kana[n.midi%12]+(Math.floor(n.midi/12)-1);
 const FONT='"Yu Gothic UI",system-ui',phone=()=>innerWidth<=860;
 export function canvas(w,h,draw,label){
- const c=document.createElement('canvas'),r=devicePixelRatio||1;c.width=Math.ceil(w*r);c.height=Math.ceil(h*r);c.style.width=w+'px';c.style.height=h+'px';c.setAttribute('role','img');c.setAttribute('aria-label',label);
+ // A tall score on a dense screen would be a picture of 9 million dots. Above a
+ // limit it is drawn a little coarser, so that drawing never holds up the music.
+ const c=document.createElement('canvas'),r=Math.min(devicePixelRatio||1,Math.max(1,Math.sqrt((phone()?5e6:16e6)/(w*h))));c.width=Math.ceil(w*r);c.height=Math.ceil(h*r);c.style.width=w+'px';c.style.height=h+'px';c.setAttribute('role','img');c.setAttribute('aria-label',label);
  const g=c.getContext('2d');g.scale(r,r);draw(g,w,h);return c;
 }
 const cursor=(top,height)=>{const d=document.createElement('div');d.className='cur';d.style.top=top+'px';d.style.height=height+'px';return d};

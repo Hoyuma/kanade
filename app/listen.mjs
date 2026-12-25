@@ -18,13 +18,15 @@ export async function openListen(database,back){
  if(!root.dataset.ready){
    root.dataset.ready=1;root.addEventListener('click',guard(press));root.addEventListener('input',typed);root.addEventListener('change',guard(picked));
    addEventListener('resize',()=>{if(!root.hidden&&S){clearTimeout(openListen.t);openListen.t=setTimeout(draw,120)}});
-   audio.onplay=audio.onpause=()=>{playState();tick()};audio.onended=()=>{playState();store.set('at:'+S?.row.piece,0)};audio.onerror=()=>S&&audio.src&&toast('この音を再生できません');
+   audio.onplay=()=>{if(!loading&&!audio.paused)want=true;playState();tick()};audio.onpause=()=>{if(!audio.ended&&!loading&&audio.paused)want=false;playState();tick()};audio.onended=()=>{want=false;playState();store.set('at:'+S?.row.piece,0)};
+   // The thumb was let go outside, or the finger was taken away by the system.
+   for(const k of ['pointerup','pointercancel','touchend','touchcancel'])addEventListener(k,()=>{if(dragging!=null)setTimeout(letGo,60)},true);audio.onerror=()=>S&&audio.src&&toast('この音を再生できません');
    audio.ontimeupdate=()=>{if(document.hidden)place()};
  }
  theme();off?.();off=onChange(()=>refresh().catch(()=>{}));sync(db);
  if(S)return draw();await home();
 }
-function close(){audio.pause();remember();off?.();off=null;S=null;root.hidden=true;root.textContent='';document.body.classList.remove('composing');leave()}
+function close(){run(false);opened++;remember();leaves.clear();off?.();off=null;S=null;root.hidden=true;root.textContent='';document.body.classList.remove('composing');leave()}
 const dark=()=>store.get('dark',matchMedia('(prefers-color-scheme: dark)').matches),theme=()=>root.classList.toggle('dark',dark());
 async function refresh(){if(root.hidden)return;if(!S)return home();S.notes=await notes(db,S.row.piece);const row=(await pieces(db)).find(r=>r.piece===S.row.piece);if(row&&!row.gone)S.latest=row;noteList();newer()}
 // ---- The list of pieces
@@ -43,22 +45,36 @@ async function home(){
 }
 // ---- One piece
 async function open(piece,older=false,at){
- const row=(await pieces(db)).find(r=>r.piece===piece),got=await openSound(db,piece,older);register(got.music.mine??[]);const P=settle(got.music);
+ const mine=++opened,late=()=>mine!==opened,row=(await pieces(db)).find(r=>r.piece===piece),got=await openSound(db,piece,older);if(late())return false;register(got.music.mine??[]);const P=settle(got.music);
  if(row.fresh){row.fresh=false;const {io}=await import('./storage.mjs');await io(db,(s,f,t)=>t.put(row,['listen',piece]))}
  const keep=S?.row.piece===piece?S:null,url=URL.createObjectURL(got.audio);if(S?.url)URL.revokeObjectURL(S.url);
  S={row,latest:row,older,version:got.version,piece:P,sec:clock(P),url,layout:keep?.layout??store.get('layout','full'),part:P.parts.some(p=>p.id===keep?.part)?keep.part:P.parts.find(p=>p.id===store.get('part:'+piece,''))?.id??P.parts[0].id,sel:new Set(),bar:1,span:2,step:5040,sounding:true,tool:'look',at:0,notes:await notes(db,piece),sheet:keep?.sheet??null};
- S.at=at??Math.min(P.end-1,store.get('at:'+piece,0));
- audio.src=url;const begin=S.sec(S.at);await new Promise((ok,no)=>{audio.onloadedmetadata=ok;audio.addEventListener('error',()=>no(Error('この音を再生できません')),{once:true})});audio.currentTime=begin;
+ leaves.clear();loading=true;dragging=null;S.at=at??Math.min(P.end-1,store.get('at:'+piece,0));
+ audio.src=url;const begin=S.sec(S.at);try{await new Promise((ok,no)=>{audio.onloadedmetadata=ok;audio.addEventListener('error',()=>no(Error('この音を再生できません')),{once:true})})}catch(e){if(late())return false;throw e}finally{if(!late())loading=false}if(late())return false;audio.currentTime=begin;
  await document.fonts?.load?.('20px Bravura').catch(()=>{});
  if('mediaSession' in navigator){
    const m=navigator.mediaSession,on=(k,f)=>{try{m.setActionHandler(k,f)}catch{}};m.metadata=new MediaMetadata({title:P.title,artist:'第'+got.version+'版',album:'奏　作曲',artwork:[{src:'kanade-512.png',sizes:'512x512',type:'image/png'}]});
-   on('play',()=>audio.play());on('pause',()=>audio.pause());on('seekbackward',()=>jump(-10));on('seekforward',()=>jump(10));on('previoustrack',()=>section(-1));on('nexttrack',()=>section(1));on('seekto',e=>{audio.currentTime=e.seekTime;place()});
+   on('play',()=>run(true));on('pause',()=>run(false));on('stop',()=>run(false));on('seekbackward',()=>jump(-10));on('seekforward',()=>jump(10));on('previoustrack',()=>section(-1));on('nexttrack',()=>section(1));on('seekto',e=>{audio.currentTime=e.seekTime;place()});
  }
- draw();
+ if(late())return false;draw();return true;
 }
+// ---- Playing. What the listener last asked for is kept here and nowhere else.
+let want=false,loading=false,opened=0,dragging=null,pressed={at:-1e9,on:false},shown={on:false,before:false,at:0};
+/** Play or stop. The last call wins; a start that was overtaken says nothing. */
+function run(on){
+ want=on;if(on)audio.play().then(()=>{if(!want)audio.pause()},e=>{if(want&&e.name!=='AbortError'){want=false;playState();fail(e)}});else audio.pause();
+ playState();
+}
+/** The button. Taps that waited behind a busy screen all meant what the button
+ *  showed at that moment, so the second one does not start the music again. */
+function toggle(e){
+ const now=performance.now(),same=now-pressed.at<90,saw=e.timeStamp>0&&e.timeStamp<shown.at?shown.before:shown.on;
+ const on=same?pressed.on:!saw;pressed={at:now,on};if(on!==want||on===audio.paused)run(on);
+}
+function letGo(){if(dragging==null||!S)return;const t=dragging;dragging=null;audio.currentTime=t;place();remember()}
 const remember=()=>{if(S)store.set('at:'+S.row.piece,S.at)};
-const seek=(tick,play)=>{S.at=Math.max(0,Math.min(S.piece.end-1,Math.round(tick)));audio.currentTime=S.sec(S.at);place();remember();if(play)audio.play().catch(fail)};
-const jump=d=>{audio.currentTime=Math.max(0,Math.min(audio.duration-.1,audio.currentTime+d));place();remember()};
+const seek=tick=>{dragging=null;S.at=Math.max(0,Math.min(S.piece.end-1,Math.round(tick)));audio.currentTime=S.sec(S.at);place();remember()};
+const jump=d=>{dragging=null;audio.currentTime=Math.max(0,Math.min(audio.duration-.1,audio.currentTime+d));place();remember()};
 const section=d=>{const P=S.piece,now=S.at,list=P.sections.map(s=>P.starts[s.from]);if(!list.length)return jump(d*30);seek(d>0?list.find(t=>t>now+100)??P.end-1:list.findLast(t=>t<now-10080)??0)};
 const tickAt=t=>{let lo=0,hi=S.piece.end;for(let i=0;i<26;i++){const m=(lo+hi)/2;if(S.sec(m)<t)lo=m;else hi=m}return Math.min(S.piece.end-1,lo)};
 function draw(){
@@ -68,20 +84,36 @@ function draw(){
  $('.lplay').innerHTML='<div class="lseek"><span class="lnow"></span><input type="range" min="0" step=".1" max="'+(S.sec(P.end))+'" aria-label="再生位置"><span>'+time(S.sec(P.end))+'</span></div><div class="lkeys"><button data-l="prev" aria-label="前の区間">⏮</button><button data-l="back" aria-label="10秒戻す">−10</button><button class="big" data-l="play"></button><button data-l="on" aria-label="10秒進める">＋10</button><button class="write" data-l="write">✎ ここに指示</button><button data-l="list" class="count"></button></div>';
  paint();place();playState();noteList();newer();sheet();
 }
-/** Only the staves. The score screen of 作曲 draws them; here a tap means: play from there. */
+/** Only the staves. The score screen of 作曲 draws them; here a tap means: go there.
+ *  A drawn page is kept, and the next one is made ready, so that a turn while the
+ *  music plays costs nothing. Three at most: a phone has little room for pictures. */
+const leaves={list:new Map(),clear(){clearTimeout(this.soon);for(const l of this.list.values())this.free(l);this.list.clear()},free(l){for(const c of l.box.querySelectorAll('canvas'))c.width=c.height=0;l.box.remove()}};
+function leaf(bar){
+ const v=$('.lview'),P=S.piece,key=[S.row.piece,S.version,S.layout,S.part,S.span,bar,v.clientWidth,devicePixelRatio].join();let l=leaves.list.get(key);
+ if(l){leaves.list.delete(key);leaves.list.set(key,l);return l}
+ // The page is drawn into a box of its own; what it asks of the view is passed on.
+ const box=document.createElement('div');box.className='lleaf';Object.defineProperties(box,{clientWidth:{value:v.clientWidth},clientHeight:{get:()=>v.clientHeight},scrollTop:{get:()=>v.scrollTop}});box.scrollTo=o=>v.scrollTo(o);
+ let gone=null;const r=score(box,{...S,bar},{heard:()=>true,part:()=>{},seek:t=>gone=t,pick:(id,n)=>gone=n.at}),c=box.querySelector('canvas'),ask=c.onpointerdown;c.onpointerdown=null;
+ c.onclick=e=>{gone=null;ask(e);if(gone==null)return;const b=barOf(P,gone);if(S.sheet){S.sheet.from=S.sheet.to=b;S.sheet.section=null;keepDraft();sheet();return}seek(P.starts[b])};
+ leaves.list.set(key,l={box,follow:r.x});while(leaves.list.size>3){const [k,old]=leaves.list.entries().next().value;leaves.list.delete(k);leaves.free(old)}return l;
+}
 function paint(){
  const v=$('.lview'),y=v.scrollTop,P=S.piece;S.span=innerWidth>1000?6:innerWidth>680?4:2;if(S.layout==='full')S.bar=Math.floor((barOf(P,S.at)-1)/S.span)*S.span+1;else S.bar=1;
- v.textContent='';let gone=null;const r=score(v,S,{heard:()=>true,part:()=>{},seek:t=>gone=t,pick:(id,n)=>gone=n.at}),c=v.querySelector('canvas'),ask=c.onpointerdown;c.onpointerdown=null;
- c.onclick=e=>{gone=null;ask(e);if(gone==null)return;const b=barOf(P,gone);if(S.sheet){S.sheet.from=S.sheet.to=b;S.sheet.section=null;keepDraft();sheet();return}seek(P.starts[b],true)};
- S.follow=r.x;v.scrollTop=S.layout==='full'?y:0;S.follow(S.at,true);
+ const l=leaf(S.bar);if(v.firstChild!==l.box||v.childNodes.length>1)v.replaceChildren(l.box);
+ S.follow=l.follow;v.scrollTop=S.layout==='full'?y:0;S.follow(S.at,true);
+ clearTimeout(leaves.soon);const s=S,next=S.bar+S.span;if(S.layout==='full'&&next<=P.bars)leaves.soon=setTimeout(()=>{if(s===S&&!root.hidden&&S.layout==='full'&&$('.lview'))leaf(next)},350);
 }
 function place(){
- if(!S)return;S.at=tickAt(audio.currentTime+.02);const b=barOf(S.piece,S.at);
+ if(!S||loading)return;const t=dragging??audio.currentTime;S.at=tickAt(t+.02);const b=barOf(S.piece,S.at);
  if(!document.hidden&&$('.lview')){if(S.layout==='full'&&(b<S.bar||b>=S.bar+S.span))paint();else S.follow?.(S.at,true)}
- const now=$('.lnow');if(now){const text=time(audio.currentTime)+'　'+b+'小節';if(now.textContent!==text){now.textContent=text;$('.lseek input').value=audio.currentTime;for(const el of root.querySelectorAll('.lsec button')){const s=S.piece.sections.find(s=>s.from===+el.dataset.l.slice(4)),on=s&&b>=s.from&&b<=s.to;if(on&&!el.classList.contains('on'))el.scrollIntoView({block:'nearest',inline:'nearest'});el.classList.toggle('on',!!on)}}}
+ const now=$('.lnow');if(now){const text=time(t)+'　'+b+'小節';if(now.textContent!==text){now.textContent=text;if(dragging==null)$('.lseek input').value=t;for(const el of root.querySelectorAll('.lsec button')){const s=S.piece.sections.find(s=>s.from===+el.dataset.l.slice(4)),on=s&&b>=s.from&&b<=s.to;if(on&&!el.classList.contains('on'))el.scrollIntoView({block:'nearest',inline:'nearest'});el.classList.toggle('on',!!on)}}}
 }
 function tick(){cancelAnimationFrame(frame);place();if(S&&!audio.paused)frame=requestAnimationFrame(tick)}
-function playState(){const b=$('.big');if(b){b.textContent=audio.paused?'▶':'❚❚';b.setAttribute('aria-label',audio.paused?'再生':'一時停止')}if('mediaSession' in navigator){navigator.mediaSession.playbackState=audio.paused?'paused':'playing';try{navigator.mediaSession.setPositionState({duration:audio.duration,position:audio.currentTime,playbackRate:1})}catch{}}if(audio.paused)remember()}
+function playState(){
+ const b=$('.big');if(b){b.textContent=want?'❚❚':'▶';b.setAttribute('aria-label',want?'一時停止':'再生')}
+ // A tap made before the new face was on the screen was meant for the old one.
+ if(shown.on!==want){const s=shown={on:want,before:shown.on,at:Infinity};requestAnimationFrame(()=>setTimeout(()=>s.at=performance.now()))}
+ if('mediaSession' in navigator){navigator.mediaSession.playbackState=audio.paused?'paused':'playing';try{navigator.mediaSession.setPositionState({duration:audio.duration,position:audio.currentTime,playbackRate:1})}catch{}}if(audio.paused)remember()}
 function newer(){const el=$('.lnew');if(!el||!S)return;const more=S.latest.id!==S.row.id;el.hidden=!more;if(more)el.innerHTML='第'+S.latest.version+'版が届きました　<button data-l="swap">聴く</button>'}
 // ---- Writing. What is typed is kept at every key, and the sound goes on.
 const keepDraft=()=>store.set('draft:'+S.row.piece,S.sheet?.text||S.sheet?.id?{...S.sheet,shown:false}:null);
@@ -99,9 +131,10 @@ function noteList(){
 }
 function typed(e){
  if(e.target.matches('.lsheet textarea')){S.sheet.text=e.target.value;keepDraft()}
- if(e.target.matches('.lseek input')){audio.currentTime=+e.target.value;place()}
+ if(e.target.matches('.lseek input')){dragging=+e.target.value;place()}
 }
 async function picked(e){
+ if(e.target.matches('.lseek input')){dragging=+e.target.value;return letGo()}
  const op=e.target.dataset.l;if(op==='auto'){localStorage.setItem('kanade-listen-auto',e.target.checked?'on':'off');if(e.target.checked)sync(db)}
  if(op==='part'){S.part=e.target.value;store.set('part:'+S.row.piece,S.part);paint()}
 }
@@ -113,15 +146,15 @@ async function press(e){
  if(op==='older'){await forgetOlder(db,v);return home()}
  if(op==='again'){const row=[...await pieces(db),...status.cloud?.sounds??[]].find(r=>r.piece===v);await askAgain(db,row);return home()}
  if(!S)return;
- if(op==='home'){audio.pause();remember();keepDraft();S=null;return home()}
- if(op==='play')return audio.paused?audio.play():audio.pause();
+ if(op==='home'){run(false);opened++;remember();leaves.clear();keepDraft();S=null;return home()}
+ if(op==='play')return toggle(e);
  if(op==='back')return jump(-10);if(op==='on')return jump(10);if(op==='prev')return section(-1);
- if(op==='bar')return seek(S.piece.starts[+v],!audio.paused);
+ if(op==='bar')return seek(S.piece.starts[+v]);
  if(op==='layout'){S.layout=S.layout==='full'?'part':'full';store.set('layout',S.layout);return draw()}
- if(op==='compare'||op==='swap'){const on=!audio.paused,bar=barOf(S.piece,S.at),part=S.at-S.piece.starts[bar];await open(S.row.piece,op==='compare'?!S.older:false,undefined);if(op==='compare'||on)seek(Math.min(S.piece.end-1,(S.piece.starts[bar]??0)+part));if(on)await audio.play();return}
+ if(op==='compare'||op==='swap'){const on=want,bar=barOf(S.piece,S.at),part=S.at-S.piece.starts[bar];if(!await open(S.row.piece,op==='compare'?!S.older:false,undefined))return;if(op==='compare'||on)seek(Math.min(S.piece.end-1,(S.piece.starts[bar]??0)+part));if(want)run(true);return}
  if(op==='write')return write();
  if(op==='list'){S.listed=!S.listed;if(S.listed){for(const x of S.notes)if(x.state==='done'&&!x.read){const {io}=await import('./storage.mjs');await io(db,(s,f,t)=>t.put({...x,read:true},['listen-note',x.id]))}S.sheet=null;sheet()}noteList();return}
- if(op==='go'){const x=S.notes.find(x=>x.id===v);if(x?.from)seek(S.piece.starts[Math.min(S.piece.bars,x.from)],!audio.paused);return}
+ if(op==='go'){const x=S.notes.find(x=>x.id===v);if(x?.from)seek(S.piece.starts[Math.min(S.piece.bars,x.from)]);return}
  if(op==='edit'){const x=S.notes.find(x=>x.id===v);return write({id:x.id,text:x.text,from:x.from,to:x.to,section:x.section,parts:x.parts??[],heard:S.version})}
  if(op==='renew'){const x=S.notes.find(x=>x.id===v);await writeNote(db,{piece:x.piece,kind:'note',text:x.text,from:x.from,to:x.to,section:x.section,parts:x.parts,heard:S.version});await cancelNote(db,v);return refresh()}
  if(op==='gone'){await cancelNote(db,v);return refresh()}
