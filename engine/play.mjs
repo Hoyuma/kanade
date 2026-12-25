@@ -21,10 +21,18 @@ export const fretted=(piece,part,sec)=>{const def=instruments[part.inst];return 
 export function voicesOf(piece,part,index,{light=false}={}){
  const read=interpret(piece,clock),list=read.notes.get(part.id)??[],def=instruments[part.inst],fam=family[def.family],mix=piece.mix[part.id]??{},human=mix.human??1,out=[],counts=new Map(),rnd=random(hash(part.id+piece.title)),gauss=()=>(rnd()+rnd()+rnd()-1.5)*.82,frets=fretted(piece,part,read.sec),ringing=new Map();
  const chords=Map.groupBy(list,x=>x.n.at+'/'+(x.n.layer??1));
+ // One phrase is one player in one room: its notes come from the same set of
+ // recordings, and change to a softer or louder set only when the phrase does.
+ const lines=Map.groupBy(list,x=>x.phrase+'/'+(x.n.layer??1)),sung=def.arts&&!def.pluck&&!def.keys&&!def.hit&&!def.strokes,line=x=>{
+   const l=lines.get(x.phrase+'/'+(x.n.layer??1));if(l.told)return l.told;const s=l.flatMap(y=>[y.curve[0],y.curve[y.curve.length>>1],y.curve.at(-1)].map(v=>clamp(v,0,1))).sort((a,b)=>a-b);
+   return l.told={low:s[Math.floor(s.length*.1)],high:s[Math.floor((s.length-1)*.9)],mid:s[s.length>>1],mixed:l.some(y=>!y.n.short&&!oneShot.has(y.n.art)&&['sus','leg','vib'].includes(y.n.art))};
+ };
  for(const [i,x] of list.entries()){
    const {n}=x,chord=chords.get(n.at+'/'+(n.layer??1)),place=chord.indexOf(x),lane=n.layer??1,prev=place?null:list.findLast((m,j)=>j<i&&(m.n.layer??1)===lane&&m.n.at<n.at),next=list.find((m,j)=>j>i&&(m.n.layer??1)===lane&&m.n.at>n.at),sec=read.sec;
    let art=n.art,when=Math.max(0,x.written[0]+(x.at-x.written[0])*(human?1:0)),off=Math.max(when+.02,x.off),dur=off-when;const loud=x.curve[0];
-   if(n.short&&!oneShot.has(art))art=def.arts?.stac?'stac':def.arts?.spic?'spic':art;
+   let dotted=false;
+   // A dot among held notes shortens the same sound; a whole line of dots, or {stac}, is the recorded short stroke.
+   if(n.short&&!oneShot.has(art)){if(sung&&line(x).mixed){dotted=true;if(!x.tied){dur=Math.max(Math.min(dur,.07),dur*.55);off=when+dur}}else art=def.arts?.stac?'stac':def.arts?.spic?'spic':art}
    const own=def.strokes?.[n.stroke],patch=def.patch?mergePatch(def.patch,def.styles?.[art]??def.styles?.sus):own?.patch,base={id:n.id,part:part.id,seed:hash(n.id),range:fam.range,curve:x.curve,curveFrom:when,curveDur:Math.max(.02,x.written[1]-x.written[0])};
    if(patch){
      const tied=(art==='leg'||n.slur)&&prev?.tied,strum=(def.strum??0)*(chord.length>1?place:0),short=n.short&&!def.styles?.stac?dur*.45:dur;
@@ -41,19 +49,23 @@ export function voicesOf(piece,part,index,{light=false}={}){
    let stroke=0;if(def.pluck&&chord.length>1){const down=Math.floor(n.at/5040)%2===0||x.written[1]-x.written[0]>.4,order=down?place:chord.length-1-place;stroke=order*(def.frets==='bass'?.004:.011-.005*loud)}
    if(def.pluck&&spot){const old=ringing.get(spot.string);if(old&&old.start<when+stroke){old.hold=Math.min(old.hold,Math.max(.02,when+stroke-old.start-.004));old.release=.03}}
    if(def.hit&&chokes[n.stroke])for(const s of chokes[n.stroke]){const old=ringing.get(s);if(old){old.hold=Math.min(old.hold,Math.max(.02,when-old.start));old.release=.06}}
+   // Steady phrases stay with one set; one that really grows or fades moves across.
+   // Not every note was recorded in every set: a near one of the same set serves.
+   const said=sung?line(x):null,step=v=>g.layers===2?(v>=.55?1:0):Math.round(v**.9*(g.layers-1)),steady=said&&said.high-said.low<.34&&light!==true;
+   let from=takes;if(steady&&g.layers>1)for(const l of [...Array(g.layers).keys()].sort((a,b)=>Math.abs(a-step(said.mid))-Math.abs(b-step(said.mid)))){const own=takes.filter(t=>t.layer===l&&Math.abs(t.note-want)<=7.1);if(own.length){from=takes.filter(t=>t.layer===l);break}}
    for(let p=0;p<players;p++){
-     let near=[...new Set(takes.map(t=>t.root))].sort((a,b)=>Math.abs(a-want)-Math.abs(b-want)||a-b),pool0=takes;
-     if(spot&&takes.some(t=>t.string!=null)){const own=takes.filter(t=>t.string===spot.string&&Math.abs(t.root-want)<=5);if(own.length){pool0=own;near=[...new Set(own.map(t=>t.root))].sort((a,b)=>Math.abs(a-want)-Math.abs(b-want))}}
+     let near=[...new Set(from.map(t=>t.note))].sort((a,b)=>Math.abs(a-want)-Math.abs(b-want)||a-b),pool0=from;
+     if(spot&&takes.some(t=>t.string!=null)){const own=takes.filter(t=>t.string===spot.string&&Math.abs(t.note-want)<=5);if(own.length){pool0=own;near=[...new Set(own.map(t=>t.note))].sort((a,b)=>Math.abs(a-want)-Math.abs(b-want))}}
      near=near.filter(r=>Math.abs(r-want)<=Math.max(def.pluck?1.6:4,Math.abs(near[0]-want)+.5));
      let rank=p+(def.borrow??0);const key=art+n.midi+(n.stroke??''),used=counts.get(key)??0;if(p===0)counts.set(key,used+1);
-     if(short&&!def.strokes&&!def.pluck&&pool0.filter(t=>t.root===near[rank%near.length]).length/g.layers<2)rank+=used%Math.min(2,near.filter(r=>Math.abs(r-want)<=3).length||1);
-     const root=near[rank%near.length],pool=pool0.filter(t=>t.root===root),layers=[...new Set(pool.map(t=>t.layer))].sort((a,b)=>a-b),pos=clamp(loud,0,1)**.9*(layers.length-1),at=clamp(Math.round(pos+(def.hit&&layers.length>4?(rnd()-.5)*.8:0)),0,layers.length-1);
+     if(short&&!def.strokes&&!def.pluck&&pool0.filter(t=>t.note===near[rank%near.length]).length/(from===takes?g.layers:1)<2)rank+=used%Math.min(2,near.filter(r=>Math.abs(r-want)<=3).length||1);
+     const root=near[rank%near.length],pool=pool0.filter(t=>t.note===root),layers=[...new Set(pool.map(t=>t.layer))].sort((a,b)=>a-b),pos=clamp(loud,0,1)**.9*(layers.length-1),at=clamp(Math.round(pos+(def.hit&&layers.length>4?(rnd()-.5)*.8:0)),0,layers.length-1);
      const chosen=short||layers.length===1||light===true?[[layers[at],null]]:layers.length===2?[[layers[0],[1,.42,.78]],[layers[1],[0,.42,.78]]]:(()=>{const lo=clamp(Math.floor(pos),0,layers.length-2),edge=(lo+.5)/(layers.length-1);return [[layers[lo],[1,edge-.13,edge+.13]],[layers[lo+1],[0,edge-.13,edge+.13]]]})();
      // Desks of a section, or a double-tracked guitar, never land together.
      const late=p?gauss()*.009*human+(def.pluck?.006:.003):0,cents=(p?gauss()*7:gauss()*2)+(mix.tune??0),spread=players>1?def.pluck?(p%2?1:-1)*(def.wide??.5):(p/(players-1)-.5)*.3:0;
      for(const [layer,fade] of chosen){
        const same=pool.filter(t=>t.layer===layer),take=same[(used+p)%same.length],semis=n.midi-(take.root??n.midi),ratio=2**(semis/12);
-       const attack=joined?over:clamp((n.accent?.02:.2-.17*loud)*(x.edge&&loud<.6?1.25:1)*(mix.attack??1)*2**(((n.play?.atk??50)-50)/25),.008,Math.max(.012,dur*.3));
+       const attack=joined?over:clamp((n.accent?.02:dotted?Math.min(.045,.2-.17*loud):.2-.17*loud)*(x.edge&&loud<.6?1.25:1)*(mix.attack??1)*2**(((n.play?.atk??50)-50)/25),.008,Math.max(.012,dur*.3));
        const skip=looped?joined?Math.min(take.onset+.14,take.loop?take.loop[0]/take.rate:take.onset+.14):Math.max(0,take.onset-attack):joined?take.onset+.02:Math.max(0,take.onset-.03);
        // What is heard as the start lies inside the attack; the take begins that much sooner.
        const rise=joined?looped?over:.012:skip>.004?Math.min(attack,.12):.001,heard=joined?null:lag(take,skip,ratio,rise),begin=when+stroke+late-(joined&&looped?over*.5:heard!=null?Math.min(heard,.16):looped?attack*.5:joined?0:Math.min(take.onset-skip,.03)),start=Math.max(0,begin),natural=(take.frames/take.rate-skip)/ratio;

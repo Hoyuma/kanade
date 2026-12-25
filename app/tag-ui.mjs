@@ -12,11 +12,11 @@ export const tagWords=id=>book.of(id).flatMap(t=>[t,book.yomi(t)]).join(' ').toL
 const sorted=l=>[...l].sort((a,b)=>book.yomi(a).localeCompare(book.yomi(b),'ja'));
 export const tagLine=id=>{const l=sorted(book.of(id));return '<div class="tagline" data-words="'+esc(tagWords(id))+'"><span class="tags">'+l.slice(0,3).map(t=>'<span>'+esc(t)+'</span>').join('')+(l.length>3?'<small>＋'+(l.length-3)+'</small>':'')+(l.length?'':'<small>タグなし</small>')+'</span><button type="button" data-tag="song" data-id="'+esc(id)+'">タグ</button></div>'};
 export const tagPick=(id,title)=>'<h3>タグ</h3><div class="row tagpick" data-id="'+esc(id)+'">'+picks(id)+'<button type="button" data-tag="song" data-id="'+esc(id)+'" data-title="'+esc(title)+'">タグを付ける・外す</button></div>';
-const picks=id=>sorted(book.of(id)).map(t=>'<span class="tagchip" aria-pressed="true">'+esc(t)+'</span>').join('')||'<small>タグなし</small>';
+const picks=id=>sorted(book.of(id)).map(t=>'<span class="tagchip" aria-pressed="true"><span>'+esc(t)+'</span></span>').join('')||'<small>タグなし</small>';
 export const pickButton=()=>'<button type="button" data-tag="pick" aria-pressed="'+V.pick+'">'+(V.pick?'やめる':'選ぶ')+'</button>';
 const base=()=>V.list,count=t=>base().filter(x=>book.has(x.id,t)).length,left=t=>base().filter(x=>sifted(x)&&book.has(x.id,t)).length;
 const byUse=l=>{const n=new Map(l.map(t=>[t,count(t)]));return [...l].sort((a,b)=>book.pinned(b)-book.pinned(a)||n.get(b)-n.get(a)||book.yomi(a).localeCompare(book.yomi(b),'ja'))};
-const chip=(t,op,{on=false,not=false,some=false,n,off=false}={})=>'<button type="button" class="tagchip'+(not?' not':'')+(book.pinned(t)&&!on?' pin':'')+'" data-tag="'+op+'" data-name="'+esc(t)+'" aria-pressed="'+(some?'mixed':on)+'"'+(not?' aria-label="'+esc(t)+'を除く"':'')+(off?' disabled':'')+'>'+(some?'一部　':'')+esc(t)+(n==null?'':'<small>'+n+'</small>')+'</button>';
+const chip=(t,op,{on=false,not=false,some=false,n,off=false}={})=>'<button type="button" class="tagchip'+(not?' not':'')+(book.pinned(t)&&!on?' pin':'')+'" data-tag="'+op+'" data-name="'+esc(t)+'" aria-pressed="'+(some?'mixed':on)+'"'+(not?' aria-label="'+esc(t)+'を除く"':'')+(off?' disabled':'')+'>'+'<span>'+(some?'一部　':'')+esc(t)+'</span>'+(n==null?'':'<small>'+n+'</small>')+'</button>';
 const plain=(op,t,cls='',more='')=>'<button type="button" class="'+cls+'" data-tag="'+op+'" '+more+'>'+t+'</button>';
 function prune(){V.on=V.on.filter(book.known);V.not=V.not.filter(book.known)}
 /** One line, whatever number of tags there is. What does not fit is behind 絞り込み. */
@@ -25,7 +25,9 @@ function bar(){
  const box=V.box;if(!box?.isConnected)return;const many=V.on.length+V.not.length||V.link;
  box.innerHTML='<div class="tagbar" role="group" aria-label="タグと連携で絞り込む">'+plain('filter','絞り込み ▾','tagchip all')+(many?plain('clear','解除','tagchip'):'')+(V.link?'<button type="button" class="tagchip" data-tag="link" data-name="'+V.link+'" aria-pressed="true">'+links[V.link]+'</button>':'')+V.on.map(t=>chip(t,'toggle',{on:true})).join('')+V.not.map(t=>chip(t,'toggle',{not:true})).join('')+'</div>';
  const row=box.firstChild,n=new Map(book.names().filter(t=>!V.on.includes(t)&&!V.not.includes(t)).map(t=>[t,left(t)]));if(!row.clientWidth)return;
- for(const t of byUse([...n.keys()].filter(t=>n.get(t)))){row.insertAdjacentHTML('beforeend',chip(t,'toggle',{n:n.get(t)}));if(row.scrollWidth>row.clientWidth){row.lastChild.remove();break}}
+ for(const t of byUse([...n.keys()].filter(t=>n.get(t)))){row.insertAdjacentHTML('beforeend',chip(t,'toggle',{n:n.get(t)}));if(row.scrollWidth>row.clientWidth){
+   // The first one stays and is shortened to the room there is.
+   if(row.children.length===2)row.lastChild.classList.add('fit');else row.lastChild.remove();break}}
 }
 let wide=0;addEventListener('resize',()=>{if(innerWidth!==wide){wide=innerWidth;bar()}});
 // ---- 何曲か選んで、まとめて付ける

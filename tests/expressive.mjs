@@ -151,3 +151,13 @@ test('silent parts with the same content are made once, and the sound is finishe
  const src=`const {renderTwo}=await import(new URL('tools/studio.mjs',process.argv[1]).href),{parse}=await import(new URL('engine/notation.mjs',process.argv[1]).href);const r=await renderTwo(parse('title s\\nsound 2\\npart slead\\n'+[1,2,3,4,5,6,7,8].map(n=>'part q'+n+' inst=sbass').join('\\n')+'\\n@slead 1 c5:1'));console.log(r.stems.length,new Set(r.stems.map(s=>s.file)).size);`;
  for(const way of ['program','wasm'])if(way==='wasm'||corePath()){const c=spawn(process.execPath,['--input-type=module','-e',src,new URL('../',import.meta.url).href],{env:{...process.env,KANADE_SOUNDS:join(home,way),KANADE_CORE:way},stdio:['ignore','pipe','inherit']});let b='';c.stdout.on('data',d=>b+=d);assert.equal(await new Promise(ok=>c.on('close',ok)),0,way);assert.equal(b.trim(),'9 2',way)}
 });
+test('one phrase keeps to one set of recordings, dots included; a real crescendo moves across',()=>{
+ // Soft and loud takes of a note whose measured pitches differ by a hair, as in the real library.
+ const index={groups:{}},A=instruments.tp.arts;for(const [name,id] of Object.entries(A))index.groups[id]={id,file:id,layers:2,takes:[60,64,67,70,74,77].flatMap((r,i)=>[0,1].map(layer=>({root:r+(i%2^layer?.021:-.018),layer,level:.1,frames:RATE*4,rate:RATE,onset:.03,loop:name==='stac'?null:[RATE,RATE*3],offset:0})))};
+ const play=body=>{const p=parse('title t\nsound 2\ntempo 1 120\npart tp\nmix tp players=1\n'+body);return voicesOf(p,p.parts[0],index)},sets=v=>[...new Set(v.map(x=>x.file.split('/').at(-1)+x.take.layer))].join();
+ assert.equal(sets(play('@tp 1 {ff} f4:8 g4 a4 bb4 c5 d5 e5 f5 | e5:8 d5 c5 bb4 a4 g4 f4:4')),'sus1');
+ assert.equal(sets(play('@tp 1 {p} f4:8 g4 a4 bb4 c5 d5 e5 f5')),'sus0');
+ const mixed=play("@tp 1 {ff} f4:4 g4:8' a4' bb4:4 c5:8' d5'");assert.equal(sets(mixed),'sus1');assert.ok(mixed[1].hold<mixed[0].hold*.4&&mixed[1].hold>.05);
+ assert.match(sets(play("@tp 1 {ff} f4:8' g4' a4' bb4' c5' d5' e5' f5'")),/^stac/);assert.match(sets(play('@tp 1 {ff stac} f4:8 g4 {sus} a4:4 bb4 c5')),/stac/);
+ assert.ok(play('@tp 1 {p <} f4:4 g4 a4 bb4 | c5 d5 e5 {ff} f5').some(v=>v.fade));
+});
