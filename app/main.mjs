@@ -36,6 +36,8 @@ import {openReview,decide,outstanding,reviewAudit,summary as reviewSummary} from
 import {settingsForHistory,replaySettings} from './journal.mjs';
 import {historyRange,visitPass,plans,position,practiceDialog,practicePanel,selectPlan,practiceStart,practiceRates,validateStart,savedRange} from './practice.mjs';
 import {pcPanel,startPC} from './pc.mjs';
+import {loadTags,onTags,syncTags} from './tags.mjs';
+import {afterDraw,drawBar,onSift,pickButton,sifted,tagLine} from './tag-ui.mjs';
 import {post,desktop,onLogin,mobileProfile,signedIn} from './sync.mjs';
 import {shelfTools} from './shelf.mjs';
 import {selection,applyRange} from './selection.mjs';
@@ -52,7 +54,7 @@ import {studyDialog} from './study-ui.mjs';
 import {recordTake} from './recording.mjs';
 import {manualReview} from './manual-review.mjs';
 import {board,palette,transport} from './ui.mjs';
-import {composeShelf,folderAct,linkOf,loadFolders,pieceAct,quiet,readiness,readyTag,shelfNav,siftBar,sifted} from './music-shelf.mjs';
+import {composeShelf,linkOf,pieceAct,quiet,readiness,readyTag,shelfNav} from './music-shelf.mjs';
 import {scoreStages,syncPage} from './sync-page.mjs';
 import {sidePanel} from './workspace.mjs';
 import {families,familyList,durations,signButton,noteSign,loadSigns} from './palettes.mjs';
@@ -625,12 +627,13 @@ function shelf(){
  const rare=head('音楽棚',rows.length+' 件の楽譜',btn('recent','最近開いた')+btn('marks','書き込み一覧')+btn('trash','ごみ箱 '+library.trash.size)+btn('syncList','同期の一覧')+btn('jobs','結への依頼')+btn('cloud','クラウドから取得')+(signedIn()?btn('checkRemoved','削除を確認'):'')+btn('receive','持ち出しを読込')+btn('import','＋ 取り込む')+btn('new','＋ 新しい楽譜',false,'prime'))+
   '<div class="row shelf-selects">'+keys.map((k,i)=>choose('filter'+i,[['',labels[i]+' すべて'],...[...new Set(items.map(x=>x[k]))].map(x=>[x,x])],filters[i],labels[i])).join('')+btn('clear','解除',false,'quiet')+'</div>',narrow=slim.matches;
  page.innerHTML='<div class="shelf-head">'+(narrow?'':rare)+
- '<div class="row shelf-tools"><input type="search" placeholder="曲名・パート・演奏会で探す" id="filterText" aria-label="棚を探す" value="'+esc(filterText)+'">'+(narrow?btn('import','＋ 取り込む',false,'phone-only prime'):'')+'</div><div class="sift">'+siftBar(all)+'</div></div><div class="collection">'+
+ '<div class="row shelf-tools"><input type="search" placeholder="曲名・パート・演奏会・タグで探す" id="filterText" aria-label="棚を探す" value="'+esc(filterText)+'">'+pickButton()+(narrow?btn('import','＋ 取り込む',false,'phone-only prime'):'')+'</div><div class="sift"></div></div><div class="collection">'+
  rows.map(x=>'<article class="album panel" data-song="'+esc(x.id)+'"><div class="cover"><span>'+esc(x.concert)+'</span><b>'+esc(x.title)+'</b></div>'+
    '<button type="button" class="thumb" data-do="peek:'+x.id+'" aria-label="'+esc(x.title)+'をプレビュー"></button>'+
    '<div class="hint">'+esc(x.part)+'　·　'+esc(x.genre)+'　·　'+x.bars.length+' 小節'+(credit(x)?'<br>'+esc(credit(x)):'')+'</div>'+
-   '<div>'+readyTag(readiness(x))+'</div><div class="row between"><span class="link '+linkOf(status(x))+'">'+esc(status(x))+'</span></div>'+
+   tagLine(x.id)+'<div>'+readyTag(readiness(x))+'</div><div class="row between"><span class="link '+linkOf(status(x))+'">'+esc(status(x))+'</span></div>'+
    '<div class="row">'+btn('open:'+x.id,'譜面を開く',false,'prime')+btn('metadata:'+x.id,'楽曲情報')+btn('request:'+x.id,esc(jobLabel(x)))+btn('organize:'+x.id,'整理・削除')+'</div></article>').join('')+'</div>'+(!rows.length?'<p>一致する楽譜はありません。</p>':'')+(narrow?'<div class="shelf-foot">'+rare+'</div>':'');
+ drawBar(page.querySelector('.sift'),all);afterDraw(page.querySelector('.collection'));
  fillThumbs(rows);
  filterShelf();
 }
@@ -663,7 +666,7 @@ async function peek(x){
 }
 function filterShelf(){
  const term=filterText.trim().toLowerCase();
- for(const el of page.querySelectorAll('.album'))el.hidden=!el.textContent.toLowerCase().includes(term);
+ for(const el of page.querySelectorAll('.album'))el.hidden=!(el.textContent+' '+(el.querySelector('.tagline')?.dataset.words??'')).toLowerCase().includes(term);
 }
 let onlySong=false,freshSync;
 function syncTab(){
@@ -1253,7 +1256,6 @@ async function act(key){
    if(dlg.open)dlg.close();stop();if(desktop())return compose(v);
    const {openListen}=await import('./listen.mjs');return openListen(db,()=>{tab='shelf';shelfKind='compose';render()},v);
  }
- if(/^(folder|linked)/.test(op)){const scroll=[...page.querySelectorAll('.sift .chips')].map(e=>e.scrollLeft);await folderAct({op,v,i,db,notice});if(tab==='shelf'){if(shelfKind==='score')render();else freshPieces?.();page.querySelectorAll('.sift .chips').forEach((e,k)=>e.scrollLeft=scroll[k]??0)}return}
  if(op==='syncAll'){stop();if(tab==='desk')shelfKind='score';tab='sync';if(dlg.open)dlg.close();return render()}
  if(op.startsWith('piece')){await pieceAct({op,piece:v,db,dialog,dlg,notice});return tab==='sync'?freshSync?.():freshPieces?.()}
  if(op==='arrange'){if(!desktop())return notice('作曲モードは PC の奏で使えます。');const {arrangeDialog}=await import('./arrange-ui.mjs');return arrangeDialog({c,io,originals,dialog,dlg,bpm,open:compose})}
@@ -2272,7 +2274,7 @@ async function init(){
  let first=false;
  try{
  db=await openLibrary();
- await loadFolders(db);
+ await loadTags(db).catch(()=>setTimeout(()=>notice('タグを読み込めませんでした。曲はそのまま使えます。'),0));
  await originals.load();
  items=await loadLibrary(db,n=>setTimeout(()=>notice(n+' 曲を読み込めませんでした。元のデータは端末に残しています。'),0));
  items.forEach(originals.remember);items=await library.load(items);
@@ -2286,6 +2288,7 @@ async function init(){
    const reconnect=()=>{library.check();refreshJobLabels(items,originals)};
    onLogin(()=>{reconnect();if(tab==='shelf')render()});
    addEventListener('online',reconnect);
+   {const pass=()=>{if(!document.hidden)syncTags()};onLogin(()=>setTimeout(pass,2500));addEventListener('online',()=>setTimeout(pass,2500));document.addEventListener('visibilitychange',pass);setInterval(pass,60000);const again=()=>{if(tab!=='shelf')return;if(shelfKind==='score')render();else freshPieces?.draw()};onSift(again);onTags(again)}
    document.addEventListener('visibilitychange',()=>{if(!document.hidden)reconnect()});
    setInterval(()=>{if(tab==='shelf'||dlg.open&&dlg.now?.op==='jobs')refreshJobLabels(items,originals)},20000);
    if(desktop()){setInterval(()=>shareJobs(db,items,originals),20000);onLogin(()=>setTimeout(()=>shareJobs(db,items,originals),4000));

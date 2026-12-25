@@ -31,11 +31,13 @@ def pc(pw):
         page.goto(origin); page.wait_for_selector('.studio'); page.close(); page = ctx.new_page(); page.set_default_timeout(8000); page.on('pageerror', lambda e: errors.append(str(e))); ask = {}; page.on('dialog', lambda d: d.accept(ask['name']) if d.type == 'prompt' else d.accept())
         page.goto(origin); page.wait_for_selector(f'[data-do="piece:{one}"]'); assert on(page) == '作曲'; shot('compose')
         page.fill('#findPiece', '夜'); assert page.locator('.piece').count() == 1; page.fill('#findPiece', '')
-        # フォルダを作って入れる。選んでも窓は閉じない。作曲と譜面で同じフォルダを使う
-        ask['name'] = '演奏会'; do(f'pieceMenu:{one}'); do(f'folderNew:{one}'); assert page.locator('#modal[open]').count(); page.wait_for_selector(f'#modal [data-do="folderPut:{one}:0"].on')
-        ask['name'] = '練習用'; do(f'folderNew:{one}'); page.wait_for_selector(f'#modal [data-do="folderPut:{one}:1"].on'); do(f'folderPut:{one}:0'); page.wait_for_selector(f'#modal [data-do="folderPut:{one}:0"].on'); do('close')
-        do('folder:0'); page.wait_for_function("()=>document.querySelectorAll('.piece').length===1"); shot('folder'); do('folder:none'); page.wait_for_function("()=>document.querySelector('.piece b')?.textContent==='合成の夜'"); do('folder:all')
-        do('linked:on'); page.wait_for_function("()=>!document.querySelector('.piece')"); do('linked:off'); page.wait_for_function("()=>document.querySelectorAll('.piece').length===2"); do('linked:all')
+        # タグを作って付ける。曲の窓は閉じない。作曲と譜面で同じタグを使う
+        tag = lambda op, name=None: (page.locator(('.tagsheet[open] ' if page.locator('.tagsheet[open]').count() else '#modal ' if page.locator('#modal[open]').count() else '') + f'[data-tag="{op}"]' + (f'[data-name="{name}"]' if name else '') + ':visible').first.click(), page.wait_for_timeout(120))
+        do(f'pieceMenu:{one}'); page.wait_for_selector('#modal[open] .tagpick'); tag('song')
+        for name in ('演奏会', '練習用'): page.fill('#tagWord', name); page.keyboard.press('Enter')
+        tag('shut'); assert page.locator('#modal[open] .tagpick span').all_inner_texts() == ['演奏会', '練習用'] or page.locator('#modal[open] .tagpick span').count() == 2; do('close')
+        tag('toggle', '演奏会'); page.wait_for_function("()=>document.querySelectorAll('.piece').length===1"); shot('tag'); tag('filter'); tag('mark', '演奏会'); tag('shut'); page.wait_for_function("()=>document.querySelector('.piece b')?.textContent==='合成の夜'"); tag('clear'); page.wait_for_function("()=>document.querySelectorAll('.piece').length===2")
+        tag('filter'); tag('link', 'on'); tag('shut'); page.wait_for_function("()=>!document.querySelector('.piece')"); tag('filter'); tag('link', 'off'); tag('shut'); page.wait_for_function("()=>document.querySelectorAll('.piece').length===2"); tag('clear')
         do(f'piece:{two}'); page.wait_for_selector('#compose .cbody'); shot('practice')
         assert page.locator('#compose .modes button:visible').all_inner_texts() == ['練習', '作曲', '書き込み'], page.locator('#compose .modes button').all_inner_texts()
         assert not page.locator('#compose .cside').is_visible() and page.locator('#compose .cview canvas').is_visible()
@@ -133,7 +135,9 @@ def phone(pw):
         f.value.set_files(dict(name='合成の原譜.pdf', buffer=pdf, mimeType='application/pdf')); page.wait_for_selector('.original')
         assert not page.locator('[data-do=play]').count() and page.locator('.quiet [data-do^="request:"]').inner_text() == '音を用意する'; shot('quiet'); page.keyboard.press('Space'); page.wait_for_timeout(150); assert not page.locator('#notice:visible').count() or '再生' not in page.locator('#notice').inner_text()
         do('workspace:ink'); assert not page.locator('[data-do=play]').count(); do('library'); assert page.locator('.album .ready.none').count() == 1 and page.locator('.album .ready').count() == 4; shot('ready')
-        do('linked:off'); assert page.locator('.album:visible').count() == 4; do('linked:on'); assert not page.locator('.album:visible').count(); do('linked:all'); assert fits(page)
+        
+        pick = lambda k: (page.locator('.tagbar [data-tag=filter]').click(), page.locator(f'.tagsheet [data-tag=link][data-name={k}]').click(), page.locator('.tagsheet header [data-tag=shut]').click(), page.wait_for_timeout(120))
+        pick('off'); assert page.locator('.album:visible').count() == 4; pick('on'); assert not page.locator('.album:visible').count(); page.locator('.tagbar [data-tag=clear]').click(); assert fits(page)
         do('syncAll'); page.wait_for_selector('.sync-song'); shot('sync-score'); do('shelf:compose'); page.wait_for_function("()=>document.querySelectorAll('.sync-song').length===2&&document.querySelector('.way').textContent.includes('この端末')"); shot('sync'); assert fits(page); page.locator('[data-sync=take]').uncheck(); assert page.evaluate("()=>localStorage.getItem('kanade-listen-auto')") == 'off'; do('library')
         do('pieceMenu:p-0000000a'); shot('menu'); do('pieceForget:p-0000000a'); page.wait_for_function("()=>document.querySelectorAll('.piece [data-do^=\"piece:\"]').length===1")
         small = page.evaluate("()=>[...document.querySelectorAll('.shelf-nav button,.kinds button,.piece button')].filter(e=>e.offsetHeight<38).map(e=>e.textContent)"); assert not small, small

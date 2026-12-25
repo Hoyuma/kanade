@@ -3,6 +3,7 @@ import {setup,editions} from './editions.mjs';
 import {jobs} from './jobs.mjs';
 import {registry} from './registry.mjs';
 import {setupSounds,sounds,tidySounds} from './sounds.mjs';
+import {setupTags,tags} from './tags.mjs';
 import {identity} from './auth.mjs';
 import {asset,chunkSize,hex,manifest} from '../app/asset.mjs';
 
@@ -48,7 +49,7 @@ export class Library {
    this.prefix=ctx.id.toString()+'/';
    this.storage=ctx.storage;
    this.sql=ctx.storage.sql;
-   setup(this.sql);setupRemoval(this.sql);setupSounds(this.sql);this.writers=0;
+   setup(this.sql);setupRemoval(this.sql);setupSounds(this.sql);setupTags(this.sql);this.writers=0;
    this.sql.exec('CREATE TABLE IF NOT EXISTS revoked (device TEXT PRIMARY KEY)');
    this.sql.exec(`CREATE TABLE IF NOT EXISTS uploads (
      version TEXT PRIMARY KEY, song TEXT NOT NULL, metadata TEXT NOT NULL,
@@ -80,6 +81,7 @@ export class Library {
      const reply=await sounds(this,{req,pc,device,denied,op:op.slice(5),id:version,num,mobiles:(req.headers.get('x-phones')||'').split(',').filter(Boolean)});
      return denied()?revoked():reply;
    }
+   if(op==='tags'){const reply=await tags(this,req,denied);return denied()?revoked():reply}
    if(op==='erased'){
      // Retry incomplete R2 cleanup after an interrupted response.
      for(const {song} of this.sql.exec('SELECT DISTINCT song FROM purge LIMIT 3').toArray())
