@@ -188,3 +188,10 @@ test('the audit names the recordings that were used, only where they are known',
  const index={groups:{}};for(const [name,id] of Object.entries(instruments.tp.arts))index.groups[id]={id,layers:1,takes:[60,65,70].map(root=>({root,layer:0,take:1,level:.1,frames:RATE*4,rate:RATE,onset:.03,loop:name==='stac'?null:[RATE,RATE*3],offset:0}))};
  assert.ok(chosenFor(p,p.parts[0],index).some(x=>x.dot==='held')&&chosenFor(p,p.parts[0],index).some(x=>x.dot==='stroke'));assert.doesNotThrow(()=>inspect(p,{look:['takes'],index}));
 });
+test('where the strong recordings end, the whole line moves to another set, not one note at a time',()=>{
+ // As in the real horn: soft takes reach high, strong ones stop at c4.
+ const index={groups:{}},A=instruments.hn.arts;for(const [name,id] of Object.entries(A))index.groups[id]={id,file:id,layers:2,takes:[[0,[43,46,50,53,57,60,74,77]],[1,[43,46,50,53,57,60]]].flatMap(([layer,l])=>l.map(root=>({root,layer,take:1,level:.1,frames:RATE*4,rate:RATE,onset:.03,loop:name==='stac'?null:[RATE,RATE*3],offset:layer*100+root})))};
+ const tones=body=>{const p=parse('title t\nsound 2\ntempo 1 120\npart hn\nmix hn players=1\n'+body);return chosenFor(p,p.parts[0],index).map(x=>x.tone)},steps=t=>t.slice(1).filter((x,i)=>Math.abs(x-t[i])>.5).length;
+ assert.equal(steps(tones('@hn 1 {ff} g4:4 a4 g4 a4 | bb4 a4 g4 a4 | g4 bb4 a4 g4')),0);
+ assert.ok(tones('@hn 1 {ff} c4:4 d4 c4 bb3').every(t=>t>.9));
+});
