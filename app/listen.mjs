@@ -82,7 +82,7 @@ function wake(){
 }
 // ---- Players on their own: the first track is everybody else.
 const levels=[['','ふつう'],['up','大きく'],['mute','消す']];
-function balance(){const l=S.apart.map(p=>S.levels[p]??''),up=l.includes('up');light.gains([up?.6:1,...l.map(x=>x==='mute'?0:x==='up'?1.4:up?.6:1)])}
+const balance=()=>light.levels(['',...S.apart.map(p=>S.levels[p]??'')]);
 const partOf=id=>S.piece.parts.find(p=>p.id===id)?.name??id;
 function setLoop(bar){
  if(S.loop.from==null)S.loop={wait:true,from:bar};else{const from=Math.min(S.loop.from,bar),to=Math.max(S.loop.from,bar);S.loop={from,to};light.loop([S.sec(S.piece.starts[from]),S.sec(S.piece.starts[to+1]??S.piece.end)]);seek(S.piece.starts[from])}
