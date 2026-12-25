@@ -5,7 +5,7 @@ const RATE=24000;
 /** Longer pieces would take too much of a phone's memory. */
 export const lightLimit=900;
 export function lightPlayer({onchange=()=>{},rate=RATE}={}){
- let ac=null,node=null,making=null,data=null,blobs=[],order=0,on=false,at=0,seen=null,speed=1,loop=null,levels=[],stats=null,length=0,gone=false;
+ let ac=null,node=null,making=null,data=null,blobs=[],order=0,on=false,at=0,seen=null,speed=1,loop=null,levels=[],own=[],stats=null,length=0,gone=false;
  const send=m=>node?.port.postMessage(m);
  async function decode(){
    const reader=new OfflineAudioContext(1,1,rate),out=[];
@@ -24,7 +24,7 @@ export function lightPlayer({onchange=()=>{},rate=RATE}={}){
    // A copy goes to the player; ours is let go. It is unpacked again if ever needed.
    if(tracks.length>1)stats??=tracks.map(t=>measure(t[0],rate,t[1]??t[0]));send({tracks,gains:mix(tracks.length),speed,loop});data=null;
  }
- const mix=n=>stats&&levels.length===n?balance(stats,levels):Array(n).fill(1);
+ const mix=n=>stats&&levels.length===n?balance(stats,levels,own):Array(n).fill(1);
  const drop=()=>{const old=ac;node?.port.postMessage({end:true});node?.disconnect();node=null;ac=null;making=null;if(old){old.onstatechange=null;old.close().catch(()=>{})}};
  let starting=false;
  async function ready(){
@@ -40,7 +40,7 @@ export function lightPlayer({onchange=()=>{},rate=RATE}={}){
  return {
    kind:'light',load,
    /** One sound with everything, or [everything else, part 1, …]. */
-   set(list){drop();blobs=list;data=null;length=0;on=false;at=0;seen=null;order++;levels=[];stats=null},
+   set(list){drop();blobs=list;data=null;length=0;on=false;at=0;seen=null;order++;levels=[];own=[];stats=null},
    async play(){
      const mine=++order;on=true;seen=null;starting=true;onchange('play');
      try{await ready()}catch(e){if(mine===order){on=false;onchange('pause')}throw e}finally{starting=false}
@@ -51,8 +51,8 @@ export function lightPlayer({onchange=()=>{},rate=RATE}={}){
    set time(t){at=Math.max(0,length?Math.min(length-.05,t):t);seen=null;order++;if(on)send({at:at*rate,on:true,order})},
    speed(v){if(on&&seen){at=time();seen=null;order++}speed=v;send({speed,...(on?{at:at*rate,order}:{})})},
    loop(l){loop=l;send({loop:l&&l.map(t=>t*rate)})},
-   /** One word for every track: '' as it is, 'up' or 'mute'. */
-   levels(l){levels=l;if(stats)send({gains:mix(l.length)})},
+   /** One word for every track: '' as it is, 'up' or 'mute'; and what is added to 'up', in decibels. */
+   levels(l,d=[]){levels=l;own=d;if(stats)send({gains:mix(l.length)})},
    close(){gone=true;order++;on=false;drop();data=null;blobs=[]}
  };
 }

@@ -12,7 +12,7 @@ export const settings={
  phrase:{range:[0,3],value:1,name:'フレーズの山（強弱）'},rubato:{range:[0,3],value:.6,name:'フレーズのテンポの揺れ'},final:{range:[0,3],value:1,name:'フレーズの終わりの伸びと間'},
  tension:{range:[0,3],value:1,name:'和音と音の緊張'},contrast:{range:[-2,3],value:.8,name:'長い音と短い音の対比'},meter:{range:[0,3],value:1,name:'拍の強弱'},
  lead:{range:[-60,60],value:7,name:'主役の先行（ミリ秒）'},spread:{range:[0,80],value:14,name:'奏者どうしのずれ（標準偏差、ミリ秒）'},follow:{range:[.02,.9],value:.25,name:'ずれを直す速さ'},
- legato:{range:[0,3],value:1,name:'つなぎの重なり'},glide:{range:[0,3],value:1,name:'つなぎの音程の滑り'},gap:{range:[0,3],value:1,name:'つながない音の間'},
+ legato:{range:[0,3],value:1,name:'つなぎの重なり'},glide:{range:[0,3],value:0,name:'つなぎの音程の滑り'},gap:{range:[0,3],value:1,name:'つながない音の間'},
  swing:{range:[1,3.5],value:1,name:'スウィングの長短の比'},grid:{range:[8,16],value:8,name:'スウィングの単位（8 か 16）'},push:{range:[-80,80],value:0,name:'拍に対する前後（ミリ秒）'},
  tune:{range:[0,2],value:1,name:'旋律と和音の音程'},vibrato:{range:[0,2],value:1,name:'ビブラート'},vary:{range:[0,3],value:1,name:'強さの揺れ'}
 };
@@ -21,6 +21,8 @@ const electronic=d=>d.family==='シンセ'||d.family==='ドラムセット・電
 /** The value of a setting for a part at a place: the last direction that covers it. */
 export function valueAt(piece,key,part,at){
  let v=settings[key].value;const def=instruments[piece.parts.find(p=>p.id===part)?.inst];
+ // A bow or a breath changes the note cleanly unless a slide is asked for; on a fretted string the slide is the joining.
+ if(key==='glide'&&def?.pluck)v=1;
  // A machine keeps time; a band is tighter than an orchestra.
  if(def){if(electronic(def)&&['spread','lead','rubato'].includes(key))v=key==='rubato'?v:0;else if(def.family==='エレキ・ギター'||def.mics||def.family==='鍵盤・オルガン'){if(key==='spread')v=6;if(key==='lead')v=3}}
  for(const d of piece.play??[])if(d[key]!==undefined&&at>=piece.starts[d.from]&&at<piece.starts[Math.min(d.to,piece.bars)+1]&&(!d.parts||d.parts.includes(part)))v=d[key];

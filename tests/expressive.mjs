@@ -137,3 +137,17 @@ test('a timpani roll stops where it is written to stop, and a single stroke stil
  assert.ok(hit.hold>6);
  const old=performed({...p,sound:undefined},p.parts[0],index);assert.ok(Math.abs(old[0].start+old[0].hold-1)<.1);assert.ok(old[1].hold>6);
 });
+test('joined notes change cleanly; a slide is heard only where one is asked for',()=>{
+ const index={groups:{}},of=id=>new Set(Object.values(instruments[id].arts));
+ for(const i of ['vln1','cl'])for(const id of of(i))index.groups[id]={id,file:id,layers:1,takes:[{root:67,layer:0,level:.1,frames:RATE*4,rate:RATE,onset:.03,loop:[RATE,RATE*3],offset:0}]};
+ const play=(head='',change=()=>{},i='vln1')=>{const p=parse('title t\nsound 2\npart '+i+'\n@'+i+' 1 {leg mf} c5:4 a5 c5 a5\n'+head);change(p.parts[0].notes);return voicesOf(p,p.parts[0],index).filter(v=>v.joined).map(v=>v.glide)};
+ for(const i of ['vln1','cl']){const none=play('',undefined,i);assert.ok(none.length>=3,i);assert.ok(none.every(g=>g===0),i)}
+ assert.ok(play('play 1 glide=1').every(g=>Math.abs(g)===9));
+ const one=play('',n=>n[1].play={glide:30});assert.ok(one.some(g=>g===-9));assert.equal(new Set(one.map(Math.abs)).size,2);
+ assert.ok(play('play 1 glide=1',n=>n.forEach(x=>x.play={glide:0})).every(g=>Math.abs(g)===0));
+});
+test('silent parts with the same content are made once, and the sound is finished',async t=>{
+ const home=await mkdtemp(join(tmpdir(),'kanade-same-'));t.after(()=>rm(home,{recursive:true,force:true}));
+ const src=`const {renderTwo}=await import(new URL('tools/studio.mjs',process.argv[1]).href),{parse}=await import(new URL('engine/notation.mjs',process.argv[1]).href);const r=await renderTwo(parse('title s\\nsound 2\\npart slead\\n'+[1,2,3,4,5,6,7,8].map(n=>'part q'+n+' inst=sbass').join('\\n')+'\\n@slead 1 c5:1'));console.log(r.stems.length,new Set(r.stems.map(s=>s.file)).size);`;
+ for(const way of ['program','wasm'])if(way==='wasm'||corePath()){const c=spawn(process.execPath,['--input-type=module','-e',src,new URL('../',import.meta.url).href],{env:{...process.env,KANADE_SOUNDS:join(home,way),KANADE_CORE:way},stdio:['ignore','pipe','inherit']});let b='';c.stdout.on('data',d=>b+=d);assert.equal(await new Promise(ok=>c.on('close',ok)),0,way);assert.equal(b.trim(),'9 2',way)}
+});

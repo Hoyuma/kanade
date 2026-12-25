@@ -10,15 +10,16 @@ export function measure(x,rate,y=x){
  for(let i=0;i<n;i++)loud[i]=Math.sqrt(loud[i]/(rate*STEP));return {loud,peaks};
 }
 /** The gains for every track. stats[0] is everybody else. levels: '' as it is, 'up', 'mute'.
+ *  added: what the listener added to the found difference, in decibels, per track.
  *  The whole stays about as loud as before, and never passes full scale. */
-export function balance(stats,levels){
+export function balance(stats,levels,added=[]){
  const up=levels.map((l,i)=>l==='up'?i:-1).filter(i=>i>=0),gains=levels.map(l=>l==='mute'?0:1);if(!up.length)return gains;
  const n=stats[0].loud.length,power=(i,pick)=>Math.sqrt(stats.reduce((s,t,k)=>s+(pick(k)*t.loud[i])**2,0)),others=k=>levels[k]?0:1;
  for(const k of up){
    const own=stats[k].loud,top=own.reduce((a,b)=>Math.max(a,b),0),gaps=[];
    for(let i=0;i<n;i++){const o=power(i,others);if(own[i]>top*.03&&o>1e-6)gaps.push(db(o)-db(own[i]))}
    // One that already leads is still brought forward, but not over everything.
-   gains[k]=amp(gaps.length?Math.max(6,Math.min(24,median(gaps)+2)):0);
+   gains[k]=amp(gaps.length?Math.max(6,Math.min(24,median(gaps)+2)):0)*amp(added[k]??0);
  }
  const heard=[];for(let i=0;i<n;i++)if(up.some(k=>stats[k].loud[i]>1e-5)){const now=power(i,k=>gains[k]);if(now>1e-6)heard.push(db(power(i,k=>levels[k]==='mute'?0:1))-db(now))}
  let peak=0;for(let i=0;i<stats[0].peaks.length;i++){let p=0;for(let k=0;k<stats.length;k++)p+=stats[k].peaks[i]*gains[k];if(p>peak)peak=p}
