@@ -1263,7 +1263,7 @@ async function act(key){
    const {openListen}=await import('./listen.mjs');return openListen(db,()=>{tab='shelf';shelfKind='compose';render()},v);
  }
  if(op==='syncAll'){stop();if(tab==='desk')shelfKind='score';tab='sync';if(dlg.open)dlg.close();return render()}
- if(op.startsWith('piece')){const again=()=>tab==='sync'?freshSync?.():freshPieces?.();await pieceAct({op,piece:v,rest:key.split(':').slice(2),db,dialog,dlg,notice,again});return tab==='sync'?freshSync?.():freshPieces?.()}
+ if(op.startsWith('piece')||/^yui(Tags|Go|Stop|Close)$/.test(op)){const again=()=>tab==='sync'?freshSync?.():freshPieces?.();await pieceAct({op,piece:v,rest:key.split(':').slice(2),db,dialog,dlg,notice,again});return tab==='sync'?freshSync?.():freshPieces?.()}
  if(op==='arrange'){if(!desktop())return notice('作曲モードは PC の奏で使えます。');const {arrangeDialog}=await import('./arrange-ui.mjs');return arrangeDialog({c,io,originals,dialog,dlg,bpm,open:compose})}
  if(opening&&!['open','recent','library','close','recall','request'].includes(op))return;
  if(u.stand&&!['unlock','leaveStand','keepStand','turn','prev','next','flip','standInk','close'].includes(op)&&

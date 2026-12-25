@@ -23,6 +23,7 @@ import {index as sounds} from './sound-files.mjs';
 import {taste} from './taste.mjs';
 import {aboutView,opening,putPicture,settleIdea,settleTags,sharePdf,useCover,userWrites} from '../app/about.mjs';
 import {attachPdf,readPdf} from './piece-pdf.mjs';
+import {startTags,stopTags,taggingNow,tagState} from './piece-tags.mjs';
 import {keepTagNames} from './tag-names.mjs';
 const here=dirname(fileURLToPath(import.meta.url)),store=pieceStore(),pair=pairing(store),jobs=new Map(),me='あなた';
 const server={name:'kanade-compose',command:process.execPath,args:[join(here,'compose-mcp.mjs')]};
@@ -46,7 +47,7 @@ async function newSounds(){
  if(!existsSync(join(soundHome,'raw','vsco.tree.json')))return {mb:null};
  let n=0;for(const t of await (thrifty()?planMissing():plan()))if((await stat(t.file).catch(()=>null))?.size!==t.size)n+=t.size;return {mb:Math.round(n/1e6)};
 }
-export const working=()=>[...(running?['仕上げの音の生成']:[]),...(setup.state==='working'?['録音の取得と準備']:[])];
+export const working=()=>[...(running?['仕上げの音の生成']:[]),...(setup.state==='working'?['録音の取得と準備']:[]),...taggingNow()];
 async function prepareSounds(){
  if(setup.state==='working')return;
  await mkdir(soundHome,{recursive:true});const disk=await statfs(soundHome);
@@ -90,6 +91,7 @@ async function answer({action,piece:id,...x}){
  if(action==='about'){const a=await store.about(id,a=>x.fields?userWrites(a,x.fields):x.idea?settleIdea(a,x.idea,!!x.take):x.tags?settleTags(a,x.tags):x.use?useCover(a,x.use):x.picture?putPicture(a,x.kind,x.picture):typeof x.share==='boolean'?sharePdf(a,x.share):a);return {about:aboutView(a)}}
  if(action==='cover'){const a=(await store.meta(id)).about;return {svg:a?.cover?.[0]??null,own:a?.own?.[0]??null,page:a?.pdf&&a.page?.[1]>=a.pdf[1]?a.page[0]:null}}
  if(action==='opening'){const {piece:p}=await store.load(id);return {opening:opening(p),mine:catalogue().filter(d=>p.parts.some(q=>q.inst===d.id))}}
+ if(action==='tagJob')return x.start?startTags(store,x.start,x.images):x.stop?stopTags():tagState();
  if(action==='tagNames'){await keepTagNames(store.home,x.names);return {ok:true}}
  if(action.startsWith('phone'))return phone(store,action,id,x);
  if(action==='trash'){await store.trash(id);return {ok:true}}
