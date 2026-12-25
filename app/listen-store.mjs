@@ -5,10 +5,10 @@ import {cloud,signedIn} from './sync.mjs';
 import {digest} from './document.mjs';
 import {io} from './storage.mjs';
 import {chunkSize,sizeText,unpack} from './sound-parcel.mjs';
-import {aboutView,cleanAbout} from './about.mjs';
+import {aboutView,cleanAbout,joinAbout} from './about.mjs';
 export {sizeText};
 // From a PC with an older 奏 there is nothing to show, and that is all right.
-const aboutOf=m=>m.about?aboutView({...cleanAbout(m.about),ideas:{},tags:{}}):null,artOf=m=>{if(!m.about)return null;const a=cleanAbout(m.about);return {svg:a.cover?.[0]??null,own:a.own?.[0]??null,page:a.page?.[0]??null}};
+export const aboutOf=a=>a?aboutView({...a,ideas:{},tags:{}}):null,artOf=a=>a?{svg:a.cover?.[0]??null,own:a.own?.[0]??null,page:a.pdf&&a.page?.[1]>=a.pdf[1]?a.page[0]:null}:null;
 /** The PDF, if the PC was allowed to send it along. */
 export async function pdfOf(db,piece){const {pdf}=(await openSound(db,piece)).music;if(!pdf?.data)throw Error('元の PDF は届いていません');return new File([Uint8Array.from(atob(pdf.data),c=>c.charCodeAt(0))],String(pdf.name),{type:'application/pdf'})}
 const post=async(path,body)=>(await cloud('sound'+path,body==null?'{}':typeof body==='string'?body:JSON.stringify(body))).json();
@@ -68,9 +68,11 @@ async function fetchSound(db,label){
  }
  const file=new Blob(parts);if(file.size!==size||await digest(file)!==hash)throw Error('受け取った音が一致しません');const inside=await unpack(file);if(inside.piece!==piece||inside.version!==version)throw Error('受け取った音が一致しません');
  const old=await io(db,(s,f,t)=>t.get(here(piece))),kept=old&&!old.gone?await io(db,(s,f)=>f.get(here(piece))):null;
- const put=keep=>io(db,(s,f,t)=>{
+ // The cover may have come by itself, and be newer than the one that travelled with the sound.
+ const apart=await io(db,(s,f,t)=>t.get(['piece-about',piece])),about=inside.music.about?joinAbout(cleanAbout(inside.music.about),apart&&cleanAbout(apart)):apart?cleanAbout(apart):null;
+ const put=keep=>io(db,(s,f,t)=>{if(about)t.put(about,['piece-about',piece]);
    for(let i=0;i<parts.length;i++)f.delete(partKey(id,i));if(keep)f.put(kept,before(piece));else f.delete(before(piece));f.put(file,here(piece));
-   t.put({piece,id,version,title:label.title,seconds:label.seconds,size,at:new Date().toISOString(),words:inside.music.words??'',about:aboutOf(inside.music),art:artOf(inside.music),hasPdf:!!inside.music.pdf?.data,fresh:true,older:keep?{version:old.version,size:old.size}:null},here(piece))});
+   t.put({piece,id,version,title:label.title,seconds:label.seconds,size,at:new Date().toISOString(),words:inside.music.words??'',about:aboutOf(about),art:artOf(about),hasPdf:!!inside.music.pdf?.data,fresh:true,older:keep?{version:old.version,size:old.size}:null},here(piece))});
  // One version back is kept for comparison, unless the device is full.
  try{await put(!!kept&&old.version!==version)}catch{await put(false)}
  navigator.storage?.persist?.().catch(()=>{});

@@ -21,6 +21,8 @@ export function cleanAbout(x,now=Date.now()){
  if(Array.isArray(x?.use)&&kinds.includes(x.use[0])&&when(x.use[1]))out.use=[x.use[0],when(x.use[1]),who(x.use[2])];
  return out;
 }
+/** What a phone shows. Ideas and suggested tags stay on the PC; a page that belongs to an older PDF is left out. */
+export const forPhone=a=>{const {facts,cover,use,own,page,pdf,share}=a??{};return {facts:facts??{},ideas:{},tags:{},cover:cover??null,use:use??null,...(own?{own}:{}),...(pdf?{pdf}:{}),...(pdf&&page?.[1]>=pdf[1]?{page}:{}),...(share?{share}:{})}};
 /** Bring two together: the newer of each. */
 export function joinAbout(a,b){
  const out=structuredClone({...blankAbout(),...a});

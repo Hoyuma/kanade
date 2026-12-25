@@ -84,7 +84,7 @@ try:
          const id='s-'+crypto.randomUUID(),chunks=[await digest(b)],m={id,piece,version,title:'合成の朝',seconds:9,size:b.size,hash:await digest(b),chunks};await cloud('soundbegin/'+id,JSON.stringify(m));await cloud('soundpart/'+id+'/0',b);await cloud('soundfinish/'+id,'{}')}'''
         now = int(time.time() * 1000); fact = lambda v: [v, now, 'user']; art = '<svg viewBox="0 0 160 100"><rect width="160" height="100" fill="#1b2550"/></svg>'; ph.evaluate("()=>localStorage.setItem('kanade-listen-auto','on')")
         login(ph)
-        for version, cover, kind in ((2, art, 'data:image/svg+xml'), (3, '<svg viewBox="0 0 1 1"><script>1</script></svg>', 'data:image/png')):
+        for version, cover, kind in ((2, '<svg viewBox="0 0 1 1"><script>1</script></svg>', 'data:image/png'), (3, art, 'data:image/svg+xml')):
             pc.evaluate(SEND, [piece, version, dict(facts=dict(composer=fact('架空 一郎'), level=fact(4)), cover=[cover, now, 'Claude'], use=None, tags={'秘密': ['new', '', now, 'Claude']}), SCORE])
             if ph.locator('#listen:not([hidden])').count(): l('close')
             ph.evaluate("async()=>{const {openLibrary}=await import('./storage.mjs');await (await import('./listen-store.mjs')).sync(await openLibrary())}"); ph.wait_for_function("([v,k])=>{const c=document.querySelector('.piece');return c.textContent.includes('第'+v+'版')&&c.querySelector('img')?.src.startsWith(k)}", arg=[version, kind]); assert '架空 一郎' in ph.locator('.piece').inner_text() and '★★★★☆' in ph.locator('.piece').inner_text() and not ph.locator('.about-wait').count(); shot(ph, f'phone-cover{version}')
