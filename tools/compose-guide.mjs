@@ -31,7 +31,7 @@ shape op=copy select={"parts":["vln1"],"from":9,"to":16} args={"part":"fl","semi
 強弱の大きな流れ　shape op=dynamics args={"points":[[9,"p"],[15,"f"],[17,"mp"]]}、重ねるなら op=curve args={"how":"add","points":[[9,0],[13,12],[17,0]]}。
 奏法　歌う線は op=art args={"art":"leg"} か & のスラー。刻みは spic・stac。
 指示　op=direct args={"text":"…"}。行は
- play 9-16 [パート,…] phrase=1.6（強弱の山）rubato=1.2（テンポの揺れ）final=1（終わりの伸びと間）tension contrast meter lead=10（主役の先行ms）spread=14（奏者のずれms）legato glide=0.3（音程の滑り。普通は 0。ポルタメントが欲しい所だけ）gap swing=1.8 grid=8 push=10 tune vibrato vary
+ play 9-16 [パート,…] phrase=1.6（強弱の山）rubato=1.2（テンポの揺れ）final=1（終わりの伸びと間）tension contrast meter lead=10（主役の先行ms）spread=14（奏者のずれms）legato glide=0.3（音程の滑り。普通は 0。ポルタメントが欲しい所だけ）gap swing=1.8 grid=8 push=10 tune vibrato vary／録音の選び方 even bright dots（topic=living）
  lead 9-16 hn／phrase vln1 9 13.5 17（フレーズの始まり）／flow 15.5-17 1>0.8（速さの倍率）／flow 16.75 hold=0.4（止まる秒数）／drop play 9
 テンポの揺れは控えめから。大きな揺れは、ない方がましなことがある。ドラムのある所は自動では揺れない。
 1音だけ　op=play args={"push":-10,"vel":80}。理由は inspect why={"part":"vln1","bar":9}。
@@ -104,6 +104,16 @@ layout の項目　what score|part|parts|all、part、parts、size A4|A3|B4|B5�
 ・フレーズの終わりで少し弱く、次の前に短い休符。
 ・終わりと頂点の前で遅くする（tempo a-b 84>70）。戻すときは tempo を書く。
 ・1音だけの調整は transform play。vel 強さ、push 遅らせる/早めるミリ秒（歌は +10〜+25）、atk 立ち上がり（小さいほど鋭い）、glide つなぎ目の滑り、vib 揺れの深さ。50 が普通。glide は書かなければ滑らない（ギター・ベースを除く）。軽く滑らせるなら 10〜30。`,
+ living:()=>`生演奏らしさ。奏の自動の判断は下書き。譜面を読んで決めるのはあなたで、書いた指示がいつも優先される。
+自動ですること　録音は、前後の音の強さの流れから続けて選ぶ（フレーズの区切りでは切り替えない）。出だしは録音された舌や弓の音をそのまま使う。点の音は、3つ以上続くか1つだけ離れていれば短く弾いた録音、伸ばす音にはさまれた1〜2音は伸ばす音を短く切る。
+見る　inspect look=["takes"]。どの録音が使われたか。why={"part":"tp","bar":9} で1音ごと（tone 0 弱く吹いた録音〜100 強く吹いた録音）。指摘は誤りではなく、譜面を読み直す場所。
+決める　shape op=direct args={"text":"play 9-16 tp,tb bright=15 dots=2"}
+ dots　0 自動、1 伸ばす音を短く（聖歌・静かな弦・歌う線）、2 短く弾いた録音（ファンファーレ・行進曲・刻み）
+ bright -50〜50　音量は変えず、弱く／強く弾いた録音へ寄せる。金管の山場をもっと輝かせるとき 10〜25。mix の high や drive より先に試す
+ even 0〜3　前後の音と録音をそろえる強さ。1人の旋律で音色がばらつくなら 2、場面が細かく変わるなら 0.5
+弾き続ける線　休みのない伴奏や無窮動では、区切りの推定は当てにならない（推定が弱い所では、間も強弱の谷も付けない）。旋律なら、息や弓を替える所を読んで phrase tp 9 13 17 と書く。伴奏なら書かなくてよい。
+金管　同じ長さと強さを並べない。伸ばす音に <> か >、頭に !、句の終わりに r:16 の息。3〜4人の和音は1人だけ主役に。ファンファーレの付点は、短い音をより短く。
+直しすぎない　全部の音に指示を付けると、かえって機械的になる。気になる区間だけ直し、compare clip:true で前の版と並べ、利用者に聴いてもらう。`,
  mix:()=>`ミックス。初期値で舞台の席、遠近、響きは入っている。直すのは必要な所だけ。
 mix の項目　gain dB／pan -1〜1／depth 0手前〜1奥／wet 残響 1が普通／width／players 人数／human 人らしさ 1が普通／attack／pedal=1（ピアノ・ハープを小節の終わりまで響かせる）／cut 低い所を切るHz／low mid high dB（lowHz midHz highHz）／comp しきい値dB と ratio／drive ひずみ／echo echoTime echoBack
 master　target 音量 LUFS（映画・クラシック -18〜-14）／hall 残響秒（室内 1.2、ホール 2.3、大聖堂 5）／wet／low mid high／ceiling

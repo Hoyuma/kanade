@@ -9,6 +9,8 @@ import {clock,format,headText,nameOf,parse,placeAt,placeOf} from '../engine/nota
 import {interpret} from '../engine/express.mjs';
 import {check,compare,midi,outline,voice} from '../engine/piece.mjs';
 import {inspect,looks} from '../engine/inspect.mjs';
+import {chosenFor} from '../engine/play.mjs';
+import {index,soundsReady} from './sound-files.mjs';
 import {shape,shapes,spec} from '../engine/shape.mjs';
 import {pieceFrom,pieceStore,restorePart} from './pieces.mjs';
 import {addPatch,addSamples,describe,drop,loadMine,mineOf} from './my-sounds.mjs';
@@ -38,7 +40,7 @@ const tools=[
  tool('read','曲を読む。parts・from・to で絞る。outline:true は頭の行と、どのパートがどの小節で鳴るかだけ（最初はこれ）。',{piece,parts,from,to,outline:{type:'boolean'},version:int('過去の版')},['piece']),
  tool('write','譜面テキストで書く。書いた小節は置き換わり、ほかは変わらない。複数のパート・区間・頭の行を1回にまとめてよい。書き方は guide の topic=text。checks は機械的な指摘で、意図どおりなら無視してよい。',{piece,base,text:str('譜面テキスト'),summary},['piece','base','text','summary']),
  tool('shape','書いた音を直す・表情を付ける。op='+[...Object.keys(shapes),'transpose','copy','move','art','marks','dynamics','louder','play','invert','reverse','stretch','thin','arpeggiate','clear','voice'].join(' ')+'。inspect の指摘は op=fix id=…。引数は guide の stage か、間違えたときの返事で分かる。voice だけは案を返し、曲を変えない。',{piece,base,summary,select,op:{type:'string'},id:str('fix の指摘の id'),args:{type:'object',description:'op ごとの引数'}},['piece','op']),
- tool('inspect','演奏の監査。重い順に5件、場所・値・直し方の id を返す。look で絞る　'+Object.keys(looks).join(' ')+'。why に音の場所（小節）とパートを渡すと、その音の時刻と強さが何で決まったかを返す。',{piece,look:{type:'array',items:{type:'string',enum:Object.keys(looks)}},parts,from,to,more:{type:'boolean',description:'5件より多く'},why:{type:'object',properties:{part:{type:'string'},bar:{type:'number'}},required:['part','bar'],additionalProperties:false}},['piece']),
+ tool('inspect','演奏の監査。重い順に5件、場所・値・直し方の id を返す。look で絞る（takes は使われた録音）。why に音の場所（小節）とパートを渡すと、その音の時刻と強さが何で決まったかを返す。',{piece,look:{type:'array',items:{type:'string',enum:Object.keys(looks)}},parts,from,to,more:{type:'boolean',description:'5件より多く'},why:{type:'object',properties:{part:{type:'string'},bar:{type:'number'}},required:['part','bar'],additionalProperties:false}},['piece']),
  tool('render','仕上げの音を裏で作る。start 開始（from・to で一部だけ）／status 進み具合（wait 秒まで待つ）／stop 中断。できた WAV の場所を返す。',{action:{type:'string',enum:['start','status','stop']},piece,version:int('過去の版'),from,to,job:str('start が返す job'),wait:{type:'integer',minimum:0,maximum:45}},['action']),
  tool('listen','音にして、区間とパートの音量・帯域・指摘を短く返す。変えた所だけ作り直す。長い曲は job を返すので render の status で待つ。',{piece,from,to,version:int('過去の版')},['piece']),
  tool('see','曲の画像。overview 全体、roll 音の重なり（8小節まで）、spectrum 帯域の流れ、page 印刷する楽譜（layout と page。area で拡大）。',{piece,kind:{type:'string',enum:['overview','roll','spectrum','page']},parts,from,to,layout,page:int('ページ'),area:{type:'array',items:{type:'number',minimum:0,maximum:1},minItems:4,maxItems:4,description:'[左,上,幅,高さ] 0〜1'}},['piece','kind']),
@@ -61,7 +63,13 @@ const words={meter:'拍',high:'高さ',tension:'緊張',contrast:'長短',touch:
 function whyOf(p,{part,bar}){
  known(p,[part]);if(p.sound!==2)throw Error('sound 2 の曲だけです');const at=placeAt(p,bar),l=interpret(p,clock).notes.get(part)??[],x=l.reduce((b,x)=>Math.abs(x.n.at-at)<Math.abs((b?.n.at??1e12)-at)?x:b,null);if(!x)throw Error('その近くに音はありません');
  const r=v=>Math.round(v*10)/10,pick=(names,min)=>Object.fromEntries(Object.entries(names).filter(([k])=>Math.abs(x.why[k]??0)>=min).map(([k,n])=>[n,r(x.why[k])]));
- return {bar:placeOf(p,x.n.at),note:x.n.stroke??nameOf(x.n.midi),leader:x.lead,seconds:r(x.at),ms:pick(times,.5),dB:pick(words,.1),level:Math.round(x.curve[0]*100),gapMs:Math.round(x.gap),cents:r(x.cents),slurred:x.tied};
+ return {bar:placeOf(p,x.n.at),note:x.n.stroke??nameOf(x.n.midi),leader:x.lead,seconds:r(x.at),ms:pick(times,.5),dB:pick(words,.1),level:Math.round(x.curve[0]*100),gapMs:Math.round(x.gap),cents:r(x.cents),slurred:x.tied,...recordingOf(p,part,x.n)};
+}
+/** The recordings, when they are there. Reading a piece must work without them. */
+const recordings=()=>{try{return soundsReady()?index():null}catch{return null}};
+function recordingOf(p,part,n){
+ const idx=recordings(),x=idx&&chosenFor(p,p.parts.find(q=>q.id===part),idx).find(x=>x.n.id===n.id);if(!x)return {};
+ return {recording:{...(x.sets>1?{tone:Math.round(x.tone*100)}:{}),...(x.dot?{dot:x.dot==='stroke'?'短く弾いた録音':'伸ばす音を短く'}:{}),semitones:Math.round(x.far*10)/10}};
 }
 const inside=(bars,a,b)=>!bars||String(bars).split(',').some(s=>{const [x,y=x]=s.split('-').map(Number);return x<=b&&y>=a});
 const call={
@@ -117,7 +125,7 @@ const call={
  async inspect(x){
    const {meta,piece:p}=await store.load(x.piece);known(p,x.parts);const [a,b]=range(p,x);
    if(x.why)return say(whyOf(p,x.why));
-   const l=inspect(p,{look:x.look,parts:x.parts,from:a,to:b,sound:await work.known(x.piece,meta.version)}),top=l.slice(0,x.more?20:5);
+   const l=inspect(p,{look:x.look,parts:x.parts,from:a,to:b,sound:await work.known(x.piece,meta.version),index:recordings()}),top=l.slice(0,x.more?20:5);
    return say({version:meta.version,found:l.length,issues:top.map(({fix,...f})=>({...f,...(fix?{fix:true}:{})})),...(l.length>top.length?{rest:Object.fromEntries(Map.groupBy(l.slice(top.length),f=>f.look).entries().map(([k,g])=>[k,g.length]))}:{}),next:'fix:true は shape op=fix id=… で直せる。意図どおりなら直さない'});
  },
  async render(x){
