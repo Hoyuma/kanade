@@ -1,7 +1,8 @@
 // 表紙と曲の情報だけを、音とは別にスマホへ届ける。PC はスマホと連携している曲の、変わった分だけを送る。
 import {io} from './storage.mjs';
 import {cloud,desktop,host,signedIn} from './sync.mjs';
-import {cleanAbout,joinAbout,settleTags} from './about.mjs';
+import {cleanAbout,joinAbout,paperGoes,settleTags} from './about.mjs';
+import {putPrint} from './print-store.mjs';
 let busy=false,again=false,timer,soon=null;const heard=new Set();
 /** PC: what the cloud holds, and how many phones have it. Kept to see what has changed without asking. */
 export const aboutState={error:'',phones:0,have:new Map(),mine:new Map(),at:0};
@@ -36,7 +37,9 @@ async function fetchNew(db){
  for(let turn=0;turn<300;turn++){
    const since=await io(db,(s,f,t)=>t.get(['about-seq']))??0,r=await say({since}),rows=(Array.isArray(r.rows)?r.rows:[]).filter(x=>/^p-[0-9a-f]{8}$/.test(x?.piece)).map(x=>({piece:x.piece,about:cleanAbout(x.about)}));
    // What came, and how far we are, are written together. The next question tells the cloud that it is kept.
-   await io(db,(s,f,t)=>{for(const x of rows){const k=t.get(key(x.piece));k.onsuccess=()=>{const a=k.result?joinAbout(cleanAbout(k.result),x.about):x.about;t.put(a,key(x.piece));const q=t.get(rowKey(x.piece));q.onsuccess=()=>{const row=showAbout(q.result,a,aboutOf,artOf);if(row)t.put(row,rowKey(x.piece))}}}return t.put(r.seq,['about-seq'])});
+   await io(db,(s,f,t)=>{for(const x of rows){const k=t.get(key(x.piece));k.onsuccess=()=>{const a=k.result?joinAbout(cleanAbout(k.result),x.about):x.about;t.put(a,key(x.piece));
+     // The user has stopped the pictures of the original print: they leave this phone too.
+     if(!paperGoes(a))putPrint(f,t,x.piece,null);const q=t.get(rowKey(x.piece));q.onsuccess=()=>{const row=showAbout(q.result,a,aboutOf,artOf);if(row)t.put(row,rowKey(x.piece))}}}return t.put(r.seq,['about-seq'])});
    if(rows.length)any=true;if(!r.more&&r.seq===since)break;
  }
  return any;

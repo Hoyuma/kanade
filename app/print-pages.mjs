@@ -1,7 +1,7 @@
 // 原譜のページを、送れる画像にする。白い紙に、線の切れない細かさで。元の PDF は PC から出さない。
 // Grey that belongs to the paper becomes white, ink becomes one of three darks. Four
 // tones pack very small without loss, and staff lines stay whole (docs/PRINT.md, 5).
-export const fullSide=3300,smallSide=1400;
+export const fullSide=3300,smallSide=1300;
 /** Four tones from grey, against the paper around each dot. data: RGBA, changed in place. */
 export function whiten(data,W,H){
  const w=Math.max(1,W>>5),h=Math.max(1,H>>5),seen=new Uint32Array(w*h*16),paper=new Float32Array(w*h),grey=new Uint8Array(W*H);
@@ -13,11 +13,11 @@ export function whiten(data,W,H){
  for(let y=0;y<H;y++){const r=Math.min(h-1,y>>5)*w,o=y*W;for(let x=0;x<W;x++){const v=grey[o+x]/near[r+Math.min(w-1,x>>5)],c=v>.84?255:v>.62?170:v>.38?85:0,j=(o+x)*4;data[j]=data[j+1]=data[j+2]=c;data[j+3]=255}}
  return data;
 }
-const blob=(c,type,q)=>new Promise((ok,no)=>c.toBlob(b=>b?.type===type?ok(b):no(Error('この PC のブラウザー部品では、原譜を画像にできません')),type,q));
-/** canvas: a page, upright and level. full: every line, for looking closely. small: to turn quickly. */
-export async function pagePictures(canvas){
- const g=canvas.getContext('2d',{willReadFrequently:true}),d=g.getImageData(0,0,canvas.width,canvas.height);whiten(d.data,canvas.width,canvas.height);g.putImageData(d,0,0);
+const encode=async(c,quality)=>{const b=await c.convertToBlob({type:'image/webp',quality});if(b.type!=='image/webp')throw Error('この PC のブラウザー部品では、原譜を画像にできません');return b};
+/** picture: a page, upright and level. full: every line, for looking closely. small: to turn quickly. Runs in a worker. */
+export async function pagePictures(picture){
+ const {width:w,height:h}=picture,canvas=new OffscreenCanvas(w,h),g=canvas.getContext('2d',{willReadFrequently:true});g.drawImage(picture,0,0);const d=g.getImageData(0,0,w,h);whiten(d.data,w,h);g.putImageData(d,0,0);
  // Quality 1 is lossless WebP here.
- const full=await blob(canvas,'image/webp',1),k=Math.min(1,smallSide/Math.max(canvas.width,canvas.height)),c=document.createElement('canvas');c.width=Math.round(canvas.width*k);c.height=Math.round(canvas.height*k);const s=c.getContext('2d');s.imageSmoothingQuality='high';s.drawImage(canvas,0,0,c.width,c.height);
- const small=await blob(c,'image/webp',.6);c.width=c.height=1;return {w:canvas.width,h:canvas.height,full,small};
+ const full=await encode(canvas,1),k=Math.min(1,smallSide/Math.max(w,h)),c=new OffscreenCanvas(Math.round(w*k),Math.round(h*k)),s=c.getContext('2d');s.imageSmoothingQuality='high';s.drawImage(canvas,0,0,c.width,c.height);
+ return {w,h,full,small:await encode(c,.45)};
 }

@@ -7,12 +7,14 @@ import {doubtful,headsToRead,proven} from './print-numbers.mjs';
 import {openDocument} from './paper.mjs';
 const LOOK=3300,esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
 /** One helper beside the page. Orders are answered in turn. */
-function helper(){
+export function helper(){
  const w=new Worker(new URL('./print-worker.mjs',import.meta.url),{type:'module'}),wait=new Map();let n=0;
  const fail=e=>{for(const [,no] of wait.values())no(Error(e));wait.clear()};
  w.onmessage=({data})=>{const [ok,no]=wait.get(data.id)??[];wait.delete(data.id);if(data.error)no?.(Error(data.error));else ok?.(data.value)};w.onerror=e=>fail(e.message||'計算を始められませんでした');
  return {ask:(x,give=[])=>new Promise((ok,no)=>{wait.set(++n,[ok,no]);w.postMessage({id:n,...x},give)}),end(){w.terminate();fail('中断')}};
 }
+/** A page as it is read: turned upright and level. */
+export async function level(d,how,n,long){const {turn=0,lean=0}=how??{},c=await d.render(n+1,long,turn);if(!lean)return c;const o=document.createElement('canvas');o.width=c.width;o.height=c.height;const g=o.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,o.width,o.height);g.translate(o.width/2,o.height/2);g.rotate(lean);g.drawImage(c,-o.width/2,-o.height/2);c.width=c.height=1;return o}
 /** api: the calls of 作曲モード. piece(): the music now. seek(bar), told(): news for the screen. */
 export async function openPrint({api,file,id,piece,seek,told,say=()=>{}}){
  const first=await api('print',{piece:id});if(!first.pdf)return null;
@@ -117,8 +119,7 @@ export async function openPrint({api,file,id,piece,seek,told,say=()=>{}}){
  // ---- The page --------------------------------------------------------------------------
  const kept=new Map();
  const sizeOf=n=>{const s=el.querySelector('.psheets'),dpr=Math.min(devicePixelRatio||1,2);return Math.min(LOOK,Math.max(900,Math.ceil((wideNow()?s.clientWidth*1.5:Math.max(s.clientHeight,s.clientWidth))*dpr/300)*300))};
- /** A page as it is read: turned upright and level. */
- async function levelled(d,n,long){const {turn=0,lean=0}=map?.pages[n]??{},c=await d.render(n+1,long,turn);if(!lean)return c;const o=document.createElement('canvas');o.width=c.width;o.height=c.height;const g=o.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,o.width,o.height);g.translate(o.width/2,o.height/2);g.rotate(lean);g.drawImage(c,-o.width/2,-o.height/2);free(c);return o}
+ const levelled=(d,n,long)=>level(d,map?.pages[n],n,long);
  function sheet(n){
    const long=sizeOf(n),{turn=0,lean=0}=map?.pages[n]??{},key=[n,long,turn,lean].join();if(kept.has(key)){const v=kept.get(key);kept.delete(key);kept.set(key,v);return v}
    const work=(async()=>levelled(await open(),n,long))();

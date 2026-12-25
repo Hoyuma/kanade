@@ -6,7 +6,7 @@ const names=new Set(aboutFields.map(([k])=>k)),USER='user',most={memo:500},cover
 export const tidy=(k,v)=>{if(!names.has(k))return null;if(k==='level'){const n=Number(v);return v===''||v==null?'':Number.isInteger(n)&&n>=1&&n<=5?n:null}return typeof v==='string'?v.replace(/[\x00-\x08\x0b-\x1f\x7f]/g,'').trim().slice(0,most[k]??120):null};
 const tagOk=t=>typeof t==='string'&&t.length>0&&t.length<=30&&!/[\x00-\x1f]/.test(t),who=s=>String(s??'').replace(/[\x00-\x1f]/g,'').slice(0,60)||'?';
 export const blankAbout=()=>({facts:{},ideas:{},tags:{},cover:null,use:null});
-const kinds=['own','pdf','ai','auto'],singles=['cover','use','own','page','pdf','share'];
+const kinds=['own','pdf','ai','auto'],singles=['cover','use','own','page','pdf','share','paper'];
 const pictureOk=u=>typeof u==='string'&&u.length<=64000&&/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(u),pdfOk=p=>!!p&&typeof p.name==='string'&&p.name.length>0&&p.name.length<=120&&!/[\x00-\x1f\\/]/.test(p.name)&&Number.isInteger(p.size)&&p.size>0&&/^[0-9a-f]{64}$/.test(p.hash);
 const newer=(a,b)=>!b||a.at(-2)>b.at(-2)||a.at(-2)===b.at(-2)&&JSON.stringify(a)>JSON.stringify(b);
 /** Only what is known, from whoever sent it. A clock far ahead must not win for ever. */
@@ -18,11 +18,12 @@ export function cleanAbout(x,now=Date.now()){
  for(const k of ['own','page'])if(Array.isArray(x?.[k])&&pictureOk(x[k][0])&&when(x[k][1]))out[k]=[x[k][0],when(x[k][1]),who(x[k][2])];
  if(Array.isArray(x?.pdf)&&when(x.pdf[1])&&pdfOk(x.pdf[0])){const {name,size,hash}=x.pdf[0];out.pdf=[{name,size,hash},when(x.pdf[1]),who(x.pdf[2])]}
  if(Array.isArray(x?.share)&&typeof x.share[0]==='boolean'&&when(x.share[1]))out.share=[x.share[0],when(x.share[1]),who(x.share[2])];
+ if(Array.isArray(x?.paper)&&typeof x.paper[0]==='boolean'&&when(x.paper[1]))out.paper=[x.paper[0],when(x.paper[1]),who(x.paper[2])];
  if(Array.isArray(x?.use)&&kinds.includes(x.use[0])&&when(x.use[1]))out.use=[x.use[0],when(x.use[1]),who(x.use[2])];
  return out;
 }
 /** What a phone shows. Ideas stay on the PC; a page that belongs to an older PDF is left out. */
-export const forPhone=a=>{const {facts,tags,cover,use,own,page,pdf,share}=a??{};return {facts:facts??{},ideas:{},tags:tags??{},cover:cover??null,use:use??null,...(own?{own}:{}),...(pdf?{pdf}:{}),...(pdf&&page?.[1]>=pdf[1]?{page}:{}),...(share?{share}:{})}};
+export const forPhone=a=>{const {facts,tags,cover,use,own,page,pdf,share,paper}=a??{};return {facts:facts??{},ideas:{},tags:tags??{},cover:cover??null,use:use??null,...(own?{own}:{}),...(pdf?{pdf}:{}),...(pdf&&page?.[1]>=pdf[1]?{page}:{}),...(share?{share}:{}),...(paper?{paper}:{})}};
 /** Bring two together: the newer of each. */
 export function joinAbout(a,b){
  const out=structuredClone({...blankAbout(),...a});
@@ -60,6 +61,10 @@ export function putPicture(about,k,url,by=USER,now=Date.now()){if(!['own','page'
 export function putPdf(about,pdf,by=USER,now=Date.now()){if(!pdfOk(pdf))throw Error('PDF を確かめてください');if(about?.pdf?.[0].hash===pdf.hash)return about;const a=structuredClone({...blankAbout(),...about});a.pdf=[pdf,next(a,null,'pdf',now),who(by)];if(by===USER)a.use=['pdf',next(a,null,'use',now),USER];return a}
 /** The PDF itself goes to the phones only for a piece the user has said so for. */
 export const sharePdf=(about,on,now=Date.now())=>{const a=structuredClone({...blankAbout(),...about});a.share=[!!on,next(a,null,'share',now),USER];return a};
+/** Pictures of the original print go to the phones along with the sound, unless the user has
+ *  stopped that for this piece (agreed 2026-12-25). The PDF itself has its own permission. */
+export const paperGoes=about=>about?.paper?.[0]!==false;
+export const paperToPhone=(about,on,now=Date.now())=>{const a=structuredClone({...blankAbout(),...about});a.paper=[!!on,next(a,null,'paper',now),USER];return a};
 const has={own:a=>!!a.own,pdf:a=>!!a.pdf,ai:a=>!!a.cover?.[0],auto:()=>true};
 /** What the user picked, if it is still there; or the first there is. */
 const using=a=>a.use&&has[a.use[0]](a)?a.use[0]:kinds.find(k=>has[k](a));
@@ -69,7 +74,7 @@ export const useCover=(about,which,now=Date.now())=>{if(!kinds.includes(which)||
 /** For lists: plain values, who wrote them, ideas, waiting tags. The picture itself is fetched when it is shown. */
 export function aboutView(about){
  const a={...blankAbout(),...about},values={},by={},ideas={};for(const [k,[v,,w]] of Object.entries(a.facts))if(v!==''){values[k]=v;if(w!==USER)by[k]=w}for(const [k,[v,,w]] of Object.entries(a.ideas))if(v!=null&&v!==values[k])ideas[k]=[v,w];
- return {values,by,ideas,tags:Object.entries(a.tags).filter(([,f])=>f[0]==='new').map(([name,[,why,,w]])=>({name,why,by:w})),cover:a.cover?.[0]?a.cover[1]:0,own:a.own?.[1]??0,pdf:a.pdf?{name:a.pdf[0].name,size:a.pdf[0].size,at:a.pdf[1]}:null,page:a.pdf&&a.page?.[1]>=a.pdf[1]?a.page[1]:0,share:!!a.share?.[0],use:using(a)};
+ return {values,by,ideas,tags:Object.entries(a.tags).filter(([,f])=>f[0]==='new').map(([name,[,why,,w]])=>({name,why,by:w})),cover:a.cover?.[0]?a.cover[1]:0,own:a.own?.[1]??0,pdf:a.pdf?{name:a.pdf[0].name,size:a.pdf[0].size,at:a.pdf[1]}:null,page:a.pdf&&a.page?.[1]>=a.pdf[1]?a.page[1]:0,share:!!a.share?.[0],paper:paperGoes(a),use:using(a)};
 }
 // ---- A picture from an AI. Only shapes and colours: no script, no style, nothing fetched, no words.
 const shapes={svg:'viewBox',g:'',defs:'',path:'d',rect:'x y width height rx ry',circle:'cx cy r',ellipse:'cx cy rx ry',line:'x1 y1 x2 y2',polyline:'points',polygon:'points',linearGradient:'x1 y1 x2 y2 gradientUnits gradientTransform',radialGradient:'cx cy r fx fy gradientUnits gradientTransform',stop:'offset stop-color stop-opacity',clipPath:'clipPathUnits'};

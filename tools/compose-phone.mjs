@@ -15,16 +15,16 @@ export async function phone(store,action,id,x){
      const m=await store.meta(p.piece),asked=(m.requests??[]).filter(r=>r.phone);if(!m.phone?.on&&!asked.length&&!m.done)continue;
      const answers=asked.filter(r=>r.done&&!r.told).map(r=>({id:r.id,rev:r.rev??1,reply:r.reply??'',version:r.doneVersion??m.version})),sent=m.phone?.sent?.version??0;
      // A new sound goes by itself only when it answers something. Every edit would be too many.
-     const due=!!m.phone?.on&&(!!m.phone.want||sent!==m.version&&asked.some(r=>r.done&&(r.doneVersion??0)>sent));
+     const again=m.phone?.on&&m.versions.some(v=>v.version===m.phone.again&&!v.missing)?m.phone.again:null,due=!!m.phone?.on&&(!!m.phone.want||sent!==m.version&&asked.some(r=>r.done&&(r.doneVersion??0)>sent));
      // What an AI has marked as finished goes by itself, unless the user took this piece off the phone.
      const byAI=m.versions[0]?.by!=='あなた',finished=m.done&&m.done.version>sent&&(m.phone?.on??byAI)?m.done.version:null;
-     out.push({finished,apart:m.phone?.apart??[],piece:p.piece,title:m.title,version:m.version,changed:m.versions.at(-1).at,on:!!m.phone?.on,want:!!m.phone?.want,sent:m.phone?.sent??null,due,answers});
+     out.push({finished,apart:m.phone?.apart??[],piece:p.piece,title:m.title,version:m.version,changed:m.versions.at(-1).at,on:!!m.phone?.on,want:!!m.phone?.want,sent:m.phone?.sent??null,again,purge:!!m.phone?.purge,due,answers});
    }
    return {pieces:out};
  }
- if(action==='phoneSet'){const {on,want,apart}=x;if(apart!=null){const {piece}=await store.load(id);if(!partList(apart)||apart.some(p=>!piece.parts.some(q=>q.id===p)))throw Error('分けて送るパートを確認してください')}
-   const m=await store.phone(id,{...(apart?{apart}:{}),...(typeof on==='boolean'?{on}:{}),...(typeof want==='boolean'?{want}:{})});return {phone:m}}
- if(action==='phoneSent'){if(!Number.isInteger(x.version))throw Error('版を確認してください');return {phone:await store.phone(id,{want:false,sent:{version:x.version,id:String(x.parcel).slice(0,64),at:new Date().toISOString()}})}}
+ if(action==='phoneSet'){const {on,want,apart,again,purge}=x;if(apart!=null){const {piece}=await store.load(id);if(!partList(apart)||apart.some(p=>!piece.parts.some(q=>q.id===p)))throw Error('分けて送るパートを確認してください')}
+   const m=await store.phone(id,{...(apart?{apart}:{}),...(typeof on==='boolean'?{on}:{}),...(typeof want==='boolean'?{want}:{}),...(typeof purge==='boolean'?{purge}:{}),...(Number.isInteger(again)?{again}:{})});return {phone:m}}
+ if(action==='phoneSent'){if(!Number.isInteger(x.version))throw Error('版を確認してください');return {phone:await store.phone(id,{want:false,again:null,sent:{version:x.version,id:String(x.parcel).slice(0,64),pictures:!!x.pictures,at:new Date().toISOString()}})}}
  if(action==='phoneTold'){await store.requests(id,l=>l.map(r=>r.id===x.request&&r.phone&&r.done&&(r.rev??1)===x.rev?{...r,told:true}:r));return {ok:true}}
  if(action==='phoneNote'){
    // The same writing may come twice, an older one after a newer one.

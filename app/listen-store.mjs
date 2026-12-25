@@ -4,8 +4,9 @@
 import {cloud,signedIn} from './sync.mjs';
 import {digest} from './document.mjs';
 import {io} from './storage.mjs';
-import {chunkSize,sizeText,unpack} from './sound-parcel.mjs';
-import {aboutView,cleanAbout,joinAbout} from './about.mjs';
+import {chunkSize,pack,sizeText,unpack} from './sound-parcel.mjs';
+import {aboutView,cleanAbout,joinAbout,paperGoes} from './about.mjs';
+import {putPrint,takePrint} from './print-store.mjs';
 export {sizeText};
 // From a PC with an older 奏 there is nothing to show, and that is all right.
 export const aboutOf=a=>a?aboutView({...a,ideas:{}}):null,artOf=a=>a?{svg:a.cover?.[0]??null,own:a.own?.[0]??null,page:a.pdf&&a.page?.[1]>=a.pdf[1]?a.page[0]:null}:null;
@@ -22,7 +23,7 @@ export async function openSound(db,piece,older=false){const b=await io(db,(s,f)=
 export async function forget(db,piece){
  const row=await io(db,(s,f,t)=>t.get(here(piece)));
  // Its number is remembered, so that it does not come back by itself.
- await io(db,(s,f,t)=>{f.delete(here(piece));f.delete(before(piece));if(row)t.put({...row,gone:true,size:0,older:null},here(piece))});changed();
+ await io(db,(s,f,t)=>{f.delete(here(piece));f.delete(before(piece));putPrint(f,t,piece,null);if(row)t.put({...row,gone:true,size:0,older:null},here(piece))});changed();
 }
 export async function forgetOlder(db,piece){const row=await io(db,(s,f,t)=>t.get(here(piece)));await io(db,(s,f,t)=>{f.delete(before(piece));if(row)t.put({...row,older:null},here(piece))});changed()}
 // ---- Requests
@@ -70,11 +71,15 @@ async function fetchSound(db,label){
  const old=await io(db,(s,f,t)=>t.get(here(piece))),kept=old&&!old.gone?await io(db,(s,f)=>f.get(here(piece))):null;
  // The cover may have come by itself, and be newer than the one that travelled with the sound.
  const apart=await io(db,(s,f,t)=>t.get(['piece-about',piece])),about=inside.music.about?joinAbout(cleanAbout(inside.music.about),apart&&cleanAbout(apart)):apart?cleanAbout(apart):null;
- const put=keep=>io(db,(s,f,t)=>{if(about)t.put(about,['piece-about',piece]);
-   for(let i=0;i<parts.length;i++)f.delete(partKey(id,i));if(keep)f.put(kept,before(piece));else f.delete(before(piece));f.put(file,here(piece));
-   t.put({piece,id,version,title:label.title,seconds:label.seconds,size,at:new Date().toISOString(),words:inside.music.words??'',about:aboutOf(about),art:artOf(about),hasPdf:!!inside.music.pdf?.data,fresh:true,older:keep?{version:old.version,size:old.size}:null},here(piece))});
+ // The pictures are taken out of the parcel: a piece opens as fast as before, and they can go alone.
+ const {print,...music}=inside.music,paper=print&&paperGoes(about)?takePrint(print):null,own=print?await pack({...inside,music,type:inside.type}):file;
+ // The same version once more, with or without pictures: what is kept for comparison stays as it is.
+ const same=kept&&old.version===version;
+ const put=(keep,paper)=>io(db,(s,f,t)=>{if(about)t.put(about,['piece-about',piece]);putPrint(f,t,piece,paper);
+   for(let i=0;i<parts.length;i++)f.delete(partKey(id,i));if(same);else if(keep)f.put(kept,before(piece));else f.delete(before(piece));f.put(own,here(piece));
+   t.put({piece,id,version,title:label.title,seconds:label.seconds,size:own.size+(paper?.row.size??0),at:new Date().toISOString(),words:music.words??'',about:aboutOf(about),art:artOf(about),hasPdf:!!music.pdf?.data,fresh:true,older:same?old.older??null:keep?{version:old.version,size:old.size}:null},here(piece))});
  // One version back is kept for comparison, unless the device is full.
- try{await put(!!kept&&old.version!==version)}catch{await put(false)}
+ try{await put(!!kept&&!same,paper)}catch{try{await put(false,paper)}catch{await put(false,null)}}
  navigator.storage?.persist?.().catch(()=>{});
 }
 let running=null,again=false;
