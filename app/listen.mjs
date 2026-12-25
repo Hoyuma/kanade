@@ -8,6 +8,7 @@ import {signedIn} from './sync.mjs';
 import {pageTurns} from './pages.mjs';
 import {lightLimit,lightPlayer} from './light-player.mjs';
 import {bindInk,drawInk,inkAct,inkBar,openInk} from './piece-ink.mjs';
+import {inkStatus,onInk} from './ink-share.mjs';
 import {apartRate,apartSize,maxApart} from './sound-parcel.mjs';
 import {askAgain,cancelNote,notes,onChange,openSound,pieces,status,sync,writeNote} from './listen-store.mjs';
 const quick=['もっと静かに','もっと前へ','もっと大きく','つなぎをなめらかに','もっとゆっくり','もっと速く','音を減らして','厚くして','ここは好き'];
@@ -163,8 +164,10 @@ function paint(){
  clearTimeout(leaves.soon);const s=S,next=S.bar+S.span;if(S.layout==='full'&&next<=P.bars)leaves.soon=setTimeout(()=>{if(s===S&&!root.hidden&&S.layout==='full'&&$('.lview'))leaf(next)},350);
 }
 /** 書き込み　the tools, and the marks as they are now. */
-function tools(){const el=$('.lwrite');if(!el)return;el.hidden=!S.writing;root.classList.toggle('inking',!!S.writing);root.classList.toggle('drawing',!!S.writing?.tool);if(S.writing){const x=el.querySelector('.ink-row')?.scrollLeft??0;el.innerHTML=inkBar('data-l',S.writing,S.ink,S.piece);if(!S.writing.text)el.querySelector('.ink-row').scrollLeft=x}}
+function tools(){const el=$('.lwrite');if(!el)return;el.hidden=!S.writing;root.classList.toggle('inking',!!S.writing);root.classList.toggle('drawing',!!S.writing?.tool);if(S.writing){const x=el.querySelector('.ink-row')?.scrollLeft??0;el.innerHTML=inkBar('data-l',S.writing,S.ink,S.piece,inkStatus(S.row.piece,S.ink.waiting));if(!S.writing.text)el.querySelector('.ink-row').scrollLeft=x}}
 function inkNow(){if(!S||!S.leaf)return;S.leaf.ink=S.ink.rev;drawInk(S.leaf.box,S.leaf.map,S.ink.marks);tools()}
+// Marks from another device, or word that ours have arrived. What is being typed is left alone.
+onInk(async seen=>{const own=S;if(!own?.ink)return;if(seen.has(own.row.piece))await own.ink.reload();if(S!==own||!own.leaf)return;if(!own.writing?.text)return inkNow();own.leaf.ink=own.ink.rev;drawInk(own.leaf.box,own.leaf.map,own.ink.marks)});
 /** Another page, by a swipe or an edge. The music goes on where it is. */
 function turnPage(d){
  const v=$('.lview'),P=S.piece;

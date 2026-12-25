@@ -35,7 +35,7 @@ def pc(pw):
         tag = lambda op, name=None: (page.locator(('.tagsheet[open] ' if page.locator('.tagsheet[open]').count() else '#modal ' if page.locator('#modal[open]').count() else '') + f'[data-tag="{op}"]' + (f'[data-name="{name}"]' if name else '') + ':visible').first.click(), page.wait_for_timeout(120))
         do(f'pieceMenu:{one}'); page.wait_for_selector('#modal[open] .tagpick'); tag('song')
         for name in ('演奏会', '練習用'): page.fill('#tagWord', name); page.keyboard.press('Enter')
-        tag('shut'); assert page.locator('#modal[open] .tagpick span').all_inner_texts() == ['演奏会', '練習用'] or page.locator('#modal[open] .tagpick span').count() == 2; do('close')
+        tag('shut'); assert sorted(page.locator('#modal[open] .tagpick .tagchip').all_inner_texts()) == sorted(['演奏会', '練習用']); do('close')
         tag('toggle', '演奏会'); page.wait_for_function("()=>document.querySelectorAll('.piece').length===1"); shot('tag'); tag('filter'); tag('mark', '演奏会'); tag('shut'); page.wait_for_function("()=>document.querySelector('.piece b')?.textContent==='合成の夜'"); tag('clear'); page.wait_for_function("()=>document.querySelectorAll('.piece').length===2")
         tag('filter'); tag('link', 'on'); tag('shut'); page.wait_for_function("()=>!document.querySelector('.piece')"); tag('filter'); tag('link', 'off'); tag('shut'); page.wait_for_function("()=>document.querySelectorAll('.piece').length===2"); tag('clear')
         do(f'piece:{two}'); page.wait_for_selector('#compose .cbody'); shot('practice')

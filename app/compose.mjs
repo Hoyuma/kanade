@@ -9,6 +9,7 @@ import {player} from './compose-player.mjs';
 import {openPaper} from './compose-paper.mjs';
 import {pageTurns} from './pages.mjs';
 import {bindInk,drawInk,inkAct,inkBar,openInk} from './piece-ink.mjs';
+import {inkStatus,onInk} from './ink-share.mjs';
 const views=[['form','構成','▤'],['score','スコア','𝄞'],['roll','打ち込み','▦'],['mix','ミキサー','⫶']],lengths=[[4*Q,'全'],[2*Q,'2分'],[Q,'4分'],[Q/2,'8分'],[Q/4,'16分'],[Q/3,'3連']];
 const artHint={leg:'音をつなぐ',sus:'弓・息のまま',nv:'揺らさない',vib:'歌うように揺らす',spic:'弾ませる刻み',stac:'短く切る',pizz:'指ではじく',trem:'細かく震わせる',mute:'くぐもった音',roll:'連打',exp:'少しずつ歌い上げる',harmon:'遠くの細い音',bow:'弓でこする'};
 const post=async(url,body,raw)=>{const r=await fetch(url,{method:'POST',headers:{'x-kanade':'1'},body:JSON.stringify(body)});if(!r.ok)throw Error((await r.json().catch(()=>({}))).error||'この PC の保存先につながりません');return raw?new Uint8Array(await r.arrayBuffer()):r.json()};
@@ -107,7 +108,9 @@ const backKey=()=>{const k=$('.cback');if(k)k.hidden=!(S.mode==='practice'&&S.fr
 function setFull(on){S.full=on;root.classList.toggle('full',on);root.classList.remove('hud');draw()}
 const modeNow=()=>S.writing?'ink':S.mode,modeKeys=()=>[['practice','練習'],['compose','作曲'],['ink','書き込み']].map(([k,t])=>'<button data-c="mode:'+k+'" class="'+(modeNow()===k?'on':'')+'" aria-pressed="'+(modeNow()===k)+'">'+t+'</button>').join('');
 /** 書き込み is 練習 with the tools out. */
-function inkNow(){const el=$('.cwrite');if(!el)return;el.hidden=!S.writing;root.classList.toggle('drawing',!!S.writing?.tool);if(S.writing)el.innerHTML=inkBar('data-c',S.writing,S.ink,S.piece);if(S.map&&S.mode==='practice')drawInk($('.cpaper'),S.map,S.ink.marks)}
+function inkNow(){const el=$('.cwrite');if(!el)return;el.hidden=!S.writing;root.classList.toggle('drawing',!!S.writing?.tool);if(S.writing)el.innerHTML=inkBar('data-c',S.writing,S.ink,S.piece,inkStatus(S.id,S.ink.waiting));if(S.map&&S.mode==='practice')drawInk($('.cpaper'),S.map,S.ink.marks)}
+// Marks from another device, or word that ours have arrived. What is being typed is left alone.
+onInk(async seen=>{const own=S;if(!own?.ink)return;if(seen.has(own.id))await own.ink.reload();if(S!==own)return;if(!own.writing?.text)return inkNow();if(own.map&&own.mode==='practice')drawInk($('.cpaper'),own.map,own.ink.marks)});
 function setMode(m){
  if(m==='ink'){if(S.mode!=='practice')setMode('practice');S.writing={tool:'pen',color:0};S.full=false;return draw()}
  if(S.writing){S.writing=null;if(m===S.mode)return draw()}
