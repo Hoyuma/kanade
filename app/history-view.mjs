@@ -33,7 +33,7 @@ function diff(x,c){
  const previous=new Map(x.notes.map(a=>[a.id,JSON.stringify(a)]));
  const notes=c.notes.filter(n=>previous.get(n.id)!==JSON.stringify(n)).length;
  const events=bar=>bar?.events.map(n=>name(n)+' '+(n.tri?'3連・':'')+
-   ({1.5:'付点8分',0.75:'付点16分',0.125:'64分',0.25:'32分',0.5:'16分',1:'8分',2:'4分',3:'付点4分',4:'2分',6:'付点2分',8:'全'}[n.d]||'')).join('、')||'なし';
+   ({1.5:'付点8分',0.75:'付点16分',0.0078125:'1024分',0.015625:'512分',0.03125:'256分',0.0625:'128分',0.125:'64分',0.25:'32分',0.5:'16分',1:'8分',2:'4分',3:'付点4分',4:'2分',6:'付点2分',8:'全'}[n.d]||'')).join('、')||'なし';
  const example=changed.slice(0,3).map(i=>'第 '+i+' 小節\n端末　'+events(x.measures[i-1])+'\nこの版　'+events(c.measures[i-1]));
  return ensembleDiff(x,c)+(changed.length?'変更小節 '+changed.slice(0,12).join('、')+(changed.length>12?'…':''):'共通範囲は同じ')+
    '　全 '+c.measures.length+' 小節・書き込み '+c.notes.length+' 件（追加・変更 '+notes+' 件）\n'+example.join('\n');
