@@ -79,9 +79,18 @@ function systemsOf(pages){
  const gm=median(out.flatMap(s=>s.cand.filter(c=>c.s>.9&&c.side<.2&&c.x>s.x0+11*s.p).map(c=>c.g)));
  for(const s of out){if(gm>.6)for(const c of s.cand)c.s*=.5+.5*Math.min(1,c.g/gm);s.cand=clean(s,s.p)}return out.filter(s=>s.cand.length);
 }
-/** piece: settled. pages: what detect() found, in order. */
-export function fit(piece,pages){
+/** piece: settled. pages: what detect() found, in order. pins: the systems somebody
+ *  has settled, as {page,top,bar}: the system begins with this bar, whatever else.
+ *  runs: each time it is played, [first bar, edges of the bars across the page], as
+ *  somebody has seen them. */
+export function fit(piece,pages,pins=[]){
  const sys=systemsOf(pages),S=sys.length,B=piece.bars,empty={systems:[],bars:Array.from({length:B},(_,i)=>({bar:i+1}))};if(!S||!piece.parts.some(p=>p.notes.length))return empty;
+ // Which system is meant: the page, and about how high on it. A first bar holds the
+ // system; bars whose places were seen hold these places.
+ const held=new Map(),firsts=[];for(const v of pins){
+   let k=-1,far=.03;sys.forEach((s,i)=>{const d=Math.abs(Math.max(0,(Math.min(...s.y.map(y=>y[1]))-4*s.p)/pages[s.page].H)-v.top);if(s.page===v.page&&d<far){far=d;k=i}});if(k<0||v.bar<1||v.bar>B)continue;
+   const W=pages[sys[k].page].W;if(!v.runs){firsts.push([v.bar,k]);held.set(v.bar,{s:k})}else for(const [bar,cuts] of v.runs){firsts.push([bar,k]);for(let i=0;i<cuts.length-1&&bar+i<=B;i++)held.set(bar+i,{s:k,x0:cuts[i]*W,x1:cuts[i+1]*W})}}
+ const inPlace=(x,h)=>x.s===h.s&&(h.x0==null?x.head==null||x.head<50:Math.abs(x.x0-h.x0)<1.2*sys[h.s].p&&Math.abs(x.x1-h.x1)<1.2*sys[h.s].p);
  const {units,all}=expected(piece,median(sys.map(s=>s.y.length))<=6),U=units.length,w=units.map(u=>u.perc?.35:1),lead=s=>s.x0+3.5*s.p,score=(o,i,u,b)=>(agree(o,i,units[u],b)+.8)*w[u]-.8;
  // Each system alone first: which bar it might begin with, and which staff is whose.
  const first=sys.map(sy=>{
@@ -109,7 +118,11 @@ export function fit(piece,pages){
    }
    return observe(sy,p,edges);
  }),n=X.length;if(!n)return empty;off.push(n);
- const emission=()=>{const em=new Float64Array(n*(B+2));sys.forEach((sy,s)=>{const o=obs[s],a=who[s],f=Math.min(1,14/a.length);for(let e=0;e<o.n;e++)for(let b=1;b<=B;b++){let v=0;for(let i=0;i<a.length;i++)v+=agree(o,i*o.n+e,units[a[i]],b)*w[a[i]];const q=off[s]+e;em[q*(B+2)+b]=(v*f+together(o,e,all,b))*TEMP-X[q].cost}});return em};
+ const emission=()=>{const em=new Float64Array(n*(B+2));sys.forEach((sy,s)=>{const o=obs[s],a=who[s],f=Math.min(1,14/a.length);for(let e=0;e<o.n;e++)for(let b=1;b<=B;b++){let v=0;for(let i=0;i<a.length;i++)v+=agree(o,i*o.n+e,units[a[i]],b)*w[a[i]];const q=off[s]+e;em[q*(B+2)+b]=(v*f+together(o,e,all,b))*TEMP-X[q].cost}});
+   for(const [b,h] of held)if(X.some(x=>inPlace(x,h)))for(let q=0;q<n;q++)if(!inPlace(X[q],h))em[q*(B+2)+b]=-1e7;
+   // First means first: what comes before it stands before that system, unless a repeat near there leads back.
+   for(const [b,s] of firsts){const m=count[s];if(Re.some(r=>pe[r]>cum[s]&&pe[r]<=cum[s]+2*m))continue;for(let c=Math.max(1,b-m);c<b;c++)if(held.get(c)?.s!==s)for(let q=0;q<n;q++)if(X[q].s===s)em[q*(B+2)+c]=-1e7}
+   return em};
  function relearn(path){
    const by=new Map();for(const [b,q] of path)if(q>=0){const s=X[q].s;if(!by.has(s))by.set(s,[]);by.get(s).push([b,q-off[s]])}
    const acc=new Map();for(const [s,l] of by){const o=obs[s],a=new Float64Array(o.N*U);for(let i=0;i<o.N;i++)for(let u=0;u<U;u++)for(const [b,e] of l)a[i*U+u]+=score(o,i*o.n+e,u,b);acc.set(s,a)}
@@ -162,11 +175,12 @@ export function fit(piece,pages){
  }
  function solve(em,P){
    const blank=()=>new Float64Array(Y).fill(no),F=[null,blank()],G=[null,blank()],bk=[null,null],at=(q,b)=>em[(q%n)*(B+2)+b];for(let q=0;q<n;q++)F[1][q]=at(q,1)-start[q];
-   for(let b=2;b<=B;b++){const A=F[b-1].map((v,q)=>Math.max(v,G[b-1][q])),[v,g]=forward(A,P);for(let q=0;q<Y;q++){if(q<n&&-NOPRINT*(b-1)-start[q]>v[q]){v[q]=-NOPRINT*(b-1)-start[q];g[q]=-1}v[q]+=at(q,b)}F.push(v);G.push(A.map(x=>x-NOPRINT));bk.push(g)}
-   const R=[];R[B]=new Float64Array(Y);for(let q=0;q<Y;q++)R[B][q]=done(q);for(let b=B-1;b>0;b--)R[b]=backward(R[b+1].map((v,q)=>v+at(q,b+1)),P).map((v,q)=>Math.max(v,R[b+1][q]-NOPRINT));
+   for(let b=2;b<=B;b++){const A=F[b-1].map((v,q)=>Math.max(v,G[b-1][q])),[v,g]=forward(A,P);for(let q=0;q<Y;q++){if(q<n&&b<=open&&-NOPRINT*(b-1)-start[q]>v[q]){v[q]=-NOPRINT*(b-1)-start[q];g[q]=-1}v[q]+=at(q,b)}F.push(v);G.push(held.has(b)?new Float64Array(Y).fill(no):A.map(x=>x-NOPRINT));bk.push(g)}
+   const R=[];R[B]=new Float64Array(Y);for(let q=0;q<Y;q++)R[B][q]=done(q);for(let b=B-1;b>0;b--)R[b]=backward(R[b+1].map((v,q)=>v+at(q,b+1)),P).map((v,q)=>held.has(b+1)?v:Math.max(v,R[b+1][q]-NOPRINT));
    let total=no,q=0;for(let i=0;i<Y;i++){const v=Math.max(F[B][i],G[B][i])+done(i);if(v>total){total=v;q=i}}
    const path=[];for(let b=B;b>=1;b--){if(q<0||G[b][q]>F[b][q]){path.push([b,-1]);continue}path.push([b,q]);q=b>1?bk[b][q]:-1}return {total,path:path.reverse(),F,R,em};
  }
+ const open=Math.min(B,...held.keys()); // before the first settled bar, bars may be missing from the paper
  const learn=(P,most)=>{let r;for(let it=0;it<most;it++){r=solve(emission(),P);if(it<most-1){const next=relearn(r.path.map(([b,q])=>[b,q<0?-1:q%n]));if(next.every((a,s)=>a.every((u,i)=>u===who[s][i])))break;who=next}}return r};
  let r=learn(null,3);
  // Back without a repeat sign: perhaps a D.C. or D.S. Try every line near there.
@@ -184,13 +198,21 @@ export function fit(piece,pages){
    for(let t=0;t<n;t++){if(X[t].s===x.s&&Math.abs(X[t].x0-x.x0)<1.2*p&&Math.abs(X[t].x1-x.x1)<1.2*p)continue;for(let l=t;l<Y;l+=n)other=Math.max(other,r.F[b][l]+r.R[b][l])}
    return {bar:b,sys:x.s,x0:x.x0,x1:x.x1,margin:r.total-other,pin:at(q,b)-Math.max(at(q,b-1),at(q,b+1)),pass:q0>=n?2:1};
  });
- return {systems:sys,bars:settled(bars,sys.length,odd)};
+ // The bars each system could well begin with, the likeliest first.
+ const begin=sys.map(()=>new Map());X.forEach((x,q)=>{if(x.head<50)for(let b=1;b<=B;b++)for(let l=q;l<Y;l+=n){const v=r.F[b][l]+r.R[b][l];if(v>(begin[x.s].get(b)??no))begin[x.s].set(b,v)}});
+ const seen=new Set(bars.filter(b=>{const h=held.get(b.bar);return h?.x0!=null&&b.sys!=null&&inPlace({s:b.sys,x0:b.x0,x1:b.x1},h)}).map(b=>b.bar));
+ // A leap that no sign asks for may be right, but it is not certain.
+ r.path.forEach(([,q],i)=>{const a=r.path[i-1]?.[1];if(!i||q<0||a<0)return;const x=X[q%n],y=X[a%n];if(q>=2*n||a>=2*n||pred[q%n].some(v=>v[0]===a%n)||isRe[a%n]||over[Ra.indexOf(q%n)]?.includes(a%n))return;odd.add(x.s).add(y.s)});
+ return {systems:sys,bars:settled(bars,sys.length,odd,new Set(firsts.map(v=>v[1])),seen),near:begin.map(m=>[...m].sort((a,b)=>b[1]-a[1]).slice(0,4).map(v=>v[0])),
+   // One bar to every line that stands out, from where the first bar begins.
+   even:sys.map((sy,s)=>{const at=bars.find(b=>b.sys===s)?.x0??lead(sy);return [at,...sy.cand.filter((c,i)=>c.x>at+2*sy.p&&(c.s>.8||i===sy.cand.length-1)).map(c=>c.x)]})};
 }
 /** Sure or doubtful, system by system. Anything odd casts doubt on its neighbours,
  *  up to the next system whose own notes say where it stands. */
-function settled(bars,n,odd){
- const by=Map.groupBy(bars.filter(b=>b.sys!=null),b=>b.sys),ok=new Map([...by].map(([s,l])=>[s,Math.min(...l.map(b=>b.margin))>=SURE])),bad=new Set(odd),pin=new Map([...by].map(([s,l])=>[s,l.reduce((a,b)=>a+b.pin,0)]));
+function settled(bars,n,odd,held,seen){
+ const whole=new Set([...held].filter(s=>{const l=bars.filter(b=>b.sys===s);return l.length&&l.every(b=>seen.has(b.bar))}));
+ const by=Map.groupBy(bars.filter(b=>b.sys!=null),b=>b.sys),ok=new Map([...by].map(([s,l])=>[s,Math.min(...l.map(b=>b.margin))>=SURE])),bad=new Set([...odd].filter(s=>!whole.has(s))),pin=new Map([...by].map(([s,l])=>[s,l.reduce((a,b)=>a+b.pin,0)]));
  bars.forEach((b,i)=>{if(b.sys==null)for(const d of [-1,1])for(let k=i;k>=0&&k<bars.length;k+=d)if(bars[k].sys!=null){bad.add(bars[k].sys);break}});for(let s=0;s<n;s++)if(!by.has(s))bad.add(s);
- for(const s0 of bad){ok.set(s0,false);for(const d of [-1,1])for(let s=s0+d;s>=0&&s<n&&!bad.has(s);s+=d){if(pin.get(s)>=PIN&&ok.get(s))break;ok.set(s,false)}}
- return bars.map(b=>({...b,sure:b.sys!=null&&!!ok.get(b.sys)}));
+ for(const s0 of bad){ok.set(s0,false);for(const d of [-1,1])for(let s=s0+d;s>=0&&s<n&&!bad.has(s);s+=d){if(held.has(s)||pin.get(s)>=PIN&&ok.get(s))break;ok.set(s,false)}}
+ return bars.map(b=>({...b,sure:seen.has(b.bar)||b.sys!=null&&!!ok.get(b.sys)}));
 }

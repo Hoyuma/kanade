@@ -95,11 +95,29 @@ try:
             page.wait_for_timeout(200)
         assert fitted()
         m = state()['print']['map']; empty = [i + 1 for i, b in enumerate(m['bars']) if not b]; assert empty == [11], (empty, [(i + 1, b['at'], b['a'], b['b'], b.get('doubt')) for i, b in enumerate(m['bars'])]); page.evaluate("async()=>{const {inspect}=await import('/compose.mjs'),s=inspect();s.at=s.piece.starts[11]}"); press('face:print'); expect(page.locator('.pstate')).to_contain_text('原譜に見つかっていません')
+        # 点線の段を決める。練習から「見直す」を押すと作曲の側で並べて開き、1段ずつ聞く
+        kept = lambda: (json.loads((folder / 'print-user.json').read_text(encoding='utf8'))['by'] or {}).popitem()[1]['pins'] if (folder / 'print-user.json').exists() else []; idle = lambda: page.wait_for_function("()=>!document.querySelector('.pstate [role=status]')", timeout=30000); dots = lambda: len({b['at'] for b in state()['print']['map']['bars'] if b and b.get('doubt')})
+        idle(); had = dots(); assert had >= 2, had; press('fixOpen'); page.wait_for_selector('.pfix'); page.wait_for_selector('.psys'); shot('fix'); assert state()['face'] == 'both' and page.locator('.cview canvas').is_visible(), state()['face']; q = page.locator('.pfix p b').inner_text(); a, z = [int(x) for x in q.replace(' 小節', '').split('〜')]
+        assert state()['at'] == state()['starts'][a], '問いの段の最初の小節へ移る'; press('fixYes'); page.wait_for_timeout(150); idle(); assert kept()[0]['bar'] == a and [len(c) for _, c in kept()[0]['runs']] == [z - a + 2] and kept()[0]['by'] == 'user' and dots() < had
+        # 1つ前に戻すと、記録も点線も戻る
+        press('fixUndo'); idle(); page.wait_for_timeout(150); assert kept() == [] and dots() == had and str(a) in page.locator('.pfix p b').inner_text()
+        # わざと違う番号にしても、決めたとおりになり、取り消せる
+        page.fill('#fixNumber', str(a + 2)); press('fixFirst'); page.wait_for_timeout(150); idle(); m = state()['print']['map']; r = state()['print']['review']; assert any(p['bar'] == a + 2 for p in kept()) and (not r or m['bars'][a + 1]['at'] is not None); page.fill('#fixNumber', '0') if page.locator('#fixNumber').count() else None
+        page.locator('.psys.mine').first.click(); page.wait_for_selector('.pfix'); lines = len(m['systems'][page.evaluate("()=>+document.querySelector('.psys.on').dataset.c.split(':')[1]")]['even']) - 1; press('fixEven'); page.wait_for_timeout(150); idle(); assert [len(c) - 1 for _, c in kept()[-1]['runs']] == [lines], (lines, kept()); press('fixUndo'); page.wait_for_timeout(150); idle(); page.locator('.psys.mine').first.click(); expect(page.locator('.pfix')).to_contain_text('手で決めた段'); shot('fix-mine'); press('fixDrop'); page.wait_for_timeout(150); idle(); assert kept() == [] and dots() == had
+        # 全部「合っている」と答えると、点線がなくなり、開き直しても残る
+        for _ in range(8):
+            if not page.locator('.pfix').count() or not dots(): break
+            press('fixYes'); page.wait_for_timeout(200); idle()
+        assert dots() == 0, dots(); sure = kept(); assert len(sure) >= 2; page.wait_for_timeout(200); press('fixClose') if page.locator('.pfix').count() else None; assert page.locator('.psys').count() == 0
+        # AI の案は、決めた段を動かさない（保存の側で断る）。作り直しても残る
+        (folder / 'print.json').unlink(); start(none); page.wait_for_timeout(300); start(one); press('mode:practice') if page.locator('[data-c="mode:practice"]:visible').count() else None; press('face:print'); page.wait_for_selector('.pbar1.on', timeout=60000); idle(); assert dots() == 0 and kept() == sure
+        page.evaluate("async()=>{const {inspect}=await import('/compose.mjs'),s=inspect();s.at=0}"); press('face:print')
         # 開き直すと、計算せずに出る
         page.reload(); page.wait_for_selector('.studio,.piece'); seen = []; page.on('request', lambda r: seen.append(json.loads(r.post_data)['action']) if r.url.endswith('/vault/compose') else None); start(one); page.wait_for_selector('.pbar1.on'); assert 'printSeen' not in seen and 'printKeep' not in seen, seen
         # 画面の幅ごと
         for n, w, h in (('note', 1180, 720), ('tablet', 820, 1100), ('land', 1180, 820), ('phone', 402, 800)):
             page.set_viewport_size(dict(width=w, height=h)); page.wait_for_timeout(500); page.wait_for_selector('.pbar1.on'); shot(n); assert page.evaluate("()=>document.documentElement.scrollWidth<=innerWidth"); r = page.evaluate("()=>[...document.querySelectorAll('#compose .face button,#compose .pline button')].filter(b=>b.offsetWidth).map(b=>{const r=b.getBoundingClientRect();return [b.textContent,r.left>=0&&r.right<=innerWidth&&r.bottom<=innerHeight&&r.height>=32]})"); assert all(x[1] for x in r), (n, r)
+        press('fixOpen'); page.wait_for_selector('.pfix button'); page.wait_for_timeout(300); shot('phone-fix'); assert page.evaluate("()=>{const s=document.querySelector('.psheets').getBoundingClientRect(),b=document.querySelector('.psys.on').getBoundingClientRect();return s.height>150&&b.top>=s.top-2&&b.top<s.bottom-60}"); box = page.locator('.pfix').bounding_box(); assert box['x'] >= 0 and box['x'] + box['width'] <= 402; r = page.evaluate("()=>[...document.querySelectorAll('.pfix button')].map(b=>{const r=b.getBoundingClientRect();return [b.textContent,r.right<=innerWidth,r.height>=44]})"); assert all(x[1] and x[2] for x in r), r; press('fixClose'); press('mode:practice'); press('face:print'); page.wait_for_selector('.pbar1.on')
         press('printFit'); page.wait_for_timeout(300); assert page.evaluate("()=>{const f=document.querySelector('.pfolio');return f.offsetWidth>=innerWidth-24}"); shot('phone-wide'); press('printFit'); page.set_viewport_size(dict(width=1440, height=900))
         # 壊れた表は使わず、作り直す。別の PDF に替えたら、前の表は使わない
         (folder / 'print.json').write_text('{"v":1,', encoding='utf8'); assert api('print', piece=one)['print'] is None; start(none); page.wait_for_timeout(300); start(one); page.wait_for_selector('.pbar1.on', timeout=60000); assert api('print', piece=one)['print']

@@ -8,8 +8,8 @@ import {cpSync,mkdtempSync,readdirSync,readFileSync,writeFileSync} from 'node:fs
 import {pathToFileURL} from 'node:url';
 import {Q,settle,emptyPiece} from '../engine/notation.mjs';
 import {detect,wrongWay} from '../app/print-detect.mjs';
-import {checkMap,formOf,mapOf,nextOf,placeOf,placesOn} from '../app/print-map.mjs';
-import {keepPrint,printOf,seenOf} from '../tools/piece-print.mjs';
+import {checkMap,checkPin,formOf,mapOf,marksOf,movedBars,movedPins,nextOf,pinOn,placeOf,placesOn,runsOn,withPin} from '../app/print-map.mjs';
+import {keepPrint,pinPrint,printOf,seenOf} from '../tools/piece-print.mjs';
 // The app folder is served flat with the engine beside it, as the build does.
 const flat=mkdtempSync(join(tmpdir(),'kanade-fit-'));cpSync('app/print-fit.mjs',join(flat,'print-fit.mjs'));for(const f of readdirSync('engine').filter(f=>f.endsWith('.mjs')))writeFileSync(join(flat,'engine-'+f),readFileSync('engine/'+f,'utf8').replace(/from '\.\//g,"from './engine-"));
 const {fit}=await import(pathToFileURL(join(flat,'print-fit.mjs')));test.after(()=>rm(flat,{recursive:true,force:true}));
@@ -23,9 +23,9 @@ function pieceOf(bars,order){
 function paper(bars,{per=4,signs={},lose=[]}={}){
  const p=10,w=200,pages=[];
  for(let s=0;s*per<bars.length;s++){
-   if(s%2===0)pages.push({w:1000,h:1600,W:1000,H:1600,p,rot:0,skew:0,up:1,systems:[]});const own=bars.slice(s*per,s*per+per),x0=100,first=135,y=insts.map((_,k)=>Array(3).fill(100+(s%2)*750+k*110)),edge=[first,...own.map((_,i)=>first+w*(i+1))];
+   if(s%2===0)pages.push({w:200*per+200,h:1600,W:200*per+200,H:1600,p,rot:0,skew:0,up:1,systems:[]});const own=bars.slice(s*per,s*per+per),x0=100,first=135,y=insts.map((_,k)=>Array(3).fill(100+(s%2)*750+k*110)),edge=[first,...own.map((_,i)=>first+w*(i+1))];
    const cand=own.flatMap((_,i)=>{const b=s*per+i;return lose.includes(b)?[]:[{x:edge[i+1],s:1,g:1,side:0,thick:signs[b]?.end||signs[b+1]?.start?1.2:.4,dl:signs[b]?.end?1:0,dr:signs[b+1]?.start?1:0}]});
-   const heads=insts.map((_,k)=>own.flatMap((b,i)=>b[k].map(([j,m],_,a)=>[edge[i]+w*(.12+.8*j/a.length),(m-66)*7/12]))),ink=insts.map((_,k)=>{const l=new Array(125).fill(0);own.forEach((b,i)=>{for(let x=edge[i]+10;x<edge[i]+w-10;x+=8)l[x>>3]+=b[k].length?20+b[k].length*4:1});return l});
+   const heads=insts.map((_,k)=>own.flatMap((b,i)=>b[k].map(([j,m],_,a)=>[edge[i]+w*(.12+.8*j/a.length),(m-66)*7/12]))),ink=insts.map((_,k)=>{const l=new Array(25*per+25).fill(0);own.forEach((b,i)=>{for(let x=edge[i]+10;x<edge[i]+w-10;x+=8)l[x>>3]+=b[k].length?20+b[k].length*4:1});return l});
    pages.at(-1).systems.push({x0,x1:edge.at(-1),slant:0,y0:y[0][0]+275,y,cand,heads,ink});
  }
  return pages;
@@ -57,10 +57,50 @@ test('表は割合で持ち、同じ場所の小節をまとめ、押すたび�
 });
 test('控えは元の PDF と結び付き、替わった PDF・壊れたファイルは使わない',async()=>{
  const home=await mkdtemp(join(tmpdir(),'kanade-print-'));try{
-   const dir=join(home,'x');await mkdir(dir);let hash='a'.repeat(64);const store={dir:()=>dir,meta:async()=>({about:{pdf:[{hash}]}}),inner:{replace:writeFile}},b=printed(8),pages=paper(b),piece=pieceOf(b,seq([0,7])),map=mapOf(fit(piece,pages),pages),form=formOf(piece);
+   const dir=join(home,'x');await mkdir(dir);let hash='a'.repeat(64);const store={dir:()=>dir,meta:async()=>({about:{pdf:[{hash}]}}),inner:{replace:writeFile,locked:(id,f)=>f()}},b=printed(8),pages=paper(b),piece=pieceOf(b,seq([0,7])),map=mapOf(fit(piece,pages),pages),form=formOf(piece);
    assert.deepEqual(await printOf(store,'x'),{pdf:false});await writeFile(join(dir,'source-'+hash.slice(0,32)+'.pdf'),'%PDF-');assert.equal((await printOf(store,'x')).print,null);
    await keepPrint(store,'x',{form,map,pages,source:hash});assert.deepEqual((await printOf(store,'x')).print,{form,map:JSON.parse(JSON.stringify(map))});assert.equal((await seenOf(store,'x')).pages.length,pages.length);
    await assert.rejects(keepPrint(store,'x',{form,map,source:'b'.repeat(64)}),/替わりました/);await assert.rejects(keepPrint(store,'x',{form,map:{},source:hash}));assert.ok(!/title|曲名/.test(await readFile(join(dir,'print.json'),'utf8')));
-   await writeFile(join(dir,'print-seen.json.gz'),'broken');assert.equal((await seenOf(store,'x')).pages,null);hash='c'.repeat(64);await writeFile(join(dir,'source-'+hash.slice(0,32)+'.pdf'),'%PDF-');assert.equal((await printOf(store,'x')).print,null);
+   await writeFile(join(dir,'print-seen.json.gz'),'broken');assert.equal((await seenOf(store,'x')).pages,null);
+   // 決めた段は別のファイルに残り、表を作り直しても、PDF を替えて戻しても消えない。AI の案は、利用者が決めた段を動かさない
+   const marks=marksOf(piece),at={page:0,top:map.systems[0].top};await pinPrint(store,'x',{source:hash,marks,set:{...at,bar:2}},'yui');assert.equal((await printOf(store,'x')).user.pins[0].by,'yui');
+   await pinPrint(store,'x',{source:hash,marks,set:{...at,bar:1,runs:[[1,[.1,.3]]],by:'yui'}});let u=(await printOf(store,'x')).user;assert.deepEqual([u.pins.length,u.pins[0].by,u.pins[0].bar],[1,'user',1]);
+   await pinPrint(store,'x',{source:hash,marks,set:{...at,bar:3}},'claude');await pinPrint(store,'x',{source:hash,marks,drop:at},'claude');assert.equal((await printOf(store,'x')).user.pins[0].bar,1);
+   await assert.rejects(pinPrint(store,'x',{source:hash,marks,set:{...at,bar:0}}));await assert.rejects(pinPrint(store,'x',{source:'b'.repeat(64),marks}),/替わりました/);
+   const kept=await readFile(join(dir,'print-user.json'),'utf8');await writeFile(join(dir,'print-user.json'),'{');u=await printOf(store,'x');assert.ok(u.pdf&&u.user===null&&/読めません/.test(u.lost));await assert.rejects(pinPrint(store,'x',{source:hash,marks,drop:at}),/読めません/);assert.equal(await readFile(join(dir,'print-user.json'),'utf8'),'{');await writeFile(join(dir,'print-user.json'),kept);
+   hash='c'.repeat(64);await writeFile(join(dir,'source-'+hash.slice(0,32)+'.pdf'),'%PDF-');assert.equal((await printOf(store,'x')).print,null);
  }finally{await rm(home,{recursive:true,force:true})}
+});
+
+const topOf=(r,pages,s)=>mapOf(r,pages).systems[s].top;
+test('決めた段は動かず、周りの点線も減る',()=>{
+ // 同じ小節ばかりが続き、原譜で1小節分の線が抜けている
+ const b=printed(24),flat=b[6];for(let i=7;i<18;i++)b[i]=flat;const o=seq([0,23]),pages=paper(b,{lose:[10]}),p=pieceOf(b,o),r=fit(p,pages),loose=r.bars.filter(x=>!x.sure).length;assert.ok(loose>0);
+ const pin={page:1,top:topOf(r,pages,3),bar:13},q=fit(p,pages,[pin]);assert.equal(q.bars[12].sys,3);assert.ok(q.bars.filter(x=>!x.sure).length<=loose);
+ // 見立てと違う番号でも、利用者の決定が勝つ
+ const odd=fit(p,pages,[{...pin,bar:15}]);assert.equal(odd.bars[14].sys,3);assert.ok(!odd.bars.some((x,i)=>i<14&&x.sys===3),JSON.stringify([r.near,odd.bars.map(x=>[x.bar,x.sys,x.x0])]));assert.ok(r.near[3].includes(13));
+ // 区切りまで確かめた段は、線の数が怪しくても点線にしない
+ const s2=r.systems[2],run=r.bars.filter(x=>x.sys===2).map(x=>x.bar),seen={page:s2.page,top:topOf(r,pages,2),bar:run[0],runs:[[run[0],[...run.map(b=>r.bars[b-1].x0/1000),r.bars[run.at(-1)-1].x1/1000]]]},w=fit(p,pages,[seen]);assert.ok(w.bars.filter(x=>x.sys===2).every(x=>x.sure));
+ // 確かめたのは一部だけなら、同じ段の残りは点線のまま
+ const part=fit(p,pages,[{...seen,runs:[[run[0],seen.runs[0][1].slice(0,3)]]}]);assert.ok(part.bars.filter(x=>x.bar<run[0]+2&&x.sys===2).every(x=>x.sure)&&!part.bars.filter(x=>x.sys===2).every(x=>x.sure));
+ // 線ごとに順に並べると決めれば、そのとおりの位置に置く
+ const e=r.even[3].map(x=>x/1000),k=fit(p,pages,[{page:1,top:topOf(r,pages,3),bar:13,runs:[[13,e]]}]);assert.deepEqual(k.bars.slice(12,16).map(x=>[x.sys,x.x0,x.sure]),[[3,135,true],[3,335,true],[3,535,true],[3,735,true]]);
+});
+test('小節を足す・消す・直すと、決めた番号も付いていく',()=>{
+ const m=(...l)=>l.map(String);assert.equal(movedBars(m(1,2,3,4,5),m(1,2,9,3,4,5))(4),5);assert.equal(movedBars(m(1,2,3,4,5),m(1,4,5))(5),3);assert.equal(movedBars(m(1,2,3,4,5),m(1,2,8,4,5))(3),3);
+ const user={marks:m(1,2,3,4,5,6),pins:[{page:0,top:.1,bar:3,runs:[[3,[.2,.4,.6,.8]]],by:'user'}]};assert.deepEqual(movedPins(user,m(9,1,2,3,4,5,6))[0],{page:0,top:.1,by:'user',bar:4,runs:[[4,[.2,.4,.6,.8]]]});
+ // 決めた範囲の中に小節が入ったら、最初の番号だけを残し、区切りは聞き直す
+ assert.deepEqual(movedPins(user,m(1,2,3,9,4,5,6))[0],{page:0,top:.1,by:'user',bar:3});
+ const b=printed(6),p=pieceOf(b,seq([0,5])),q=pieceOf(b,[0,0,1,2,3,4,5]);assert.equal(marksOf(p).length,6);assert.equal(movedBars(marksOf(p),marksOf(q))(6),7);
+ const one=withPin([],{page:0,top:.1,bar:3,by:'user'});assert.equal(withPin(one,{page:0,top:.11,bar:5,by:'yui'})[0].bar,3);assert.equal(withPin(one,{page:0,top:.11,bar:5,by:'user'})[0].bar,5);assert.equal(pinOn(one,{page:0,top:.5}),undefined);assert.throws(()=>checkPin({page:0,top:.1,bar:4,runs:[[4,[.3,.1]]]}));
+});
+test('2回弾く段は、両方の回を一度に確かめられる',()=>{
+ const b=printed(24),o=seq([0,11],[4,23]),pages=paper(b,{signs:{4:{start:1},11:{end:1}}}),p=pieceOf(b,o),r=fit(p,pages),cut=a=>[a,[...[0,1,2,3].map(i=>r.bars[a-1+i].x0/1000),r.bars[a+2].x1/1000]],pin={page:0,top:topOf(r,pages,1),bar:5,runs:[cut(5),cut(13)]};
+ const q=fit(p,pages,[checkPin(pin)]);assert.deepEqual(spots(q),o);assert.ok(q.bars.filter(x=>x.sys===1).length===8&&q.bars.every(x=>x.sys!==1||x.sure));
+});
+test('2回目に飛ばす1番かっこがあっても、確かめた枠は広がらない',()=>{
+ // 4〜7 を反復し、2回目は 7（1番かっこ）を飛ばして 8 へ
+ const b=printed(24),o=seq([0,7],[4,6],[8,23]),pages=paper(b,{per:8,signs:{4:{start:1},7:{end:1}}}),p=pieceOf(b,o),r=fit(p,pages),m=mapOf(r,pages);assert.deepEqual(spots(r,8),o);
+ const l=runsOn(m,0);assert.deepEqual(l.map(v=>[v[0],v[1].length-1]),[[1,8],[9,3]]);const gap=mapOf({...r,bars:r.bars.map(x=>x.bar===10?{...x,x1:x.x1-50}:x)},pages);assert.deepEqual(runsOn(gap,0).map(v=>v[0]),[1,9,11]);
+ const q=fit(p,pages,[checkPin({page:0,top:m.systems[0].top,bar:1,runs:l})]);assert.deepEqual(q.bars.map(x=>[x.x0,x.x1]),r.bars.map(x=>[x.x0,x.x1]));
 });
