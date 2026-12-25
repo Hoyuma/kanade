@@ -18,8 +18,24 @@ function Invoke-KanadeSetup([string]$program, [string]$arguments) {
   $p = Start-Process -FilePath $program -ArgumentList $arguments -WindowStyle Hidden -PassThru
   if (-not $p.WaitForExit(120000) -or $p.ExitCode -ne 0) { throw 'Setup failed' }
 }
+# Exit code 0 is not proof: a silent setup skips a file it cannot replace.
+function Assert-KanadeFiles {
+  $list = Get-Content -Raw (Join-Path $dest 'runtime/files.json') | ConvertFrom-Json -AsHashtable
+  if ($list.Count -lt 100) { throw 'File list missing' }
+  foreach ($name in $list.Keys) {
+    if ((Get-FileHash (Join-Path "$dest/runtime" $name) -Algorithm SHA256).Hash -ne $list[$name]) { throw "Not replaced: $name" }
+  }
+}
+function Wait-KanadeListener {
+  foreach ($i in 1..60) {
+    Start-Sleep -Milliseconds 500
+    try { if ((Invoke-WebRequest 'http://127.0.0.1:15182/' -TimeoutSec 2).Content -match 'main.mjs') { return } } catch {}
+  }
+  throw 'No listener'
+}
 foreach ($pass in 1,2) {
   Invoke-KanadeSetup $setup "/S /D=$dest"
+  Assert-KanadeFiles
   $exe = Join-Path $dest 'kanade-desktop.exe'
   foreach ($item in 'runtime/node.exe','runtime/app/pdf.worker.min.mjs','runtime/tools/job_runner.py','runtime/tools/compose-mcp.mjs','runtime/engine/render.mjs','runtime/engine/core.wasm','runtime/kanade-core.exe','runtime/tools/studio.mjs','runtime/app/engine-render.mjs','runtime/NODE-LICENSE.txt') {
     if (-not (Test-Path (Join-Path $dest $item))) { throw "Missing $item" }
@@ -48,6 +64,46 @@ foreach ($pass in 1,2) {
   if ($client.Connected) { throw 'Server survived exit' }
   $client.Dispose()
 }
+# The one-press update, with everything a user may have open: 奏 itself and the
+# MCP servers that AI apps run with the bundled node.exe.
+$asides = { @(Get-ChildItem (Join-Path $dest 'runtime') -Filter '*.kanade-old').Count }
+foreach ($name in 'node.exe','kanade-core.exe') {
+  # Still runs, but is not the packaged file any more. The update has to replace it.
+  $file = [System.IO.File]::Open((Join-Path $dest "runtime/$name"), 'Append')
+  $file.WriteByte(0); $file.Dispose()
+}
+$servers = @(foreach ($name in 'mcp.mjs','compose-mcp.mjs') {
+  $info = [System.Diagnostics.ProcessStartInfo]::new((Join-Path $dest 'runtime/node.exe'))
+  $info.ArgumentList.Add((Join-Path $dest "runtime/tools/$name"))
+  $info.RedirectStandardInput = $true; $info.UseShellExecute = $false
+  [System.Diagnostics.Process]::Start($info)
+})
+$process = Start-Process -FilePath $exe -WorkingDirectory $root -WindowStyle Hidden -PassThru
+Wait-KanadeListener
+$updates = Join-Path $root 'update'
+New-Item -ItemType Directory (Join-Path $updates 'run') | Out-Null
+$file = Join-Path $updates "Kanade_$($v)_x64-setup.exe"
+Copy-Item $setup $file
+Copy-Item (Join-Path $dest 'runtime/node.exe') (Join-Path $updates 'run/node.exe')
+Copy-Item (Join-Path $dest 'runtime/tools/update-install.mjs') (Join-Path $updates 'run')
+$sum = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
+# 奏 is left open: the setup has to end it, as when a user starts the setup by hand.
+$helper = Start-Process (Join-Path $updates 'run/node.exe') -PassThru -WindowStyle Hidden -ArgumentList @(
+  "`"$updates/run/update-install.mjs`"", "`"$dest`"", $v, $v, $sum)
+if (-not $helper.WaitForExit(240000)) { throw 'Update did not finish. A dialog may be waiting.' }
+$result = Get-Content -Raw (Join-Path $updates 'result.json') | ConvertFrom-Json
+if (-not $result.ok) { throw "Update failed: $($result.reason)" }
+Assert-KanadeFiles
+if (-not $process.HasExited) { throw 'The old window survived the update' }
+if ($servers | Where-Object HasExited) { throw 'The update ended an MCP server' }
+if ((& $asides) -lt 1) { throw 'Expected the node.exe in use to be set aside' }
+Wait-KanadeListener
+Get-Process kanade-desktop | Stop-Process -Force
+$servers | ForEach-Object { $_.Kill(); $_.WaitForExit() }
+Start-Sleep -Seconds 3
+Invoke-KanadeSetup $setup "/S /D=$dest"
+Assert-KanadeFiles
+if (& $asides) { throw 'Files set aside were not removed' }
 Invoke-KanadeSetup (Join-Path $dest 'uninstall.exe') '/S'
 Start-Sleep -Seconds 3
 if ((Test-Path $exe) -or (Get-Content $sentinel) -ne 'retain') { throw 'Uninstall check failed' }

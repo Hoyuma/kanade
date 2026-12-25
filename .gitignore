@@ -64,6 +64,7 @@
 !/desktop/Cargo.lock
 !/desktop/build.rs
 !/desktop/tauri.conf.json
+!/desktop/hooks.nsh
 !/desktop/src/
 !/desktop/src/main.rs
 !/docs/design/K03.html

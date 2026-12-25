@@ -74,6 +74,8 @@ export async function resolveTask(spec,remote,store,history){
  return {bytes,task:{spec:{...spec,targets},xml:spec.op==='batch'?e.score.musicxml:undefined}};
 }
 
+let busy=false;
+export const working=()=>busy?['結の処理']:[];
 export async function queue(store,home,history,run=python){
  const root=join(home,'Yui');
  await mkdir(root,{recursive:true,mode:0o700});
@@ -115,7 +117,7 @@ export async function queue(store,home,history,run=python){
    try{row=claim()}catch{return}
    if(!row)return;
    const controller=new AbortController();
-   current={row,controller};
+   current={row,controller};busy=true;
    if(process.env.KANADE_DESKTOP==='1')console.log('processing');
    const active=()=>!controller.signal.aborted;
    let info={};
@@ -148,7 +150,7 @@ export async function queue(store,home,history,run=python){
    }catch(e){
      if(active())transition(row,'failed',{...info,reason:e.code?'PC の容量・保存状態を確認してください':safeMessage(e.message.slice(0,300))});
    }finally{
-     current=null;
+     current=null;busy=false;
      if(process.env.KANADE_DESKTOP==='1')console.log('idle');
      if(!closed){worker.exec('ROLLBACK');setImmediate(pump)}
    }

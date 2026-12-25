@@ -19,7 +19,7 @@ export function preferences(u){
      '小節数を手動で変えると自動調整が解除されます。スマホ幅と広い画面で別々に記憶します。')+'</div>'+
    '<div data-pref="1" hidden>'+row('この端末の楽譜','曲ごとの容量を確認し、原譜や端末内の曲を整理します。',b('storage','端末の保存を管理'),
      '端末内の曲を削除すると、その端末の録音、下書き、未送信の変更も失われます。PC 保管庫の原本は残ります。')+'</div>'+
-   '<div data-pref="2" hidden><h3>奏のバージョン</h3><p class="hint">'+(desktop()?'新しい Windows 版を確認します。インストーラーの取得前に確認します。':'更新があれば、再読み込みして適用できます。編集中の作業は先に保存してください。')+'</p></div></div></div>';
+   '<div data-pref="2" hidden><h3>奏のバージョン</h3><p class="hint">'+(desktop()?'新しい Windows 版があれば、1回押すだけで入れ替えて開き直します。':'更新があれば、再読み込みして適用できます。編集中の作業は先に保存してください。')+'</p></div></div></div>';
 }
 export function songTools(){
  return '<p class="hint">開いている楽譜だけを対象にします。</p>'+

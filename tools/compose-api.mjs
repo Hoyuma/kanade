@@ -42,6 +42,7 @@ async function newSounds(){
  if(!existsSync(join(soundHome,'raw','vsco.tree.json')))return {mb:null};
  let n=0;for(const t of await plan())if((await stat(t.file).catch(()=>null))?.size!==t.size)n+=t.size;return {mb:Math.round(n/1e6)};
 }
+export const working=()=>[...(running?['仕上げの音の生成']:[]),...(setup.state==='working'?['録音の取得と準備']:[])];
 async function prepareSounds(){
  if(setup.state==='working')return;
  await mkdir(soundHome,{recursive:true});const disk=await statfs(soundHome);

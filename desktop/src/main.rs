@@ -92,15 +92,6 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
     }
     let busy = Arc::new(AtomicBool::new(false));
     let flag = busy.clone();
-    std::thread::spawn(move || {
-        for line in reader.lines().map_while(Result::ok) {
-            match line.as_str() {
-                "processing" => flag.store(true, Ordering::Release),
-                "idle" => flag.store(false, Ordering::Release),
-                _ => {}
-            }
-        }
-    });
     let url = origin.parse()?;
     tauri::Builder::default()
         .setup(move |app| {
@@ -120,6 +111,19 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
                         let title:Vec<_>="奏".encode_utf16().chain([0]).collect();
                         let message:Vec<_>="結が処理中です。終了すると処理が中断し、再試行が必要になります。終了しますか？".encode_utf16().chain([0]).collect();
                         if unsafe {MessageBoxW(0,message.as_ptr(),title.as_ptr(),0x134)} != 6 {api.prevent_close()}
+                    }
+                }
+            });
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                for line in reader.lines().map_while(Result::ok) {
+                    match line.as_str() {
+                        "processing" => flag.store(true, Ordering::Release),
+                        "idle" => flag.store(false, Ordering::Release),
+                        // An update is ready and its helper waits for us. The
+                        // page has saved and the user was asked about work.
+                        "closing" => handle.exit(0),
+                        _ => {}
                     }
                 }
             });
