@@ -10,7 +10,7 @@ const linked=(x,k=V.link)=>!k||(k==='on'?x.state!=='off':k==='off'?x.state==='of
 export const sifted=x=>linked(x)&&V.on.every(t=>book.has(x.id,t))&&!V.not.some(t=>book.has(x.id,t));
 export const tagWords=id=>book.of(id).flatMap(t=>[t,book.yomi(t)]).join(' ').toLowerCase();
 const sorted=l=>[...l].sort((a,b)=>book.yomi(a).localeCompare(book.yomi(b),'ja'));
-export const tagLine=id=>{const l=sorted(book.of(id));return '<div class="tagline" data-words="'+esc(tagWords(id))+'"><span class="tags">'+l.slice(0,3).map(t=>'<span>'+esc(t)+'</span>').join('')+(l.length>3?'<small>＋'+(l.length-3)+'</small>':'')+(l.length?'':'<small>タグなし</small>')+'</span><button type="button" data-tag="song" data-id="'+esc(id)+'">タグ</button></div>'};
+export const tagLine=id=>{const l=sorted(book.of(id));return '<div class="tagline" data-words="'+esc(tagWords(id))+'"><span class="tags">'+l.slice(0,8).map(t=>'<span>'+esc(t)+'</span>').join('')+(l.length?'<small class="rest" data-all="'+l.length+'" hidden></small>':'<small>タグなし</small>')+'</span><button type="button" data-tag="song" data-id="'+esc(id)+'">タグ</button></div>'};
 export const tagPick=(id,title)=>'<h3>タグ</h3><div class="row tagpick" data-id="'+esc(id)+'">'+picks(id)+'<button type="button" data-tag="song" data-id="'+esc(id)+'" data-title="'+esc(title)+'">タグを付ける・外す</button></div>';
 const picks=id=>sorted(book.of(id)).map(t=>'<span class="tagchip" aria-pressed="true"><span>'+esc(t)+'</span></span>').join('')||'<small>タグなし</small>';
 export const pickButton=()=>'<button type="button" data-tag="pick" aria-pressed="'+V.pick+'">'+(V.pick?'やめる':'選ぶ')+'</button>';
@@ -31,16 +31,24 @@ function bar(){
    // The first one stays and is shortened to the room there is.
    if(row.children.length===2)row.lastChild.classList.add('fit');else row.lastChild.remove();break}}
 }
-let wide=0;addEventListener('resize',()=>{if(innerWidth!==wide){wide=innerWidth;bar()}});
+let wide=0;addEventListener('resize',()=>{if(innerWidth!==wide){wide=innerWidth;bar();if(area?.isConnected)fitTags(area)}});
 /** What to say when nothing is left, and the ways out of it. */
 export function emptyNote(){
  if(V.on.length<2&&!V.not.length)return '';const names=V.on.map(t=>'「'+esc(t)+'」').join('と');
  return '<div class="tagnone"><p>'+(V.on.length>1?names+'の'+(V.on.length>2?'すべて':'両方')+'を持つ曲は'+(V.not.length||V.link?'、いまの条件では':'まだ')+'ありません。':'当てはまる曲はありません。')+'</p><div class="row">'+(V.on.length>1?V.on.map(t=>'<button type="button" data-tag="only" data-name="'+esc(t)+'">「'+esc(t)+'」だけ　'+count(t)+'曲</button>').join(''):'')+plain('clear','絞り込みを解除')+'</div></div>';
 }
+/** As many tags as can be read in the room there is, and how many more there are. */
+export function fitTags(root){
+ const boxes=[...root.querySelectorAll('.tagline .tags')].filter(b=>b.clientWidth);
+ for(const box of boxes){const rest=box.querySelector('.rest');if(!rest)continue;const l=[...box.querySelectorAll(':scope>span')],all=+rest.dataset.all;box.classList.remove('only');for(const e of l)e.hidden=false;
+   const tell=()=>{const n=all-l.filter(e=>!e.hidden).length;rest.hidden=!n;rest.textContent=n?'＋'+n:''};tell();
+   for(let k=l.length-1;k>0&&box.scrollWidth>box.clientWidth;k--){l[k].hidden=true;tell()}
+   if(box.scrollWidth>box.clientWidth)box.classList.add('only')}
+}
 // ---- 何曲か選んで、まとめて付ける
 const songOf=el=>el.dataset.piece??el.dataset.song;
 export function afterDraw(list){
- area=list;for(const el of list.querySelectorAll('.album'))el.classList.toggle('picked',V.pick&&V.picked.has(songOf(el)));
+ area=list;fitTags(list);for(const el of list.querySelectorAll('.album'))el.classList.toggle('picked',V.pick&&V.picked.has(songOf(el)));
  list.classList.toggle('picking',V.pick);document.querySelector('.pickbar')?.remove();for(const b of document.querySelectorAll('[data-tag=pick]')){b.textContent=V.pick?'やめる':'選ぶ';b.setAttribute('aria-pressed',V.pick)}
  if(!V.pick||!V.box?.isConnected)return;const el=document.createElement('div');el.className='pickbar';el.innerHTML='<b role="status">'+V.picked.size+' 曲を選択</b>'+plain('pickAll','すべて')+plain('bulk','タグを付ける','prime',V.picked.size?'':'disabled');list.after(el);
 }

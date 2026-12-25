@@ -71,11 +71,13 @@ export function coverOf(svg,quiet=false){
      if(!allowed.has(k))return no('使えない指定　'+tag+' の '+k.slice(0,20));if(seen.has(k))return no('同じ指定が2つあります　'+k);seen.add(k);
      if(/[&\\]/.test(v)||/url/i.test(v)&&!paint.test(v)||!/^[-+\w\s.,#%()]*$/.test(v))return no('使えない値　'+k);attrs+=' '+k+'="'+v+'"';
    }
-   if(tag==='svg'){if(!/^[-\d.]+(?:[\s,]+[-\d.]+){3}$/.test(/ viewBox="([^"]*)"/.exec(attrs)?.[1]??''))return no('viewBox を付けてください（横16：縦10。例　0 0 160 100）');attrs=' xmlns="http://www.w3.org/2000/svg"'+attrs+' preserveAspectRatio="xMidYMid slice"'}
+   if(tag==='svg'){if(!/^[-\d.]+(?:[\s,]+[-\d.]+){3}$/.test(/ viewBox="([^"]*)"/.exec(attrs)?.[1]??''))return no('viewBox を付けてください（横16：縦10。例　0 0 160 100）');attrs=' xmlns="http://www.w3.org/2000/svg"'+attrs+' preserveAspectRatio="xMidYMid meet"'}
    out+='<'+tag+attrs+(self?'/>':'>');if(!self)open.push(tag);
  }
  if(!n||open.length||src.slice(at).trim())return no('形を確かめてください。属性は " で囲み、要素は閉じます');return out;
 }
+/** Whole, never cut: another shape than 16:10 gets a margin, and its maker is told. */
+export const coverShape=svg=>{const [,,w,h]=/ viewBox="([^"]*)"/.exec(svg)[1].split(/[\s,]+/).map(Number);return w/h};
 export const coverUrl=svg=>'data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
 // ---- The picture that is always there: how the piece begins.
 /** The first bars with music, and the two players that tell most: the tune and the bass. */
@@ -84,5 +86,5 @@ export function opening(piece,span=3){
  const first=Math.min(...parts.map(p=>p.notes[0].at)),from=Math.max(1,piece.starts.findLastIndex((s,b)=>b>0&&s<=first)),to=Math.min(piece.bars,from+span-1),a=piece.starts[from],z=piece.starts[to+1];
  const cut=parts.map(p=>({...p,notes:p.notes.filter(n=>n.at>=a&&n.at<z)})).filter(p=>p.notes.length),high=p=>p.notes.reduce((s,n)=>s+(n.midi??0),0)/p.notes.length,tune=[...cut].sort((p,q)=>Math.min(q.notes.length,24)*2+high(q)-Math.min(p.notes.length,24)*2-high(p))[0],bass=[...cut].filter(p=>p!==tune).sort((p,q)=>high(p)-high(q))[0];
  const keep=cut.filter(p=>p===tune||p===bass),ids=new Set(keep.map(p=>p.id)),{written,...rest}=piece;void written;
- return {piece:{...rest,parts:keep.map(p=>({...p,dynamics:p.dynamics.filter(d=>d.at<z)})),mix:Object.fromEntries(Object.entries(piece.mix??{}).filter(([k])=>ids.has(k)))},bar:from,span:to-from+1,part:tune.id};
+ return {piece:{...rest,sections:[],parts:keep.map(p=>({...p,name:' ',dynamics:p.dynamics.filter(d=>d.at<z)})),mix:Object.fromEntries(Object.entries(piece.mix??{}).filter(([k])=>ids.has(k)))},bar:from,span:to-from+1,part:tune.id};
 }

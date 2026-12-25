@@ -13,8 +13,13 @@ export const sorts={changed:['更新した順','新しい順','古い順'],creat
 const read=()=>{try{const x=JSON.parse(localStorage.getItem('kanade-shelf'));return x&&Object.hasOwn(sorts,x.sort)&&['cover','rows'].includes(x.view)?x:null}catch{return null}};
 export const look=read()??{sort:'changed',down:true,view:'cover'};
 const keep=()=>{try{localStorage.setItem('kanade-shelf',JSON.stringify(look))}catch{}};
-export const lookBar=()=>'<select id="pieceSort" aria-label="並び替え">'+Object.entries(sorts).map(([k,[t]])=>'<option value="'+k+'"'+(k===look.sort?' selected':'')+'>'+t+'</option>').join('')+'</select><button type="button" data-shelf="turn" aria-label="並びを逆にする">'+(look.down?'↓ ':'↑ ')+sorts[look.sort][look.down?1:2]+'</button><div class="segment look" role="group" aria-label="見せ方">'+[['cover','表紙'],['rows','一覧']].map(([k,t])=>'<button type="button" data-shelf="'+k+'" class="'+(look.view===k?'on':'')+'" aria-pressed="'+(look.view===k)+'">'+t+'</button>').join('')+'</div>';
-export function setLook(op,v){if(op==='sort'){look.sort=v;look.down=!['title','composer'].includes(v)}else if(op==='turn')look.down=!look.down;else look.view=op;keep()}
+const views=()=>'<div class="segment look" role="group" aria-label="見せ方">'+[['cover','表紙'],['rows','一覧']].map(([k,t])=>'<button type="button" data-shelf="'+k+'" class="'+(look.view===k?'on':'')+'" aria-pressed="'+(look.view===k)+'">'+t+'</button>').join('')+'</div>';
+/** For the scores: only the way they are shown, the same choice as for the pieces. */
+export const viewBar=views;
+/** The heads of the list. A press sorts, another press turns it round: the same choice as in the menu. */
+export const listHead=()=>'<div class="prow-head" role="group" aria-label="見出しを押すと並び替え"><span></span>'+[['title','曲名'],['composer','作曲・編曲'],['level','編成・難度'],['changed','版・更新']].map(([k,t])=>'<button type="button" data-shelf="by:'+k+'" class="'+(look.sort===k?'on':'')+'" aria-pressed="'+(look.sort===k)+'">'+t+(look.sort===k?look.down?' ↓':' ↑':'')+'</button>').join('')+'<span>タグ</span><span>連携</span><span></span></div>';
+export const lookBar=()=>'<select id="pieceSort" aria-label="並び替え">'+Object.entries(sorts).map(([k,[t]])=>'<option value="'+k+'"'+(k===look.sort?' selected':'')+'>'+t+'</option>').join('')+'</select><button type="button" data-shelf="turn" aria-label="並びを逆にする">'+(look.down?'↓ ':'↑ ')+sorts[look.sort][look.down?1:2]+'</button>'+views();
+export function setLook(op,v){if(op==='sort'){look.sort=v;look.down=!['title','composer'].includes(v)}else if(op.startsWith('by:')){const k=op.slice(3);if(k===look.sort)look.down=!look.down;else return setLook('sort',k)}else if(op==='turn')look.down=!look.down;else look.view=op;keep()}
 export function sortPieces(rows){
  const k=look.sort,val=p=>k==='title'?p.title:k==='composer'?p.about?.values.composer??'':k==='level'?p.about?.values.level??0:k==='created'?p.created??p.at:p.at,none=v=>v===''||v===0;
  // Those without the thing that is sorted by come last, whichever way round.
@@ -55,10 +60,13 @@ export async function drawOpening({opening:o,mine=[]}){
  const lent=mine.filter(d=>/^u_\w+$/.test(d.id)&&!Object.hasOwn(instruments,d.id));for(const d of lent)instruments[d.id]=d;
  try{score(box,{piece:o.piece,layout:'full',part:'',sel:new Set(),bar:o.bar,span:o.span,steady:false,pitch:'written',at:0},{heard:()=>true,part(){},seek(){},pick(){}})}finally{for(const d of lent)delete instruments[d.id]}
  const from=box.querySelector('canvas'),w=480,h=300,c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d');g.fillStyle='#fffefb';g.fillRect(0,0,w,h);// The title stands under the picture already, so it is left out here.
- const r=from.width/parseFloat(from.style.width),cut=(o.bar===1?66:18)*r,high=from.height-cut,k=Math.min(w/from.width,h/high),x=(w-from.width*k)/2;g.drawImage(from,0,cut,from.width,high,x,(h-high*k)/2,from.width*k,high*k);const url=c.toDataURL('image/png');from.width=from.height=0;return url;
+ // So are the players' names, which may be long. Everything else is shown whole: clef, staves, last bar line.
+ const r=from.width/parseFloat(from.style.width),cut=(o.bar===1?62:14)*r,left=((matchMedia('(max-width:760px)').matches?46:118)-16)*r,wide=from.width-left,high=from.height-cut,k=Math.min((w-12)/wide,(h-8)/high);g.drawImage(from,left,cut,wide,high,(w-wide*k)/2,(h-high*k)/2,wide*k,high*k);const url=c.toDataURL('image/png');from.width=from.height=0;return url;
 }
 /** 1行ずつの短い言葉。カードと一覧に出す */
 export const aboutLine=p=>{const v=p.about?.values??{};return [v.composer&&esc(v.composer)+(v.arranger?'　編 '+esc(v.arranger):''),[v.band&&esc(v.band),stars(v.level)].filter(Boolean).join('　')].filter(Boolean).map(t=>'<small>'+t+'</small>').join('')};
+/** The same, cut into the cells of the list. */
+export const aboutCells=p=>{const v=p.about?.values??{};return {who:esc([v.composer,v.arranger&&'編 '+v.arranger].filter(Boolean).join('　')),band:[v.band&&'<span>'+esc(v.band)+'</span>',stars(v.level)].filter(Boolean).join('')}};
 export const aboutWords=p=>Object.values(p.about?.values??{}).join(' ').toLowerCase();
 // ---- 曲の窓
 const field=(k,label,v)=>{

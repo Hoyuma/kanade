@@ -17,7 +17,7 @@ import {reportOf,sound} from './compose-sound.mjs';
 import {ensembles,stages,topics} from './compose-guide.mjs';
 import {jobs} from './jobs-sound.mjs';
 import {hearings,taste} from './taste.mjs';
-import {aboutFields,aboutView,aiWrites} from '../app/about.mjs';
+import {aboutFields,aboutView,aiWrites,coverShape} from '../app/about.mjs';
 import {tagNames} from './tag-names.mjs';
 import {overview,roll,spectrum} from './compose-picture.mjs';
 import {pagePng,sheets,writePaper,writeXml} from './paper.mjs';
@@ -75,7 +75,7 @@ const call={
    const given=x.about??{},odd=Object.keys(given).filter(k=>k!=='cover'&&k!=='tags'&&!aboutFields.some(([f])=>f===k));if(odd.length)throw Error('使えない項目　'+odd.join(' ')+'。guide の topic=about を見てください');
    if(given.tags!=null&&!Array.isArray(given.tags))throw Error('tags は [{name,why}] です');
    let said;const {cover,tags=[],...fields}=given,any=Object.keys(given).length,a=any?await store.about(x.piece,a=>{const r=aiWrites(a,{fields,tags,cover},client);said=r.said;return r.about}):(await store.meta(x.piece)).about,v=aboutView(a);
-   return say({...(any?{written:said.written,ideas:said.ideas,...(said.ideas.length?{note:'利用者が書いた欄は変えず、案として出しました'}:{}),...(said.refused.length?{refused:said.refused}:{}),...(said.tags.length?{suggested:said.tags}:{}),...(said.cover?{cover:'保存しました'}:{})}:{}),about:v.values,writtenByAI:Object.keys(v.by),hasCover:!!v.cover,existingTags:(await tagNames(store.home)).slice(0,200)});
+   return say({...(any?{written:said.written,ideas:said.ideas,...(said.ideas.length?{note:'利用者が書いた欄は変えず、案として出しました'}:{}),...(said.refused.length?{refused:said.refused}:{}),...(said.tags.length?{suggested:said.tags}:{}),...(said.cover?{cover:Math.abs(coverShape(a.cover[0])/1.6-1)<.04?'保存しました':'保存しました。横16：縦10でないため、切らずに収め、余白が付きます'}:{})}:{}),about:v.values,writtenByAI:Object.keys(v.by),hasCover:!!v.cover,existingTags:(await tagNames(store.home)).slice(0,200)});
  },
  async sounds(x){const old={make:'make_sound',add:'add_samples'}[x.action];return old?call[old](x):call.my_sounds(x)},
  async start_piece(x){

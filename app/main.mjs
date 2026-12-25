@@ -40,6 +40,8 @@ import {asked,firstRun,hostChip,onHost,startRole,startTravel} from './travel.mjs
 import {loadTags,onTags,syncTags} from './tags.mjs';
 import {startInk,syncInk} from './ink-share.mjs';
 import {afterDraw,drawBar,onSift,pickButton,sifted,tagLine} from './tag-ui.mjs';
+import {look,setLook,viewBar} from './piece-about.mjs';
+import './full-text.mjs';
 import {post,desktop,onLogin,mobileProfile,signedIn,travelling} from './sync.mjs';
 import {shelfTools} from './shelf.mjs';
 import {selection,applyRange} from './selection.mjs';
@@ -629,12 +631,13 @@ function shelf(){
  const rare=head('音楽棚',rows.length+' 件の楽譜',btn('recent','最近開いた')+btn('marks','書き込み一覧')+btn('trash','ごみ箱 '+library.trash.size)+btn('syncList','同期の一覧')+btn('jobs','結への依頼')+btn('cloud','クラウドから取得')+(signedIn()?btn('checkRemoved','削除を確認'):'')+btn('receive','持ち出しを読込')+btn('import','＋ 取り込む')+btn('new','＋ 新しい楽譜',false,'prime'))+
   '<div class="row shelf-selects">'+keys.map((k,i)=>choose('filter'+i,[['',labels[i]+' すべて'],...[...new Set(items.map(x=>x[k]))].map(x=>[x,x])],filters[i],labels[i])).join('')+btn('clear','解除',false,'quiet')+'</div>',narrow=slim.matches;
  page.innerHTML='<div class="shelf-head">'+(narrow?'':rare)+
- '<div class="row shelf-tools"><input type="search" placeholder="曲名・パート・演奏会・タグで探す" id="filterText" aria-label="棚を探す" value="'+esc(filterText)+'">'+pickButton()+(narrow?btn('import','＋ 取り込む',false,'phone-only prime'):'')+'</div><div class="sift"></div></div><div class="collection">'+
+ '<div class="row shelf-tools"><input type="search" placeholder="曲名・パート・演奏会・タグで探す" id="filterText" aria-label="棚を探す" value="'+esc(filterText)+'">'+pickButton()+(narrow?btn('import','＋ 取り込む',false,'phone-only prime'):'')+'</div><div class="row shelf-look">'+viewBar()+'</div><div class="sift"></div></div><div class="collection scores as-'+look.view+'">'+
  rows.map(x=>'<article class="album panel" data-song="'+esc(x.id)+'"><div class="cover"><span>'+esc(x.concert)+'</span><b>'+esc(x.title)+'</b></div>'+
    '<button type="button" class="thumb" data-do="peek:'+x.id+'" aria-label="'+esc(x.title)+'をプレビュー"></button>'+
    '<div class="hint">'+esc(x.part)+'　·　'+esc(x.genre)+'　·　'+x.bars.length+' 小節'+(credit(x)?'<br>'+esc(credit(x)):'')+'</div>'+
    tagLine(x.id)+'<div>'+readyTag(readiness(x))+'</div><div class="row between"><span class="link '+linkOf(status(x))+'">'+esc(status(x))+'</span></div>'+
    '<div class="row">'+btn('open:'+x.id,'譜面を開く',false,'prime')+btn('metadata:'+x.id,'楽曲情報')+btn('request:'+x.id,esc(jobLabel(x)))+btn('organize:'+x.id,'整理・削除')+'</div></article>').join('')+'</div>'+(!rows.length?'<p>一致する楽譜はありません。</p>':'')+(narrow?'<div class="shelf-foot">'+rare+'</div>':'');
+ page.querySelector('.shelf-look').onclick=e=>{const el=e.target.closest('[data-shelf]');if(el){setLook(el.dataset.shelf);render()}};
  drawBar(page.querySelector('.sift'),all);afterDraw(page.querySelector('.collection'));
  fillThumbs(rows);
  filterShelf();
@@ -2262,7 +2265,8 @@ page.oninput=e=>{
 };
 page.onchange=e=>{
  const {id,value}=e.target;
- if(id==='filterText'||e.target.closest('.draft-editor,.visit,.route-seek'))return;
+ // The shelf of pieces draws itself. Drawn anew here, it would swallow the press that ended the typing.
+ if(id==='filterText'||id==='findPiece'||e.target.closest('.shelf-look,.draft-editor,.visit,.route-seek'))return;
  if(id==='speed'){tempo(+value)?.catch(fail);return}
 
  stop();

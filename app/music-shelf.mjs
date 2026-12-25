@@ -3,11 +3,12 @@
 import {esc} from './score.mjs';
 import {button as b} from './ui.mjs';
 import {desktop,signedIn,travelling} from './sync.mjs';
+import {book} from './tags.mjs';
 import {jobInfo} from './job-ui.mjs';
 import {untouched} from './preview.mjs';
 import {pendingChecks} from './checks.mjs';
 import {afterDraw,drawBar,emptyNote,pickButton,sifted,tagLine,tagPick,tagWords} from './tag-ui.mjs';
-import {aboutAct,aboutForm,aboutLine,aboutWords,bindAbout,coverBox,fillCovers,flipCandidate,look,lookBar,putTags,setLook,sortPieces,tagReview,tellNames,waitingNote} from './piece-about.mjs';
+import {aboutAct,aboutCells,aboutForm,aboutLine,aboutWords,bindAbout,coverBox,fillCovers,flipCandidate,listHead,look,lookBar,putTags,setLook,sortPieces,tagReview,tellNames,waitingNote} from './piece-about.mjs';
 const kinds=[['compose','作曲'],['score','譜面']],time=t=>(t/60|0)+':'+String(Math.floor(t%60)).padStart(2,'0');
 export const kindTabs=now=>'<div class="segment kinds" role="group" aria-label="棚の種類">'+kinds.map(([k,t])=>b('shelf:'+k,t,k===now)).join('')+'</div>';
 export const shelfNav=tab=>'<nav class="bottom shelf-nav" aria-label="画面">'+b('library','音楽棚',tab==='shelf')+b('syncAll','同期と保存',tab==='sync')+b('preferences','設定')+'</nav>';
@@ -56,9 +57,11 @@ export function composeShelf({page,db,shown,find,onfind}){
  page.innerHTML='<div class="shelf-head"><div class="row shelf-tools"><input type="search" id="findPiece" placeholder="曲名・タグで探す" aria-label="作曲した曲を探す" value="'+esc(find)+'">'+pickButton()+(desktop()?b('newPiece','＋ 新しい曲',false,'','prime'):'')+'</div><div class="row shelf-look"></div><div class="sift"></div></div><p class="shelf-note" role="status">読み込んでいます…</p><div class="piece-list"></div>';
  const list=page.querySelector('.piece-list'),note=page.querySelector('.shelf-note'),box=page.querySelector('#findPiece');let rows=[],last='',busy=false,again=false;
  const card=p=>'<article class="album panel piece" data-piece="'+p.piece+'"><button type="button" class="piece-open" '+(p.open?'data-do="piece:'+p.piece+'"':'disabled')+'>'+coverBox(p)+'<span class="piece-text"><b>'+esc(p.title)+'</b>'+aboutLine(p)+'<small>'+esc(p.line)+'</small>'+(p.text?'<small>'+esc(p.text)+'</small>':'')+(p.note?'<small class="mark">'+esc(p.note)+'</small>':'')+'</span></button>'+(p.busy!=null?'<progress max="1" value="'+p.busy+'" aria-label="受け取り中"></progress>':'')+tagLine(p.piece)+'<div class="row between">'+p.link+(p.act??'')+b('pieceMenu:'+p.piece,'⋯',false,p.title+'の整理')+'</div></article>';
+ // One song, one line. On a phone the cells after the name fold into a second line.
+ const line=p=>{const {who,band}=aboutCells(p),tags=book.of(p.piece);return '<article class="album panel piece prow" data-piece="'+p.piece+'"><button type="button" class="piece-open" '+(p.open?'data-do="piece:'+p.piece+'"':'disabled')+'>'+coverBox(p)+'<span class="r-title"><b>'+esc(p.title)+'</b>'+(p.note?'<small class="mark">'+esc(p.note)+'</small>':'')+'<small class="r-more">'+[who,band&&band.replace(/<span class="stars.*/,''),esc(p.line),...tags.map(t=>'#'+esc(t))].filter(Boolean).join('　')+'</small></span><span class="r-who">'+who+'</span><span class="r-band">'+band+'</span><span class="r-ver">'+esc(p.line)+'</span></button>'+tagLine(p.piece)+'<div class="r-link">'+p.link+(p.act??'')+'</div>'+b('pieceMenu:'+p.piece,'⋯',false,p.title+'の整理')+(p.busy!=null?'<progress max="1" value="'+p.busy+'" aria-label="受け取り中"></progress>':'')+'</article>'};
  function draw(){
    const word=box.value.trim().toLowerCase(),all=rows.map(p=>Object.assign(p,{id:p.piece,state:/class="link (\w+)/.exec(p.link)[1]})),head=page.querySelector('.sift');drawBar(head,all);
-   const seen=all.filter(sifted).filter(p=>(p.title.toLowerCase()+' '+aboutWords(p)+' '+tagWords(p.piece)).includes(word)),html=(word?'':waitingNote(rows))+'<div class="collection pieces as-'+look.view+'">'+sortPieces(seen).map(card).join('')+'</div>'+(seen.length?'':emptyNote()),bar=page.querySelector('.shelf-look'),lb=lookBar();if(bar.last!==lb)bar.innerHTML=bar.last=lb;tellNames();
+   const seen=all.filter(sifted).filter(p=>(p.title.toLowerCase()+' '+aboutWords(p)+' '+tagWords(p.piece)).includes(word)),html=(word?'':waitingNote(rows))+'<div class="collection pieces as-'+look.view+'">'+(look.view==='rows'&&seen.length?listHead():'')+sortPieces(seen).map(look.view==='rows'?line:card).join('')+'</div>'+(seen.length?'':emptyNote()),bar=page.querySelector('.shelf-look'),lb=lookBar();if(bar.last!==lb)bar.innerHTML=bar.last=lb;tellNames();
    if(html!==last){last=html;list.innerHTML=html}
    fillCovers(list,rows,db);
    afterDraw(list);
@@ -72,7 +75,7 @@ export function composeShelf({page,db,shown,find,onfind}){
    finally{busy=false;if(again){again=false;refresh()}}
  }
  box.oninput=()=>{onfind(box.value);draw()};
- const bar=page.querySelector('.shelf-look');bar.onclick=e=>{const el=e.target.closest('[data-shelf]');if(el){setLook(el.dataset.shelf);draw()}};bar.onchange=e=>{if(e.target.id==='pieceSort'){setLook('sort',e.target.value);draw()}};
+ const bar=page.querySelector('.shelf-look');const pressed=e=>{const el=e.target.closest('[data-shelf]');if(el){setLook(el.dataset.shelf);draw()}};bar.onclick=list.onclick=pressed;bar.onchange=e=>{if(e.target.id==='pieceSort'){setLook('sort',e.target.value);draw()}};
  let off=[],timer=setInterval(refresh,8000);function stop(){clearInterval(timer);for(const f of off)f();off=[]}
  (desktop()?import('./sound-send.mjs').then(m=>m.onWork(refresh)):import('./listen-store.mjs').then(m=>{m.sync(db);return m.onChange(refresh)})).then(f=>off.push(f)).catch(()=>{});
  if(travelling())import('./piece-sync.mjs').then(m=>off.push(m.onPieces(refresh)));
