@@ -546,3 +546,9 @@ html,body,.folio{overscroll-behavior-x:none}
 .ready{display:inline-flex;gap:5px;align-items:center;border-radius:7px;padding:2px 9px;font-size:.8rem;font-weight:600;background:#ece8df;color:#5b554b}.ready:before{content:"—"}.ready.make{background:#ebe8fb;color:#4a3cc0}.ready.make:before{content:"…"}.ready.check{background:#fdf0d8;color:#805000}.ready.check:before{content:"?"}.ready.ok{background:#e2f1ea;color:#1f7a5c}.ready.ok:before{content:"♪"}
 .quiet{flex:1;display:flex;align-items:center;gap:10px;flex-wrap:nowrap;min-width:0}.quiet>span{flex:1;display:grid;gap:3px;justify-items:start;min-width:0}.quiet>button{flex:none;min-height:46px}.quiet small{line-height:1.35}
 @media(max-width:740px){.quiet .jump{display:none}}
+
+.phone-only{display:none!important}.shelf-tools+.shelf-selects{margin-top:8px}
+@media(max-width:740px),(max-height:510px){
+ /* 曲を先に見せ、たまに使う道具は曲の後ろに置く */
+ .on-shelf #screen:has(>.collection){display:flex;flex-direction:column}.on-shelf #screen>.heading{order:5;margin-top:26px}.on-shelf #screen>.shelf-selects{order:6}.phone-only{display:inline-block!important}
+}

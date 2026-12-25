@@ -44,6 +44,12 @@ def pc(pw):
         for x in (.3, .5, .8): page.mouse.click(b['x'] + b['width'] * x, b['y'] + 130)
         page.keyboard.press('Delete'); page.keyboard.press('ArrowUp'); assert page.evaluate(S) == was
         page.locator('#compose .cshow').select_option('sbass'); expect(page.locator('#compose .cview canvas')).to_have_attribute('aria-label', '低音のパート譜')
+        # ページを送っても、鳴っている所は変わらない。戻るボタンで戻れる
+        page.locator('#compose .cshow').select_option(''); T = "async()=>{const S=(await import('./compose.mjs')).inspect();return [S.bar,S.at]}"; at = page.evaluate(T)
+        page.keyboard.press('ArrowRight'); assert page.evaluate(T) == [5, at[1]] and page.locator('.cback').is_visible(); c('return'); assert page.evaluate(T) == at and page.locator('.cback').is_hidden()
+        c('full'); assert not page.locator('#compose .ctop').is_visible() and not page.locator('#compose .cplay').is_visible(); shot('full'); b = page.locator('#compose .cview').bounding_box(); assert b['height'] > 840
+        page.mouse.click(b['width'] * .9, 300); assert page.evaluate(T) == [5, at[1]], page.evaluate(T); page.mouse.click(b['width'] * .1, 300); page.mouse.click(b['width'] * .5, 300); assert page.locator('#compose .cplay').is_visible(); shot('hud')
+        page.keyboard.press('Escape'); assert page.locator('#compose .ctop').is_visible()
         c('mode:compose'); assert page.locator('#compose .cside').is_visible(); shot('edit'); c('mode:practice'); assert not page.locator('#compose .cside').is_visible()
         c('leave:shelf'); page.wait_for_selector('.piece'); assert on(page) == '作曲'
         # 別の曲は、別の曲として開く
@@ -79,7 +85,16 @@ def phone(pw):
         page.goto(origin); page.wait_for_selector('.piece'); assert on(page) == '作曲' and page.locator('.shelf-nav button').all_inner_texts() == ['音楽棚', '同期と保存', '設定']; assert fits(page); shot('compose')
         do('piece:p-0000000b'); page.wait_for_selector('#listen .lview canvas'); expect(page.locator('#listen .lname b')).to_have_text('合成の夜'); shot('practice')
         assert page.locator('#listen .lmodes button').all_inner_texts() == ['練習', '作曲']; l('play'); page.wait_for_timeout(500); l('list'); expect(page.locator('#listen .lnotes')).to_be_visible(); shot('notes')
-        l('practice'); expect(page.locator('#listen .lnotes')).to_be_hidden(); l('close'); page.wait_for_selector('.piece'); assert on(page) == '作曲'
+        l('practice'); expect(page.locator('#listen .lnotes')).to_be_hidden()
+        # 指で横に払ってページを送る。音の位置は動かない
+        T = "async()=>{const {S,audio}=(await import('./listen.mjs')).inspect();return [S.bar,audio.paused,S.layout]}"; l('play'); page.evaluate("async()=>{(await import('./listen.mjs')).inspect().audio.currentTime=0}"); page.wait_for_timeout(150); cdp = ctx.new_cdp_session(page)
+
+        def swipe(a, b):
+            for k in range(7): cdp.send('Input.dispatchTouchEvent', dict(type='touchStart' if not k else 'touchMove', touchPoints=[dict(x=w * (a + (b - a) * k / 6), y=200)]))
+            cdp.send('Input.dispatchTouchEvent', dict(type='touchEnd', touchPoints=[])); page.wait_for_timeout(250)
+        swipe(.85, .15); assert page.evaluate(T) == [3, True, 'full'], page.evaluate(T); expect(page.locator('.lback')).to_be_visible(); swipe(.85, .15); assert page.evaluate(T)[0] == 5; l('return'); assert page.evaluate(T)[0] == 1
+        l('play'); swipe(.85, .15); page.wait_for_timeout(400); assert page.evaluate(T)[0] == 3, '自分で送ったページから勝手に戻った'; l('return'); l('play')
+        l('full'); assert not page.locator('.lplay').is_visible(); shot('full'); page.touchscreen.tap(w * .9, 250); page.wait_for_timeout(60); assert page.evaluate(T)[0] == 3; page.touchscreen.tap(w * .5, 250); assert page.locator('.lplay').is_visible() and page.evaluate(T)[1]; shot('hud'); l('full'); assert page.locator('.lmodes').is_visible(); l('close'); page.wait_for_selector('.piece'); assert on(page) == '作曲'
         assert page.evaluate("async()=>(await import('./listen.mjs')).inspect().audio.paused"), '棚へ戻っても鳴っている'
         do('piece:p-0000000a'); expect(page.locator('#listen .lname b')).to_have_text('合成の朝'); l('close')
         # 譜面を開くと、下はその譜面の切り替えだけ。別の曲へ飛ぶものはない

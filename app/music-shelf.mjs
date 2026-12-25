@@ -52,12 +52,12 @@ const day=s=>new Date(s).toLocaleString('ja-JP',{month:'numeric',day:'numeric',h
 /** What is known of the pieces, from this PC or from what this phone has received. */
 async function gather(db){
  if(desktop()){
-   const {compose,cloudSounds,work}=await import('./sound-send.mjs'),[home,phones]=await Promise.all([compose('home'),compose('phones')]);let cloud=null;
+   const send=await import('./sound-send.mjs'),{compose,cloudSounds,work}=send,[home,phones]=await Promise.all([compose('home'),compose('phones')]);let cloud=null;
    if(signedIn())cloud=await cloudSounds().catch(()=>null);
    return {error:'',rows:home.pieces.map(p=>{
      const f=phones.pieces.find(q=>q.piece===p.piece),w=work.get(p.piece),there=cloud?.sounds.find(s=>s.piece===p.piece),sent=f?.sent?.version;
      return {piece:p.piece,title:p.title,at:p.changed,open:true,line:'第'+p.version+'版　'+day(p.changed),note:p.requests.length?'依頼 '+p.requests.length+'件':'',
-       link:!f?.on?link('off','スマホと連携していない'):w?.error?link('bad','送れていない　'+w.error):w?link('wait',w.text):there?.state==='ready'?link('wait','クラウドが受付　スマホは未受信'):sent===p.version?link('on','スマホへ渡した　第'+sent+'版'):sent?link('wait','スマホは第'+sent+'版のまま'):link('wait','まだ送っていない')};
+       link:w?.error?link('bad','送れていない　'+w.error):!f?.on?f?.finished&&send.autoSend.on&&signedIn()?link('wait','完成した第'+f.finished+'版を送ります'):link('off','スマホと連携していない'):w?link('wait',w.text):there?.state==='ready'?link('wait','クラウドが受付　スマホは未受信'):sent===p.version?link('on','スマホへ渡した　第'+sent+'版'):sent?link('wait','スマホは第'+sent+'版のまま'):link('wait','まだ送っていない')};
    })};
  }
  const {pieces,notes,status,sizeText}=await import('./listen-store.mjs'),[rows,asks]=await Promise.all([pieces(db),notes(db)]),there=status.cloud?.sounds??[];
@@ -119,6 +119,8 @@ export async function soundsDialog({db,dialog,dlg}){
  dialog('同期と保存　作曲','<p>PC で仕上げた音を、クラウドを通してスマホへ渡します。スマホが受け取るか14日たつと、クラウドから消えます。PC の曲は消えません。</p>'+(!signedIn()?'<p class="link bad">ログインしていません</p>'+b('pref:1','ログインする'):'')+(error?'<p role="alert">'+esc(error)+'</p>':'')+
    (cloud?'<h3>クラウドの置き場　'+send.sizeText(cloud.used)+' / '+send.sizeText(cloud.limits.total)+'</h3><progress max="'+cloud.limits.total+'" value="'+cloud.used+'"></progress>'+(cloud.sounds.filter(s=>s.state!=='taken').map(s=>'<p>'+esc(s.title)+'　第'+s.version+'版　'+send.sizeText(s.size)+'　'+(s.state==='open'?'送信の途中':'スマホの受け取り待ち')+'</p>').join('')||'<p class="hint">いまは何も置いていません。</p>'):'')+
    (pieces?'<h3>この端末　'+sizeText(used)+'</h3><label class="row"><input type="checkbox" id="autoTake"'+(localStorage.getItem('kanade-listen-auto')==='off'?'':' checked')+'>届いた曲を自動で受け取る（1分あたり約1.2MB）</label>':'')+
+   (desktop()?'<h3>自動で送る</h3><label class="row"><input type="checkbox" id="autoSend"'+(send.autoSend.on?' checked':'')+'>AI が完成の印を付けた版を、自動でスマホへ送る</label><p class="hint">途中の版と自分の編集は送りません。連携をやめた曲も送りません。奏を開いてログインしている間に動き、置き場が足りないときは空くのを待って送り直します。</p>':'')+
    '<h3>譜面</h3><p>原譜と編集の同期は別に扱います。</p>'+b('syncList','譜面の同期の一覧'));
+ const sends=dlg.querySelector('#autoSend');if(sends)sends.onchange=()=>{send.autoSend.on=sends.checked;if(sends.checked)send.relay()};
  const auto=dlg.querySelector('#autoTake');if(auto)auto.onchange=async()=>{localStorage.setItem('kanade-listen-auto',auto.checked?'on':'off');if(auto.checked)(await import('./listen-store.mjs')).sync(db)};
 }
