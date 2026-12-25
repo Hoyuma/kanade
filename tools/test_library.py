@@ -76,8 +76,8 @@ class Cloud:
             return self.editions[rest[0]]['body']
         if op in ('erased', 'joblist', 'jobs', 'jobsummary'):
             return []
-        if op in ('tags', 'ink', 'about'):
-            return dict(rows=[], now=[], seq=0, more=False)
+        if op in ('tags', 'ink', 'about', 'tagask'):
+            return dict(rows=[], now=[], seq=0, more=False, host=None, ask=None)
         if op == 'config':
             return dict(apiKey='synthetic')
         if path == 'piecestate':

@@ -132,6 +132,7 @@ def composing(home, away):
     home.evaluate(EDIT, [piece, 'vc', 43]); swap(home, away, 1); until('開いている画面にも届く', lambda: '第6版' in away.locator('#compose .state').text_content()); shot(away, 'piece-open')
     away.locator('#compose [data-c="leave:shelf"]').click()
     print('OK 同じパートは選ぶまで止まり、選ぶと両方の PC で同じになる')
+    return piece
 
 
 def bring(page, pdf, name):
@@ -149,7 +150,7 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory(ignore_cleanup_errors=
     try:
         relay = subprocess.Popen(['node', 'tools/travel_cloud.mjs', str(CLOUD), PC, PHONE], cwd=root, stdout=subprocess.PIPE)
         running.append(relay); relay.stdout.readline()
-        start(tmp / 'home', HOME); start(tmp / 'away', AWAY, KANADE_ROLE_ASK='1')
+        (tmp / 'mode').write_text('paced'); start(tmp / 'home', HOME, KANADE_TAGGER=str(root / 'tools/fake_yui.py'), KANADE_FAKE_YUI=str(tmp), KANADE_PYTHON=sys.executable); start(tmp / 'away', AWAY, KANADE_ROLE_ASK='1')
         browser = pw.chromium.launch(channel='msedge')
         maker = browser.new_page(); maker.set_content('<h1>Synthetic</h1>'); pdf = maker.pdf(); maker.set_content('<h1>Second</h1>'); second = maker.pdf(); maker.close()
 
@@ -214,7 +215,12 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory(ignore_cleanup_errors=
         assert [x.split('\n') for x in line.locator('li').all_inner_texts()] == [['この PC', '保存済み'], ['クラウド', '受付済み'], ['ホスト', '保存済み']], line.inner_text()
         shot(away, 'sync'); away.locator('#top [data-do="library"]').click(); shelf(away)
 
-        composing(home, away)
+        piece = composing(home, away)
+        # 持ち出し用から、ホストの結にタグを頼む。候補は両方に出て、外で決めるとホストでも聞かれない
+        compose_shelf(home); compose_shelf(away); LOOK = "async()=>(await import('./tag-asks.mjs')).look()"; SERVE = "async()=>(await import('./tag-asks.mjs')).serveAsks()"; note = lambda: away.locator('.about-wait.yui').inner_text() if away.locator('.about-wait.yui').count() else ''
+        away.locator('[data-do="yuiTags"]').click(); away.locator('.yui-pick').wait_for(); assert 'ホストの PC は重くなります' in away.locator('#modal').inner_text(); away.locator('[value=all]').check(); away.locator('#modal [data-do="yuiGo"]').click(); until('頼みを預かる', lambda: '預かっています' in note()); shot(away, 'ask-wait'); home.evaluate(SERVE); away.evaluate(LOOK); until('ホストで動く', lambda: '考えています' in note(), 15); shot(away, 'ask-work'); until('候補ができる', lambda: '候補ができました' in note(), 30)
+        swap(home, away, 1); away.locator('[data-do="yuiClose"]').click(); until('候補が棚に出る', lambda: away.locator('[data-do="pieceTags"]').count() == 1, 25); away.locator('[data-do="pieceTags"]').click(); away.locator('.about-cand').first.wait_for(); away.locator('.cand', has_text='静かな曲').first.click(); away.locator('[data-do="pieceTagsPut"]').click(); until('決めると消える', lambda: not away.locator('.about-wait').count(), 15); swap(home, away, 2)
+        about = json.loads((tmp / 'home/pieces' / piece / 'piece.json').read_text(encoding='utf8'))['about']['tags']; assert {k: v[0] for k, v in about.items()} == {'静かな曲': 'yes', '夜の曲': 'no'}, about; assert len((tmp / 'runs').read_text(encoding='utf8').splitlines()) == 1; print('OK 持ち出し用から、ホストの結にタグを頼める')
         shelf(away)
 
         # 切り離す

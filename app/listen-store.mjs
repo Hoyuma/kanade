@@ -8,7 +8,7 @@ import {chunkSize,sizeText,unpack} from './sound-parcel.mjs';
 import {aboutView,cleanAbout,joinAbout} from './about.mjs';
 export {sizeText};
 // From a PC with an older 奏 there is nothing to show, and that is all right.
-export const aboutOf=a=>a?aboutView({...a,ideas:{},tags:{}}):null,artOf=a=>a?{svg:a.cover?.[0]??null,own:a.own?.[0]??null,page:a.pdf&&a.page?.[1]>=a.pdf[1]?a.page[0]:null}:null;
+export const aboutOf=a=>a?aboutView({...a,ideas:{}}):null,artOf=a=>a?{svg:a.cover?.[0]??null,own:a.own?.[0]??null,page:a.pdf&&a.page?.[1]>=a.pdf[1]?a.page[0]:null}:null;
 /** The PDF, if the PC was allowed to send it along. */
 export async function pdfOf(db,piece){const {pdf}=(await openSound(db,piece)).music;if(!pdf?.data)throw Error('元の PDF は届いていません');return new File([Uint8Array.from(atob(pdf.data),c=>c.charCodeAt(0))],String(pdf.name),{type:'application/pdf'})}
 const post=async(path,body)=>(await cloud('sound'+path,body==null?'{}':typeof body==='string'?body:JSON.stringify(body))).json();

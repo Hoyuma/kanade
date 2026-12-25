@@ -40,6 +40,7 @@ import {asked,firstRun,hostChip,onHost,startRole,startTravel} from './travel.mjs
 import {loadTags,onTags,syncTags} from './tags.mjs';
 import {startInk,syncInk} from './ink-share.mjs';
 import {onAbout,syncAbout} from './about-share.mjs';
+import {look as lookAsks,passDecides,serveAsks} from './tag-asks.mjs';
 import {afterDraw,drawBar,onSift,pickButton,sifted,tagLine} from './tag-ui.mjs';
 import {look,setLook,viewBar} from './piece-about.mjs';
 import './full-text.mjs';
@@ -2299,7 +2300,7 @@ async function init(){
    onLogin(()=>{reconnect();if(tab==='shelf')render()});
    addEventListener('online',reconnect);
    startInk(db);setInterval(()=>{if(!document.hidden&&document.body.classList.contains('composing'))syncInk()},20000);
-   {const pass=()=>{if(!document.hidden){syncTags();syncInk();syncAbout(db)}};onLogin(()=>setTimeout(pass,2500));addEventListener('online',()=>setTimeout(pass,2500));document.addEventListener('visibilitychange',pass);setInterval(pass,60000);const again=()=>{if(tab!=='shelf')return;if(shelfKind==='score')render();else freshPieces?.draw()};onSift(again);onTags(again);onAbout(()=>tab==='sync'?freshSync?.():tab==='shelf'&&shelfKind==='compose'&&freshPieces?.());if(host())setInterval(()=>syncAbout(db),20000)}
+   {const pass=()=>{if(!document.hidden){syncTags();syncInk();syncAbout(db);lookAsks();passDecides()}};onLogin(()=>setTimeout(pass,2500));addEventListener('online',()=>setTimeout(pass,2500));document.addEventListener('visibilitychange',pass);setInterval(pass,60000);const again=()=>{if(tab!=='shelf')return;if(shelfKind==='score')render();else freshPieces?.draw()};onSift(again);onTags(again);onAbout(()=>tab==='sync'?freshSync?.():tab==='shelf'&&shelfKind==='compose'&&freshPieces?.());if(desktop()){setInterval(()=>{if(host())syncAbout(db)},20000);setInterval(serveAsks,20000);onLogin(()=>setTimeout(serveAsks,4000))}}
    document.addEventListener('visibilitychange',()=>{if(!document.hidden)reconnect()});
    setInterval(()=>{if(tab==='shelf'||dlg.open&&dlg.now?.op==='jobs')refreshJobLabels(items,originals)},20000);
    if(desktop()){setInterval(()=>shareJobs(db,items,originals),20000);onLogin(()=>setTimeout(()=>shareJobs(db,items,originals),4000));
