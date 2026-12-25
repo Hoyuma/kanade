@@ -2,11 +2,12 @@
 // スマホでは、音と一緒に届いた分を見るだけ。
 import {esc} from './score.mjs';
 import {button as b} from './ui.mjs';
-import {desktop,travelling} from './sync.mjs';
+import {desktop,signedIn} from './sync.mjs';
 import {io} from './storage.mjs';
 import {aboutFields,coverOf,coverUrl,opening} from './about.mjs';
 import {book,changed as tagsChanged} from './tags.mjs';
-import {pokeAbout} from './about-share.mjs';
+import {decideHere,pokeAbout} from './about-share.mjs';
+import {asked,askHost,look as lookAsk,onAsked,pagesFrom,readAsk,remote,stopAsk} from './tag-asks.mjs';
 export const pdfToPhone=8*1048576;
 export const stars=n=>n?'<span class="stars" aria-label="難度 '+n+'">'+'★'.repeat(n)+'☆'.repeat(5-n)+'</span>':'';
 const ask=async(action,data)=>{const r=await (await import('./sound-send.mjs')).compose(action,data);if(action==='about')pokeAbout();return r};
@@ -128,28 +129,54 @@ async function act({op,piece,v,notice}){
 }
 // ---- 結に考えてもらう。頼んだときだけ
 let yui={state:'none'},watching=null;
-export const yuiButton=()=>desktop()&&!travelling()&&yui.state!=='working'?b('yuiTags','結にタグを頼む'):'';
-export const yuiNote=()=>yui.state==='working'?'<div class="about-wait yui"><span><b>結がタグを考えています　'+yui.done+' / '+yui.total+' 曲</b>　<small>'+esc(yui.note??'')+'</small></span>'+b('yuiStop','やめる')+'</div>':yui.state==='error'?'<div class="about-wait yui"><span><b>結にタグを頼めませんでした</b>　<small>'+esc(yui.error)+'</small></span>'+b('yuiClose','閉じる')+'</div>':'';
+const far=()=>['waiting','working','stopping'].includes(asked.ask?.state);
+export const yuiButton=()=>remote()?signedIn()&&!far()&&!asked.busy?b('yuiTags','結にタグを頼む'):'':yui.state!=='working'?b('yuiTags','結にタグを頼む'):'';
+const box=(title,small,button)=>'<div class="about-wait yui"><span><b>'+title+'</b>　<small>'+esc(small)+'</small></span>'+button+'</div>';
+/** On a phone or a PC taken along: where the request is, and why it waits. */
+function farNote(){
+ const a=asked.ask;if(!a)return asked.error&&asked.told?box('結に頼めませんでした',asked.error,b('yuiClose','閉じる')):'';
+ if(a.state==='waiting')return box('結への頼みを預かっています　'+a.total+' 曲',asked.error||(asked.host==null||asked.host>90000?'ホストの PC の奏が閉じているようです。開くと始まります':a.ahead?'先の頼みが '+a.ahead+' 件あります':a.note||'ホストがまもなく始めます。結が別の仕事中なら、その後です'),b('yuiStop','取り消す'));
+ if(a.state==='working')return box('ホストの結がタグを考えています　'+a.done+' / '+a.total+' 曲',asked.error||(asked.host>90000?'ホストの PC の奏が閉じたようです。開くと続けます':a.note),b('yuiStop','やめる'));
+ if(a.state==='stopping')return box('やめています','ホストが結を片付けています','');
+ if(a.state==='late')return box('時間切れです','3日のあいだ、ホストの PC の奏が開きませんでした。もう一度頼めます',b('yuiClose','閉じる'));
+ if(a.state==='error')return box('結がタグを考えられませんでした',a.note,b('yuiClose','閉じる'));
+ if(a.state==='done')return box(a.found?'結の候補ができました　'+a.found+' 曲':'新しい候補はありませんでした',a.found?'届いた曲から、下に出ます':'',b('yuiClose','閉じる'));
+ return '';
+}
+export const yuiNote=()=>remote()?farNote():yui.state==='working'?'<div class="about-wait yui"><span><b>'+(yui.ask?'ほかの端末の頼みで、':'')+'結がタグを考えています　'+yui.done+' / '+yui.total+' 曲</b>　<small>'+esc(yui.note??'')+'</small></span>'+b('yuiStop','やめる')+'</div>':yui.state==='error'?'<div class="about-wait yui"><span><b>結にタグを頼めませんでした</b>　<small>'+esc(yui.error)+'</small></span>'+b('yuiClose','閉じる')+'</div>':'';
 /** Looks after it while it works, also when the shelf was opened later. */
+let hung=null;
 export async function watchYui(again){
- if(!desktop()||travelling()||watching)return;watching=again;
+ // The shelf is drawn anew at times; only the newest one is told.
+ if(!hung)onAsked(()=>hung());hung=remote()?again:()=>watching||watchYui(again);
+ if(remote())return lookAsk();
+ if(watching)return;watching=again;
  try{for(;;){const was=JSON.stringify(yui);if(yui.seen&&yui.state==='error')break;const now=await ask('tagJob',{});yui=now.state==='error'&&now.error===closed?{state:'none'}:now;if(JSON.stringify(yui)!==was)again();if(yui.state!=='working')break;await new Promise(ok=>setTimeout(ok,1500))}}catch{}finally{watching=null}
 }
 let closed='';
+/** The first page of each PDF, large enough to read the print on it. */
+async function pages(l){
+ const out={};for(const p of l)if(p.about?.pdf)try{const {openDocument}=await import('./paper.mjs'),doc=await openDocument(await sourcePdf(p.piece));try{out[p.piece]=(await doc.render(1,1000)).toDataURL('image/jpeg',.8)}finally{doc.close()}}catch{}
+ return out;
+}
+pagesFrom(pages);
 export function yuiDialog(rows,dialog){
  const few=rows.filter(p=>p.open&&!book.of(p.piece).length),all=rows.filter(p=>p.open),pdf=all.some(p=>p.about?.pdf);
- dialog('結にタグを考えてもらう','<p>この PC の中だけで読みます。外へは送りません。結果は候補として出て、選ぶまで付きません。</p><h3>頼む曲</h3><div class="yui-pick">'+[['few','タグのない曲',few],['all','すべての曲',all]].map(([k,t,l],i)=>'<label class="row"><input type="radio" name="yuiWhich" value="'+k+'"'+((few.length?i===0:i===1)?' checked':'')+(l.length?'':' disabled')+'><span>'+t+'　'+l.length+' 曲</span></label>').join('')+'</div><h3>渡すもの</h3><p>曲の情報（題名・楽器・調・拍子・テンポ・書いてある情報）</p>'+(pdf?'<label class="row"><input type="checkbox" id="yuiPdf" checked><span>元の PDF の1ページ目　<small>演奏会名などの印刷の文字も読みます</small></span></label>':'')+
+ dialog('結にタグを考えてもらう',(remote()?'<p>ホストの PC の結に頼みます。クラウドに預けるのは曲の番号だけで、曲や楽譜は送りません。結果は候補として出て、選ぶまで付きません。</p><p><b>動いている間、ホストの PC は重くなります。</b>奏が閉じているときは、次に開いたときに始まります。</p>':'<p>この PC の中だけで読みます。外へは送りません。結果は候補として出て、選ぶまで付きません。</p>')+'<h3>頼む曲</h3><div class="yui-pick">'+[['few','タグのない曲',few],['all','すべての曲',all]].map(([k,t,l],i)=>'<label class="row"><input type="radio" name="yuiWhich" value="'+k+'"'+((few.length?i===0:i===1)?' checked':'')+(l.length?'':' disabled')+'><span>'+t+'　'+l.length+' 曲'+(l.length?'　<small>およそ '+Math.max(1,Math.round((30+20*l.length)/60))+' 分</small>':'')+'</span></label>').join('')+'</div><h3>渡すもの</h3><p>曲の情報（題名・楽器・調・拍子・テンポ・書いてある情報）</p>'+(pdf?'<label class="row"><input type="checkbox" id="yuiPdf" checked><span>元の PDF の1ページ目　<small>演奏会名などの印刷の文字も読みます</small></span></label>':'')+
    '<p class="hint">1曲におよそ20秒かかります。初めに、結を起こす時間が30秒ほどかかります。結が別の仕事をしているときは、終わるのを待ちます。間違えることもあるので、付ける前に確かめてください。</p><div class="row">'+b('yuiGo','頼む',false,'','prime')+'</div>');
 }
 export async function yuiAct({op,rows,dialog,dlg,again}){
  if(op==='yuiTags')return yuiDialog(await rows(),dialog);
+ if(remote()&&op==='yuiStop')return void await stopAsk();
+ if(remote()&&op==='yuiClose'){asked.told=false;if(asked.ask)await readAsk();else asked.error='';return again()}
  if(op==='yuiClose'){closed=yui.error;yui={state:'none'};return again()}
  if(op==='yuiStop'){yui=await ask('tagJob',{stop:true});return again()}
  if(op==='yuiGo'){
    // What was ticked is read at the press: the window is gone by the time the songs have been looked up.
    const which=dlg.querySelector('[name=yuiWhich]:checked')?.value,withPdf=!!dlg.querySelector('#yuiPdf')?.checked,l=(await rows()).filter(p=>p.open&&(which==='all'||!book.of(p.piece).length)),images={};dlg.close();closed='';
+   if(remote()){if(!l.length)return;asked.told=true;const going=askHost(l.map(p=>p.piece),withPdf);again();await going.catch(()=>{});return again()}
    tellNames();yui={state:'working',done:0,total:l.length,note:'用意しています'};again();
-   try{if(withPdf)for(const p of l)if(p.about?.pdf)try{const {openDocument}=await import('./paper.mjs'),doc=await openDocument(await sourcePdf(p.piece));try{images[p.piece]=(await doc.render(1,1000)).toDataURL('image/jpeg',.8)}finally{doc.close()}}catch{}
+   try{if(withPdf)Object.assign(images,await pages(l));
      yui=await ask('tagJob',{start:l.map(p=>p.piece),images})}catch(e){yui={state:'error',error:e.message}}
    again();watchYui(again);
  }
@@ -164,7 +191,7 @@ export function tagReview(rows,dialog){
 }
 export function flipCandidate(el){const own=picks.get(el.dataset.piece);if(!own)return;own[el.dataset.name]=!own[el.dataset.name];el.setAttribute('aria-pressed',own[el.dataset.name])}
 export async function putTags(all){
- let n=0;for(const [piece,own] of picks){for(const [t,on] of Object.entries(own))if(all&&on){const name=book.make(t);if(!book.has(piece,name)){book.add(piece,name);n++}}await ask('about',{piece,tags:Object.fromEntries(Object.entries(own).map(([t,on])=>[t,all&&on]))})}
+ let n=0;for(const [piece,own] of picks){for(const [t,on] of Object.entries(own))if(all&&on){const name=book.make(t);if(!book.has(piece,name)){book.add(piece,name);n++}}const said=Object.fromEntries(Object.entries(own).map(([t,on])=>[t,all&&on]));if(desktop())await ask('about',{piece,tags:said});else await decideHere(piece,said)}
  picks.clear();if(n)await tagsChanged();return n;
 }
 /** So that an AI does not invent a second name for the same thing. */
