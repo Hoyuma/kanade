@@ -13,12 +13,13 @@ test('黄ばみ・影・雑音のある紙は白く、線は切れずに残る',
 });
 test('太い黒の中も、まわりの紙と比べるので白く抜けない',()=>{const W=256,H=256,d=whiten(page(W,H,(x,y)=>x>=64&&x<128&&y>=64&&y<160?[30,30,30]:[245,245,245]),W,H);for(let y=66;y<158;y+=5)for(let x=66;x<126;x+=5)assert.equal(tone(d,W,x,y),0);assert.equal(tone(d,W,10,10),255)});
 
-const {takePrint}=await import('../app/print-store.mjs'),{cleanAbout,forPhone,joinAbout,paperGoes,paperToPhone}=await import('../app/about.mjs'),{choose}=await import('../app/sound-send.mjs');
-test('送るのが初めの形で、曲ごとに止められ、止めた印は端末どうしで伝わる',()=>{
- assert.ok(paperGoes(null)&&paperGoes({}));const off=paperToPhone({},false,1000),on=paperToPhone(off,true,900);assert.ok(!paperGoes(off)&&paperGoes(on)&&on.paper[1]>off.paper[1]);
+const {takePrint}=await import('../app/print-store.mjs'),{cleanAbout,forPhone,joinAbout,paperGoes,paperToPhone,sharePdf}=await import('../app/about.mjs'),{choose}=await import('../app/sound-send.mjs');
+test('許した曲だけ送る。印がなければ送らず、許しも取り消しも端末どうしで伝わる',()=>{
+ for(const none of [null,{},cleanAbout({}),cleanAbout({paper:['yes',5,'x']}),{paper:[1,5,'user']}])assert.ok(!paperGoes(none));const off=paperToPhone({},false,1000),on=paperToPhone(off,true,900);assert.ok(!paperGoes(off)&&paperGoes(on)&&on.paper[1]>off.paper[1]);
  assert.ok(!paperGoes(cleanAbout(forPhone(off))));assert.ok(!paperGoes(joinAbout({},cleanAbout(off))));assert.ok(paperGoes(joinAbout(off,on)));assert.equal(cleanAbout({paper:['yes',5,'x']}).paper,undefined);
- // PDF の許可とは別のもの
- assert.equal(forPhone(paperToPhone({},false)).share,undefined);
+ assert.ok(paperGoes(cleanAbout(forPhone(on))));
+ // PDF の許可とは別のもの。どちらかを許しても、もう一方は許したことにならない
+ assert.ok(!paperGoes(sharePdf({},true)));assert.equal(forPhone(paperToPhone({},true)).share,undefined);
 });
 test('消した荷物は、作りかけの今の版ではなく、その版を送り直す',()=>{
  const p={piece:'p-1',version:9,on:true,due:true,want:false,changed:new Date().toISOString(),finished:null};assert.equal(choose({...p,again:7}),7);assert.equal(choose({...p,again:7},{force:'p-1'}),9);assert.equal(choose({...p,again:7,on:false,due:false}),null);assert.equal(choose({...p,again:null}),null);

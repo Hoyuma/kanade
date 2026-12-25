@@ -61,9 +61,9 @@ export function putPicture(about,k,url,by=USER,now=Date.now()){if(!['own','page'
 export function putPdf(about,pdf,by=USER,now=Date.now()){if(!pdfOk(pdf))throw Error('PDF を確かめてください');if(about?.pdf?.[0].hash===pdf.hash)return about;const a=structuredClone({...blankAbout(),...about});a.pdf=[pdf,next(a,null,'pdf',now),who(by)];if(by===USER)a.use=['pdf',next(a,null,'use',now),USER];return a}
 /** The PDF itself goes to the phones only for a piece the user has said so for. */
 export const sharePdf=(about,on,now=Date.now())=>{const a=structuredClone({...blankAbout(),...about});a.share=[!!on,next(a,null,'share',now),USER];return a};
-/** Pictures of the original print go to the phones along with the sound, unless the user has
- *  stopped that for this piece (agreed 2026-12-25). The PDF itself has its own permission. */
-export const paperGoes=about=>about?.paper?.[0]!==false;
+/** Pictures of the original print leave this PC only for a piece the user has said so for
+ *  (decided 2026-12-26). The permission for the PDF itself is another one, and says nothing here. */
+export const paperGoes=about=>about?.paper?.[0]===true;
 export const paperToPhone=(about,on,now=Date.now())=>{const a=structuredClone({...blankAbout(),...about});a.paper=[!!on,next(a,null,'paper',now),USER];return a};
 const has={own:a=>!!a.own,pdf:a=>!!a.pdf,ai:a=>!!a.cover?.[0],auto:()=>true};
 /** What the user picked, if it is still there; or the first there is. */

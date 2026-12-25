@@ -68,8 +68,11 @@ try:
             e = ph.evaluate("async()=>(await import('./listen-store.mjs')).status.error"); assert not e, e
         kept = lambda: ph.evaluate("""async i=>{const {openLibrary,io}=await import('./storage.mjs'),db=await openLibrary(),{openSound}=await import('./listen-store.mjs'),row=await io(db,(s,f,t)=>t.get(['listen',i])),print=await io(db,(s,f,t)=>t.get(['print',i])),n=await io(db,(s,f)=>f.count(IDBKeyRange.bound(['print-page',i],['print-page',i,[]]))),x=await openSound(db,i).catch(()=>null);return {version:row?.version,older:row?.older?.version??null,gone:!!row?.gone,size:row?.size,print:print&&{form:print.form,pages:print.pages,bars:print.map?.bars.length,size:print.size},pictures:n,inside:!!x?.music.print,notes:x?.music.parts?.length??0,seconds:x?.seconds??0}}""", one)
         shot = lambda p, n: SHOTS and p.screenshot(path=f'{SHOTS}/paper-{n}.png'); login(pc); login(ph)
-        # 初めて送る。小節の場所もその場で探し、原譜の画像が音と一緒に届く。元の PDF は届かない
-        api(action='phoneSet', piece=one, on=True, want=True); assert relay(one) is None; l = there(); assert len(l) == 1 and api(action='phones')['pieces'][0]['sent']['pictures'] is True, l
+        # 印のない曲は、連携していても、PDF を許していても、画像を送らない
+        api(action='about', piece=one, share=True); api(action='phoneSet', piece=one, on=True, want=True); sent(1, False); fetch(); k = kept(); assert k['version'] == 1 and not k['print'] and k['pictures'] == 0 and not k['inside'], k; assert not (home / 'p' / one / 'print.json').exists(); api(action='about', piece=one, share=False)
+        # 許すと、小節の場所もその場で探し、原譜の画像が音と一緒に届く。元の PDF は届かない
+        pc.reload(); pc.wait_for_selector('.piece'); login(pc); pc.locator(f'[data-do="pieceMenu:{one}"]').click(); pc.wait_for_selector('[data-paper]'); assert not pc.locator('[data-paper]').is_checked(); shot(pc, 'menu-first'); pc.locator('[data-paper]').check(); expect(pc.locator('#aboutSaid')).to_contain_text('原譜の画像も届きます'); pc.locator('#modal [data-do=close]').click()
+        api(action='phoneSet', piece=one, want=True); sent(1, True); l = there(); assert len(l) == 1 and api(action='phones')['pieces'][0]['sent']['pictures'] is True, l
         assert (home / 'p' / one / 'print.json').exists(); big = l[0]['size']; fetch(); k = kept(); assert k['version'] == 1 and k['notes'] == 4 and k['seconds'] > 30 and not k['inside'] and k['print']['bars'] == BARS and k['pictures'] == 2 * len(k['print']['pages']) >= 4, k
         assert not any(b'%PDF' in f.read_bytes() for f in home.rglob('*') if f.is_file() and 'p' not in f.relative_to(home).parts[:1]); assert ph.evaluate("async i=>{const {openLibrary}=await import('./storage.mjs');return (await import('./listen-store.mjs')).pdfOf(await openLibrary(),i).then(()=>true,()=>false)}", one) is False
         # スマホで開く。原譜に替え、押した所から鳴り、ページも追う
