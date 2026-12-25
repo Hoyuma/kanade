@@ -8,7 +8,7 @@ import {jobInfo} from './job-ui.mjs';
 import {untouched} from './preview.mjs';
 import {pendingChecks} from './checks.mjs';
 import {afterDraw,drawBar,emptyNote,pickButton,sifted,tagLine,tagPick,tagWords} from './tag-ui.mjs';
-import {aboutAct,aboutCells,aboutForm,aboutLine,aboutWords,bindAbout,coverBox,fillCovers,flipCandidate,listHead,look,lookBar,putTags,setLook,sortPieces,sourcePdf,tagReview,tellNames,waitingNote} from './piece-about.mjs';
+import {aboutAct,aboutCells,aboutForm,aboutLine,aboutWords,bindAbout,coverBox,fillCovers,flipCandidate,listHead,look,lookBar,putTags,setLook,sortPieces,sourcePdf,tagReview,tellNames,waitingNote,watchYui,yuiAct,yuiButton,yuiNote} from './piece-about.mjs';
 const kinds=[['compose','作曲'],['score','譜面']],time=t=>(t/60|0)+':'+String(Math.floor(t%60)).padStart(2,'0');
 export const kindTabs=now=>'<div class="segment kinds" role="group" aria-label="棚の種類">'+kinds.map(([k,t])=>b('shelf:'+k,t,k===now)).join('')+'</div>';
 export const shelfNav=tab=>'<nav class="bottom shelf-nav" aria-label="画面">'+b('library','音楽棚',tab==='shelf')+b('syncAll','同期と保存',tab==='sync')+b('preferences','設定')+'</nav>';
@@ -61,7 +61,7 @@ export function composeShelf({page,db,shown,find,onfind}){
  const line=p=>{const {who,band}=aboutCells(p),tags=book.of(p.piece);return '<article class="album panel piece prow" data-piece="'+p.piece+'"><button type="button" class="piece-open" '+(p.open?'data-do="piece:'+p.piece+'"':'disabled')+'>'+coverBox(p)+'<span class="r-title"><b>'+esc(p.title)+'</b>'+(p.note?'<small class="mark">'+esc(p.note)+'</small>':'')+'<small class="r-more">'+[who,band&&band.replace(/<span class="stars.*/,''),esc(p.line),...tags.map(t=>'#'+esc(t))].filter(Boolean).join('　')+'</small></span><span class="r-who">'+who+'</span><span class="r-band">'+band+'</span><span class="r-ver">'+esc(p.line)+'</span></button>'+tagLine(p.piece)+'<div class="r-link">'+p.link+(p.act??'')+'</div>'+b('pieceMenu:'+p.piece,'⋯',false,p.title+'の整理')+(p.busy!=null?'<progress max="1" value="'+p.busy+'" aria-label="受け取り中"></progress>':'')+'</article>'};
  function draw(){
    const word=box.value.trim().toLowerCase(),all=rows.map(p=>Object.assign(p,{id:p.piece,state:/class="link (\w+)/.exec(p.link)[1]})),head=page.querySelector('.sift');drawBar(head,all);
-   const seen=all.filter(sifted).filter(p=>(p.title.toLowerCase()+' '+aboutWords(p)+' '+tagWords(p.piece)).includes(word)),html=(word?'':waitingNote(rows))+'<div class="collection pieces as-'+look.view+'">'+(look.view==='rows'&&seen.length?listHead():'')+sortPieces(seen).map(look.view==='rows'?line:card).join('')+'</div>'+(seen.length?'':emptyNote()),bar=page.querySelector('.shelf-look'),lb=lookBar();if(bar.last!==lb)bar.innerHTML=bar.last=lb;tellNames();
+   const seen=all.filter(sifted).filter(p=>(p.title.toLowerCase()+' '+aboutWords(p)+' '+tagWords(p.piece)).includes(word)),html=(word?'':yuiNote()+waitingNote(rows))+'<div class="collection pieces as-'+look.view+'">'+(look.view==='rows'&&seen.length?listHead():'')+sortPieces(seen).map(look.view==='rows'?line:card).join('')+'</div>'+(seen.length?'':emptyNote()),bar=page.querySelector('.shelf-look'),lb=lookBar()+(rows.length?yuiButton():'');if(bar.last!==lb)bar.innerHTML=bar.last=lb;tellNames();
    if(html!==last){last=html;list.innerHTML=html}
    fillCovers(list,rows,db);
    afterDraw(list);
@@ -79,6 +79,7 @@ export function composeShelf({page,db,shown,find,onfind}){
  let off=[],timer=setInterval(refresh,8000);function stop(){clearInterval(timer);for(const f of off)f();off=[]}
  (desktop()?import('./sound-send.mjs').then(m=>m.onWork(refresh)):import('./listen-store.mjs').then(m=>{m.sync(db);return m.onChange(refresh)})).then(f=>off.push(f)).catch(()=>{});
  if(travelling())import('./piece-sync.mjs').then(m=>off.push(m.onPieces(refresh)));
+ watchYui(refresh);
  refresh.draw=()=>{if(shown()&&list.isConnected)draw()};refresh();return refresh;
 }
 /** The rest of what can be done with one piece. */
@@ -92,6 +93,7 @@ export async function pieceAct({op,piece,rest=[],db,dialog,dlg,notice,again}){
  if(op==='pieceMenu')return pieceMenu({db,piece,dialog,dlg,again});
  // In the window of a piece a press changes one thing and stays there (menus.mjs).
  if(['pieceIdea','pieceCover','pieceCoverAsk'].includes(op)){const own=op==='pieceIdea'?dlg.querySelector('.about-form').dataset.piece:piece;await aboutAct({op,piece:own,v:op==='pieceIdea'?[piece,...rest]:rest,notice});return again?.()}
+ if(op.startsWith('yui'))return yuiAct({op,rows:async()=>(await gather(db)).rows,dialog,dlg,again});
  if(op==='pieceFile'){await aboutAct({op,piece,v:rest,notice});return again?.()}
  if(op==='piecePdf'){
    const [{previewDialog},file]=await Promise.all([import('./preview.mjs'),desktop()?sourcePdf(piece):(await import('./listen-store.mjs')).pdfOf(db,piece)]),p=(await gather(db)).rows.find(p=>p.piece===piece);

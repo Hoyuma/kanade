@@ -2,7 +2,7 @@
 // スマホでは、音と一緒に届いた分を見るだけ。
 import {esc} from './score.mjs';
 import {button as b} from './ui.mjs';
-import {desktop} from './sync.mjs';
+import {desktop,travelling} from './sync.mjs';
 import {io} from './storage.mjs';
 import {aboutFields,coverOf,coverUrl,opening} from './about.mjs';
 import {book,changed as tagsChanged} from './tags.mjs';
@@ -124,6 +124,34 @@ async function act({op,piece,v,notice}){
    const r=await fetch('/vault/compose-pdf',{method:'POST',headers:{'x-kanade':'1'},body:new Blob([n,line,file])});if(!r.ok)throw Error((await r.json().catch(()=>({}))).error||'PDF を保存できません');saidLast='PDF を曲と一緒に保存しました';return
  }
  if(op==='pieceCoverAsk'){await ask('ask',{piece,text:'この曲の表紙を作ってください（guide の topic=about）。曲の情報の分かる所と、タグの候補もあれば出してください。'});notice('依頼に入れました。Claude などで「奏の依頼を見て」と頼むと、作ってもらえます。')}
+}
+// ---- 結に考えてもらう。頼んだときだけ
+let yui={state:'none'},watching=null;
+export const yuiButton=()=>desktop()&&!travelling()&&yui.state!=='working'?b('yuiTags','結にタグを頼む'):'';
+export const yuiNote=()=>yui.state==='working'?'<div class="about-wait yui"><span><b>結がタグを考えています　'+yui.done+' / '+yui.total+' 曲</b>　<small>'+esc(yui.note??'')+'</small></span>'+b('yuiStop','やめる')+'</div>':yui.state==='error'?'<div class="about-wait yui"><span><b>結にタグを頼めませんでした</b>　<small>'+esc(yui.error)+'</small></span>'+b('yuiClose','閉じる')+'</div>':'';
+/** Looks after it while it works, also when the shelf was opened later. */
+export async function watchYui(again){
+ if(!desktop()||travelling()||watching)return;watching=again;
+ try{for(;;){const was=JSON.stringify(yui);if(yui.seen&&yui.state==='error')break;const now=await ask('tagJob',{});yui=now.state==='error'&&now.error===closed?{state:'none'}:now;if(JSON.stringify(yui)!==was)again();if(yui.state!=='working')break;await new Promise(ok=>setTimeout(ok,1500))}}catch{}finally{watching=null}
+}
+let closed='';
+export function yuiDialog(rows,dialog){
+ const few=rows.filter(p=>p.open&&!book.of(p.piece).length),all=rows.filter(p=>p.open),pdf=all.some(p=>p.about?.pdf);
+ dialog('結にタグを考えてもらう','<p>この PC の中だけで読みます。外へは送りません。結果は候補として出て、選ぶまで付きません。</p><h3>頼む曲</h3><div class="yui-pick">'+[['few','タグのない曲',few],['all','すべての曲',all]].map(([k,t,l],i)=>'<label class="row"><input type="radio" name="yuiWhich" value="'+k+'"'+((few.length?i===0:i===1)?' checked':'')+(l.length?'':' disabled')+'><span>'+t+'　'+l.length+' 曲</span></label>').join('')+'</div><h3>渡すもの</h3><p>曲の情報（題名・楽器・調・拍子・テンポ・書いてある情報）</p>'+(pdf?'<label class="row"><input type="checkbox" id="yuiPdf" checked><span>元の PDF の1ページ目　<small>演奏会名などの印刷の文字も読みます</small></span></label>':'')+
+   '<p class="hint">1曲におよそ20秒かかります。初めに、結を起こす時間が30秒ほどかかります。結が別の仕事をしているときは、終わるのを待ちます。間違えることもあるので、付ける前に確かめてください。</p><div class="row">'+b('yuiGo','頼む',false,'','prime')+'</div>');
+}
+export async function yuiAct({op,rows,dialog,dlg,again}){
+ if(op==='yuiTags')return yuiDialog(await rows(),dialog);
+ if(op==='yuiClose'){closed=yui.error;yui={state:'none'};return again()}
+ if(op==='yuiStop'){yui=await ask('tagJob',{stop:true});return again()}
+ if(op==='yuiGo'){
+   // What was ticked is read at the press: the window is gone by the time the songs have been looked up.
+   const which=dlg.querySelector('[name=yuiWhich]:checked')?.value,withPdf=!!dlg.querySelector('#yuiPdf')?.checked,l=(await rows()).filter(p=>p.open&&(which==='all'||!book.of(p.piece).length)),images={};dlg.close();closed='';
+   tellNames();yui={state:'working',done:0,total:l.length,note:'用意しています'};again();
+   try{if(withPdf)for(const p of l)if(p.about?.pdf)try{const {openDocument}=await import('./paper.mjs'),doc=await openDocument(await sourcePdf(p.piece));try{images[p.piece]=(await doc.render(1,1000)).toDataURL('image/jpeg',.8)}finally{doc.close()}}catch{}
+     yui=await ask('tagJob',{start:l.map(p=>p.piece),images})}catch(e){yui={state:'error',error:e.message}}
+   again();watchYui(again);
+ }
 }
 // ---- タグの候補
 const waiting=rows=>rows.filter(p=>p.about?.tags.length),picks=new Map();
