@@ -25,6 +25,8 @@ async function send(piece,version,parts=[]){
    const {piece:music,meta,mine=[]}=await compose('load',{piece,version}),wav=await compose('',{piece,version,mute:[]},'/vault/compose-sound');
    say(piece,{text:'圧縮しています',part:0});const {file,seconds}=await encode(wav,part=>say(piece,{text:'圧縮しています',part}));
    const versionInfo=meta.versions.find(v=>v.version===version);music.words=versionInfo?.name??versionInfo?.summary??'';
+   // What is known of the piece, and its cover, go along. Suggested tags stay on the PC.
+   if(meta.about)music.about={facts:meta.about.facts,cover:meta.about.cover,use:meta.about.use};
    // Sounds that were added on this PC: the phone only needs their names and staves.
    music.mine=mine.filter(d=>music.parts.some(p=>p.inst===d.id)).map(({patch,styles,samples,...d})=>({...d,patch:{},styles:Object.fromEntries(Object.keys(styles??{}).map(k=>[k,{}]))}));
    // A part that has left the piece since it was chosen is passed over.

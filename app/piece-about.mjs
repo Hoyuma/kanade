@@ -1,0 +1,107 @@
+// 作曲した曲の表紙・情報・タグの候補の画面。決まりは about.mjs、置き場は PC の曲フォルダー。
+// スマホでは、音と一緒に届いた分を見るだけ。
+import {esc} from './score.mjs';
+import {button as b} from './ui.mjs';
+import {desktop} from './sync.mjs';
+import {io} from './storage.mjs';
+import {aboutFields,coverOf,coverUrl,opening} from './about.mjs';
+import {book,changed as tagsChanged} from './tags.mjs';
+export const stars=n=>n?'<span class="stars" aria-label="難度 '+n+'">'+'★'.repeat(n)+'☆'.repeat(5-n)+'</span>':'';
+const ask=async(action,data)=>(await import('./sound-send.mjs')).compose(action,data);
+// ---- 並び替えと見せ方。端末ごとに覚える
+export const sorts={changed:['更新した順','新しい順','古い順'],created:['追加した順','新しい順','古い順'],title:['曲名','逆順','五十音順'],composer:['作曲者','逆順','五十音順'],level:['難度','難しい順','易しい順']};
+const read=()=>{try{const x=JSON.parse(localStorage.getItem('kanade-shelf'));return x&&Object.hasOwn(sorts,x.sort)&&['cover','rows'].includes(x.view)?x:null}catch{return null}};
+export const look=read()??{sort:'changed',down:true,view:'cover'};
+const keep=()=>{try{localStorage.setItem('kanade-shelf',JSON.stringify(look))}catch{}};
+const views=()=>'<div class="segment look" role="group" aria-label="見せ方">'+[['cover','表紙'],['rows','一覧']].map(([k,t])=>'<button type="button" data-shelf="'+k+'" class="'+(look.view===k?'on':'')+'" aria-pressed="'+(look.view===k)+'">'+t+'</button>').join('')+'</div>';
+/** For the scores: only the way they are shown, the same choice as for the pieces. */
+export const viewBar=views;
+/** The heads of the list. A press sorts, another press turns it round: the same choice as in the menu. */
+export const listHead=()=>'<div class="prow-head" role="group" aria-label="見出しを押すと並び替え"><span></span>'+[['title','曲名'],['composer','作曲・編曲'],['level','編成・難度'],['changed','版・更新']].map(([k,t])=>'<button type="button" data-shelf="by:'+k+'" class="'+(look.sort===k?'on':'')+'" aria-pressed="'+(look.sort===k)+'">'+t+(look.sort===k?look.down?' ↓':' ↑':'')+'</button>').join('')+'<span>タグ</span><span>連携</span><span></span></div>';
+export const lookBar=()=>'<select id="pieceSort" aria-label="並び替え">'+Object.entries(sorts).map(([k,[t]])=>'<option value="'+k+'"'+(k===look.sort?' selected':'')+'>'+t+'</option>').join('')+'</select><button type="button" data-shelf="turn" aria-label="並びを逆にする">'+(look.down?'↓ ':'↑ ')+sorts[look.sort][look.down?1:2]+'</button>'+views();
+export function setLook(op,v){if(op==='sort'){look.sort=v;look.down=!['title','composer'].includes(v)}else if(op.startsWith('by:')){const k=op.slice(3);if(k===look.sort)look.down=!look.down;else return setLook('sort',k)}else if(op==='turn')look.down=!look.down;else look.view=op;keep()}
+export function sortPieces(rows){
+ const k=look.sort,val=p=>k==='title'?p.title:k==='composer'?p.about?.values.composer??'':k==='level'?p.about?.values.level??0:k==='created'?p.created??p.at:p.at,none=v=>v===''||v===0;
+ // Those without the thing that is sorted by come last, whichever way round.
+ return [...rows].sort((x,y)=>{const a=val(x),c=val(y);if(none(a)!==none(c))return none(a)?1:-1;const d=typeof a==='number'?a-c:String(a).localeCompare(String(c),'ja');return (look.down?-d:d)||y.at.localeCompare(x.at)});
+}
+// ---- 表紙。作った絵は端末に控え、版が変わったら作り直す
+const ready=new Map(),wanted=[];let working=false;
+export const coverBox=p=>{const url=ready.get(p.piece+'/'+keyOf(p));return '<span class="piece-art" data-cover="'+esc(p.piece)+'">'+(url?'<img alt="" src="'+url+'">':'')+'</span>'};
+const keyOf=p=>p.about?.use==='ai'?'ai'+p.about.cover:'auto'+(p.version??0);
+/** Fills the covers that are on the screen and not there yet, one after the other. */
+export function fillCovers(list,rows,db){
+ const fit=()=>{while(wanted.length>200)wanted.pop()};
+ for(const el of list.querySelectorAll('[data-cover]')){if(el.firstChild)continue;const p=rows.find(r=>r.piece===el.dataset.cover);if(p&&!wanted.some(w=>w.p.piece===p.piece))wanted.push({p,db})}fit();
+ if(!working){working=true;next().finally(()=>working=false)}
+}
+async function next(){
+ for(let w;w=wanted.shift();){
+   const {p,db}=w,key=p.piece+'/'+keyOf(p);let url=ready.get(key);
+   try{url??=await cover(p,db)}catch{url=null}
+   if(!url)continue;ready.set(key,url);if(ready.size>400)ready.delete(ready.keys().next().value);
+   for(const el of document.querySelectorAll('[data-cover="'+CSS.escape(p.piece)+'"]'))if(!el.firstChild)el.innerHTML='<img alt="" src="'+url+'">';
+   await new Promise(ok=>setTimeout(ok));
+ }
+}
+async function cover(p,db){
+ const key=keyOf(p);
+ if(p.about?.use==='ai'){const svg=p.svg??(desktop()?(await ask('cover',{piece:p.piece})).svg:null),good=svg&&coverOf(svg,true);if(good)return coverUrl(good)}
+ const kept=db&&await io(db,(s,f,t)=>t.get(['piece-cover',p.piece])).catch(()=>null);if(kept?.key===key)return kept.url;
+ const o=desktop()?await ask('opening',{piece:p.piece}):await fromSound(p.piece,db);const url=o?.opening&&await drawOpening(o);
+ if(url&&db)io(db,(s,f,t)=>t.put({key,url},['piece-cover',p.piece])).catch(()=>{});return url;
+}
+async function fromSound(piece,db){const {openSound}=await import('./listen-store.mjs'),{music}=await openSound(db,piece);return {opening:opening(music),mine:music.mine??[]}}
+/** The first bars, drawn as on the score screen. */
+export async function drawOpening({opening:o,mine=[]}){
+ const [{score},{instruments}]=await Promise.all([import('./compose-view.mjs'),import('./engine-library.mjs')]);await document.fonts?.load?.('20px Bravura').catch(()=>{});
+ const box=document.createElement('div');Object.defineProperties(box,{clientWidth:{value:372},clientHeight:{value:300}});
+ // Sounds the user added are lent for the drawing only. A piece may be open that has its own of them.
+ const lent=mine.filter(d=>/^u_\w+$/.test(d.id)&&!Object.hasOwn(instruments,d.id));for(const d of lent)instruments[d.id]=d;
+ try{score(box,{piece:o.piece,layout:'full',part:'',sel:new Set(),bar:o.bar,span:o.span,steady:false,pitch:'written',at:0},{heard:()=>true,part(){},seek(){},pick(){}})}finally{for(const d of lent)delete instruments[d.id]}
+ const from=box.querySelector('canvas'),w=480,h=300,c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d');g.fillStyle='#fffefb';g.fillRect(0,0,w,h);// The title stands under the picture already, so it is left out here.
+ // So are the players' names, which may be long. Everything else is shown whole: clef, staves, last bar line.
+ const r=from.width/parseFloat(from.style.width),cut=(o.bar===1?62:14)*r,left=((matchMedia('(max-width:760px)').matches?46:118)-16)*r,wide=from.width-left,high=from.height-cut,k=Math.min((w-12)/wide,(h-8)/high);g.drawImage(from,left,cut,wide,high,(w-wide*k)/2,(h-high*k)/2,wide*k,high*k);const url=c.toDataURL('image/png');from.width=from.height=0;return url;
+}
+/** 1行ずつの短い言葉。カードと一覧に出す */
+export const aboutLine=p=>{const v=p.about?.values??{};return [v.composer&&esc(v.composer)+(v.arranger?'　編 '+esc(v.arranger):''),[v.band&&esc(v.band),stars(v.level)].filter(Boolean).join('　')].filter(Boolean).map(t=>'<small>'+t+'</small>').join('')};
+/** The same, cut into the cells of the list. */
+export const aboutCells=p=>{const v=p.about?.values??{};return {who:esc([v.composer,v.arranger&&'編 '+v.arranger].filter(Boolean).join('　')),band:[v.band&&'<span>'+esc(v.band)+'</span>',stars(v.level)].filter(Boolean).join('')}};
+export const aboutWords=p=>Object.values(p.about?.values??{}).join(' ').toLowerCase();
+// ---- 曲の窓
+const field=(k,label,v)=>{
+ const {values,by,ideas}=v,now=values[k]??'',tag=by[k]?'　<span class="by-ai">AI が記入</span>':'',idea=ideas[k];
+ return '<label class="field'+(['memo','publisher'].includes(k)?' wide':'')+'"><span>'+label+tag+'</span>'+(k==='level'?'<select data-about="level"><option value="">決めない</option>'+[1,2,3,4,5].map(n=>'<option value="'+n+'"'+(n===now?' selected':'')+'>'+'★'.repeat(n)+'☆'.repeat(5-n)+'</option>').join('')+'</select>':k==='memo'?'<textarea data-about="memo" rows="3" maxlength="500">'+esc(now)+'</textarea>':'<input data-about="'+k+'" maxlength="120" value="'+esc(now)+'">')+'</label>'+
+   (idea?'<div class="about-idea"><span>AI の案（'+label+'）　'+esc(k==='level'?'★'.repeat(idea[0]):idea[0])+'</span>'+b('pieceIdea:'+k+':1','入れる')+b('pieceIdea:'+k+':0','見送る')+'</div>':'');
+};
+export function aboutForm(p){
+ const v=p.about;if(!desktop()){const l=aboutFields.filter(([k])=>v?.values[k]);return l.length?'<h3>曲の情報</h3><dl class="about-list">'+l.map(([k,t])=>'<div><dt>'+t+'</dt><dd>'+(k==='level'?stars(v.values[k]):esc(v.values[k]))+'</dd></div>').join('')+'</dl>':''}
+ return '<h3>表紙</h3><div class="about-covers"><button type="button" data-do="pieceCover:'+p.piece+':auto" aria-pressed="'+(v.use==='auto')+'"><span class="piece-art" data-own="auto"></span><span>自動（冒頭の譜面）</span></button>'+(v.cover?'<button type="button" data-do="pieceCover:'+p.piece+':ai" aria-pressed="'+(v.use==='ai')+'"><span class="piece-art" data-own="ai"></span><span>AI の表紙</span></button>':'')+'</div><div class="row">'+b('pieceCoverAsk:'+p.piece,v.cover?'AI に別の表紙を頼む':'AI に表紙を頼む')+'</div>'+
+   '<h3>曲の情報</h3><div class="about-form" data-piece="'+p.piece+'">'+aboutFields.map(([k,t])=>field(k,t,v)).join('')+'</div><p class="hint" role="status" id="aboutSaid">書いた所から保存します。</p>';
+}
+/** After the window is drawn: the two pictures, and saving at every change. */
+export async function bindAbout(dlg,p,db,again){
+ const form=dlg.querySelector('.about-form');if(!form)return;
+ form.onchange=async e=>{const k=e.target.dataset.about;if(!k)return;const said=dlg.querySelector('#aboutSaid');try{p.about=(await ask('about',{piece:p.piece,fields:{[k]:e.target.value}})).about;if(said)said.textContent='保存しました';e.target.closest('label')?.querySelector('.by-ai')?.remove();again()}catch(x){if(said)said.textContent='保存できません　'+x.message}};
+ for(const el of dlg.querySelectorAll('[data-own]')){const q={...p,about:{...p.about,use:el.dataset.own}},url=await cover(q,db).catch(()=>null);if(url&&el.isConnected)el.innerHTML='<img alt="" src="'+url+'">'}
+}
+export async function aboutAct({op,piece,v,notice}){
+ if(op==='pieceIdea')return void await ask('about',{piece,idea:v[0],take:v[1]==='1'});
+ if(op==='pieceCover')return void await ask('about',{piece,use:v[0]});
+ if(op==='pieceCoverAsk'){await ask('ask',{piece,text:'この曲の表紙を作ってください（guide の topic=about）。曲の情報の分かる所と、タグの候補もあれば出してください。'});notice('依頼に入れました。Claude などで「奏の依頼を見て」と頼むと、作ってもらえます。')}
+}
+// ---- タグの候補
+const waiting=rows=>rows.filter(p=>p.about?.tags.length),picks=new Map();
+export const waitingNote=rows=>{const l=waiting(rows);return l.length?'<div class="about-wait"><span><b>タグの候補が '+l.length+' 曲にあります</b>　付けるかどうかは選べます</span>'+b('pieceTags','確かめる')+'</div>':''};
+const known=t=>book.known(t);
+export function tagReview(rows,dialog){
+ const l=waiting(rows);if(!l.length)return false;picks.clear();for(const p of l)picks.set(p.piece,Object.fromEntries(p.about.tags.map(t=>[t.name,known(t.name)||book.has(p.piece,t.name)])));
+ dialog('タグの候補を確かめる','<p>緑のものだけが付きます。点線はまだ無い新しい名前で、初めは選んでありません。</p>'+l.map(p=>'<div class="about-cand">'+coverBox(p)+'<div><b>'+esc(p.title)+'</b><div class="row">'+p.about.tags.map(t=>'<button type="button" class="tagchip cand'+(known(t.name)?'':' new')+'" data-shelf="cand" data-piece="'+p.piece+'" data-name="'+esc(t.name)+'" aria-pressed="'+picks.get(p.piece)[t.name]+'"><span>'+esc(t.name)+(known(t.name)?'':'（新しい名前）')+'</span></button>').join('')+'</div>'+p.about.tags.filter(t=>t.why).map(t=>'<small>'+esc(t.name)+'：'+esc(t.why)+'</small>').join('')+'</div></div>').join('')+'<div class="row about-end">'+b('pieceTagsNone','どれも付けない')+b('pieceTagsPut','選んだものを付ける',false,'','prime')+'</div>');return true;
+}
+export function flipCandidate(el){const own=picks.get(el.dataset.piece);if(!own)return;own[el.dataset.name]=!own[el.dataset.name];el.setAttribute('aria-pressed',own[el.dataset.name])}
+export async function putTags(all){
+ let n=0;for(const [piece,own] of picks){for(const [t,on] of Object.entries(own))if(all&&on){const name=book.make(t);if(!book.has(piece,name)){book.add(piece,name);n++}}await ask('about',{piece,tags:Object.fromEntries(Object.entries(own).map(([t,on])=>[t,all&&on]))})}
+ picks.clear();if(n)await tagsChanged();return n;
+}
+/** So that an AI does not invent a second name for the same thing. */
+let told='';export function tellNames(){if(!desktop())return;const names=book.names().sort(),s=JSON.stringify(names);if(s===told)return;told=s;ask('tagNames',{names}).catch(()=>told='')}

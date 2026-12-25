@@ -7,7 +7,7 @@ export const menus={
  preferences:{stay:device},pref:{stay:device},syncList:{},sync:{},
  inkGroup:{near:true,stay:/^(group:.+|solo)$/},chooseCols:{near:true,stay:/^cols:/},
  pagination:{near:true},playSettings:{near:true},nextUnit:{near:true},stamps:{near:true},families:{near:true},
- pieceMenu:{stay:/^folder(Put|New):/},organize:{stay:/^folder(Put|New):/},
+ pieceMenu:{stay:/^piece(Idea|Cover|CoverAsk):/},organize:{stay:/^folder(Put|New):/},
  trash:{stay:/^(recover|purge):/},more:{},recent:{},commands:{},checks:{}
 };
 export const menuOf=op=>op?menus[op.split(':')[0]]:undefined;

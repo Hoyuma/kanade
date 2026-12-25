@@ -8,6 +8,7 @@ import {join} from 'node:path';
 import {pieceStore,pieceFrom,isOwn} from '../tools/pieces.mjs';
 import {FORMAT,pairing} from '../tools/piece-pair.mjs';
 import {parse} from '../engine/notation.mjs';
+import {aboutView,aiWrites,userWrites} from '../app/about.mjs';
 const text='title 合成\nkey C\npart vln1\npart hn\npart vc\n@vln1 1 {leg mf} c5:4 d5 e5 f5\n@hn 1 {leg mf} c4:1\n@vc 1 {leg mf} c3:1';
 const bar=(part,notes)=>p=>parse('@'+part+' 1 {leg mf} '+notes,p),notesOf=(piece,id)=>piece.parts.find(p=>p.id===id).notes.map(n=>n.midi).join();
 function two(t){
@@ -99,4 +100,22 @@ test('an older 奏 may look but not save, and the host says when it is the older
  await A.arrive({head:{...h.head,format:FORMAT+1},sum:h.sum,...await H.version(id,1)});assert.equal((await away.list())[0].pair.closed,true);await assert.rejects(away.edit(id,1,bar('hn','g4:1'),{by:'あなた',user:true}),/更新/);
  await A.arrive({head:h.head,sum:h.sum,...await H.version(id,1)});await away.edit(id,1,bar('hn','g4:1'),{by:'あなた',user:true,summary:''});const [o]=await A.outgoing(),said=await H.take(o.id,{...o.body,format:FORMAT+1});
  assert.equal(said.state,'old');await A.answer(o.id,said);assert.equal((await away.list())[0].pair.hostOld,true);assert.equal((await away.list())[0].pair.own,1,'失わない');assert.equal((await A.outgoing()).length,0,'すぐには送り直さない');void down;
+});
+test('what is known of a piece travels beside the music, place by place, and makes no version',async t=>{
+ const {home,away,H,A,up,down,settle}=two(t),{id}=await home.create(pieceFrom(text),{by:'あなた',summary:'作る'}),view=async s=>aboutView((await s.meta(id)).about);await home.about(id,a=>userWrites(a,{composer:'架空'}));await down();assert.equal((await view(away)).values.composer,'架空');
+ await away.about(id,a=>aiWrites(userWrites(a,{memo:'外で書いた'}),{fields:{band:'弦楽'},tags:['静か'],cover:'<svg viewBox="0 0 160 100"><rect width="160" height="100" fill="#123"/></svg>'},'Claude').about);await home.about(id,a=>userWrites(a,{event:'家で書いた'}));
+ assert.deepEqual(await up(true),['done'],'返事が届かない');await settle();for(const s of [home,away]){const v=await view(s);assert.deepEqual(v.values,{composer:'架空',memo:'外で書いた',band:'弦楽',event:'家で書いた'});assert.equal(v.use,'ai');assert.deepEqual(v.tags.map(t=>t.name),['静か'])}
+ assert.equal((await home.meta(id)).versions.length,1);assert.deepEqual(await up(),[],'いつまでも送らない');const [h]=await H.heads();assert.equal((await A.seen())[id],h.sum);
+ // 外で作った曲は、情報も一緒に届く
+ const own=await away.create(pieceFrom(text.replace('合成','外の曲')),{by:'あなた',summary:'外で'});await away.about(own.id,a=>userWrites(a,{level:4}));await settle();assert.equal(aboutView((await home.meta(own.id)).about).values.level,4);
+});
+test('an older 奏 on either side loses nothing that was written, and catches up later',async t=>{
+ const {home,away,H,A,settle}=two(t),{id}=await home.create(pieceFrom(text),{by:'あなた',summary:'作る'}),view=async s=>aboutView((await s.meta(id)).about).values;
+ // 古いホスト：情報を知らず、渡しても捨てる
+ const old=async()=>{for(let i=0;i<4;i++){for(const o of await A.outgoing())await A.answer(o.id,o.body.do==='about'?{state:'done'}:await H.take(o.id,(({about,...b})=>b)(o.body)));const [h]=await H.heads(),{about,aboutKnown,...bare}=h.head;await A.arrive({head:bare,sum:'x'+i+h.sum,...await H.version(id,h.version)})}};
+ await old();await away.about(id,a=>userWrites(a,{composer:'外で書いた'}));await away.edit(id,1,bar('hn','e4:1'),{by:'あなた',user:true,summary:''});await old();assert.deepEqual(await view(away),{composer:'外で書いた'});assert.deepEqual(await view(home),{});assert.equal(notesOf(await head(home,id),'hn'),'64','音楽は届く');assert.deepEqual(await A.outgoing(),[],'送り続けない');
+ // ホストが新しくなると、書いてあった分も届く
+ await settle();assert.deepEqual(await view(home),{composer:'外で書いた'});
+ // 古い持ち出し用 PC が知らない項目を受け取っても、曲はそのまま使える
+ const [h]=await H.heads();assert.equal(h.head.format,FORMAT);
 });

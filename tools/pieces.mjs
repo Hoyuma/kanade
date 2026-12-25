@@ -10,6 +10,7 @@ import {fileURLToPath} from 'node:url';
 import {gunzipSync,gzipSync} from 'node:zlib';
 import {barOf,dynamicsOf,emptyPiece,format,parse,settle,writingOf} from '../engine/notation.mjs';
 import {merge} from '../engine/piece.mjs';
+import {aboutView,joinAbout,missingIn} from '../app/about.mjs';
 import {loadMine} from './my-sounds.mjs';
 import {awayAt,pieceHome} from './role.mjs';
 export {pieceHome};
@@ -69,7 +70,7 @@ export function pieceStore(home=pieceHome()){
  return {home,dir,meta,load,away,
    // For the exchange between the host and a PC taken along (piece-pair.mjs).
    inner:{locked,put,write,slice,replace,file:(id,v)=>join(dir(id),'versions',file(v))},
-   async list(){const out=[];for(const id of await readdir(home).catch(missing)??[])if(/^p-[0-9a-f]{8}$/.test(id))try{const m=await meta(id);out.push({piece:id,title:m.title,version:m.version,changed:m.versions.at(-1).at,locks:m.locks,requests:(m.requests??[]).filter(r=>!r.done),...(away()?{pair:{official:m.versions.findLast(v=>!isOwn(v.version))?.version??null,own:waiting(m)?m.versions.filter(v=>isOwn(v.version)&&!v.became).length:0,wishes:m.outbox?.length??0,clash:m.clash?.ids??null,...(m.closed?{closed:true}:{}),...(m.hostOld?{hostOld:true}:{})}}:{})})}catch{}return out.sort((a,b)=>b.changed.localeCompare(a.changed))},
+   async list(){const out=[];for(const id of await readdir(home).catch(missing)??[])if(/^p-[0-9a-f]{8}$/.test(id))try{const m=await meta(id);out.push({piece:id,title:m.title,version:m.version,changed:m.versions.at(-1).at,created:m.created,about:aboutView(m.about),locks:m.locks,requests:(m.requests??[]).filter(r=>!r.done),...(away()?{pair:{official:m.versions.findLast(v=>!isOwn(v.version))?.version??null,own:waiting(m)?m.versions.filter(v=>isOwn(v.version)&&!v.became).length:0,wishes:m.outbox?.length??0,clash:m.clash?.ids??null,...(m.closed?{closed:true}:{}),...(m.hostOld?{hostOld:true}:{})}}:{})})}catch{}return out.sort((a,b)=>b.changed.localeCompare(a.changed))},
    async create(piece,info){const id='p-'+randomUUID().slice(0,8);await mkdir(join(dir(id),'versions'),{recursive:true,mode:0o700});const m={id,created:new Date().toISOString(),locks:[],versions:[]};await put(id,m,settle(piece),info);return {id,version:m.version}},
    // change(piece) returns the next piece. A locked part must come out untouched.
    async edit(id,base,change,info){return locked(id,async()=>{
@@ -92,6 +93,9 @@ export function pieceStore(home=pieceHome()){
      await replace(join(dir(id),'piece.json'),JSON.stringify(m,null,1));return m.requests})},
    /** Whether the finished sound goes to the phone, and which version went. */
    async phone(id,change){return locked(id,async()=>{const m=await meta(id);m.phone={...m.phone,...change};wish(m,{do:'phone',phone:change});await replace(join(dir(id),'piece.json'),JSON.stringify(m,null,1));return m.phone})},
+   /** What is known of a piece beside its music. change(about) → the next. No new version. */
+   async about(id,change){return locked(id,async()=>{const m=await meta(id),was=m.about,now=change(structuredClone(was??null));if(JSON.stringify(now)===JSON.stringify(was??null))return was;
+     m.about=joinAbout(was,now);const more=missingIn(was,m.about);if(more)wish(m,{do:'about',about:more});await write(id,m);return m.about})},
    /** The version its maker calls finished. Only such a version is sent by itself. */
    async done(id,version,by){return locked(id,async()=>{const m=await meta(id);if(!m.versions.some(v=>v.version===version))throw Error('第'+version+'版はありません');m.done={version,by,at:new Date().toISOString()};if(!isOwn(version))wish(m,{do:'done',version,by});await replace(join(dir(id),'piece.json'),JSON.stringify(m,null,1));return m.done})},
    async trash(id,{quiet}={}){const to=join(home,'trash');await mkdir(to,{recursive:true,mode:0o700});

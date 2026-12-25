@@ -23,7 +23,7 @@ for(const file of ['serve.mjs','vault.mjs','role.mjs','piece-pair.mjs','jobs.mjs
  copyFileSync('tools/'+file,join(root,'tools',file));
 }
 // The music engine and its MCP server. Recordings are never packaged.
-for(const file of ['compose.mjs','compose-mcp.mjs','compose-guide.mjs','compose-picture.mjs','compose-sound.mjs','compose-api.mjs','compose-phone.mjs','paper.mjs','pieces.mjs','my-sounds.mjs','sounds.mjs','sounds-prepare.mjs','flac.mjs','sound-files.mjs','studio.mjs','jobs-sound.mjs','taste.mjs']){
+for(const file of ['compose.mjs','compose-mcp.mjs','compose-guide.mjs','compose-picture.mjs','compose-sound.mjs','compose-api.mjs','compose-phone.mjs','paper.mjs','pieces.mjs','tag-names.mjs','my-sounds.mjs','sounds.mjs','sounds-prepare.mjs','flac.mjs','sound-files.mjs','studio.mjs','jobs-sound.mjs','taste.mjs']){
  assert(tracked.has('tools/'+file),file);
  copyFileSync('tools/'+file,join(root,'tools',file));
 }
