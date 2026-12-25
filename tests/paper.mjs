@@ -34,7 +34,7 @@ test('MusicXML read back by the app sounds exactly like the piece',{skip:!browse
    try{const [port,path]=(await readFile(join(profile,'DevToolsActivePort'),'utf8')).trim().split(/\r?\n/),w=new WebSocket('ws://127.0.0.1:'+port+path);await once(w,'open',{signal:AbortSignal.timeout(3000)});w.send('{"id":1,"method":"Browser.close"}');await once(w,'close',{signal:AbortSignal.timeout(3000)})}catch{}
    if(child.exitCode===null)child.kill();server.close();server.closeAllConnections();await rm(profile,{recursive:true,force:true,maxRetries:10,retryDelay:150}).catch(()=>{})});
  const end=Date.now()+90000;while(!done){if(Date.now()>end)assert.fail('ブラウザーから返事がありません');await delay(50)}if(done instanceof Error)throw done;
- const line=n=>[n[0],Math.round(n[1]*Q*8)/8,Math.round(n[2]*Q*8)/8,n[3]].join();
+ const line=n=>[n[0],Math.round(n[1]*Q*128)/128,Math.round(n[2]*Q*128)/128,n[3]].join();
  for(const r of results){
    const p=pieces.find(([n])=>r.name.startsWith(n))[1],want=p.parts.flatMap((q,i)=>q.notes.map(n=>[i,n.at/Q,n.dur/Q,n.stroke??n.midi])).map(line).sort(),got=r.notes.map(line).sort();
    assert.deepEqual(r.wrong,[],r.name);assert.equal(got.length,want.length,r.name+' の音の数');assert.deepEqual(got,want,r.name);assert.ok(r.bars.every(b=>b===p.bars),r.name);

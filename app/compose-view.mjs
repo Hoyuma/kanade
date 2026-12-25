@@ -42,7 +42,7 @@ export function form(v,S,on){
  return {x:t=>{cur.style.left=bx(t)+14+'px'}};
 }
 // ---- Staves
-const G={g:'\uE050',f:'\uE062',c:'\uE05C',t:'\uE05C',perc:'\uE069','#':'\uE262','##':'\uE263',b:'\uE260',bb:'\uE264',n:'\uE261',1:'\uE0A2',2:'\uE0A3',4:'\uE0A4',x:'\uE0A9'},R={1:'\uE4E3',2:'\uE4E4',4:'\uE4E5',8:'\uE4E6',16:'\uE4E7',32:'\uE4E8',64:'\uE4E9',128:'\uE4EA',256:'\uE4EB'},flagUp={8:'\uE240',16:'\uE242',32:'\uE244',64:'\uE246',128:'\uE248',256:'\uE24A'},flagDown={8:'\uE241',16:'\uE243',32:'\uE245',64:'\uE247',128:'\uE249',256:'\uE24B'};
+const G={g:'\uE050',f:'\uE062',c:'\uE05C',t:'\uE05C',perc:'\uE069','#':'\uE262','##':'\uE263',b:'\uE260',bb:'\uE264',n:'\uE261',1:'\uE0A2',2:'\uE0A3',4:'\uE0A4',x:'\uE0A9'},R={1:'\uE4E3',2:'\uE4E4',4:'\uE4E5',8:'\uE4E6',16:'\uE4E7',32:'\uE4E8',64:'\uE4E9',128:'\uE4EA',256:'\uE4EB',512:'\uE4EC',1024:'\uE4ED'},flagUp={8:'\uE240',16:'\uE242',32:'\uE244',64:'\uE246',128:'\uE248',256:'\uE24A',512:'\uE24C',1024:'\uE24E'},flagDown={8:'\uE241',16:'\uE243',32:'\uE245',64:'\uE247',128:'\uE249',256:'\uE24B',512:'\uE24D',1024:'\uE24F'};
 const letters='CDEFGAB',accName={'-2':'bb','-1':'b',0:'',1:'#',2:'##'};
 const signs={'#':[38,35,39,36,33,37,34],b:[34,37,33,36,32,35,31]},shift={g:0,f:-14,c:-7,t:-9};
 // Two readings of the same music. "full" is a conductor's score: every
@@ -72,7 +72,7 @@ export function score(v,S,on){
  const lines=shown.flatMap(p=>stavesOf(p,S.pitch).map((s,i,all)=>({...s,p,i,all:all.length}))),hits=[],top0=steady?82:one||first===1?102:54;
  // A staff takes the height its own notes need, so nothing runs into its neighbour.
  let sum0=0;for(const l of lines){let hi=base[l.clef]+8,lo=base[l.clef];if(steady)[hi,lo]=reach(P,l,S.pitch);else for(const n of l.notes){if(!one&&(n.at>=P.starts[last+1]||n.at+n.dur<=P.starts[first]))continue;const k=pageNote(P,n,l.shift,keyFor(P,first,l.shift.semi)).step;hi=Math.max(hi,k);lo=Math.min(lo,k)}
-   l.above=sp*Math.max(3.4,(hi-base[l.clef]-8)/2+(one?3.4:2.8));l.below=sp*Math.max(one?5:3.6,(base[l.clef]-lo)/2+(one?5:4));l.low=sp*Math.max(3.1,(base[l.clef]-lo)/2+2.9);if(l.notes.some(n=>n.dur<Q/28)){l.low+=sp*1.9;l.below+=sp*1.9} // five or six beams
+   l.above=sp*Math.max(3.4,(hi-base[l.clef]-8)/2+(one?3.4:2.8));l.below=sp*Math.max(one?5:3.6,(base[l.clef]-lo)/2+(one?5:4));l.low=sp*Math.max(3.1,(base[l.clef]-lo)/2+2.9);const tiny=l.notes.reduce((s,n)=>Math.min(s,n.dur),Q);if(tiny<Q/28){const more=sp*(1.9+.8*Math.max(0,Math.ceil(Math.log2(Q/64/tiny))));l.low+=more;l.below+=more} // five beams and more
    l.y=sum0+l.above;sum0+=l.above+sp*4+l.below}
  // Cells: one bar, or a run of empty ones on a player's sheet.
  const cells=[];
@@ -141,7 +141,7 @@ export function score(v,S,on){
            if(list.length===1){const s=list[0],e=s.up?s.tip-L:s.tip+L;line(s.x,s.far,s.x,e);if(s.value>=8)put((s.up?flagUp:flagDown)[s.value],s.x-.5,e);if(s.tuplet)number(s.x,e+(s.up?-sp*.5:sp*1.6));continue}
            const up=list.filter(s=>s.up).length*2>=list.length,xs=list.map(s=>s.x+(s.up===up?0:up?sp*1.08:-sp*1.08)),e=up?Math.min(...list.map(s=>Math.min(s.tip,s.far)))-L*.85:Math.max(...list.map(s=>Math.max(s.tip,s.far)))+L*.85,bar=(a,z,k)=>g.fillRect(a-.5,e+(up?k:-k-.55)*sp*.75,z-a+1,sp*.45);
            list.forEach((s,i)=>line(xs[i],up?Math.max(s.tip,s.far):Math.min(s.tip,s.far),xs[i],e));bar(xs[0],xs.at(-1),0);
-           for(const [v,k] of [[16,1],[32,2],[64,3],[128,4],[256,5]])list.forEach((s,i)=>{if(s.value<v)return;if(list[i+1]?.value>=v)bar(xs[i],xs[i+1],k);else if(!(list[i-1]?.value>=v))i?bar(xs[i]-sp,xs[i],k):bar(xs[i],xs[i]+sp,k)});
+           for(const [v,k] of [[16,1],[32,2],[64,3],[128,4],[256,5],[512,6],[1024,7]])list.forEach((s,i)=>{if(s.value<v)return;if(list[i+1]?.value>=v)bar(xs[i],xs[i+1],k);else if(!(list[i-1]?.value>=v))i?bar(xs[i]-sp,xs[i],k):bar(xs[i],xs[i]+sp,k)});
            if(list[0].tuplet)number((xs[0]+xs.at(-1))/2,e+(up?-sp*.5:sp*1.7));
          }
        }

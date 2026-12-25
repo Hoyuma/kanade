@@ -12,11 +12,11 @@ export const papers={A4:[210,297],A3:[297,420],B4:[257,364],B5:[182,257]};
 const mm=72/25.4,EPS=1e-6;
 const hits={...strokeNames,bd:'大太鼓',bdroll:'大太鼓',crash:'合わせシンバル',swell:'吊りシンバル',sus:'吊りシンバル',gong:'銅鑼',sd:'小太鼓',tom:'トム',tomstick:'トム（棒）',anvil:'金床',tri:'トライアングル',tree:'ウィンドチャイム'};
 // SMuFL code points in Bravura.
-const M={clef:{g:0xe050,f:0xe062,c:0xe05c,t:0xe05c,perc:0xe069},clefAt:{g:3,f:1,c:2,t:1,perc:2},acc:{'-2':0xe264,'-1':0xe260,0:0xe261,1:0xe262,2:0xe263},rest:{.5:0xe4e2,1:0xe4e3,2:0xe4e4,4:0xe4e5,8:0xe4e6,16:0xe4e7,32:0xe4e8,64:0xe4e9,128:0xe4ea,256:0xe4eb},flagUp:{8:0xe240,16:0xe242,32:0xe244,64:0xe246,128:0xe248,256:0xe24a},flagDown:{8:0xe241,16:0xe243,32:0xe245,64:0xe247,128:0xe249,256:0xe24b},loud:{p:0xe520,m:0xe521,f:0xe522},dot:0xe1e7,tremolo:0xe222,open:0xe26a,close:0xe26b,met:{2:0xeca3,4:0xeca5,8:0xeca7},metDot:0xecb7,
+const M={clef:{g:0xe050,f:0xe062,c:0xe05c,t:0xe05c,perc:0xe069},clefAt:{g:3,f:1,c:2,t:1,perc:2},acc:{'-2':0xe264,'-1':0xe260,0:0xe261,1:0xe262,2:0xe263},rest:{.5:0xe4e2,1:0xe4e3,2:0xe4e4,4:0xe4e5,8:0xe4e6,16:0xe4e7,32:0xe4e8,64:0xe4e9,128:0xe4ea,256:0xe4eb,512:0xe4ec,1024:0xe4ed},flagUp:{8:0xe240,16:0xe242,32:0xe244,64:0xe246,128:0xe248,256:0xe24a,512:0xe24c,1024:0xe24e},flagDown:{8:0xe241,16:0xe243,32:0xe245,64:0xe247,128:0xe249,256:0xe24b,512:0xe24d,1024:0xe24f},loud:{p:0xe520,m:0xe521,f:0xe522},dot:0xe1e7,tremolo:0xe222,open:0xe26a,close:0xe26b,met:{2:0xeca3,4:0xeca5,8:0xeca7},metDot:0xecb7,
  staccato:[0xe4a2,0xe4a3],tenuto:[0xe4a4,0xe4a5],accent:[0xe4a0,0xe4a1],marcato:[0xe4ac,0xe4ad],braceTop:0xe003,braceBottom:0xe004};
 const keyRows={1:[38,35,39,36,33,37,34],'-1':[34,37,33,36,32,35,31]},keyDrop={g:0,f:-14,c:-7,t:-9,perc:0};
 const keyStep=(clef,sign,k)=>{let s=keyRows[sign][k]+keyDrop[clef];if(clef==='t'&&sign===1){s=[38,35,39,36,33,37,34][k]-9;if(s-22>8)s-=7}return s};
-const levels={8:1,16:2,32:3,64:4,128:5,256:6};
+const levels={8:1,16:2,32:3,64:4,128:5,256:6,512:7,1024:8};
 
 /** Where things already are, so that the next thing can stay clear. */
 class Sky{
@@ -203,7 +203,7 @@ export function paper(piece,options,fonts){
      for(const q of e.accs??[]){const w=box(M.acc[q.h.acc])[2]*k;if(q.careful){put(M.open,x-e.dx+q.x,q.h.y,k);mark(M.acc[q.h.acc],x-e.dx+q.x+.48*k,q.h.y,k);put(M.close,x-e.dx+q.x+.52*k+w,q.h.y,k)}else mark(M.acc[q.h.acc],x-e.dx+q.x,q.h.y,k)}
      if(e.dots){const used=new Set();for(const h of [...e.heads].reverse()){let y=Number.isInteger(h.y)?h.y+(e.multi&&!e.up||e.voice%2===1&&!e.up?.5:-.5):h.y;if(used.has(y))y+=1;if(used.has(y))continue;used.add(y);for(let d=0;d<e.dots;d++)put(M.dot,x+right+.28+d*.55,y,k)}}
      if(e.value<2&&e.value<=1){if(e.trem)mark(M.tremolo,x+e.w/2,hi-1.9);return}
-     const len={2:3.5,4:3.5,8:3.5,16:3.6,32:4.3,64:5,128:5.7,256:6.4}[e.value]*k;e.sx=e.up?x+e.w-.07:x+.07;e.from=e.up?lo-.17*k:hi+.17*k;
+     const len={2:3.5,4:3.5,8:3.5,16:3.6,32:4.3,64:5,128:5.7,256:6.4,512:7.1,1024:7.8}[e.value]*k;e.sx=e.up?x+e.w-.07:x+.07;e.from=e.up?lo-.17*k:hi+.17*k;
      if(e.group)return;
      let tip=e.up?hi-len:lo+len;if(k===1&&(e.up?tip>2:tip<2))tip=2;e.tip=tip;stem(e);
      if(e.value>=8)mark((e.up?M.flagUp:M.flagDown)[e.value],e.sx-(e.up?.06:.06),tip,k);
@@ -213,7 +213,7 @@ export function paper(piece,options,fonts){
      const up=g[0].up,k=g[0].scale,dir=up?-1:1,first=g[0],last=g.at(-1),near=e=>up?e.hi:e.lo,dx=last.sx-first.sx;
      let rise=near(last)-near(first);const ends=[near(first),near(last)],inside=g.slice(1,-1).map(near),bow=inside.some(y=>up?y<=Math.min(...ends)-EPS:y>=Math.max(...ends)+EPS)||g.length>3&&inside.some(y=>y===near(first))&&inside.some(y=>y===near(last))&&rise===0;
      rise=bow?0:Math.sign(rise)*Math.min(Math.abs(rise)*.5,1.1,dx*.14);const slope=rise/dx,most=Math.max(...g.map(e=>levels[e.value]));
-     let y0=up?Infinity:-Infinity;for(const e of g){const need=near(e)+dir*k*([3.2,3.3,4,4.7,5.45,6.2][Math.max(levels[e.value],1)-1])-slope*(e.sx-first.sx);y0=up?Math.min(y0,need):Math.max(y0,need)}
+     let y0=up?Infinity:-Infinity;for(const e of g){const need=near(e)+dir*k*([3.2,3.3,4,4.7,5.45,6.2,6.95,7.7][Math.max(levels[e.value],1)-1])-slope*(e.sx-first.sx);y0=up?Math.min(y0,need):Math.max(y0,need)}
      if(k===1){const worst=g.map(e=>y0+slope*(e.sx-first.sx));if(up){const m=Math.max(...worst);if(m>2)y0-=m-2}else{const m=Math.min(...worst);if(m<2)y0+=2-m}}
      const at=x=>y0+slope*(x-first.sx),bar=(x1,x2,n)=>{const d=-dir*n*.75*k,t=.5*k*-dir;path([['M',x1,at(x1)+d],['L',x2,at(x2)+d],['L',x2,at(x2)+d+t],['L',x1,at(x1)+d+t]])};
      for(const e of g){e.tip=at(e.sx);stem(e)}

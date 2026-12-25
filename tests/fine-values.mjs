@@ -1,4 +1,4 @@
-// 128ths and 256ths: written, stored, read back, printed and exported without any
+// 128ths to 1024ths: written, stored, read back, printed and exported without any
 // loss, and pieces from before, which never had them, unchanged to the letter.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,7 +8,7 @@ import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {gunzipSync,gzipSync} from 'node:zlib';
-import {Q,clock,format,layersOf,onTick,segments,settle,tick} from '../engine/notation.mjs';
+import {Q,clock,evenValues,format,layersOf,onTick,printedValues,segments,settle,shortest,tick} from '../engine/notation.mjs';
 import {accept,merge,midi,transform} from '../engine/piece.mjs';
 import {shape} from '../engine/shape.mjs';
 import {beamGroups,values} from '../engine/notate.mjs';
@@ -19,22 +19,23 @@ import {arrange} from '../app/arrange.mjs';
 import {createScore} from '../app/document.mjs';
 import {tone} from '../app/score.mjs';
 import {artsOf,instruments} from '../engine/library.mjs';
+import {beamLevels,kinds,units} from '../app/rhythm.mjs';
 import {fine} from './fine.mjs';
 const one=(body,head='meter 1 4/4')=>pieceFrom('title 試し\n'+head+'\npart cl\n@cl 1 '+body),cl=p=>p.parts[0],copy=x=>JSON.parse(JSON.stringify(x)),sha=s=>createHash('sha256').update(s).digest('hex').slice(0,16);
 const written=(p,bar=1)=>values(p,layersOf(cl(p))[0]??[],bar),show=l=>l.map(v=>(v.rest?'r':'')+v.value+'.'.repeat(v.dots)+(v.tuplet?'/'+v.tuplet.n:'')).join(' ');
-const true_=e=>4*Q/e.value*[1,1.5,1.75][e.dots]*(e.tuplet?e.tuplet.normal/e.tuplet.n:1);
+const true_=e=>4*Q/e.value*(2-2**-e.dots)*(e.tuplet?e.tuplet.normal/e.tuplet.n:1);
 
-test('every value down to a 256th, dotted or in a tuplet, has an exact length',()=>{
- for(const v of [64,128,256])for(const [end,n,k] of [['',1,1],['.',1,1.5],['..',1,1.75],['(3)',3,2/3],['(5)',5,4/5],['(7)',7,4/7],['(9)',9,8/9]]){
+test('every value down to a 1024th, dotted or in a tuplet, has an exact length',()=>{
+ for(const v of [64,128,256,512,1024])for(const [end,n,k] of [['',1,1],['.',1,1.5],['..',1,1.75],['...',1,1.875],['....',1,1.9375],['(3)',3,2/3],['(5)',5,4/5],['(7)',7,4/7],['(9)',9,8/9]]){
    // As many as make up a round length, then plain rests to the end of the beat.
-   const count=n>1?n:end==='.'?2:end==='..'?4:1,used=4*Q/v*k*count,rest=[];let left=Q-used;for(const r of [8,16,32,64,128,256])while(left>=4*Q/r-1e-9){rest.push('r:'+r);left-=4*Q/r}
-   assert.ok(Math.abs(left)<1e-9,v+end);const p=one(Array(count).fill(0).map((_,i)=>['c5','d5'][i%2]+':'+v+end).join(' ')+' '+rest.join(' '),'meter 1 1/4'),note=cl(p).notes[0];
+   const count=n>1?n:2**end.length,used=4*Q/v*k*count,rest=[];let left=4*Q-used;for(const r of [2,4,8,16,32,64,128,256,512,1024])while(left>=4*Q/r-1e-9){rest.push('r:'+r);left-=4*Q/r}
+   assert.ok(Math.abs(left)<1e-9,v+end);const p=one(Array(count).fill(0).map((_,i)=>['c5','d5'][i%2]+':'+v+end).join(' ')+' '+rest.join(' ')),note=cl(p).notes[0];
    assert.ok(onTick(note.dur)&&Math.abs(note.dur-4*Q/v*k)<1e-9,v+end);
    const again=pieceFrom(format(p));assert.deepEqual(cl(again).notes,cl(p).notes,v+end);assert.deepEqual(accept(copy(p)).parts,again.parts,v+end);
    const head=written(p).find(e=>!e.rest);assert.equal(head.value,v,v+end);assert.equal(head.dots,n>1?0:end.length);assert.equal(head.tuplet?.n??1,n);
  }
- assert.throws(()=>one('c5:512 r:512','meter 1 1/4'),/:1〜:256/);assert.throws(()=>one('c5:16(11)'),/音価を確認/);
- assert.equal(tick(157.49),157.5);assert.ok(!onTick(157.4));
+ assert.throws(()=>one('c5:2048 r:2048','meter 1 1/4'),/:1〜:1024/);assert.throws(()=>one('c5:16(11)'),/音価を確認/);
+ assert.equal(tick(39.374),39.375);assert.ok(!onTick(39.37));
 });
 test('the bars of the sample are full, in text, on the page and on the screen',()=>{
  const p=pieceFrom(fine),again=pieceFrom(format(p));assert.deepEqual(copy(again.parts),copy(p.parts));
@@ -48,7 +49,7 @@ test('the bars of the sample are full, in text, on the page and on the screen',(
 });
 test('random bars of small values come back from the text exactly',()=>{
  let seed=7;const rnd=()=>{seed=seed+0x6d2b79f5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
- const beat=(v,out)=>{const r=rnd();if(v>=256||v>=16&&r<.3)out.push(':'+v);else if(v<=64&&r<.45){const [n,m]=[[3,2],[5,4],[7,4],[9,8]][rnd()*4|0];if(v*m>256)return beat(v,out);for(let i=0;i<n;i++)out.push(':'+v*m+'('+n+')')}else if(v<=64&&r<.55)out.push(':'+v*2+'.',':'+v*4);else{beat(v*2,out);beat(v*2,out)}return out};
+ const beat=(v,out)=>{const r=rnd();if(v>=1024||v>=16&&r<.3)out.push(':'+v);else if(v<=256&&r<.45){const [n,m]=[[3,2],[5,4],[7,4],[9,8]][rnd()*4|0];if(v*m>1024)return beat(v,out);for(let i=0;i<n;i++)out.push(':'+v*m+'('+n+')')}else if(v<=256&&r<.55)out.push(':'+v*2+'.',':'+v*4);else{beat(v*2,out);beat(v*2,out)}return out};
  for(let k=0;k<60;k++){
    const bars=Array.from({length:2},()=>Array.from({length:3},()=>beat(4,[]).map(v=>['c5','d5','e5','r'][rnd()*4|0]+v).join(' ')).join(' ')),p=one('{mf} '+bars.join(' | '),'meter 1 3/4'),c=cl(p);
    for(let i=0;i<4;i++)c.dynamics.push({at:tick(rnd()*(p.end-1)),level:[.32,.6,.75][i%3]});c.dynamics.sort((a,b)=>a.at-b.at);
@@ -78,18 +79,26 @@ test('pieces from before are the same to the letter, in store and in text',async
      assert.deepEqual(JSON.parse(gunzipSync(await readFile(join(home,id,'versions','00002.json.gz')))).parts,before.parts);assert.deepEqual(JSON.parse(gunzipSync(await readFile(path))),before);
    }}finally{await rm(home,{recursive:true,force:true})}
 });
-test('the tools for notes reach down to a 256th, and two edits still join',()=>{
- const p=one('[c5 e5 g5]:4 r:4 r:2 | c5:16 g5:4 r:8. r:2'),arp=transform(p,{op:'arpeggiate',select:{to:1},value:1/64});assert.equal(cl(arp.piece).notes.filter(n=>n.at<Q).length,64);assert.equal(cl(arp.piece).notes[1].at,157.5);format(arp.piece);
+test('the tools for notes reach down to a 1024th, and two edits still join',()=>{
+ const p=one('[c5 e5 g5]:4 r:4 r:2 | c5:16 g5:4 r:8. r:2'),arp=transform(p,{op:'arpeggiate',select:{to:1},value:1/256});assert.equal(cl(arp.piece).notes.filter(n=>n.at<Q).length,256);assert.equal(cl(arp.piece).notes[1].at,39.375);format(arp.piece);
  const half=transform(one('c5:128 d5 r:64 r:32 r:16 r:8 r:4 r:2'),{op:'stretch',factor:.5}).piece;assert.equal(cl(half).notes[1].at,157.5);
- format(shape(p,{op:'gliss',select:{from:2,to:2},value:1/64}).piece);format(shape(p,{op:'repeat',select:{to:1},value:1/32}).piece);
+ format(shape(p,{op:'gliss',select:{from:2,to:2},value:1/256}).piece);format(shape(p,{op:'repeat',select:{to:1},value:1/256}).piece);
  const mine=copy(p);mine.parts.push({id:'fl',inst:'fl',name:'フルート',notes:[{at:157.5,dur:157.5,midi:72,art:'sus'}],dynamics:[]});const theirs=copy(p);theirs.title='別の題';
  const r=merge(p,settle(mine),settle(theirs));assert.deepEqual(r.conflicts,[]);assert.equal(r.piece.parts[1].notes[0].at,157.5);
  const sec=clock(p);assert.ok(sec(157.5)>0&&Math.abs(sec(315)-2*sec(157.5))<1e-12);
 });
+test('the composing and the correction side know the same values, dots and beams',()=>{
+ assert.deepEqual(printedValues.map(v=>units[units.indexOf('whole')+Math.log2(v)]).at(-1),'1024th');assert.equal(printedValues.at(-1),shortest);
+ for(const v of printedValues.slice(3))for(let d=0;d<5;d++){
+   const eighths=8/v*(2-2**-d),ticks=4*Q/v*(2-2**-d);assert.equal(kinds[eighths],units[units.indexOf('whole')+Math.log2(v)]);assert.ok(onTick(ticks)&&ticks===eighths*Q/2);
+   const count=2,rest=evenValues(4*Q-ticks*count)?.map(([,x,n])=>'r:'+x+'.'.repeat(n))??[],p=one(Array(count).fill('').map((_,i)=>'cd'[i%2]+'5:'+v+'.'.repeat(d)).join(' ')+' '+rest.join(' ')),e=written(p)[0];
+   if(v>8){assert.deepEqual([e.value,e.dots],[v,d]);assert.equal((musicxml(p).match(/<note>.*?<\/note>/)[0].match(/<beam /g)??[]).length,beamLevels({d:eighths}))}
+ }
+});
 test('MIDI, MusicXML and the page carry them',async()=>{
- const p=pieceFrom(fine),xml=musicxml(p);for(const t of ['128th','256th'])assert.match(xml,new RegExp('<type>'+t+'</type>'));assert.match(xml,/<beam number="6">/);assert.doesNotMatch(xml,/<type>undefined|<duration>\d*\.\d|<duration>0</);
- // 960 a quarter: a 256th is 15 ticks.
- const b=midi(one('c5:256 d5 r:128 r:64 r:32 r:16 r:8 r:4 r:2'));let at=b.lastIndexOf('MTrk')+8,t=0,run=[];while(at<b.length){let d=0;do d=d<<7|b[at]&127;while(b[at++]&128);t+=d;const s=b[at++];if(s===255){at++;const n=b[at++];at+=n}else if((s&240)===192)at++;else{if((s&240)===144)run.push(t);at+=2}}assert.deepEqual(run,[0,15]);
+ const p=pieceFrom(fine),xml=musicxml(p);for(const t of ['128th','256th','512th','1024th'])assert.match(xml,new RegExp('<type>'+t+'</type>'));assert.match(xml,/<beam number="8">/);assert.doesNotMatch(xml,/<type>undefined|<duration>\d*\.\d|<duration>0</);
+ // 15360 a quarter where there are such notes: a 256th is 240 ticks. Without them it stays 960.
+ const b=midi(one('c5:256 d5 r:128 r:64 r:32 r:16 r:8 r:4 r:2'));let at=b.lastIndexOf('MTrk')+8,t=0,run=[];while(at<b.length){let d=0;do d=d<<7|b[at]&127;while(b[at++]&128);t+=d;const s=b[at++];if(s===255){at++;const n=b[at++];at+=n}else if((s&240)===192)at++;else{if((s&240)===144)run.push(t);at+=2}}assert.deepEqual(run,[0,240]);assert.equal(b.readUInt16BE(12),15360);assert.equal(midi(one('c5:64 d5 r:32 r:16 r:8 r:4 r:2')).readUInt16BE(12),960);
  const all=await sheets(p,{what:'all'});assert.equal(all.length,4);assert.match(pdfOf(all,'題').toString('latin1',0,8),/^%PDF-/);
 });
 test('a score of the shelf keeps its 128ths and 256ths when it is copied',()=>{

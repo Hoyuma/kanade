@@ -2,7 +2,7 @@
 // player reads it: transposition, clefs, staves, spelling, note values, slurs
 // and dynamics. The screen, the printed page and MusicXML all read it here.
 import {instruments} from './library.mjs';
-import {articulations,barOf,dynamicsOf,evenValues,keyAt,layersOf,meterAt,onTick,Q} from './notation.mjs';
+import {articulations,barOf,dynamicsOf,evenValues,keyAt,layersOf,meterAt,onTick,printedValues,Q,shortest} from './notation.mjs';
 
 // ---- What each instrument reads -------------------------------------------------
 // [clef, pitch, short name, order of its family in a score]
@@ -136,23 +136,24 @@ export function meterPlan(meter,size){
  if(n===4||n===8)strong.push(size/2);else if(n>4)strong.push((n===7?4:3)*unit);else if(d===2&&n===3)strong.push(size/3,size*2/3);
  return {beats,strong,unit,beat};
 }
-const plain=[];for(const v of [1,2,4,8,16,32,64,128,256])for(const dots of [0,1,2])plain.push([4*Q/v*[1,1.5,1.75][dots],v,dots]);plain.push([8*Q,.5,0],[12*Q,.5,1]);plain.sort((a,b)=>b[0]-a[0]);
+const plain=[];for(const v of printedValues)for(const dots of [0,1,2,3,4])plain.push([4*Q/v*(2-2**-dots),v,dots]);plain.push([8*Q,.5,0],[12*Q,.5,1]);plain.sort((a,b)=>b[0]-a[0]);
 const single=(t,two=false)=>plain.find(p=>p[0]===t&&(two||p[2]<2));
-// The grid of everything without a tuplet: the smallest step a 256th with two dots needs.
-const grid=Q/256;
+// The grid of everything without a tuplet: a whole note in 16384 parts, as a 1024th with
+// four dots needs.
+const grid=Q/4096;
 function chop(len){const out=[];let left=len;while(left>0){const p=plain.find(p=>p[0]<=left&&p[2]<2);if(!p)return evenValues(len);out.push(p);left-=p[0]}return out}
 // Cut one plain span so that the beats stay visible. at is counted from the bar line.
 function divide(at,len,plan,rest,size,out){
  const z=at+len,push=(a,l)=>{for(const p of chop(l)??unwritable()){out.push({at:a,ticks:p[0],value:p[1],dots:p[2]});a+=p[0]}};
  if(!len)return;if(rest&&at===0&&len===size){out.push({at,ticks:len,value:1,dots:0,whole:true});return}
  const {beats,strong,beat,compound,odd}=plan,start=beats.findLast(b=>b<=at),end=beats.find(b=>b>start)??size,cut=t=>{
-   // A cut that leaves less than a 256th on one side is not made.
+   // A cut that leaves less than a 1024th on one side is not made.
    if(!chop(t-at)||!chop(z-t))return push(at,len);divide(at,t-at,plan,rest,size,out);divide(t,z-t,plan,rest,size,out)};
  if(z<=end){ // inside one beat
    if(compound||beats.length===1&&plan.unit<Q){const u=plan.unit,o=(at-start)%u;if(o&&z>at-o+u)return cut(at-o+u);if(o===0&&rest&&len===2*u&&at!==start)return cut(at+u)}
    else{const half=beat/2,m=start+half;if(at>start&&at<m&&z>m&&!(at===start+half/2&&(len===half||!rest&&z===end)))return cut(m)}
    const p=single(len,!rest);if(p){if(rest&&!compound&&p[2]&&at===start&&len!==beat*.75&&len!==beat)return push(at,len);out.push({at,ticks:len,value:p[1],dots:p[2]});return}
-   for(let g=beat/2;g>=Q/64;g/=2){const t=start+(Math.floor((at-start)/g)+1)*g;if(t<z)return cut(t)}
+   for(let g=beat/2;g>=Q/256;g/=2){const t=start+(Math.floor((at-start)/g)+1)*g;if(t<z)return cut(t)}
    return push(at,len);
  }
  const inner=strong.find(s=>s>at&&s<z);
@@ -178,15 +179,15 @@ function tupletSpans(edges,size,plan){
  const sizes=[...new Set([Q,Q/2,...(plan.compound?[1.5*Q,3*Q]:[]),2*Q,4*Q,Q/4])].filter(s=>s<=size);
  // Values below the 64ths of a tuplet, or a group that starts off its own beat: the
  // smallest bracket between two moments that are played, if all in it can be written.
- const fine=t=>{const a=Math.floor(t/Q)*Q;return edges.some((e,i)=>i&&e>a&&edges[i-1]<a+Q&&e-edges[i-1]<Q/28)},small=[...new Set([...sizes,Q/8,Q/16,Q/32])].sort((a,b)=>a-b),firm=edges.filter(t=>t%grid===0);
+ const fine=t=>{const a=Math.floor(t/Q)*Q;return edges.some((e,i)=>i&&e>a&&edges[i-1]<a+Q&&e-edges[i-1]<Q/28)},small=[...new Set([...sizes,Q/8,Q/16,Q/32,Q/64,Q/128])].sort((a,b)=>a-b),firm=edges.filter(t=>t%grid===0);
  const holds=(a,s,loose)=>{ // which tuplet a bracket from a would be, if everything in it can be written
-   if(a<0||a+s>size||spans.some(x=>x.at<a+s&&x.at+x.size>a))return 0;const f=fits(a,s,64);if(!f)return 0;
+   if(a<0||a+s>size||spans.some(x=>x.at<a+s&&x.at+x.size>a))return 0;const f=fits(a,s,4096);if(!f)return 0;
    // A bracket may open inside a rest or a held note, but what is left outside must have a value.
    // What it is cut from must end on the grid too, or belong to the bracket next to it.
    for(const p of [a,a+s])if(!has.has(p)){const o=p===a?edges.findLast(e=>e<p):edges.find(e=>e>p);if(o%grid===0?!chop(Math.abs(p-o)):!loose&&!spans.some(x=>o>=x.at&&o<=x.at+x.size))return 0}
    const up=s%(1.5*Q)===0&&s%Q?({3:3,5:6,7:6,9:6})[f.n]:ratios[f.n],inside=[a,...edges.filter(e=>e>a&&e<a+s),a+s];return inside.every((e,i)=>!i||chop((e-inside[i-1])*f.n/up))?f.n:0};
  const closest=t=>{
-   const ways=[s=>firm.filter(a=>a<t&&a+s>t&&has.has(a+s)).reverse(),s=>[Math.floor(t/s)*s],s=>{const g=Math.min(s,Q/16),out=[];for(let a=Math.floor(t/g)*g;a>t-s;a-=g)out.push(a);return out},s=>{const out=[];for(let a=Math.floor(t*64/Q)*Q/64;a>t-s;a-=Q/64)out.push(a);return out}];
+   const ways=[s=>firm.filter(a=>a<t&&a+s>t&&has.has(a+s)).reverse(),s=>[Math.floor(t/s)*s],s=>{const g=Math.min(s,Q/16),out=[];for(let a=Math.floor(t/g)*g;a>t-s;a-=g)out.push(a);return out},s=>{const out=[];for(let a=Math.floor(t*64/Q)*Q/64;a>t-s;a-=Q/64)out.push(a);return out},s=>{const out=[];if(s<=Q/4)for(let a=Math.floor(t*256/Q)*Q/256;a>t-s;a-=Q/256)out.push(a);return out}];
    for(const loose of [false,true])for(const way of ways)for(const s of small)for(const a of way(s)){const n=holds(a,s,loose);if(n)return {at:a,size:s,n}}return null};
  const fits=(a,s,most=8)=>{for(const n of [3,5,7,9])for(let j=1;j<=most;j*=2){const u=s/n/j;if(onTick(u)&&edges.every(t=>t<=a||t>=a+s||(t-a)%u===0))return {n,j}}return null};
  for(const t of off){
@@ -210,7 +211,7 @@ function tupletSpans(edges,size,plan){
 export function values(piece,lane,bar){
  const a=piece.starts[bar],size=piece.starts[bar+1]-a,here=lane.filter(n=>n.at<a+size&&n.at+n.dur>a),plan=meterPlan(meterAt(piece,bar).meter,size);
  const edges=[...new Set([0,size,...here.flatMap(n=>[Math.max(0,n.at-a),Math.min(size,n.at+n.dur-a)])])].sort((x,y)=>x-y),events=edges.slice(0,-1).map((t,i)=>({at:t,len:edges[i+1]-t,notes:here.filter(n=>n.at-a<=t&&n.at+n.dur-a>t)}));
- const spans=tupletSpans(edges,size,plan),out=[],wrong=()=>Error(((id=>piece.parts.find(p=>p.id===id)?.name)(here[0]?.id?.split('.')[0])??'')+' 第'+bar+'小節に、譜面で書けない長さがあります。音の始まりか長さを、256分音符までの音価か 3・5・7・9連符にそろえてください');if(!spans)throw wrong();
+ const spans=tupletSpans(edges,size,plan),out=[],wrong=()=>Error(((id=>piece.parts.find(p=>p.id===id)?.name)(here[0]?.id?.split('.')[0])??'')+' 第'+bar+'小節に、譜面で書けない長さがあります。音の始まりか長さを、'+shortest+'分音符までの音価か 3・5・7・9連符にそろえてください');if(!spans)throw wrong();
  try{for(const e of events){
    const made=[];let t=e.at;const z=e.at+e.len;
    while(t<z){
