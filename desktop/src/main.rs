@@ -64,6 +64,12 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
         .env_remove("NODE_OPTIONS")
         .env_remove("NODE_PATH")
         .env("KANADE_PACKAGED", "1");
+    // Trust what Windows trusts, as the browsers do. A company network that
+    // inspects traffic hands out its own certificate, known only to Windows.
+    // Certificates are still checked. The setting reaches every child process.
+    if std::env::var_os("NODE_USE_SYSTEM_CA").is_none() {
+        command.env("NODE_USE_SYSTEM_CA", "1");
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
