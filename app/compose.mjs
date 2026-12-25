@@ -98,6 +98,7 @@ async function withPrint(){
 async function fixAct(op,v){
  const f=S.print.fix;
  if(op==='fixOpen'){if(S.mode!=='compose')setMode('compose');S.writing=null;S.input=S.fine=false;S.low=false;S.view='score';S.layout='full';if(innerWidth>1100&&S.face!=='both')setFace('both');else draw();return f.open()}
+ if(op==='fixAsk')return S.print.ask();if(op==='fixQuiet')return S.print.quiet();
  if(op==='fixFirst')return f.first(v?+v:+$('#fixNumber').value);
  return f[{fixYes:'yes',fixEven:'even',fixAt:'at',fixLater:'later',fixClose:'close',fixDrop:'drop',fixUndo:'undo'}[op]](v==null?undefined:+v);
 }

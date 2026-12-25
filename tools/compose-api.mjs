@@ -23,6 +23,7 @@ import {index as sounds} from './sound-files.mjs';
 import {taste} from './taste.mjs';
 import {aboutView,decideTags,opening,putPicture,settleIdea,settleTags,sharePdf,useCover,userWrites} from '../app/about.mjs';
 import {attachPdf,readPdf} from './piece-pdf.mjs';
+import {numbersState,readingNow,startNumbers,stopNumbers,takenNumbers} from './piece-numbers.mjs';
 import {keepPrint,pinPrint,printOf,seenOf} from './piece-print.mjs';
 import {startTags,stopTags,taggingNow,tagState} from './piece-tags.mjs';
 import {keepTagNames} from './tag-names.mjs';
@@ -48,7 +49,7 @@ async function newSounds(){
  if(!existsSync(join(soundHome,'raw','vsco.tree.json')))return {mb:null};
  let n=0;for(const t of await (thrifty()?planMissing():plan()))if((await stat(t.file).catch(()=>null))?.size!==t.size)n+=t.size;return {mb:Math.round(n/1e6)};
 }
-export const working=()=>[...(running?['仕上げの音の生成']:[]),...(setup.state==='working'?['録音の取得と準備']:[]),...taggingNow()];
+export const working=()=>[...(running?['仕上げの音の生成']:[]),...(setup.state==='working'?['録音の取得と準備']:[]),...taggingNow(),...readingNow()];
 async function prepareSounds(){
  if(setup.state==='working')return;
  await mkdir(soundHome,{recursive:true});const disk=await statfs(soundHome);
@@ -95,7 +96,8 @@ async function answer({action,piece:id,...x}){
  if(action==='print')return printOf(store,id);
  if(action==='printSeen')return seenOf(store,id);
  if(action==='printKeep')return keepPrint(store,id,x);
- if(action==='printPin')return pinPrint(store,id,x);
+ if(action==='printPin')return pinPrint(store,id,x,x.yui?'結':'user');
+ if(action==='printAsk')return x.heads?startNumbers(id,x.source,x.heads):x.stop?stopNumbers():x.taken?takenNumbers(id):numbersState(id);
  if(action==='opening'){const {piece:p}=await store.load(id);return {opening:opening(p),mine:catalogue().filter(d=>p.parts.some(q=>q.inst===d.id))}}
  if(action==='tagJob')return x.start?startTags(store,x.start,x.images,x.ask):x.stop?stopTags():tagState();
  if(action==='tagNames'){await keepTagNames(store.home,x.names);return {ok:true}}

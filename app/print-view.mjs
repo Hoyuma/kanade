@@ -3,6 +3,7 @@
 // print.json; the first time they are worked out here, in the background, while
 // the pages can already be read.
 import {checkMap,formOf,marksOf,movedPins,nextOf,pinOn,placeOf,placesOn,runsOn,samePlace} from './print-map.mjs';
+import {doubtful,headsToRead,proven} from './print-numbers.mjs';
 import {openDocument} from './paper.mjs';
 const LOOK=3300,esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
 /** One helper beside the page. Orders are answered in turn. */
@@ -65,20 +66,47 @@ export async function openPrint({api,file,id,piece,seek,told,say=()=>{}}){
    async drop(){await decide({drop:{page:review.page,top:review.top}});told()},
    async undo(){const p=past.pop();if(!p)return;review=map.systems.map((s,i)=>({...s,i})).find(s=>samePlace(s,p.at))??review;await decide(p.was?.by==='user'?{set:p.was}:{drop:p.at},true);goTo(review.i)},
  };
+ // ---- 結に番号を読んでもらう -----------------------------------------------------------
+ let asking=null;
+ /** The head of a system, where its number is printed, large and in full contrast. */
+ async function heads(){
+   const d=await open(),l=headsToRead(map),out=[];
+   for(const n of new Set(l.map(i=>map.systems[i].page))){const c=await levelled(d,n,LOOK);try{for(const i of l){const s=map.systems[i];if(s.page!==n)continue;
+     const p=s.p*c.height,x=s.left*c.width,y=(s.top+4*s.p)*c.height,k=30/p,o=document.createElement('canvas');o.width=390;o.height=240;const g=o.getContext('2d',{willReadFrequently:true});g.fillStyle='#fff';g.fillRect(0,0,390,240);g.drawImage(c,x-4*p,y-9*p,13*p,8*p,0,0,13*p*k,8*p*k);
+     const a=g.getImageData(0,0,390,240),v=[];for(let q=0;q<a.data.length;q+=4)v.push(a.data[q]*.3+a.data[q+1]*.59+a.data[q+2]*.11);const w=[...v].sort((a,b)=>a-b),lo=w[w.length*.01|0],hi=w[w.length*.8|0];v.forEach((t,q)=>{const z=Math.max(0,Math.min(1,(t-lo)/Math.max(20,hi-lo)))*255;a.data[q*4]=a.data[q*4+1]=a.data[q*4+2]=z});g.putImageData(a,0,0);out.push({s:i,image:o.toDataURL('image/png')});free(o)}}finally{free(c)}}
+   return out;
+ }
+ async function ask(){
+   if(asking)return;asking={text:'切り抜きを用意しています'};told();
+   try{if(map.systems.some(s=>!s.p))await find();await api('printAsk',{piece:id,source:first.source,heads:await heads()});await hear()}catch(e){asking=null;told();throw e}
+ }
+ /** Follows the work and takes over what the numbers prove. Also after coming back to the piece. */
+ async function hear(){
+   asking??={text:''};for(;;){const s=await api('printAsk',{piece:id});if(closed)return;if(s.state==='none'||s.source!==first.source){asking=null;return told()}
+     if(s.state==='working'){asking={text:s.done?'結が番号を読んでいます　'+s.done+' / '+s.total:s.note};told();await new Promise(ok=>setTimeout(ok,700));continue}
+     if(s.state==='error'){await api('printAsk',{piece:id,taken:true});asking=null;told();return say('結　'+s.error)}
+     const numbers=new Map(s.numbers.filter(v=>v[1])),had=doubtful(map).length;let n=0;
+     // What is settled makes its neighbours certain, and more can follow from it.
+     for(let k=0;k<4;k++){if(job)await job.work;const l=proven(map,numbers).filter(i=>!own(map.systems[i]));if(!l.length||closed)break;for(const i of l){const r=runsOn(map,i),v=map.systems[i];user=(await api('printPin',{piece:id,source:first.source,marks:marksOf(piece()),set:{page:v.page,top:v.top,bar:r[0][0],runs:r},yui:true})).user;n++}await find()}
+     if(job)await job.work;await api('printAsk',{piece:id,taken:true});asking=null;settle();told();if(el)paint(page);return say(n?'結が '+n+' 段を確かめました。点線は '+had+' 段から '+doubtful(map).length+' 段になりました':numbers.size?'結が番号を読みましたが、決め手になりませんでした':'印刷の番号が見つかりませんでした');
+   }
+ }
  /** The card beside the page: one question at a time. */
  function card(){
-   if(!review||!map)return '';const i=review.i,r=runs(i),mine=own(review),left=doubts().length,k=map.systems.slice(0,i+1).filter(s=>s.page===review.page).length,at=r[0]?.[0]??review.near?.[0],lines=(map.systems[i].even??[]).length-1,evenly=at&&lines>0&&at+lines-1<=piece().bars&&!(r.length===1&&r[0][1]-at+1===lines)?span([[at,at+lines-1]]):'',more=(review.near??[]).filter(n=>n!==r[0]?.[0]).slice(0,3),b=(op,t,cls='')=>'<button type="button" data-c="'+op+'" class="'+cls+'"'+(job&&(!job.fitting||review.wait)&&op!=='fixClose'?' disabled':'')+'>'+t+'</button>';
-   return '<section class="pfix" aria-label="枠の見直し"><h3>枠の見直し　<small>'+(review.page+1)+'ページの'+k+'段目'+(left?'　あと '+left+' 段':'')+'</small></h3>'+
+   if(!review||!map)return '';const i=review.i,r=runs(i),mine=own(review),yui=mine?.by==='結',left=doubts().length,k=map.systems.slice(0,i+1).filter(s=>s.page===review.page).length,at=r[0]?.[0]??review.near?.[0],lines=(map.systems[i].even??[]).length-1,evenly=at&&lines>0&&at+lines-1<=piece().bars&&!(r.length===1&&r[0][1]-at+1===lines)?span([[at,at+lines-1]]):'',more=(review.near??[]).filter(n=>n!==r[0]?.[0]).slice(0,3),b=(op,t,cls='')=>'<button type="button" data-c="'+op+'" class="'+cls+'"'+(job&&(!job.fitting||review.wait)&&op!=='fixClose'?' disabled':'')+'>'+t+'</button>';
+   return '<section class="pfix" aria-label="枠の見直し"><h3>枠の見直し　<small>'+(review.page+1)+'ページの'+k+'段目'+(left?'　あと '+left+' 段':'')+'</small></h3>'+(asking?'<p role="status">'+esc(asking.text)+'</p><div class="row">'+b('fixQuiet','結を止める')+'</div>':left?'<div class="row">'+b('fixAsk','結に番号を読んでもらう')+'</div>':'')+
      (job&&(!job.fitting||review.wait)?'<p role="status">'+(job.fitting?'合わせ直しています…':'準備しています…')+'</p>':r.length?'<p>この段は、打ち込みの <b>'+span(r)+' 小節</b>ですか。</p>'+(r.length>1?'<small>くり返して弾く段です。</small>':''):'<p>この段に当てはまる小節が見つかっていません。</p>')+
      '<div class="row">'+(r.length?b('fixYes',(mine?.runs?'✓ ':'')+span(r)+' で合っている','prime'):'')+(evenly?b('fixEven',evenly+' と、線ごとに順に並べる'):'')+'</div><small>違うときは、この段の最初の小節を選びます。</small><div class="row">'+more.map(n=>b('fixFirst:'+n,n)).join('')+'<input id="fixNumber" type="number" min="1" max="'+piece().bars+'" inputmode="numeric" aria-label="この段の最初の小節" placeholder="番号">'+b('fixFirst','決める')+'</div>'+
-     '<div class="row">'+(mine?b('fixDrop','決めたのを取り消す'):'')+(past.length?b('fixUndo','↶ 1つ前に戻す'):'')+'<span class="grow"></span>'+(left?b('fixLater','あとで'):'')+b('fixClose','閉じる')+'</div><small>'+(mine?'手で決めた段です。計算し直しても変わりません。':'決めた段は、計算し直しても変わりません。')+'</small></section>';
+     '<div class="row">'+(mine?b('fixDrop','決めたのを取り消す'):'')+(past.length?b('fixUndo','↶ 1つ前に戻す'):'')+'<span class="grow"></span>'+(left?b('fixLater','あとで'):'')+b('fixClose','閉じる')+'</div><small>'+(yui?'結が、印刷の番号で確かめた段です。違っていれば直せます。':mine?'手で決めた段です。計算し直しても変わりません。':'決めた段は、計算し直しても変わりません。')+'</small></section>';
  }
  // ---- The page --------------------------------------------------------------------------
  const kept=new Map();
  const sizeOf=n=>{const s=el.querySelector('.psheets'),dpr=Math.min(devicePixelRatio||1,2);return Math.min(LOOK,Math.max(900,Math.ceil((wideNow()?s.clientWidth*1.5:Math.max(s.clientHeight,s.clientWidth))*dpr/300)*300))};
+ /** A page as it is read: turned upright and level. */
+ async function levelled(d,n,long){const {turn=0,lean=0}=map?.pages[n]??{},c=await d.render(n+1,long,turn);if(!lean)return c;const o=document.createElement('canvas');o.width=c.width;o.height=c.height;const g=o.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,o.width,o.height);g.translate(o.width/2,o.height/2);g.rotate(lean);g.drawImage(c,-o.width/2,-o.height/2);free(c);return o}
  function sheet(n){
    const long=sizeOf(n),{turn=0,lean=0}=map?.pages[n]??{},key=[n,long,turn,lean].join();if(kept.has(key)){const v=kept.get(key);kept.delete(key);kept.set(key,v);return v}
-   const work=(async()=>{const d=await open(),c=await d.render(n+1,long,turn);if(!lean)return c;const o=document.createElement('canvas');o.width=c.width;o.height=c.height;const g=o.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,o.width,o.height);g.translate(o.width/2,o.height/2);g.rotate(lean);g.drawImage(c,-o.width/2,-o.height/2);free(c);return o})();
+   const work=(async()=>levelled(await open(),n,long))();
    kept.set(key,work);work.catch(()=>kept.delete(key));
    while(kept.size>3){const [k,old]=kept.entries().next().value;kept.delete(k);old.then(c=>{if(!c.isConnected)free(c)},()=>{})}
    return work;
@@ -106,7 +134,7 @@ export async function openPrint({api,file,id,piece,seek,told,say=()=>{}}){
    if(map)for(const p of placesOn(map,n)){
      const b=document.createElement('button');b.className='pbar1'+(p.doubt?' doubt':'');b.dataset.bars=p.bars.join();b.setAttribute('aria-label','第'+p.bars.join('・')+'小節'+(p.doubt?'　場所は確かではありません':''));b.innerHTML='<i>'+p.bars.join('・')+(p.doubt?'?':'')+'</i>';
      Object.assign(b.style,{left:p.a*100+'%',width:(p.b-p.a)*100+'%',top:p.top*100+'%',height:(p.bottom-p.top)*100+'%'});b.onclick=()=>seek(nextOf(p.bars,bar),p.bars);f.append(b)}
-   if(map&&review)map.systems.forEach((s,i)=>{if(s.page!==n)return;const b=document.createElement('button'),r=runs(i),mine=own(s);b.className='psys'+(i===review.i?' on':'')+(mine?' mine':'');b.dataset.c='fixAt:'+i;b.textContent=(mine?'✓':'')+(r[0]?.[0]??'−');b.setAttribute('aria-label',(r.length?'第'+span(r)+'小節の段':'小節のない段')+(mine?'　手で決めた':'')+'を見直す');Object.assign(b.style,{top:s.top*100+'%',height:(s.bottom-s.top)*100+'%'});f.append(b)});
+   if(map&&review)map.systems.forEach((s,i)=>{if(s.page!==n)return;const b=document.createElement('button'),r=runs(i),mine=own(s);b.className='psys'+(i===review.i?' on':'')+(mine?' mine':'');b.dataset.c='fixAt:'+i;b.textContent=(mine?'✓':'')+(r[0]?.[0]??'−');b.setAttribute('aria-label',(r.length?'第'+span(r)+'小節の段':'小節のない段')+(mine?mine.by==='user'?'　手で決めた':'　'+esc(mine.by)+'が確かめた':'')+'を見直す');Object.assign(b.style,{top:s.top*100+'%',height:(s.bottom-s.top)*100+'%'});f.append(b)});
    box.replaceChildren(f);if(wideNow()||f.offsetHeight>box.clientHeight)bring();mark();state();
    // The next page is made ready, so that turning while it plays does not wait.
    if(doc&&n+1<doc.pages)setTimeout(()=>{if(mine===order&&el&&!closed)sheet(n+1).catch(()=>{})},400);
@@ -119,9 +147,11 @@ export async function openPrint({api,file,id,piece,seek,told,say=()=>{}}){
    if(!job&&!trouble&&(!map||form!==formOf(piece())))find();
    return paint(n);
  }
+ // 結 may have finished while this piece was closed.
+ if(map)api('printAsk',{piece:id}).then(s=>{if(!closed&&!asking&&s.state!=='none'&&s.source===first.source&&(s.state==='working'||doubtful(map).length&&s.state==='done'))return hear()}).catch(()=>{});
  return {
    mount(to){el=to;if(to.owner!==me)el.innerHTML='<div class="psheets" tabindex="0" aria-label="原譜"></div><div class="pline"><button data-c="printTurn:-1" aria-label="原譜の前のページ">‹</button><span class="pno"></span><button data-c="printTurn:1" aria-label="原譜の次のページ">›</button><span class="pstate grow"></span><button data-c="printFit">幅に合わせる</button></div>';to.owner=me},
-   show,find,fix,card,reviewing:()=>!!review,
+   show,find,fix,card,reviewing:()=>!!review,ask,quiet:()=>api('printAsk',{piece:id,stop:true}),
    /** The music has moved on to this bar. free: the reader has turned to another page. True when the bar is on the page shown. */
    follow(b,free){if(!el||b===bar)return false;const was=bar;bar=b;const p=map&&placeOf(map,b);if(!p){state();return false}if(!free&&p.page!==page){paint(p.page);return true}mark();if(!free&&map.bars[was-1]?.at!==map.bars[b-1]?.at)bring(true);state();return p.page===page},
    turn(d){const all=doc?.pages??map?.pages.length??1,n=Math.max(0,Math.min(all-1,page+d));if(n===page)return false;paint(n);const p=map&&placeOf(map,bar);return !p||p.page!==n},

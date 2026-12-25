@@ -6,7 +6,7 @@ export function mapOf({systems,bars,near,even},pages){
  return {
    // turn: clockwise, as a page is turned to be read. lean: then a little more, to lie level.
    pages:pages.map(g=>({turn:(360-(g.rot??0))%360,lean:r5(-Math.atan(g.skew??0))})),
-   systems:systems.map((s,i)=>{const {W,H}=pages[s.page],y=s.y.map(v=>v[1]);return {page:s.page,top:r5(Math.max(0,(Math.min(...y)-4*s.p)/H)),bottom:r5(Math.min(1,(Math.max(...y)+4*s.p)/H)),left:r5(s.x0/W),right:r5(s.x1/W),near:near?.[i]??[],even:(even?.[i]??[]).map(x=>r5(x/W))}}),
+   systems:systems.map((s,i)=>{const {W,H}=pages[s.page],y=s.y.map(v=>v[1]);return {page:s.page,top:r5(Math.max(0,(Math.min(...y)-4*s.p)/H)),bottom:r5(Math.min(1,(Math.max(...y)+4*s.p)/H)),left:r5(s.x0/W),right:r5(s.x1/W),p:Math.round(s.p/H*1e6)/1e6,near:near?.[i]??[],even:(even?.[i]??[]).map(x=>r5(x/W))}}),
    bars:bars.map(b=>b.sys==null?null:{at:b.sys,a:r5(b.x0/pages[systems[b.sys].page].W),b:r5(b.x1/pages[systems[b.sys].page].W),...(b.sure?{}:{doubt:1})}),
  };
 }

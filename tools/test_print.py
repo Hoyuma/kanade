@@ -1,6 +1,6 @@
 """原譜と打ち込みの切り替え。合成の曲を奏の楽譜の書き出しで PDF にし、写しのように傷め、元の PDF として入れて、実際のサーバーと画面で確かめる。
 npm run build の後に python tools/test_print.py。合成の曲と一時フォルダーだけを使う。"""
-import io, json, os, pathlib, random, socket, subprocess, tempfile, time, urllib.request, warnings
+import base64, io, json, os, pathlib, random, socket, subprocess, sys, tempfile, time, urllib.request, warnings
 import numpy as np
 from PIL import Image
 from playwright.sync_api import sync_playwright, expect
@@ -8,7 +8,16 @@ with warnings.catch_warnings(): warnings.simplefilter('ignore'); import fitz
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent; SHOTS = os.environ.get('KANADE_SHOTS'); home = pathlib.Path(tempfile.mkdtemp(prefix='kanade-print-'))
 with socket.socket() as s: s.bind(('127.0.0.1', 0)); port = s.getsockname()[1]
-env = {k: v for k, v in os.environ.items() if not k.startswith('KANADE_')} | dict(KANADE_TEST_PORT=str(port), KANADE_VAULT=str(home / 'v'), KANADE_COMPOSE=str(home / 'p'), KANADE_SOUNDS=str(home / 's'), KANADE_BACKUP=str(home / 'b'), KANADE_EXPORT=str(home / 'out'), KANADE_DIST=str(ROOT / 'dist'), LOCALAPPDATA=str(home)); (home / 'v').mkdir()
+env = {k: v for k, v in os.environ.items() if not k.startswith('KANADE_')} | dict(KANADE_TEST_PORT=str(port), KANADE_VAULT=str(home / 'v'), KANADE_COMPOSE=str(home / 'p'), KANADE_SOUNDS=str(home / 's'), KANADE_BACKUP=str(home / 'b'), KANADE_EXPORT=str(home / 'out'), KANADE_DIST=str(ROOT / 'dist'), LOCALAPPDATA=str(home), KANADE_PYTHON=sys.executable, KANADE_NUMBERS=str(home / 'fake.py')); (home / 'v').mkdir()
+FAKE = '''import json, pathlib, sys, threading
+here = pathlib.Path(__file__).parent; task = json.loads(sys.stdin.buffer.readline().decode('utf8')); (here / 'heads.json').write_text(json.dumps(task), encoding='utf8'); say = lambda **x: print(json.dumps(x), flush=True); stop = threading.Event(); threading.Thread(target=lambda: (sys.stdin.buffer.read(1), stop.set()), daemon=True).start(); mode = (here / 'mode').read_text()
+if mode == 'error': say(error='結の GPU 使用許可を確認してください'); sys.exit(0)
+for h in task['heads']:
+    stop.wait(9 if mode == 'slow' else .1)
+    if stop.is_set(): sys.exit(0)
+    print('ゴミ行'); say(s=h['s'], number=json.loads((here / 'numbers.json').read_text()).get(str(h['s']), 0))
+say(end=True)'''
+(home / 'fake.py').write_text(FAKE, encoding='utf8')
 origin = f'http://127.0.0.1:{port}/'; server = subprocess.Popen(['node', 'tools/serve.mjs'], cwd=ROOT, env=env, stdout=subprocess.DEVNULL)
 BARS = 24; rnd = random.Random(7)
 
@@ -51,7 +60,7 @@ try:
     lines = [dict(jsonrpc='2.0', id=0, method='initialize', params=dict(clientInfo=dict(name='claude-code')))] + [dict(jsonrpc='2.0', id=i + 1, method='tools/call', params=dict(name='piece', arguments=dict(action='start', title=t, text=SCORE))) for i, t in enumerate(('原譜のある曲', '原譜のない曲'))]
     got = [json.loads(o)['result'] for o in subprocess.run(['node', 'tools/compose-mcp.mjs'], cwd=ROOT, env=env, input='\n'.join(map(json.dumps, lines)).encode() + b'\n', capture_output=True).stdout.splitlines()[1:]]
     assert not any(r.get('isError') for r in got), got; one, none = [json.loads(r['content'][0]['text'])['piece'] for r in got]
-    import base64; clean = base64.b64decode(api('paper', piece=one, options=dict(what='score', staff=7))['pdf']); pdf = scan(clean); give(one, pdf); folder = home / 'p' / one; before = {f.name: f.read_bytes() for f in folder.glob('source-*.pdf')}
+    clean = base64.b64decode(api('paper', piece=one, options=dict(what='score', staff=7))['pdf']); pdf = scan(clean); give(one, pdf); folder = home / 'p' / one; before = {f.name: f.read_bytes() for f in folder.glob('source-*.pdf')}
     doc = fitz.open(stream=clean); PAGES = len(doc); assert PAGES > 1, PAGES
     with sync_playwright() as pw:
         edge = pw.chromium.launch(channel='msedge', args=['--autoplay-policy=no-user-gesture-required']); ctx = edge.new_context(viewport=dict(width=1440, height=900)); page = ctx.new_page(); page.set_default_timeout(15000); errors = []; page.on('pageerror', lambda e: errors.append(str(e))); outside = []; page.on('request', lambda r: None if r.url.startswith((origin, 'blob:', 'data:')) else outside.append(r.url)); page.goto(origin); page.wait_for_selector('.studio,.piece')
@@ -104,6 +113,17 @@ try:
         # わざと違う番号にしても、決めたとおりになり、取り消せる
         page.fill('#fixNumber', str(a + 2)); press('fixFirst'); page.wait_for_timeout(150); idle(); m = state()['print']['map']; r = state()['print']['review']; assert any(p['bar'] == a + 2 for p in kept()) and (not r or m['bars'][a + 1]['at'] is not None); page.fill('#fixNumber', '0') if page.locator('#fixNumber').count() else None
         page.locator('.psys.mine').first.click(); page.wait_for_selector('.pfix'); lines = len(m['systems'][page.evaluate("()=>+document.querySelector('.psys.on').dataset.c.split(':')[1]")]['even']) - 1; press('fixEven'); page.wait_for_timeout(150); idle(); assert [len(c) - 1 for _, c in kept()[-1]['runs']] == [lines], (lines, kept()); press('fixUndo'); page.wait_for_timeout(150); idle(); page.locator('.psys.mine').first.click(); expect(page.locator('.pfix')).to_contain_text('手で決めた段'); shot('fix-mine'); press('fixDrop'); page.wait_for_timeout(150); idle(); assert kept() == [] and dots() == had
+        # 結に番号を読んでもらう。結の代わりの小さなプログラム（モデルは動かさない）。切り抜きには印刷の番号が入っている
+        (home / 'mode').write_text('error'); press('fixAsk'); expect(page.locator('.toast')).to_contain_text('GPU 使用許可'); (home / 'mode').write_text('slow'); press('fixAsk'); page.wait_for_selector('[data-c="fixQuiet"]'); press('fixQuiet'); page.wait_for_selector('[data-c="fixAsk"]', timeout=20000); assert kept() == []
+        m = state()['print']['map']; starts = {}
+        for i, b in enumerate(m['bars']):
+            if b: starts.setdefault(b['at'], i + 1 - (1 if i > 10 else 0))
+        (home / 'numbers.json').write_text(json.dumps({str(k): v for k, v in starts.items() if k})); (home / 'mode').write_text('ok'); press('fixAsk'); page.wait_for_function("()=>/結が .* 段を確かめました/.test(document.querySelector('.toast').textContent)", timeout=30000); idle(); assert dots() == 0 and kept() and all(p['by'] == '結' for p in kept()), (dots(), kept())
+        got = json.loads((home / 'heads.json').read_text(encoding='utf8'))['heads']; im = Image.open(io.BytesIO(base64.b64decode(got[1]['image'].split(',')[1]))); assert im.size == (390, 240) and np.asarray(im.convert('L')).min() < 60; SHOTS and im.save(f'{SHOTS}/head.png'); shot('yui')
+        # 結が決めた段も取り消せる。利用者が決め直した段は、もう一度頼んでも変わらない
+        press('fixOpen') if not page.locator('.pfix').count() else None; page.locator('.psys.mine').first.click(); expect(page.locator('.pfix')).to_contain_text('結が、印刷の番号で確かめた')
+        while page.locator('.psys.mine').count(): page.locator('.psys.mine').first.click(); page.wait_for_selector('[data-c="fixDrop"]'); press('fixDrop'); page.wait_for_timeout(200); idle()
+        assert kept() == [] and dots() == had
         # 全部「合っている」と答えると、点線がなくなり、開き直しても残る
         for _ in range(8):
             if not page.locator('.pfix').count() or not dots(): break

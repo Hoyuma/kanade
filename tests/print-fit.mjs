@@ -9,6 +9,7 @@ import {pathToFileURL} from 'node:url';
 import {Q,settle,emptyPiece} from '../engine/notation.mjs';
 import {detect,wrongWay} from '../app/print-detect.mjs';
 import {checkMap,checkPin,formOf,mapOf,marksOf,movedBars,movedPins,nextOf,pinOn,placeOf,placesOn,runsOn,withPin} from '../app/print-map.mjs';
+import {doubtful,headsToRead,proven} from '../app/print-numbers.mjs';
 import {keepPrint,pinPrint,printOf,seenOf} from '../tools/piece-print.mjs';
 // The app folder is served flat with the engine beside it, as the build does.
 const flat=mkdtempSync(join(tmpdir(),'kanade-fit-'));cpSync('app/print-fit.mjs',join(flat,'print-fit.mjs'));for(const f of readdirSync('engine').filter(f=>f.endsWith('.mjs')))writeFileSync(join(flat,'engine-'+f),readFileSync('engine/'+f,'utf8').replace(/from '\.\//g,"from './engine-"));
@@ -103,4 +104,16 @@ test('2回目に飛ばす1番かっこがあっても、確かめた枠は広が
  const b=printed(24),o=seq([0,7],[4,6],[8,23]),pages=paper(b,{per:8,signs:{4:{start:1},7:{end:1}}}),p=pieceOf(b,o),r=fit(p,pages),m=mapOf(r,pages);assert.deepEqual(spots(r,8),o);
  const l=runsOn(m,0);assert.deepEqual(l.map(v=>[v[0],v[1].length-1]),[[1,8],[9,3]]);const gap=mapOf({...r,bars:r.bars.map(x=>x.bar===10?{...x,x1:x.x1-50}:x)},pages);assert.deepEqual(runsOn(gap,0).map(v=>v[0]),[1,9,11]);
  const q=fit(p,pages,[checkPin({page:0,top:m.systems[0].top,bar:1,runs:l})]);assert.deepEqual(q.bars.map(x=>[x.x0,x.x1]),r.bars.map(x=>[x.x0,x.x1]));
+});
+test('印刷の番号は、確かな段まで切れ目なくつながるときだけ、点線の段を決める',()=>{
+ // 4小節ずつ6段。2・3段目が点線
+ const base=()=>({pages:[{turn:0,lean:0}],systems:Array.from({length:6},(_,i)=>({page:0,top:i*.15,bottom:i*.15+.1,left:.1,right:.9,near:[],even:[.1,.3,.5,.7,.9]})),bars:Array.from({length:24},(_,b)=>({at:b/4|0,a:.1+.2*(b%4),b:+(.3+.2*(b%4)).toFixed(5),...([1,2].includes(b/4|0)?{doubt:1}:{})}))});
+ const m=base();for(const b of m.bars)b.a=+b.a.toFixed(5);const n=(...l)=>new Map(l);assert.deepEqual(doubtful(m),[1,2]);assert.deepEqual(headsToRead(m),[0,1,2,3]);
+ assert.deepEqual(proven(m,n([1,5],[2,9],[3,13])),[1,2]);assert.deepEqual(proven(m,n([3,13])),[1,2],'最初の段は1から');
+ // 番号が1つだけ、数が合わない、別の数字を拾った
+ assert.deepEqual(proven(m,n([2,9])),[1]);assert.deepEqual(proven(m,n([1,5],[2,10],[3,14])),[2],'2段目には線の見落としがあるので、残す');assert.deepEqual(proven(m,n([1,5],[2,10],[3,15])),[]);assert.deepEqual(proven(m,n([1,120],[3,13])),[1,2]);assert.deepEqual(proven(m,n()),[]);
+ // 総数は合うが、枠がはっきりした線をまたぐ
+ const wide=structuredClone(m);wide.bars[8].b=wide.bars[9].b;wide.bars[9].a=.52;wide.bars[9].b=.6;assert.ok(!proven(wide,n([1,5],[2,9],[3,13])).includes(2));
+ // 間の小節が原譜になく、どちらの確かな段にも続かない
+ const cut=structuredClone(m);cut.bars[4]=null;cut.bars[11]=null;assert.deepEqual(proven(cut,n([1,5],[2,8],[3,11])),[]);
 });
