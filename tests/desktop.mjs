@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {legacyCloud,diagnostics} from '../tools/desktop-settings.mjs';
+import {legacyCloud,diagnostics,unreached} from '../tools/desktop-settings.mjs';
 test('read only a literal HTTPS origin from K02, never a command',()=>{
  assert.equal(legacyCloud('@echo off\r\nset "KANADE_CLOUD=https://example.org/"\r\nstart node'),'https://example.org');
  for(const value of ['https://example.org/a','http://example.org','https://example.org & echo','%URL%','https://me@example.org']){
@@ -34,4 +34,14 @@ test('only authenticated pc receiver polls signal activity, not manual reads',as
  await read('joblist',true,true);
  const {now,last}=await status();
  assert.ok(last>0&&last<=now);
+});
+test('a cloud that is not reached says why, and Windows certificates are used without turning checks off',async()=>{
+ const why=(code,name)=>unreached(Object.assign(new TypeError('fetch failed'),name?{name}:{},{cause:{code}}));
+ for(const c of ['SELF_SIGNED_CERT_IN_CHAIN','DEPTH_ZERO_SELF_SIGNED_CERT','UNABLE_TO_GET_ISSUER_CERT_LOCALLY','UNABLE_TO_VERIFY_LEAF_SIGNATURE','CERT_HAS_EXPIRED','ERR_TLS_CERT_ALTNAME_INVALID'])assert.equal(why(c),'NET_CERT',c);
+ assert.equal(why('ENOTFOUND'),'NET_NAME');assert.equal(why('UND_ERR_CONNECT_TIMEOUT'),'NET_SLOW');assert.equal(why('','TimeoutError'),'NET_SLOW');assert.equal(why('ECONNRESET'),'NET_DOWN');assert.equal(unreached(new TypeError('redirect')),'NET_DOWN');
+ assert.equal(unreached(await fetch('http://127.0.0.1:1/').catch(e=>e)),'NET_DOWN');
+ const {readFileSync}=await import('node:fs'),read=f=>readFileSync(new URL('../'+f,import.meta.url),'utf8'),page=read('app/sync.mjs');
+ for(const w of ['NET_CERT','NET_NAME','NET_SLOW','NET_DOWN','NO_CLOUD'])assert.ok(page.includes(w+':'),w);
+ assert.match(read('desktop/src/main.rs'),/env\("NODE_USE_SYSTEM_CA", "1"\)/);
+ for(const f of ['desktop/src/main.rs','tools/vault.mjs','tools/updates.mjs','tools/sounds.mjs'])assert.doesNotMatch(read(f),/TLS_REJECT_UNAUTHORIZED|rejectUnauthorized/);
 });

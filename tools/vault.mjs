@@ -139,7 +139,8 @@ export async function localApi(req,res,origin){
        payload=Buffer.from('{}');
      }
      if(transfer.test(req.url)){relaying++;res.once('close',()=>{relaying--;relayed=performance.now()})}
-     const reply=await fetch(target.origin+(receiver?'/api/joblist':req.url),{method:'POST',body:payload,headers,redirect:'error',signal:AbortSignal.timeout(90000)});
+     const reply=await fetch(target.origin+(receiver?'/api/joblist':req.url),{method:'POST',body:payload,headers,redirect:'error',signal:AbortSignal.timeout(90000)}).catch(e=>e);
+     if(reply instanceof Error)return res.writeHead(503).end(unreached(reply));
      return res.writeHead(reply.status,{'content-type':'application/octet-stream'}).end(Buffer.from(await reply.arrayBuffer()));
    }
    if(req.url.startsWith('/vault/job'))return res.end(JSON.stringify(await localJobs(req.url,JSON.parse((await body(req,65536)).toString()),store,home,history)));
