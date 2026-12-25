@@ -33,7 +33,7 @@ function step(from,to,back){
  to.push({...s,...(back?{before:r.piece,after:S.piece}:{before:S.piece,after:r.piece})});S.piece=r.piece;S.sel=new Set();if(!part())S.part=S.piece.parts[0]?.id;touched((back?'取り消し　':'やり直し　')+s.summary);draw();
 }
 const undo=()=>step(S.undo,S.redo,true),redo=()=>step(S.redo,S.undo,false),refuse=()=>toast('固定したパートです。左の「固」で外せます');
-function touched(summary){S.hear=null;S.dirty=true;S.summary=summary;if(sound.kind()==='final')sound.stop();clearTimeout(S.timer);S.timer=setTimeout(save,700);mark()}
+function touched(summary){S.hear=null;S.dirty=true;S.summary=summary;if(['final','light'].includes(sound.kind()))sound.stop();clearTimeout(S.timer);S.timer=setTimeout(save,700);mark()}
 async function save(){
  clearTimeout(S.timer);if(!S.dirty)return;if(S.saving)return S.saving;const s=S,sent=s.piece;
  s.saving=(async()=>{try{
@@ -64,7 +64,7 @@ async function watch(){
  if(h.version!==s.version){await reload();toast(h.by+' が第'+h.version+'版を書きました　'+h.summary)}
  else if(news){s.meta.locks=h.locks;s.meta.requests=h.requests;sides();partsList()}
 }
-async function reload(){const {meta,piece,mine}=await api('load',{piece:S.id});register(mine);S.meta=meta;S.piece=settle(piece);S.version=meta.version;S.sel=new Set([...S.sel].filter(id=>part()?.notes.some(n=>n.id===id)));if(!part())S.part=S.piece.parts[0]?.id;if(sound.kind()==='final')sound.stop();S.bar=Math.min(S.bar,S.piece.bars);S.report=null;draw();report()}
+async function reload(){const {meta,piece,mine}=await api('load',{piece:S.id});register(mine);S.meta=meta;S.piece=settle(piece);S.version=meta.version;S.sel=new Set([...S.sel].filter(id=>part()?.notes.some(n=>n.id===id)));if(!part())S.part=S.piece.parts[0]?.id;if(['final','light'].includes(sound.kind()))sound.stop();S.bar=Math.min(S.bar,S.piece.bars);S.report=null;draw();report()}
 async function report(){const s=S,{report:r}=await api('report',{piece:s.id,version:s.version}).catch(()=>({}));if(s===S&&r){s.report={...r,version:s.version};sides()}}
 // ---- Opening --------------------------------------------------------------------------
 export async function openCompose(host,back,id){
@@ -105,7 +105,7 @@ const backKey=()=>{const k=$('.cback');if(k)k.hidden=!(S.mode==='practice'&&S.fr
 function setFull(on){S.full=on;root.classList.toggle('full',on);root.classList.remove('hud');drawn=null;draw()}
 const modeKeys=()=>[['practice','練習'],['compose','作曲']].map(([k,t])=>'<button data-c="mode:'+k+'" class="'+(S.mode===k?'on':'')+'" aria-pressed="'+(S.mode===k)+'">'+t+'</button>').join('');
 function setMode(m){
- if(m===S.mode)return;if(S.full){S.full=false;root.classList.remove('full','hud')}const kept={view:S.view,layout:S.layout,tool:S.tool};S.mode=m;S.sel=new Set();S.input=false;Object.assign(S,S.other??(m==='practice'?{view:'score',layout:'full',tool:'pick'}:{view:'form',layout:'full',tool:'draw'}));S.other=kept;S.free=false;page(S.at);drawn=null;draw();
+ if(m===S.mode)return;if(S.full){S.full=false;root.classList.remove('full','hud')}const kept={view:S.view,layout:S.layout,tool:S.tool};S.mode=m;S.sel=new Set();S.input=false;if(sound.playing())halted();Object.assign(S,S.other??(m==='practice'?{view:'score',layout:'full',tool:'pick'}:{view:'form',layout:'full',tool:'draw'}));S.other=kept;S.free=false;page(S.at);drawn=null;draw();
 }
 function draw(){
  if(!S)return;root.classList.toggle('practising',S.mode==='practice');if(!root.querySelector('.cbody'))root.innerHTML='<header class="ctop"></header><div class="csub"></div><div class="cbody"><nav class="cparts" aria-label="パート"></nav><div class="csheets"><main class="cview" tabindex="-1"></main><button class="cturn" data-c="turnPage:-1" aria-label="前のページ">‹</button><button class="cturn next" data-c="turnPage:1" aria-label="次のページ">›</button><button class="cback prime" data-c="return" hidden>再生中の小節へ戻る</button></div><aside class="cside"></aside></div><div class="cplay"></div><nav class="ctabs"></nav><nav class="cmodes" aria-label="この曲の画面"></nav><dialog></dialog><div class="toast" role="status" hidden></div>';
@@ -130,11 +130,12 @@ function toolbar(){
  const history='<button data-c="undo"'+(S.undo.length?'':' disabled')+' aria-label="取り消す">↶ 取消</button><button data-c="redo"'+(S.redo.length?'':' disabled')+' aria-label="やり直す">↷</button>',write=seg('tool',[['draw','✎ 置く'],['pick','選ぶ'],['erase','消す']].slice(0,S.view==='score'?2:3))+seg('step',lengths.filter(([v])=>v<=2*Q)),pages='<button data-c="page:-1" aria-label="前の小節">‹</button><button data-c="page:1" aria-label="次の小節">›</button>',span=seg('span',[[2,'2小節'],[4,'4小節'],[8,'8小節']]);
  $('.csub').innerHTML='<div class="seg views">'+tabs()+'</div><div class="tools">'+(S.view==='roll'?write+history+'<button data-c="record">● 弾いて入れる</button>'+pages+span:S.view==='score'?seg('layout',[['full','スコア譜'],['part','パート譜']])+'<button data-c="set:pitch:'+(S.pitch==='written'?'concert':'written')+'" class="'+(S.pitch==='written'?'on':'')+'" aria-pressed="'+(S.pitch==='written')+'" title="奏者が読む高さで書く。外すと実音">移調譜</button><button data-c="paper">印刷</button>'+(S.layout==='full'?'<button data-c="sounding" class="'+(S.sounding?'on':'')+'" aria-pressed="'+S.sounding+'">鳴る楽器だけ</button>'+pages+span:'<button data-c="turn:-1">‹ 前の楽器</button><button data-c="turn:1">次の楽器 ›</button>')+write+history:'<span class="dim">範囲　'+(S.range?'第'+S.range[0]+'〜'+S.range[1]+'小節':'曲全体')+'</span>'+(S.range?'<button data-c="whole">曲全体に戻す</button>':'')+history)+'</div>';
 }
+function ways(){const w=wayOf(S);return '<div class="seg" role="group" aria-label="音">'+[['light','軽い音'],['final','仕上げの音']].map(([k,t])=>'<button data-c="way:'+k+'" class="'+(w.way===k?'on':'')+'" aria-pressed="'+(w.way===k)+'">'+t+'</button>').join('')+'</div>'+(w.way==='light'?'<button data-c="speed" class="'+(w.speed!==1?'on':'')+'">速さ '+Math.round(w.speed*100)+'%</button>':'')}
 function bar(){
  const k=sound.kind(),el=$('.cplay');if(!el)return;
  // While the thumb is held the bar stays as it is, or it would slip out of the hand.
  if(S.held!=null&&el.querySelector('.seek'))return;const t=timeOf(S.piece)(S.at);
- el.innerHTML='<button class="play prime" data-c="play" aria-label="'+(k?'停止':'再生')+'">'+(k?'■':'▶')+'</button><span class="ctime">'+timeText(t)+'</span><input class="seek" type="range" min="0" max="'+(S.piece.end-1)+'" step="1" value="'+S.at+'" aria-label="再生位置"><button data-c="loop" class="'+(S.loop?'on':'')+'" aria-pressed="'+S.loop+'">↻ くり返し</button><span class="ckind '+(k??'')+'">'+(!S.sounds?'音源の準備がまだです':k==='final'?'仕上げの音':k==='draft'?(S.rec?'録音中':'仮の音　仕上げを準備中'):'停止中')+'</span>';
+ el.innerHTML='<button class="play prime" data-c="play" aria-label="'+(k?'停止':'再生')+'">'+(k?'■':'▶')+'</button><span class="ctime">'+timeText(t)+'</span><input class="seek" type="range" min="0" max="'+(S.piece.end-1)+'" step="1" value="'+S.at+'" aria-label="再生位置"><button data-c="loop" class="'+(S.loop?'on':'')+'" aria-pressed="'+S.loop+'">↻ くり返し</button>'+(S.mode==='practice'?ways():'')+'<span class="ckind '+(k??'')+'">'+(!S.sounds?'音源の準備がまだです':k==='final'?'仕上げの音':k==='light'?'軽い音':k==='draft'?(S.rec?'録音中':'仮の音　仕上げを準備中'):'停止中')+'</span>';
 }
 const timeText=t=>barOf(S.piece,S.at)+' 小節　'+(t/60|0)+':'+String(Math.floor(t%60)).padStart(2,'0');
 const slider=(name,key,v,lo,hi,stepBy,unit='')=>'<label class="sl">'+name+'<input type="range" data-s="'+key+'" min="'+lo+'" max="'+hi+'" step="'+stepBy+'" value="'+v+'"><output>'+Math.round(v*100)/100+unit+'</output></label>';
@@ -183,6 +184,8 @@ const page=t=>{S.bar=Math.max(1,Math.floor((barOf(S.piece,t)-1)/S.span)*S.span+1
 // ---- Listening ------------------------------------------------------------------------
 // The tempo map of a piece is asked for at every frame; a piece never changes in place.
 const clocks=new WeakMap(),timeOf=P=>{if(!clocks.has(P))clocks.set(P,clock(P));return clocks.get(P)};
+// How it is heard while practising. Editing always uses the finished sound.
+const wayOf=s=>s.mode==='practice'?{way:localStorage.getItem('kanade-way')==='final'?'final':'light',speed:s.speed??1}:{way:'final'};
 let ordered=0; // the number of the last order; an older one that is still waiting gives up
 // Sounding, or on its way to sound: either way a move of the place starts again from there.
 const active=()=>!!S&&(sound.playing()||!!S.opening);
@@ -193,10 +196,10 @@ async function start(extra={}){
  const taped=p=>{const d=instruments[p.inst];return !d.patch&&!d.synth&&!d.own&&(!d.strokes||Object.values(d.strokes).some(v=>!v.patch))};
  if(!S.sounds&&S.piece.parts.some(p=>p.notes.length&&taped(p)))return dialog('<div id="soundCard"></div><div class="row"><button data-c="shut">閉じる</button></div>'),watchSounds();
  const s=S;S.opening=true;bar();
- if(s.hear&&!extra.click){const {piece}=await api('load',{piece:s.id,version:s.hear});if(late())return;const old=settle(piece),at=Math.min(s.at,old.end-1);await sound.play({id:s.id,piece:old,version:s.hear,mute:silenced()},clock(old)(at));if(late())return;s.opening=false;if(s===S)S.sec=clock(old);return}
- await sound.play({id:s.id,piece:s.piece,version:s.dirty||s.saving?null:s.version,mute:silenced(),...extra},timeOf(s.piece)(s.at));if(late())return;s.opening=false;if(s!==S)return;S.sec=clock(S.piece);
+ if(s.hear&&!extra.click){const {piece}=await api('load',{piece:s.id,version:s.hear});if(late())return;const old=settle(piece),at=Math.min(s.at,old.end-1);await sound.play({id:s.id,piece:old,version:s.hear,mute:silenced(),...wayOf(s)},clock(old)(at));if(late())return;s.opening=false;if(s===S)S.sec=clock(old);return}
+ await sound.play({id:s.id,piece:s.piece,version:s.dirty||s.saving?null:s.version,mute:silenced(),...wayOf(s),...extra},timeOf(s.piece)(s.at));if(late())return;s.opening=false;if(s!==S)return;S.sec=clock(S.piece);
  // An unsaved edit is saved while the draft plays, and its finished sound follows.
- if(s.dirty||s.saving){await save();if(!late()&&s===S&&sound.kind()==='draft'&&!s.dirty&&!extra.click)await sound.play({id:s.id,piece:s.piece,version:s.version,mute:silenced()},Math.max(0,sound.position()))}
+ if(s.dirty||s.saving){await save();if(!late()&&s===S&&sound.kind()==='draft'&&!s.dirty&&!extra.click)await sound.play({id:s.id,piece:s.piece,version:s.version,mute:silenced(),...wayOf(s)},Math.max(0,sound.position()))}
 }
 function tick(){
  requestAnimationFrame(tick);if(!S||root.hidden)return;const p=sound.position();if(p==null||S.held!=null)return;
@@ -283,6 +286,8 @@ async function act(key,b){
  if(op==='undo')return undo();if(op==='redo')return redo();if(op==='whole'){S.range=null;return draw()}
  if(op==='low'){S.low=!S.low;return sides()}if(op==='side'){S.side=v;S.low=false;return sides()}if(op==='more'){S.more=true;return sides()}
  if(op==='play'){if(sound.playing()||S.opening)return halted();if(S.free){S.free=false;page(S.at);drawView()}return start()}
+ if(op==='way'){localStorage.setItem('kanade-way',v);if(active())guard(start)();return bar()}
+ if(op==='speed'){const l=[1,.9,.8,.7,.6,.5];S.speed=l[(l.indexOf(S.speed??1)+1)%l.length];sound.speed(S.speed);return bar()}
  if(op==='loop'){S.loop=!S.loop;if(S.loop&&!S.range){const b=barOf(S.piece,S.at),s=S.piece.sections.find(s=>b>=s.from&&b<=s.to);S.range=s?[s.from,Math.min(s.to,S.piece.bars)]:[S.bar,Math.min(S.piece.bars,S.bar+S.span-1)];toast('第'+S.range[0]+'〜'+S.range[1]+'小節をくり返します')}return draw()}
  if(op==='art'){if(!S.sel.size){S.pen=v;return sides()}return change('art',{art:v},'奏法を変える')}
  if(op==='sign'){const lit=b.classList.contains('on');return change('marks',lit?{remove:[v]}:{add:[v]},'記号を変える')}
@@ -291,7 +296,7 @@ async function act(key,b){
  if(op==='dup')return edit('次へ複製',(P,p)=>{const ns=p.notes.filter(n=>S.sel.has(n.id)),a=Math.min(...ns.map(n=>n.at)),z=Math.max(...ns.map(n=>n.at+n.dur)),made=ns.map(({id,...n})=>({...structuredClone(n),at:n.at+z-a})).filter(n=>n.at<P.end);if(!made.length)throw Error('曲の終わりを越えます');p.notes.push(...made);return made});
  if(op==='see'){const t=S.piece.starts[Math.min(S.piece.bars,+v)];if(x)S.part=x;S.at=t;S.layout='full';return on.view('score')}
  if(op==='ask'){const t=$('#say').value.trim();if(!t)return $('#say').focus();await save();S.meta.requests=(await api('ask',{piece:S.id,text:t,...(S.range?{from:S.range[0],to:S.range[1]}:{})})).requests;S.say='';$('#say').value='';toast('依頼に入れました。Claude Code で「奏の依頼を進めて」と頼んでください');return sides()}
- if(op==='phone'){dialog('<div id="phonePanel"></div><div class="row"><button data-c="shut">閉じる</button></div>');const {phonePanel}=await import('./sound-send-ui.mjs');return phonePanel($('#phonePanel'),{piece:S.id,version:()=>S.version,save})}
+ if(op==='phone'){dialog('<div id="phonePanel"></div><div class="row"><button data-c="shut">閉じる</button></div>');const {phonePanel}=await import('./sound-send-ui.mjs');return phonePanel($('#phonePanel'),{piece:S.id,version:()=>S.version,save,parts:()=>S.piece.parts.filter(p=>p.notes.length),seconds:()=>timeOf(S.piece)(S.piece.end)})}
  if(op==='unask'){S.meta.requests=(await api('unask',{piece:S.id,request:v})).requests;return sides()}
  if(op==='copyAsk'){await navigator.clipboard.writeText('奏の作曲「'+S.piece.title+'」の依頼を進めて');return toast('コピーしました。Claude Code に貼り付けてください')}
  if(op==='register'){const r=await api('register',{app:v});if(r.error)throw Error(r.error);toast('追加しました。'+(v==='claude'?'Claude Code':'Codex')+' を開き直してください');return setup()}

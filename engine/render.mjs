@@ -127,17 +127,19 @@ export function mixer(n){
  return {L,R,wL,wR,add(s){for(let i=0,m=Math.min(n,s.L.length);i<m;i++){L[i]+=s.L[i];R[i]+=s.R[i];wL[i]+=s.L[i]*s.send;wR[i]+=s.R[i]*s.send}}};
 }
 export function master(stems,piece){const m=mixer(Math.max(...stems.map(s=>s.L.length)));stems.forEach(s=>m.add(s));return finish(m,piece)}
-export function finish({L,R,wL,wR},piece){
+/** given: the gains of another mix of the same piece, so that parts of it keep
+ *  the loudness they have there. The gains that were used come back. */
+export function finish({L,R,wL,wR},piece,given=null){
  const n=L.length,m=piece.master;
  for(const x of [wL,wR])filter(x,biquad('high',90,RATE));
  const [hL,hR]=convolve(wL,wR,...hall(m.hall??2.3)),wet=(m.wet??1)*.8;
  for(let i=0;i<n;i++){L[i]+=hL[i]*wet;R[i]+=hR[i]*wet}
  for(const x of [L,R]){filter(x,biquad('high',24,RATE));if(m.low)filter(x,biquad('lowshelf',140,RATE,.7,m.low));if(m.mid)filter(x,biquad('peak',m.midHz??350,RATE,.8,m.mid));if(m.high)filter(x,biquad('highshelf',6000,RATE,.7,m.high))}
- const target=m.target??-16,loud=loudness(L,R,RATE).integrated;if(!(loud>-70))return {L,R};let g=amp(target-loud);
+ const target=m.target??-16,loud=given?0:loudness(L,R,RATE).integrated;if(!(loud>-70))return {L,R};const used=given?[...given]:[];let g=used[0]??=amp(target-loud);
  for(let i=0;i<n;i++){L[i]*=g;R[i]*=g}
  compress(L,R,{threshold:-14,ratio:1.6,attack:.03,release:.25});
- const now=loudness(L,R,RATE).integrated;g=amp(target-now);for(let i=0;i<n;i++){L[i]*=g;R[i]*=g}
- if(m.drive){const d=1+m.drive*.6,t=Math.tanh(d);for(const x of [L,R])for(let i=0;i<n;i++)x[i]=Math.tanh(x[i]*d)/t;const l=loudness(L,R,RATE).integrated,h=amp(target-l);for(const x of [L,R])for(let i=0;i<n;i++)x[i]*=h}
+ g=used[1]??=amp(target-loudness(L,R,RATE).integrated);for(let i=0;i<n;i++){L[i]*=g;R[i]*=g}
+ if(m.drive){const d=1+m.drive*.6,t=Math.tanh(d);for(const x of [L,R])for(let i=0;i<n;i++)x[i]=Math.tanh(x[i]*d)/t;const h=used[2]??=amp(target-loudness(L,R,RATE).integrated);for(const x of [L,R])for(let i=0;i<n;i++)x[i]*=h}
  limit(L,R,amp(m.ceiling??-1.2));
- return {L,R};
+ return {L,R,gain:used};
 }
