@@ -45,3 +45,17 @@ test('a cloud that is not reached says why, and Windows certificates are used wi
  assert.match(read('desktop/src/main.rs'),/env\("NODE_USE_SYSTEM_CA", "1"\)/);
  for(const f of ['desktop/src/main.rs','tools/vault.mjs','tools/updates.mjs','tools/sounds.mjs'])assert.doesNotMatch(read(f),/TLS_REJECT_UNAUTHORIZED|rejectUnauthorized/);
 });
+test('the running server answers why the cloud is out of reach, and goes on',async t=>{
+ const {spawn}=await import('node:child_process'),{mkdtemp,rm}=await import('node:fs/promises'),{tmpdir}=await import('node:os'),{join}=await import('node:path'),{createServer}=await import('node:net'),{fileURLToPath}=await import('node:url');
+ const home=await mkdtemp(join(tmpdir(),'kanade-unreached-'));t.after(()=>rm(home,{recursive:true,force:true}));
+ const port=await new Promise(ok=>{const s=createServer().listen(0,'127.0.0.1',()=>{const {port}=s.address();s.close(()=>ok(port))})}),origin='http://127.0.0.1:'+port;
+ // Nothing listens on the discard port, and .invalid never has an address.
+ for(const [cloud,word] of [['http://127.0.0.1:9','NET_DOWN'],['https://cloud.invalid','NET_NAME']]){
+   const c=spawn(process.execPath,[fileURLToPath(new URL('../tools/serve.mjs',import.meta.url))],{env:{...process.env,KANADE_TEST_PORT:String(port),KANADE_VAULT:home,KANADE_DIST:home,KANADE_COMPOSE:join(home,'c'),KANADE_CLOUD:cloud},stdio:['ignore','pipe','inherit']}),ended=new Promise(ok=>c.on('close',ok));
+   try{
+     await new Promise((ok,no)=>{c.stdout.once('data',ok);c.once('close',()=>no(Error('stopped')))});
+     for(let i=0;i<3;i++){const r=await fetch(origin+'/api/list',{method:'POST',headers:{origin,'x-kanade':'1'},body:''});assert.equal(r.status,503);const said=await r.text();assert.ok(said===word||word==='NET_NAME'&&said==='NET_DOWN',said)}
+     assert.equal(c.exitCode,null);assert.equal((await fetch(origin+'/vault/desktop',{method:'POST',headers:{origin,'x-kanade':'1'}})).status,200);
+   }finally{c.kill();await ended}
+ }
+});
