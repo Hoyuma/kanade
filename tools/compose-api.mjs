@@ -93,7 +93,7 @@ async function answer({action,piece:id,...x}){
  if(action==='opening'){const {piece:p}=await store.load(id);return {opening:opening(p),mine:catalogue().filter(d=>p.parts.some(q=>q.inst===d.id))}}
  if(action==='tagJob')return x.start?startTags(store,x.start,x.images):x.stop?stopTags():tagState();
  if(action==='tagNames'){await keepTagNames(store.home,x.names);return {ok:true}}
- if(action.startsWith('phone'))return phone(store,action,id,x);
+ if(action.startsWith('phone')||action==='abouts')return phone(store,action,id,x);
  if(action==='trash'){await store.trash(id);return {ok:true}}
  if(action==='render'){const mute=list(x.mute??[]),f=soundFile(store,id,x.version,mute);await store.load(id,x.version);if(existsSync(f.wav))return {state:'ready'};const j=render(id,x.version,mute);return {state:j.state,error:j.error}}
  if(action==='split'){const parts=list(x.parts??[]);await store.load(id,x.version);if(splitReady(store,id,x.version,parts))return {state:'ready'};const j=render(id,x.version,parts,'split');return {state:j.state,error:j.error}}

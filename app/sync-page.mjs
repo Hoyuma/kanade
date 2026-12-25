@@ -15,12 +15,12 @@ async function pieces(db){
        q.clash?{name:'ホスト',state:'bad',text:'両方で直しました'}:q.hostOld?{name:'ホスト',state:'bad',text:'奏の更新待ち'}:{name:'ホスト',state:!away?'ok':held?'now':'',text:!away?'第'+q.official+'版 保存済み':held?'受け取り待ち':'まだ'}]}})};
  }
  if(desktop()){
-   const [home,phones]=await Promise.all([send.compose('home'),send.compose('phones')]);let cloud=null,error='';if(signedIn())try{cloud=await send.cloudSounds()}catch(e){error=e.message}
+   const share=await import('./about-share.mjs'),[home,phones]=await Promise.all([send.compose('home'),send.compose('phones')]);let cloud=null,error='';if(signedIn())try{cloud=await send.cloudSounds()}catch(e){error=e.message}
    return {error,cloud,sizeText,rows:home.pieces.map(p=>{
      const f=phones.pieces.find(q=>q.piece===p.piece),w=send.work.get(p.piece),s=cloud?.sounds.find(x=>x.piece===p.piece),on=!!f?.on,sent=f?.sent?.version,ready=s?.state==='ready',v='第'+p.version+'版',old=sent&&sent!==p.version?'第'+sent+'版は渡した':'';
      // One entry for every device that receives. Today the relay tells only how many have it.
      const to=many((cloud?.receivers??[{name:cloud?.phones>1?'スマホ '+cloud.phones+'台':'スマホ'}]).map(d=>!on?{...d,state:'',text:'送らない'}:ready?{...d,state:'now',text:s.got?s.got+' / '+cloud.phones+' 台が受け取り済み':'未受信'}:sent===p.version?{...d,state:'ok',text:v+' を渡した'}:{...d,state:'',text:old||'まだ'}));
-     return {id:p.piece,title:p.title,info:v,on,error:w?.error,full:!!w?.full,stages:[{name:'PC',state:'ok',text:v+' 保存済み'},!on?{name:'クラウド',state:'',text:'送らない'}:w?.error?{name:'クラウド',state:'bad',text:'送れていない'}:w?{name:'クラウド',state:'now',text:w.text+(w.part!=null?' '+Math.round(w.part*100)+'%':'')}:s?.state==='open'?{name:'クラウド',state:'now',text:'受け取りの途中'}:ready?{name:'クラウド',state:'ok',text:'第'+s.version+'版を受付　あと'+left(s.until,cloud.now)+'日'}:sent?{name:'クラウド',state:'ok',text:'渡して消去済み'}:{name:'クラウド',state:'',text:signedIn()?'まだ送っていない':'ログインが必要'},...to]};
+     return {id:p.piece,title:p.title,info:v+(on&&share.aboutStage(p.piece)?'　'+share.aboutStage(p.piece):''),on,error:w?.error,full:!!w?.full,stages:[{name:'PC',state:'ok',text:v+' 保存済み'},!on?{name:'クラウド',state:'',text:'送らない'}:w?.error?{name:'クラウド',state:'bad',text:'送れていない'}:w?{name:'クラウド',state:'now',text:w.text+(w.part!=null?' '+Math.round(w.part*100)+'%':'')}:s?.state==='open'?{name:'クラウド',state:'now',text:'受け取りの途中'}:ready?{name:'クラウド',state:'ok',text:'第'+s.version+'版を受付　あと'+left(s.until,cloud.now)+'日'}:sent?{name:'クラウド',state:'ok',text:'渡して消去済み'}:{name:'クラウド',state:'',text:signedIn()?'まだ送っていない':'ログインが必要'},...to]};
    })};
  }
  const store=await import('./listen-store.mjs'),[rows,asks]=await Promise.all([store.pieces(db),store.notes(db)]),{status}=store,seen=new Map(rows.map(r=>[r.piece,r]));
