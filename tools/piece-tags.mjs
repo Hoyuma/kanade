@@ -10,7 +10,7 @@ import {aiWrites,aboutFields,aboutView} from '../app/about.mjs';
 import {tagNames} from './tag-names.mjs';
 const here=dirname(fileURLToPath(import.meta.url));
 let job=null;
-export const tagState=()=>job?{state:job.state,done:job.done,total:job.total,found:job.found,note:job.note,error:job.error}:{state:'none'};
+export const tagState=()=>job?{state:job.state,done:job.done,total:job.total,found:job.found,note:job.note,error:job.error,...(job.ask?{ask:job.ask}:{})}:{state:'none'};
 export const taggingNow=()=>job?.state==='working'?['結のタグ付け']:[];
 /** What is known for certain. The words of the user go along, whoever wrote them. */
 export function factsOf(p,about){
@@ -24,13 +24,14 @@ export function fits(name,p){
  if(/^短調/.test(name))return minor(p);if(/^長調/.test(name))return !minor(p);
  const m=/^([2-9])\s*拍子$/.exec(name.normalize('NFKC'));if(m)return p.meters.some(x=>x.meter.split('/')[0]===m[1]);return true;
 }
-export async function startTags(store,ids,images={}){
+/** ask: the request of another device that this answers. */
+export async function startTags(store,ids,images={},ask){
  if(job?.state==='working')throw Error('結はもうタグを考えています');
  if(!Array.isArray(ids)||!ids.length||ids.length>500)throw Error('曲を選んでください');
  if(process.env.KANADE_QWEN==='off'&&!process.env.KANADE_TAGGER)throw Error('この PC では結を使わない設定です');
  const pieces=[],music=new Map();
  for(const id of ids){const {meta,piece}=await store.load(id),image=images?.[id];if(image!=null&&!(typeof image==='string'&&image.length<3e6&&/^data:image\/(jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$/.test(image)))throw Error('楽譜の画像を確かめてください');music.set(id,piece);pieces.push({id,info:factsOf(piece,meta.about),...(image?{image}:{})})}
- const names=(await tagNames(store.home)).slice(0,300),mine=job={state:'working',done:0,total:pieces.length,found:0,note:'結を呼んでいます',error:''};
+ const names=(await tagNames(store.home)).slice(0,300),mine=job={state:'working',done:0,total:pieces.length,found:0,note:'結を呼んでいます',error:'',ask};
  const child=mine.child=spawn(process.env.KANADE_PYTHON||'python',['-X','utf8',process.env.KANADE_TAGGER||join(here,'piece_tags.py')],{stdio:['pipe','pipe','ignore'],windowsHide:true,env:{...process.env,QWEN_MODEL_LOCK_DIR:process.env.QWEN_MODEL_LOCK_DIR||join(tmpdir(),'qwen-local-harness')}});
  const end=(state,error='')=>{if(mine.state==='working'){mine.state=state;mine.error=error}};let told=false;
  child.on('error',()=>end('error','結の Python 環境を確認してください'));child.stdin.on('error',()=>{});child.stdin.write(JSON.stringify({pieces,tags:names})+'\n');

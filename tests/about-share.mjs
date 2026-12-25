@@ -12,9 +12,9 @@ function relay(){
  const call=async(who,x)=>{const body=typeof x==='string'?x:JSON.stringify(x),r=await abouts(lib,{req:new Request('https://x/',{method:'POST',body,headers:{'content-length':String(Buffer.byteLength(body))}}),pc:who==='PC',device:who,denied:()=>false,mobiles:phones});return r.status===200?r.json():r.status};
  return {call,sql,phones:l=>phones=l,raw:()=>JSON.stringify(sql.exec('SELECT * FROM about_rows').toArray())};
 }
-test('変わった曲だけが届き、受け取ったことが PC に分かる。候補と案と PDF の本体は出ない',async()=>{
- const r=relay();let a=aiWrites(userWrites(blankAbout(),{composer:'架空'},10),{fields:{composer:'案の人'},tags:['内緒の候補']},'Claude',20).about;await r.call('PC',{put:[row(P,a),row(Q,blankAbout())]});assert.ok(!/内緒|案の人/.test(r.raw()));
- let got=await r.call('A',{since:0});assert.deepEqual(got.rows.map(x=>x.piece),[P,Q]);let have=(await r.call('PC',{list:true})).have;assert.deepEqual(have.map(h=>h.got),[0,0],'渡しただけでは、受け取ったことにしない');
+test('変わった曲だけが届き、受け取ったことが PC に分かる。案と PDF の本体は出ない',async()=>{
+ const r=relay();let a=aiWrites(userWrites(blankAbout(),{composer:'架空'},10),{fields:{composer:'案の人'},tags:['内緒の候補']},'Claude',20).about;await r.call('PC',{put:[row(P,a),row(Q,blankAbout())]});assert.ok(!/案の人/.test(r.raw()));
+ let got=await r.call('A',{since:0});assert.deepEqual(got.rows.map(x=>x.piece),[P,Q]);assert.deepEqual(Object.keys(got.rows[0].about.tags),['内緒の候補'],'候補は、決められるように届く');let have=(await r.call('PC',{list:true})).have;assert.deepEqual(have.map(h=>h.got),[0,0],'渡しただけでは、受け取ったことにしない');
  assert.deepEqual((await r.call('A',{since:got.seq})).rows,[]);assert.deepEqual((await r.call('PC',{list:true})).have.map(h=>h.got),[1,1]);
  // 続けて変えても、最後のものだけ。変わらないものは送っても増えない
  for(let i=0;i<5;i++){a=putPicture(a,'own',url('ABCDE'[i]),'user',30+i);await r.call('PC',{put:[row(P,a)]})}await r.call('PC',{put:[row(P,a),row(Q,blankAbout())]});const next=await r.call('A',{since:got.seq});assert.deepEqual(next.rows.map(x=>x.piece),[P]);assert.equal(next.rows[0].about.own[0],url('E'));

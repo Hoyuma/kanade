@@ -25,7 +25,7 @@ async function send(piece,version,parts=[]){
    const {piece:music,meta,mine=[]}=await compose('load',{piece,version}),wav=await compose('',{piece,version,mute:[]},'/vault/compose-sound');
    say(piece,{text:'圧縮しています',part:0});const {file,seconds}=await encode(wav,part=>say(piece,{text:'圧縮しています',part}));
    const versionInfo=meta.versions.find(v=>v.version===version);music.words=versionInfo?.name??versionInfo?.summary??'';
-   // What is known of the piece, and its cover, go along. Suggested tags stay on the PC.
+   // What is known of the piece, and its cover, go along. Suggested tags take their own way.
    if(meta.about){const {facts,cover,use,own,page,pdf,share}=meta.about;music.about={facts,cover,use,own,page,pdf,share};
      // The PDF itself only if this piece may, and never at the cost of the sound.
      if(share?.[0]&&pdf&&pdf[0].size<=8*1048576)try{say(piece,{text:'元の PDF を添えています'});const {sourcePdf}=await import('./piece-about.mjs'),b=new Uint8Array(await (await sourcePdf(piece)).arrayBuffer());let s='';for(let i=0;i<b.length;i+=32768)s+=String.fromCharCode(...b.subarray(i,i+32768));music.pdf={name:pdf[0].name,data:btoa(s)}}catch{}}

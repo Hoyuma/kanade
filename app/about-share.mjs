@@ -1,7 +1,7 @@
 // 表紙と曲の情報だけを、音とは別にスマホへ届ける。PC はスマホと連携している曲の、変わった分だけを送る。
 import {io} from './storage.mjs';
 import {cloud,desktop,host,signedIn} from './sync.mjs';
-import {cleanAbout,joinAbout} from './about.mjs';
+import {cleanAbout,joinAbout,settleTags} from './about.mjs';
 let busy=false,again=false,timer,soon=null;const heard=new Set();
 /** PC: what the cloud holds, and how many phones have it. Kept to see what has changed without asking. */
 export const aboutState={error:'',phones:0,have:new Map(),mine:new Map(),at:0};
@@ -46,4 +46,9 @@ export async function syncAbout(db,force=false){
  try{if(desktop())await hand(force);else any=await fetchNew(soon);aboutState.error=''}
  catch(e){aboutState.error=e.status===404?'クラウドの更新を待っています':e.status===507?'クラウドの置き場がいっぱいです':'あとで送ります'}
  finally{busy=false;if(any||JSON.stringify([aboutState.error,[...aboutState.have.values()]])!==was)for(const f of heard)f();if(again){again=false;syncAbout(soon,force)}}
+}
+/** Decided on this phone: it shows at once, and the home PC hears of it. */
+export async function decideHere(piece,picks){
+ const {aboutOf,artOf}=await import('./listen-store.mjs'),{decideTags}=await import('./tag-asks.mjs');
+ await io(soon,(s,f,t)=>{const k=t.get(key(piece));k.onsuccess=()=>{if(!k.result)return;const a=settleTags(cleanAbout(k.result),picks);t.put(a,key(piece));const q=t.get(rowKey(piece));q.onsuccess=()=>{const row=showAbout(q.result,a,aboutOf,artOf);if(row)t.put(row,rowKey(piece))}};return k});await decideTags(piece,picks);
 }

@@ -1,7 +1,7 @@
 // What a phone shows of a composed piece beside its sound: who wrote it, the
 // small cover. The PC at home hands in the newest state of the pieces it shares
 // with phones; a phone asks for what is new since last time. One row a piece.
-// The PDF itself, ideas and suggested tags never come here.
+// The PDF itself and the ideas for what the user wrote never come here.
 import {cleanAbout,forPhone} from '../app/about.mjs';
 const headers={'cache-control':'no-store','x-content-type-options':'nosniff'},fail=status=>new Response(null,{status,headers}),sumOk=s=>typeof s==='string'&&/^[0-9a-f]{64}$/.test(s),pieceOk=s=>typeof s==='string'&&/^p-[0-9a-f]{8}$/.test(s);
 export const aboutLimits={bytes:1500000,batch:40,rows:3000,total:128*1048576,page:900000};
