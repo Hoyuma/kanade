@@ -20,8 +20,8 @@ const brand=b('recent','奏',false,'最近開いた楽譜','seal');
 
 // The shelf holds both kinds of music. A song that is open shows only its own screens.
 export function top(c,u,at,tab,status,kind='score'){
- if(tab!=='desk')return brand+kindTabs(tab==='shelf'?kind:'')+'<div class="push"></div><div class="shelf-top">'+
-   (c?b('back','‹ '+esc(c.title)+'に戻る'):'')+b('library','音楽棚',tab==='shelf')+b('syncAll','同期と保存')+b('preferences','設定')+'</div>';
+ if(tab!=='desk')return brand+kindTabs(['shelf','sync'].includes(tab)?kind:'')+'<div class="push"></div><div class="shelf-top">'+
+   (c?b('back','‹ '+esc(c.title)+'に戻る'):'')+b('library','音楽棚',tab==='shelf')+b('syncAll','同期と保存',tab==='sync')+b('preferences','設定')+'</div>';
  return b('library','‹ <span>棚</span>',false,'音楽棚へ戻る','to-shelf')+brand+'<div class="song"><strong>'+esc(c.title)+'</strong><small>'+esc(c.part)+' · 第 '+(at+1)+' 小節</small></div>'+
    nav(u.workspace)+'<div class="actions">'+b('checks','要確認 '+reviews(c).length,false,'確認リスト','checks')+
    '<small class="state">'+esc(status)+'</small>'+b('commands','⌕ <span>コマンド</span>',false,'コマンド Ctrl+Shift+K')+b('preferences','設定')+'</div>';

@@ -7,6 +7,7 @@ import {esc,score} from './compose-view.mjs';
 import {signedIn} from './sync.mjs';
 import {pageTurns} from './pages.mjs';
 import {lightLimit,lightPlayer} from './light-player.mjs';
+import {bindInk,drawInk,inkAct,inkBar,openInk} from './piece-ink.mjs';
 import {apartRate,apartSize,maxApart} from './sound-parcel.mjs';
 import {askAgain,cancelNote,notes,onChange,openSound,pieces,status,sync,writeNote} from './listen-store.mjs';
 const quick=['もっと静かに','もっと前へ','もっと大きく','つなぎをなめらかに','もっとゆっくり','もっと速く','音を減らして','厚くして','ここは好き'];
@@ -49,7 +50,7 @@ async function open(piece,older=false,at){
  const going=want;swapping=true;light.pause();light.set(got.apart?.tracks??[got.audio]);swapping=false;want=going;register(got.music.mine??[]);const P=settle(got.music);
  if(row.fresh){row.fresh=false;const {io}=await import('./storage.mjs');await io(db,(s,f,t)=>t.put(row,['listen',piece]))}
  const keep=S?.row.piece===piece?S:null,url=URL.createObjectURL(got.audio);if(S?.url)URL.revokeObjectURL(S.url);
- S={row,latest:row,older,version:got.version,piece:P,sec:clock(P),url,layout:keep?.layout??store.get('layout','full'),part:P.parts.some(p=>p.id===keep?.part)?keep.part:P.parts.find(p=>p.id===store.get('part:'+piece,''))?.id??P.parts[0].id,sel:new Set(),bar:1,span:2,step:5040,sounding:true,tool:'look',at:0,notes:await notes(db,piece),sheet:keep?.sheet??null,apart:got.apart?.parts??[],levels:{},speed:1,loop:null,picking:null,audio:got.audio};
+ S={row,latest:row,older,version:got.version,piece:P,sec:clock(P),url,layout:keep?.layout??store.get('layout','full'),part:P.parts.some(p=>p.id===keep?.part)?keep.part:P.parts.find(p=>p.id===store.get('part:'+piece,''))?.id??P.parts[0].id,sel:new Set(),bar:1,span:2,step:5040,sounding:true,tool:'look',at:0,notes:await notes(db,piece),ink:await openInk(db,piece),writing:null,sheet:keep?.sheet??null,apart:got.apart?.parts??[],levels:{},speed:1,loop:null,picking:null,audio:got.audio};
  light.speed(1);light.loop(null);out=canLight()&&store.get('sound','light')==='light'?light:finished;
  S.free=null;S.full=keep?.full??false;leaves.clear();loading=true;dragging=null;S.at=at??Math.min(P.end-1,store.get('at:'+piece,0));
  audio.src=url;const begin=S.sec(S.at);try{await new Promise((ok,no)=>{audio.onloadedmetadata=ok;audio.addEventListener('error',()=>no(Error('この音を再生できません')),{once:true})})}catch(e){if(late())return false;throw e}finally{if(!late())loading=false}if(late())return false;out.time=begin;if(out===light)light.load().catch(()=>{});
@@ -76,8 +77,8 @@ function setSound(kind){
 }
 /** While the finished sound plays, everything but the music leaves the screen. */
 function wake(){
- clearTimeout(wake.t);root.classList.remove('calm');if(!want||out!==finished||!S||S.full||S.listed||S.sheet||S.picking)return;
- wake.t=setTimeout(()=>{if(want&&out===finished&&S&&!S.full&&!S.listed&&!S.sheet&&!S.picking&&S.free==null)root.classList.add('calm')},3500);
+ clearTimeout(wake.t);root.classList.remove('calm');if(!want||out!==finished||!S||S.full||S.listed||S.sheet||S.picking||S.writing)return;
+ wake.t=setTimeout(()=>{if(want&&out===finished&&S&&!S.full&&!S.listed&&!S.sheet&&!S.picking&&!S.writing&&S.free==null)root.classList.add('calm')},3500);
 }
 // ---- Players on their own: the first track is everybody else.
 const levels=[['','ふつう'],['up','大きく'],['mute','消す']];
@@ -102,12 +103,12 @@ const jumpBar=d=>{const P=S.piece;seek(P.starts[Math.max(1,Math.min(P.bars,barOf
 const section=d=>{const P=S.piece,now=S.at,list=P.sections.map(s=>P.starts[s.from]);if(!list.length)return jump(d*30);seek(d>0?list.find(t=>t>now+100)??P.end-1:list.findLast(t=>t<now-10080)??0)};
 const tickAt=t=>{let lo=0,hi=S.piece.end;for(let i=0;i<26;i++){const m=(lo+hi)/2;if(S.sec(m)<t)lo=m;else hi=m}return Math.min(S.piece.end-1,lo)};
 function draw(){
- const P=S.piece;if(!$('.lview'))root.innerHTML='<header class="ltop"></header><div class="lnew" hidden></div><div class="lsheets"><main class="lview" tabindex="-1"></main><button class="lback prime" data-l="return" hidden>再生中の小節へ戻る</button></div><section class="lnotes" hidden></section><section class="lsheet" hidden></section><section class="lpick" hidden></section><nav class="lsec" aria-label="区間"></nav><footer class="lplay"></footer><nav class="lmodes" aria-label="この曲の画面"><button data-l="practice">練習</button><button data-l="list" class="count"></button></nav><div class="toast" role="status" hidden></div>';
- if(!$('.lview').dataset.turns){$('.lview').dataset.turns=1;pageTurns($('.lview'),{turn:turnPage,full:()=>S?.full,middle:()=>root.classList.toggle('hud')})}
+ const P=S.piece;if(!$('.lview'))root.innerHTML='<header class="ltop"></header><div class="lnew" hidden></div><div class="lsheets"><main class="lview" tabindex="-1"></main><button class="lback prime" data-l="return" hidden>再生中の小節へ戻る</button></div><section class="lnotes" hidden></section><section class="lsheet" hidden></section><section class="lpick" hidden></section><section class="lwrite" hidden></section><nav class="lsec" aria-label="区間"></nav><footer class="lplay"></footer><nav class="lmodes" aria-label="この曲の画面"><button data-l="practice">練習</button><button data-l="list" class="count"></button><button data-l="ink">書き込み</button></nav><div class="toast" role="status" hidden></div>';
+ if(!$('.lview').dataset.turns){$('.lview').dataset.turns=1;pageTurns($('.lview'),{turn:d=>{if(!S?.writing?.tool)turnPage(d)},full:()=>S?.full,middle:()=>root.classList.toggle('hud')})}
  $('.ltop').innerHTML='<button data-l="close" aria-label="音楽棚へ戻る">‹</button><div class="grow lname"><b>'+esc(P.title)+'</b><small>第'+S.version+'版'+(S.older?'（前の版）':'')+'</small></div>'+(S.latest.older?'<button data-l="compare" aria-pressed="'+S.older+'">'+(S.older?'新しい版':'前の版')+'</button>':'')+'<button data-l="layout">'+(S.layout==='full'?'パート譜':'スコア譜')+'</button><button data-l="full">'+(S.full?'戻す':'全画面')+'</button><button data-l="dark" aria-label="明るさを切り替える">'+(dark()?'☀':'☾')+'</button>';root.classList.toggle('full',S.full);
  $('.lsec').innerHTML=(S.layout==='part'?'<select data-l="part" aria-label="楽器">'+P.parts.map(p=>'<option value="'+p.id+'"'+(p.id===S.part?' selected':'')+'>'+esc(p.name)+'</option>').join('')+'</select>':'')+P.sections.map(s=>'<button data-l="bar:'+s.from+'">'+esc(s.name)+'<small> '+s.from+'</small></button>').join('');
  controls();
- paint();place();playState();noteList();newer();sheet();
+ paint();place();playState();noteList();newer();sheet();tools();
 }
 /** The bar under the score. It is drawn again only when what it offers changes. */
 function controls(){
@@ -132,15 +133,20 @@ function leaf(bar){
  // The page is drawn into a box of its own; what it asks of the view is passed on.
  const box=document.createElement('div');box.className='lleaf';Object.defineProperties(box,{clientWidth:{value:v.clientWidth},clientHeight:{get:()=>v.clientHeight},scrollTop:{get:()=>v.scrollTop}});box.scrollTo=o=>v.scrollTo(o);
  let gone=null;const r=score(box,{...S,bar},{heard:()=>true,part:()=>{},seek:t=>gone=t,pick:(id,n)=>gone=n.at}),c=box.querySelector('canvas'),ask=c.onpointerdown;c.onpointerdown=null;
- c.onclick=e=>{gone=null;ask(e);if(gone==null)return;const b=barOf(P,gone);if(S.loop?.wait)return setLoop(b);if(S.sheet){S.sheet.from=S.sheet.to=b;S.sheet.section=null;keepDraft();sheet();return}seek(P.starts[b])};
- leaves.list.set(key,l={box,follow:r.x});while(leaves.list.size>3){const [k,old]=leaves.list.entries().next().value;leaves.list.delete(k);leaves.free(old)}return l;
+ c.onclick=e=>{if(S.writing?.tool)return;gone=null;ask(e);if(gone==null)return;const b=barOf(P,gone);if(S.loop?.wait)return setLoop(b);if(S.sheet){S.sheet.from=S.sheet.to=b;S.sheet.section=null;keepDraft();sheet();return}seek(P.starts[b])};
+ leaves.list.set(key,l={box,follow:r.x,map:r.map});const own=S,failed=e=>{fail(e);inkNow()};
+ bindInk(box,r.map,{marks:()=>own.ink.marks,tool:()=>own===S?S.writing?.tool:null,color:()=>S.writing.color,add:m=>own.ink.add(m).then(inkNow,failed),remove:id=>own.ink.remove(id).then(inkNow,failed),text:m=>{S.writing.text=m;tools();$('#inkText').focus()}});while(leaves.list.size>3){const [k,old]=leaves.list.entries().next().value;leaves.list.delete(k);leaves.free(old)}return l;
 }
 function paint(){
  const v=$('.lview'),y=v.scrollTop,P=S.piece;S.span=innerWidth>1000?6:innerWidth>680?4:2;if(S.layout==='full')S.bar=S.free??Math.floor((barOf(P,S.at)-1)/S.span)*S.span+1;else S.bar=1;
  const l=leaf(S.bar);if(v.firstChild!==l.box||v.childNodes.length>1)v.replaceChildren(l.box);
+ if(l.ink!==S.ink.rev){l.ink=S.ink.rev;drawInk(l.box,l.map,S.ink.marks)}S.leaf=l;
  S.follow=l.follow;v.scrollTop=S.layout==='full'?y:0;S.follow(S.at,true);
  clearTimeout(leaves.soon);const s=S,next=S.bar+S.span;if(S.layout==='full'&&next<=P.bars)leaves.soon=setTimeout(()=>{if(s===S&&!root.hidden&&S.layout==='full'&&$('.lview'))leaf(next)},350);
 }
+/** 書き込み　the tools, and the marks as they are now. */
+function tools(){const el=$('.lwrite');if(!el)return;el.hidden=!S.writing;root.classList.toggle('inking',!!S.writing);root.classList.toggle('drawing',!!S.writing?.tool);if(S.writing){const x=el.querySelector('.ink-row')?.scrollLeft??0;el.innerHTML=inkBar('data-l',S.writing,S.ink,S.piece);if(!S.writing.text)el.querySelector('.ink-row').scrollLeft=x}}
+function inkNow(){if(!S||!S.leaf)return;S.leaf.ink=S.ink.rev;drawInk(S.leaf.box,S.leaf.map,S.ink.marks);tools()}
 /** Another page, by a swipe or an edge. The music goes on where it is. */
 function turnPage(d){
  const v=$('.lview'),P=S.piece;
@@ -173,7 +179,7 @@ function sheet(){
 }
 function noteList(){
  if(S?.listed)S.picking=null;if(S?.listed&&$('.lpick'))$('.lpick').hidden=true;
- const el=$('.lnotes'),list=(S?.notes??[]).filter(n=>n.kind!=='send'),b=$('.count');if(b){const d=list.filter(n=>n.state==='done'&&!n.read).length;b.innerHTML='作曲'+(list.length?'　指示 '+list.length:'')+(d?' <i>'+d+'</i>':'');b.setAttribute('aria-pressed',!!S.listed);$('[data-l=practice]').setAttribute('aria-pressed',!S.listed)}
+ const el=$('.lnotes'),list=(S?.notes??[]).filter(n=>n.kind!=='send'),b=$('.count');if(b){const d=list.filter(n=>n.state==='done'&&!n.read).length;b.innerHTML='作曲'+(list.length?'　指示 '+list.length:'')+(d?' <i>'+d+'</i>':'');b.setAttribute('aria-pressed',!!S.listed);$('[data-l=practice]').setAttribute('aria-pressed',!S.listed&&!S.writing);$('[data-l=ink]').setAttribute('aria-pressed',!!S.writing)}
  if(!el)return;el.hidden=!S.listed;if(!S.listed)return;
  el.innerHTML='<div class="row"><b class="grow">この曲への指示</b><button data-l="write">✎ 書く</button></div>'+([...list].reverse().map(n=>'<article class="lnote '+n.state+'"><button class="go" data-l="go:'+n.id+'"><b>'+esc(where(n))+(n.parts?.length?'　'+esc(n.parts.map(id=>S.piece.parts.find(p=>p.id===id)?.name??id).join('、')):'')+'</b><span>'+esc(n.text)+'</span></button><small>'+(n.cancel?'取り消し中　':'')+(n.error?'<b class="bad">'+esc(n.error)+'</b>':stateText[n.state])+'　第'+n.heard+'版を聴いて</small>'+(n.reply?'<p class="reply">'+esc(n.reply)+(n.version?'<br><small>第'+n.version+'版'+(S.latest.version>=n.version?'　この端末で聴けます':'　音は PC で準備中')+'</small>':'')+'</p>':'')+(n.state==='done'&&n.doneRev<n.rev?'<p class="bad">書き直しは間に合いませんでした。</p><button data-l="renew:'+n.id+'">新しい指示として送る</button>':'')+'<div class="row">'+(n.state==='done'?'<button data-l="gone:'+n.id+'">一覧から消す</button>':n.cancel?'':'<button data-l="edit:'+n.id+'">書き直す</button><button data-l="gone:'+n.id+'">取り消す</button>')+'</div></article>').join('')||'<p class="dim">まだありません。「✎ 書く」で、いまの小節への指示を書けます。</p>');
 }
@@ -191,8 +197,10 @@ async function press(e){
  if(op==='close')return close();if(op==='dark'){store.set('dark',!dark());theme();return S?draw():undefined}
  if(!S)return;
  if(op==='return'){S.free=null;return S.layout==='full'?paint():place()}
- if(op==='full'){S.full=!S.full;root.classList.toggle('hud',false);S.listed=false;S.sheet=null;return draw()}
- if(op==='practice'){S.listed=false;S.sheet=null;sheet();return noteList()}
+ if(op==='full'){S.writing=null;S.full=!S.full;root.classList.toggle('hud',false);S.listed=false;S.sheet=null;return draw()}
+ if(op==='ink'){S.writing??={tool:'pen',color:0};S.listed=false;S.sheet=null;S.picking=null;sheet();pick();tools();return noteList()}
+ if(op.startsWith('ink')&&S.writing){await inkAct(op,v,S.writing,S.ink,root).catch(fail);return inkNow()}
+ if(op==='practice'){S.writing=null;tools();S.listed=false;S.sheet=null;sheet();return noteList()}
  if(op==='play')return toggle(e);
  if(op==='back')return jump(-10);if(op==='on')return jump(10);if(op==='prev')return section(-1);if(op==='nexts')return section(1);if(op==='bars')return jumpBar(+v);
  if(op==='sound')return setSound(v);
@@ -206,7 +214,7 @@ async function press(e){
  if(op==='layout'){S.layout=S.layout==='full'?'part':'full';store.set('layout',S.layout);return draw()}
  if(op==='compare'||op==='swap'){const on=want,bar=barOf(S.piece,S.at),part=S.at-S.piece.starts[bar];if(!await open(S.row.piece,op==='compare'?!S.older:false,undefined))return;if(op==='compare'||on)seek(Math.min(S.piece.end-1,(S.piece.starts[bar]??0)+part));if(want)run(true);return}
  if(op==='write')return write();
- if(op==='list'){S.listed=true;{for(const x of S.notes)if(x.state==='done'&&!x.read){const {io}=await import('./storage.mjs');await io(db,(s,f,t)=>t.put({...x,read:true},['listen-note',x.id]))}S.sheet=null;sheet()}noteList();return}
+ if(op==='list'){S.writing=null;tools();S.listed=true;{for(const x of S.notes)if(x.state==='done'&&!x.read){const {io}=await import('./storage.mjs');await io(db,(s,f,t)=>t.put({...x,read:true},['listen-note',x.id]))}S.sheet=null;sheet()}noteList();return}
  if(op==='go'){const x=S.notes.find(x=>x.id===v);if(x?.from)seek(S.piece.starts[Math.min(S.piece.bars,x.from)]);return}
  if(op==='edit'){const x=S.notes.find(x=>x.id===v);return write({id:x.id,text:x.text,from:x.from,to:x.to,section:x.section,parts:x.parts??[],heard:S.version})}
  if(op==='renew'){const x=S.notes.find(x=>x.id===v);await writeNote(db,{piece:x.piece,kind:'note',text:x.text,from:x.from,to:x.to,section:x.section,parts:x.parts,heard:S.version});await cancelNote(db,v);return refresh()}

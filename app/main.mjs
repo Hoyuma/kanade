@@ -52,7 +52,8 @@ import {studyDialog} from './study-ui.mjs';
 import {recordTake} from './recording.mjs';
 import {manualReview} from './manual-review.mjs';
 import {board,palette,transport} from './ui.mjs';
-import {composeShelf,folderAct,linkOf,loadFolders,pieceAct,quiet,readiness,readyTag,shelfNav,siftBar,sifted,soundsDialog} from './music-shelf.mjs';
+import {composeShelf,folderAct,linkOf,loadFolders,pieceAct,quiet,readiness,readyTag,shelfNav,siftBar,sifted} from './music-shelf.mjs';
+import {scoreStages,syncPage} from './sync-page.mjs';
 import {families,familyList,durations,signButton,noteSign,loadSigns} from './palettes.mjs';
 import {scoreGestures} from './gestures.mjs';
 import {top,workspace,recent,commands,categories,shortcut,transpose,reviews,checkList,viewOpen} from './workspace.mjs';
@@ -647,7 +648,11 @@ function filterShelf(){
  const term=filterText.trim().toLowerCase();
  for(const el of page.querySelectorAll('.album'))el.hidden=!el.textContent.toLowerCase().includes(term);
 }
-let onlySong=false;
+let onlySong=false,freshSync;
+function syncTab(){
+ freshSync=syncPage({page,db,kind:shelfKind,shown:()=>tab==='sync',notice,
+   scores:()=>items.map(x=>({id:x.id,title:x.title,part:x.part,stages:scoreStages({...originals.stages(x),deviceIsPC:desktop()})}))});
+}
 function book(){
  const scoped=onlySong&&c;
  page.innerHTML=head('書き込み一覧',scoped?c.title:'小節と原譜ページのメモ',(c?btn('back','‹ '+esc(c.title)+'に戻る'):'')+(scoped?btn('marks','全曲の書き込み'):''))+'<div class="list">'+((scoped?[c]:items).flatMap(x=>x.notes.map((m,i)=>'<article class="panel"><small>'+esc(x.concert)+'　·　'+esc(x.part)+'</small><h3>'+esc(x.title)+'　'+(m.page?m.page+' ページ':'第 '+(resolveMark(x,m).at+1)+' 小節')+' ・ '+inkGroups[m.group??'self']+'</h3><p style="white-space:pre-wrap">'+esc(m.points?'手書きメモ':m.text)+'</p><div class="row">'+btn('recall:'+x.id+':'+i,m.page?'このページを開く':'この小節を開く')+(m.needsTarget?btn('retarget:'+x.id+':'+i,'音を再指定'):'')+btn('del:'+x.id+':'+i,'削除',false,'quiet')+'</div></article>')).join('')||'<div class="panel">練習室で小節を選び、メモを残すとここから開けます。</div>')+'</div>';
@@ -672,8 +677,8 @@ function render(fresh=false){
  document.body.classList.toggle('on-shelf',tab!=='desk');
  const marker=$('top').querySelector('.state');
  if(marker&&c)marker.dataset.song=c.id;
- ({desk,shelf,book,storage})[tab](fresh);
- if(tab!=='desk'){page.insertAdjacentHTML('beforeend',shelfNav());page.style.setProperty('--shelf-top',$('top').offsetHeight+'px')}
+ ({desk,shelf,book,storage,sync:syncTab})[tab](fresh);
+ if(tab!=='desk'){page.insertAdjacentHTML('beforeend',shelfNav(tab));page.style.setProperty('--shelf-top',$('top').offsetHeight+'px')}
  if(tab==='desk'&&u.rangeId){
    const selected=new Set(selection(selectedVoice(),u.rangeId,focusedEvent()));
    if(u.lane>1)for(const el of page.querySelectorAll('.lane-notes [data-do^="laneSelect:"]')){
@@ -1219,19 +1224,19 @@ function usePlan(plan){
 async function compose(id){
  if(!desktop())return notice('作曲モードは PC の奏で使えます。');
  stop();const {openCompose}=await import('./compose.mjs');
- await openCompose($('compose'),to=>{void to;tab='shelf';shelfKind='compose';render()},id);
+ await openCompose($('compose'),to=>{void to;tab='shelf';shelfKind='compose';render()},id,db);
 }
 async function act(key){
  const [op,v,i]=key.split(':'),x=items.find(t=>t.id===v);
- if(op==='shelf'){stop();shelfKind=v==='score'?'score':'compose';tab='shelf';if(dlg.open)dlg.close();return render()}
+ if(op==='shelf'){stop();shelfKind=v==='score'?'score':'compose';if(tab!=='sync')tab='shelf';if(dlg.open)dlg.close();return render()}
  if(op==='newPiece')return compose('new');
  if(op==='piece'){
    if(dlg.open)dlg.close();stop();if(desktop())return compose(v);
    const {openListen}=await import('./listen.mjs');return openListen(db,()=>{tab='shelf';shelfKind='compose';render()},v);
  }
  if(/^(folder|linked)/.test(op)){const scroll=[...page.querySelectorAll('.sift .chips')].map(e=>e.scrollLeft);await folderAct({op,v,i,db,notice});if(tab==='shelf'){if(shelfKind==='score')render();else freshPieces?.();page.querySelectorAll('.sift .chips').forEach((e,k)=>e.scrollLeft=scroll[k]??0)}return}
- if(op==='syncAll')return shelfKind==='compose'&&tab==='shelf'?soundsDialog({db,dialog,dlg}):act('syncList');
- if(op.startsWith('piece')){await pieceAct({op,piece:v,db,dialog,dlg,notice});return freshPieces?.()}
+ if(op==='syncAll'){stop();if(tab==='desk')shelfKind='score';tab='sync';if(dlg.open)dlg.close();return render()}
+ if(op.startsWith('piece')){await pieceAct({op,piece:v,db,dialog,dlg,notice});return tab==='sync'?freshSync?.():freshPieces?.()}
  if(op==='arrange'){if(!desktop())return notice('作曲モードは PC の奏で使えます。');const {arrangeDialog}=await import('./arrange-ui.mjs');return arrangeDialog({c,io,originals,dialog,dlg,bpm,open:compose})}
  if(opening&&!['open','recent','library','close','recall','request'].includes(op))return;
  if(u.stand&&!['unlock','leaveStand','keepStand','turn','prev','next','flip','standInk','close'].includes(op)&&

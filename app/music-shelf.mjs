@@ -9,7 +9,7 @@ import {pendingChecks} from './checks.mjs';
 import {io} from './storage.mjs';
 const kinds=[['compose','作曲'],['score','譜面']],time=t=>(t/60|0)+':'+String(Math.floor(t%60)).padStart(2,'0');
 export const kindTabs=now=>'<div class="segment kinds" role="group" aria-label="棚の種類">'+kinds.map(([k,t])=>b('shelf:'+k,t,k===now)).join('')+'</div>';
-export const shelfNav=()=>'<nav class="bottom shelf-nav" aria-label="画面">'+b('library','音楽棚',true)+b('syncAll','同期と保存')+b('preferences','設定')+'</nav>';
+export const shelfNav=tab=>'<nav class="bottom shelf-nav" aria-label="画面">'+b('library','音楽棚',tab==='shelf')+b('syncAll','同期と保存',tab==='sync')+b('preferences','設定')+'</nav>';
 // ---- フォルダと絞り込み。作曲と譜面で共通。1曲に1つで、この端末に覚える
 export const sift={folder:'all',link:'all'};let book={names:[],of:{}};
 export async function loadFolders(db){const b=db&&await io(db,(s,f,t)=>t.get(['folders']));if(b)book=b}
@@ -110,17 +110,4 @@ export async function pieceAct({op,piece,db,dialog,dlg,notice}){
  if(op==='pieceAsk'){await m.askAgain(db,row);if(dlg.open)dlg.close();return notice('PC に頼みました。PC の奏が開くと送られます。')}
  if(op==='pieceOlder'){await m.forgetOlder(db,piece);dlg.close();return notice('前の版を消しました')}
  if(op==='pieceForget'){if(!confirm('「'+row.title+'」をこの端末から消しますか？　PC の曲は消えません。'))return;await m.forget(db,piece);dlg.close()}
-}
-/** 作曲した曲の同期と保存 */
-export async function soundsDialog({db,dialog,dlg}){
- const {status,pieces,sizeText}=desktop()?{status:null}:await import('./listen-store.mjs'),send=await import('./sound-send.mjs');
- let cloud=status?.cloud,error=status?.error??'';if(desktop()&&signedIn())try{cloud=await send.cloudSounds()}catch(e){error=e.message}
- const used=pieces?(await pieces(db)).filter(r=>!r.gone).reduce((n,r)=>n+r.size+(r.older?.size??0),0):0;
- dialog('同期と保存　作曲','<p>PC で仕上げた音を、クラウドを通してスマホへ渡します。スマホが受け取るか14日たつと、クラウドから消えます。PC の曲は消えません。</p>'+(!signedIn()?'<p class="link bad">ログインしていません</p>'+b('pref:1','ログインする'):'')+(error?'<p role="alert">'+esc(error)+'</p>':'')+
-   (cloud?'<h3>クラウドの置き場　'+send.sizeText(cloud.used)+' / '+send.sizeText(cloud.limits.total)+'</h3><progress max="'+cloud.limits.total+'" value="'+cloud.used+'"></progress>'+(cloud.sounds.filter(s=>s.state!=='taken').map(s=>'<p>'+esc(s.title)+'　第'+s.version+'版　'+send.sizeText(s.size)+'　'+(s.state==='open'?'送信の途中':'スマホの受け取り待ち')+'</p>').join('')||'<p class="hint">いまは何も置いていません。</p>'):'')+
-   (pieces?'<h3>この端末　'+sizeText(used)+'</h3><label class="row"><input type="checkbox" id="autoTake"'+(localStorage.getItem('kanade-listen-auto')==='off'?'':' checked')+'>届いた曲を自動で受け取る（1分あたり約1.2MB）</label>':'')+
-   (desktop()?'<h3>自動で送る</h3><label class="row"><input type="checkbox" id="autoSend"'+(send.autoSend.on?' checked':'')+'>AI が完成の印を付けた版を、自動でスマホへ送る</label><p class="hint">途中の版と自分の編集は送りません。連携をやめた曲も送りません。奏を開いてログインしている間に動き、置き場が足りないときは空くのを待って送り直します。</p>':'')+
-   '<h3>譜面</h3><p>原譜と編集の同期は別に扱います。</p>'+b('syncList','譜面の同期の一覧'));
- const sends=dlg.querySelector('#autoSend');if(sends)sends.onchange=()=>{send.autoSend.on=sends.checked;if(sends.checked)send.relay()};
- const auto=dlg.querySelector('#autoTake');if(auto)auto.onchange=async()=>{localStorage.setItem('kanade-listen-auto',auto.checked?'on':'off');if(auto.checked)(await import('./listen-store.mjs')).sync(db)};
 }
