@@ -202,7 +202,7 @@ function demo(i){
  const bass=i===1,bars=study(bass),ref=copy(bars);bars[0][0].a=0;
  return createScore({title:['木漏れ日のエチュード','低音のエチュード','弦のエチュード'][i],part:bass?'トロンボーン':'バイオリン',concert:['冬の室内楽会','夏の定期演奏会','春の定期演奏会'][i],genre:['室内楽','吹奏楽','管弦楽'][i],bass,bars,ref});
 }
-const originals=receipts({db:()=>db,items:()=>items,dialog,render,notice,activate,eraseCloud:x=>library.erase(x),opened:()=>c,trashed:id=>library.trash.has(id),
+const originals=receipts({db:()=>db,items:()=>items,dialog,render,notice,activate,settle,eraseCloud:x=>library.erase(x),opened:()=>c,trashed:id=>library.trash.has(id),
  preview:(o,parent)=>{pending={op:null,trail:[{op:parent,top:0}]};return previewDialog({...o,dialog,dlg})},
  peek:(x,parent)=>{pending={op:'peek:'+x.id,trail:[{op:parent,top:0}]};return peek(x)}});
 const library=shelfTools({db:()=>db,items:()=>items,originals,dialog,notice,
@@ -273,6 +273,22 @@ async function activate(x){
      opening=false;ready=false;c=null;tab='shelf';paper.drop();render();
    }
  }
+}
+// A sync brought new contents for the open song. The screen in front stays as it is.
+async function settle(x,source){
+ if(c!==x||opening)return;
+ stop();leaveFix();undo=[];redo=[];
+ u.rangeId=null;u.picks=null;u.pick=null;u.lane=1;u.laneIndex=0;
+ const pos=lastPosition(x.id),find=id=>x.measures.findIndex(m=>m.id===id),i=Math.max(0,find(pos?.measure));
+ start=Math.min(i,Math.max(0,find(pos?.first)));at=i;j=Math.max(0,x.bars[i].findIndex(e=>e.id===pos?.note));
+ if(source&&x.file)try{
+   ready=false;const file=await fileOf(x);
+   if(c!==x||opening)return;
+   if(!file||await digest(file)!==x.sourceHash||!await paper.openFile(file))throw Error();
+   if(c!==x||opening)return;
+   ready=true;
+ }catch{if(c===x&&!opening)notice('原譜を表示できません。端末の保存を確認してください。')}
+ if(c===x&&!opening)render();
 }
 const n=()=>c.bars[at][j];
 const activeFifths=()=>inlineFifths(c.measures[at],u.lane||1,u.lane>1?u.laneIndex||0:j);

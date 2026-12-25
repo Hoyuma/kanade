@@ -6,7 +6,7 @@ from test_playback import WAV
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SHOTS = os.environ.get('KANADE_SHOTS')
-SCORE = 'key C\ntempo 1 120\nsection 1-4 前半\npart slead name=主旋律\npart sbass name=低音\n@slead 1 {mf} ' + ' | '.join(['c5:4 d5 e5 g5'] * 8) + '\n@sbass 1 {p} ' + ' | '.join(['c2:1'] * 8)
+SCORE = 'key C\ntempo 1 120\nsection 1-4 前半\npart slead name=主旋律\npart sbass name=低音\npart spad name=響き\n@spad 7 {p} c7:1 | c7:1\n@slead 1 {mf} ' + ' | '.join(['c5:4 d5 e5 g5'] * 8) + '\n@sbass 1 {p} ' + ' | '.join(['c2:1'] * 8)
 on = lambda page: page.evaluate("()=>[...document.querySelectorAll('.kinds .on')].map(e=>e.textContent).join()")
 fits = lambda page: page.evaluate("()=>document.documentElement.scrollWidth<=innerWidth")
 
@@ -47,6 +47,9 @@ def pc(pw):
         # ページを送っても、鳴っている所は変わらない。戻るボタンで戻れる
         page.locator('#compose .cshow').select_option(''); T = "async()=>{const S=(await import('./compose.mjs')).inspect();return [S.bar,S.at]}"; at = page.evaluate(T)
         page.keyboard.press('ArrowRight'); assert page.evaluate(T) == [5, at[1]] and page.locator('.cback').is_visible(); c('return'); assert page.evaluate(T) == at and page.locator('.cback').is_hidden()
+        # 行を固定。休みの楽器も同じ所に残る。鳴る楽器だけにも切り替えられ、選んだ方を覚える
+        R = "async()=>(await import('./compose.mjs')).inspect().rows"; rows = page.evaluate(R); assert len(rows) == 3; page.keyboard.press('ArrowRight'); assert page.evaluate(R) == rows; c('return')
+        page.locator('#compose .cshow').select_option(':sounding'); assert len(page.evaluate(R)) == 2; page.locator('#compose .cshow').select_option(''); assert page.evaluate(R) == rows
         c('full'); assert not page.locator('#compose .ctop').is_visible() and not page.locator('#compose .cplay').is_visible(); shot('full'); b = page.locator('#compose .cview').bounding_box(); assert b['height'] > 840
         page.mouse.click(b['width'] * .9, 300); assert page.evaluate(T) == [5, at[1]], page.evaluate(T); page.mouse.click(b['width'] * .1, 300); page.mouse.click(b['width'] * .5, 300); assert page.locator('#compose .cplay').is_visible(); shot('hud')
         page.keyboard.press('Escape'); assert page.locator('#compose .ctop').is_visible()
@@ -55,7 +58,7 @@ def pc(pw):
         page.wait_for_function("()=>document.querySelectorAll('#compose [data-mark]').length===1"); c('inkTool:text'); page.mouse.click(b['x'] + 700, b['y'] + 130); page.fill('#inkText', 'やさしく'); c('inkPut'); page.wait_for_function("()=>document.querySelector('#compose text[data-mark]')?.textContent==='やさしく'"); shot('ink'); assert page.evaluate(T) == at and page.evaluate(S) == was
         c('inkUndo'); page.wait_for_function("()=>!document.querySelector('#compose text[data-mark]')"); c('mode:practice'); page.locator('#compose .cshow').select_option('slead'); assert page.locator('#compose [data-mark]').count() == 1; page.locator('#compose .cshow').select_option('sbass'); assert not page.locator('#compose [data-mark]').count(); page.locator('#compose .cshow').select_option('')
         c('leave:shelf'); do(f'piece:{two}'); page.wait_for_selector('#compose [data-mark]')
-        c('mode:compose'); assert page.locator('#compose .cside').is_visible(); shot('edit'); c('mode:practice'); assert not page.locator('#compose .cside').is_visible()
+        c('mode:compose'); assert page.locator('#compose .cside').is_visible(); shot('edit'); c('view:score'); assert page.locator('#compose [data-c="rows:steady"].on').count() == 1; c('rows:sounding'); assert page.locator('#compose [data-c="rows:sounding"].on').count() == 1; c('rows:steady'); c('mode:practice'); assert not page.locator('#compose .cside').is_visible()
         c('leave:shelf'); page.wait_for_selector('.piece'); assert on(page) == '作曲'
         # 別の曲は、別の曲として開く
         do(f'piece:{one}'); expect(page.locator('#compose .csong b')).to_have_text('合成の朝'); c('leave:shelf')

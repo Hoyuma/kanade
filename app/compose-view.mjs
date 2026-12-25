@@ -48,12 +48,23 @@ const signs={'#':[38,35,39,36,33,37,34],b:[34,37,33,36,32,35,31]},shift={g:0,f:-
 // Two readings of the same music. "full" is a conductor's score: every
 // instrument, bracketed by family. "part" is one player's sheet: the whole
 // piece on wrapped lines, with long rests gathered into one bar.
+// 行を固定: every player keeps the same place on every page, so that an eye on one
+// of them never loses it. The room of a staff is what the whole piece needs of it,
+// worked out once. A piece is never changed in place, so it can be kept.
+const reaches=new WeakMap();
+function reach(P,l,mode){
+ let known=reaches.get(P);if(!known)reaches.set(P,known=new Map());const key=[mode,l.p.id,l.i].join('/');
+ if(!known.has(key)){let hi=base[l.clef]+8,lo=base[l.clef],bar=0,fifths;for(const n of [...l.notes].sort((a,b)=>a.at-b.at)){const b=barOf(P,n.at);if(b!==bar){bar=b;fifths=keyFor(P,b,l.shift.semi)}const k=pageNote(P,n,l.shift,fifths).step;hi=Math.max(hi,k);lo=Math.min(lo,k)}known.set(key,[hi,lo])}
+ return known.get(key);
+}
+export const rowsKept=()=>{try{return localStorage.getItem('kanade-rows')!=='sounding'}catch{return true}};
+export const keepRows=on=>{try{localStorage.setItem('kanade-rows',on?'steady':'sounding')}catch{}};
 export function score(v,S,on){
- const P=S.piece,one=S.layout==='part',small=phone(),sp=one?(small?8:10):small?6:6.8,w=Math.max(330,v.clientWidth-2),lw=one?10:small?46:118,first=S.bar,last=Math.min(P.bars,first+S.span-1),me=P.parts.find(p=>p.id===S.part)??P.parts[0];
- const shown=one?[me]:P.parts.filter(p=>!S.sounding||p.id===S.part||p.notes.some(n=>n.at<P.starts[last+1]&&n.at+n.dur>P.starts[first]));
- const lines=shown.flatMap(p=>stavesOf(p,S.pitch).map((s,i,all)=>({...s,p,i,all:all.length}))),hits=[],top0=one||first===1?102:54;
+ const P=S.piece,one=S.layout==='part',small=phone(),sp=one?(small?8:10):small?6:6.8,w=Math.max(330,v.clientWidth-2),lw=one?10:small?46:118,first=S.bar,last=Math.min(P.bars,first+S.span-1),me=P.parts.find(p=>p.id===S.part)??P.parts[0],steady=!one&&S.steady!==false;
+ const shown=one?[me]:P.parts.filter(p=>steady||p.id===S.part||p.notes.some(n=>n.at<P.starts[last+1]&&n.at+n.dur>P.starts[first]));
+ const lines=shown.flatMap(p=>stavesOf(p,S.pitch).map((s,i,all)=>({...s,p,i,all:all.length}))),hits=[],top0=steady?82:one||first===1?102:54;
  // A staff takes the height its own notes need, so nothing runs into its neighbour.
- let sum0=0;for(const l of lines){let hi=base[l.clef]+8,lo=base[l.clef];for(const n of l.notes){if(!one&&(n.at>=P.starts[last+1]||n.at+n.dur<=P.starts[first]))continue;const k=pageNote(P,n,l.shift,keyFor(P,first,l.shift.semi)).step;hi=Math.max(hi,k);lo=Math.min(lo,k)}
+ let sum0=0;for(const l of lines){let hi=base[l.clef]+8,lo=base[l.clef];if(steady)[hi,lo]=reach(P,l,S.pitch);else for(const n of l.notes){if(!one&&(n.at>=P.starts[last+1]||n.at+n.dur<=P.starts[first]))continue;const k=pageNote(P,n,l.shift,keyFor(P,first,l.shift.semi)).step;hi=Math.max(hi,k);lo=Math.min(lo,k)}
    l.above=sp*Math.max(3.4,(hi-base[l.clef]-8)/2+(one?3.4:2.8));l.below=sp*Math.max(one?5:3.6,(base[l.clef]-lo)/2+(one?5:4));l.low=sp*Math.max(3.1,(base[l.clef]-lo)/2+2.9);l.y=sum0+l.above;sum0+=l.above+sp*4+l.below}
  // Cells: one bar, or a run of empty ones on a player's sheet.
  const cells=[];
@@ -74,7 +85,7 @@ export function score(v,S,on){
  const families=[];lines.forEach((l,r)=>{const f=instruments[l.p.inst].family,g=families.at(-1);if(g?.f===f)g.b=r;else families.push({f,a:r,b:r})});
  const c=canvas(w,top0+systems.length*sysH+20,(g,w,h)=>{
    g.fillStyle='#fffefb';g.fillRect(0,0,w,h);const line=(a,b,c,d)=>{g.beginPath();g.moveTo(a,b);g.lineTo(c,d);g.stroke()},tie=(a,z,y,s)=>{g.lineWidth=1.1;g.beginPath();g.moveTo(a,y);g.quadraticCurveTo((a+z)/2,y+s*sp*.9,z,y);g.stroke()},put=(ch,x,y,k=4)=>{g.font=sp*k+'px Bravura';g.fillText(ch,x,y)};
-   if(one||first===1){g.fillStyle='#1f1d1a';g.textAlign='center';g.font='600 '+(small?20:26)+'px "Yu Mincho",serif';g.fillText(P.title,w/2,36);g.textAlign='left';if(one){g.font='15px "Yu Mincho",serif';const tone=readingOf(me).pitch;g.fillText(me.name+((S.pitch??'written')==='written'&&tone.letter!=='C'?'　in '+tone.letter.replace('b','♭'):''),12,46)}}
+   if(one||first===1){g.fillStyle='#1f1d1a';g.textAlign='center';g.font='600 '+(steady?18:small?20:26)+'px "Yu Mincho",serif';g.fillText(P.title,w/2,steady?26:36);g.textAlign='left';if(one){g.font='15px "Yu Mincho",serif';const tone=readingOf(me).pitch;g.fillText(me.name+((S.pitch??'written')==='written'&&tone.letter!=='C'?'　in '+tone.letter.replace('b','♭'):''),12,46)}}
    for(const sys of geometry){
      const {row,edge,time,m,y:Y0}=sys,end=edge.at(-1),rowTop=r=>Y0+lines[r].y;
      row.forEach((c,i)=>{g.fillStyle='#8a8378';g.font='12px '+FONT;g.fillText(c.to>c.from?c.from+'–'+c.to:c.from,edge[i]+3,Y0-4);let x=edge[i]+3;const s=P.sections.find(s=>s.from===c.from);if(s){g.fillStyle='#4a3cc0';g.font='600 13px '+FONT;g.fillText(s.name,x,Y0-20);x+=g.measureText(s.name).width+10}const t=P.tempos.find(t=>t.bar===c.from);if(t){g.fillStyle='#1f1d1a';put('\uE1D5',x,Y0-21,2.1);g.font='600 12px Georgia';g.fillText(' = '+t.from+(t.ramp?' → '+t.to:''),x+sp*1.2,Y0-20)}});
@@ -149,7 +160,7 @@ export function score(v,S,on){
    find(x,y){const s=geometry.findLast(s=>y>=s.y-30)??geometry[0],l=lines[Math.max(0,lines.findLastIndex(l=>y-s.y>=l.y-l.above))],i=Math.max(0,Math.min(s.row.length-1,s.edge.findLastIndex(q=>q<=x)));if(!l)return null;const c=s.row[i],n=c.to-c.from+1,bar=c.from+Math.max(0,Math.min(n-1,Math.floor((x-s.edge[i])/(s.edge[i+1]-s.edge[i])*n))),r=rect(s,i,bar,l);return {part:l.p.id,staff:l.i,bar,u:(x-r.x)/r.w,v:(y-r.y)/sp}}
  };
  let seen=null;
- return {map,x:(t,moving)=>{const q=find(Math.min(t,P.end-1));cur.hidden=!q;if(!q)return;const [s,i]=q;cur.style.left=bx(s,i,t)-2+'px';cur.style.top=s.y+'px';if(one&&s!==seen){if(seen||moving){const y=s.y-40;if(moving&&(y<v.scrollTop||y+sysH+40>v.scrollTop+v.clientHeight))v.scrollTo({top:y,behavior:'smooth'})}seen=s}}};
+ return {map,rows:lines.map(l=>[l.p.id,l.i,Math.round((top0+l.y)*10)/10]),x:(t,moving)=>{const q=find(Math.min(t,P.end-1));cur.hidden=!q;if(!q)return;const [s,i]=q;cur.style.left=bx(s,i,t)-2+'px';cur.style.top=s.y+'px';if(one&&s!==seen){if(seen||moving){const y=s.y-40;if(moving&&(y<v.scrollTop||y+sysH+40>v.scrollTop+v.clientHeight))v.scrollTo({top:y,behavior:'smooth'})}seen=s}}};
 }
 // ---- Piano roll
 export function roll(v,S,on){
