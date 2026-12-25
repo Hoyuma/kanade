@@ -42,6 +42,8 @@ with sync_playwright() as pw:
     # 仕上げの音へ。同じ位置から続く。操作は隠れ、押すと出る
     drag(30); l('play'); page.wait_for_timeout(300); a = st(); l('sound:final'); page.wait_for_timeout(500); b = st(); out['swap'] = round(b['time'] - a['time'], 2); assert b['kind'] == 'final' and b['on'] and page.evaluate("()=>{const {audio,light}=L.inspect();return !audio.paused&&light.paused}"); shot('final')
     page.wait_for_timeout(3800); assert not page.locator('.lkeys').is_visible(); shot('calm'); box = page.locator('.lview').bounding_box(); page.touchscreen.tap(box['x'] + 200, box['y'] + 200); page.wait_for_timeout(80); assert page.locator('.lkeys').is_visible() and st()['on'] and abs(st()['time'] - b['time']) < 8
+    # 止めてすぐ鳴らし直したら、操作はそこから数えて3秒以上出ている（前の数え残しで隠れない）
+    l('play'); page.wait_for_timeout(2600); page.evaluate('()=>L.inspect().audio.play()'); page.wait_for_timeout(1700); assert page.locator('.lkeys').is_visible() and st()['on'], '鳴らし直した直後に操作が隠れた'
     l('sound:light'); page.wait_for_timeout(600); assert st()['kind'] == 'light' and st()['on'] and page.evaluate("L.inspect().audio.paused"); l('play')
     # くり返し
     l('loop'); box = page.locator('.lview canvas').bounding_box(); page.touchscreen.tap(box['x'] + 150, box['y'] + 150); page.wait_for_timeout(100); page.touchscreen.tap(box['x'] + 330, box['y'] + 150); page.wait_for_timeout(100); lp = page.evaluate("(()=>{const {S}=L.inspect();return [S.loop,S.sec(S.piece.starts[S.loop.from]),S.sec(S.piece.starts[S.loop.to+1])]})()"); l('play'); seen = []

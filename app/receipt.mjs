@@ -13,7 +13,8 @@ import * as sync from './sync.mjs';
 import {button as b} from './ui.mjs';
 
 import {help,tabs} from './preferences.mjs';
-export function receipts({db,items,dialog,render,notice,activate,eraseCloud,opened=()=>null,trashed=()=>false,preview,peek}){
+import {holdPlace} from './menus.mjs';
+export function receipts({db,items,dialog,render,notice,activate,settle=async()=>{},eraseCloud,opened=()=>null,trashed=()=>false,preview,peek}){
  const data=new Map(),drafts=new Map();
  const edits=journal(db,notice,(m,d)=>{
    drafts.set(m.version,d);
@@ -295,11 +296,25 @@ export function receipts({db,items,dialog,render,notice,activate,eraseCloud,open
    await io(db(),(s,f,t)=>t.add(m,transferKey(m)));
    data.set(key(m),m);edits.remember(x);
  }
- async function show(x,fromPicker){
+ // Syncing never leaves the settings. What arrives is put into the open song behind them.
+ async function quietly(x,fn){
+   const print=()=>JSON.stringify(record(x)),source=()=>JSON.stringify([x.sourceHash,x.file]),before=print(),file=source();
+   try{await fn()}finally{if(print()!==before)await settle(x,source()!==file)}
+   return print()!==before;
+ }
+ // The answer is written where the button was pressed, too: the top may be out of sight.
+ function say(id,text){
+   $('receiptMsg').textContent=text;
+   const row=$(id)?.closest('.row');if(!row)return;
+   $('modal').querySelector('.sync-said')?.remove();
+   const el=document.createElement('p');el.className='sync-said';el.setAttribute('role','status');el.textContent=text;row.after(el);
+ }
+ async function show(x,fromPicker,said){
    if(!db())throw Error('一時モードです。');
    await register(x);
    const records=x?list(x):[],target=x&&primary(x),draft=target&&await edits.state(target);
    if(fromPicker&&(!fromPicker.isConnected||!$('modal').open))return;
+   const place=x&&$('modal').open&&$('syncSong')?.value===x.id?holdPlace($('modal')):null,seat=place&&said?$(said[0])?.getBoundingClientRect().top:null;
    dialog('設定',tabs(true)+'<div class="sync-scroll">'+
      '<section class="pref-row"><div><h3>アカウントと受け取り</h3><p>この端末の登録や、ほかの端末で保存した曲の取得はこちらです。</p></div>'+
      help('保存先','クラウド受付は自宅 PC への保存待ちです。PC 保存済みになるまで、手元のデータを残してください。')+
@@ -371,13 +386,11 @@ export function receipts({db,items,dialog,render,notice,activate,eraseCloud,open
        await change(true);
        try{
          if(!granted.accepted)await send(granted);
-         await prepare(x,true);
-         await activate(x);
-         if($('modal').open)await show(x);
+         const came=await quietly(x,()=>prepare(x,true));
+         if($('editSync')&&$('modal').open){await show(x,null,['editSync',came?'新しい編集を受け取りました。':'送受信しました。端末とクラウドは同じ内容です。'])}
        }catch(e){
-         if($('modal').open){
-           await show(x);
-           $('receiptMsg').textContent='再試行待ち　'+e.message;
+         if($('editSync')&&$('modal').open){
+           await show(x,null,['editSync','再試行待ち　'+e.message]);
          }else notice(e.message);
        }
      });
@@ -396,14 +409,19 @@ export function receipts({db,items,dialog,render,notice,activate,eraseCloud,open
      run($('send'+i),async()=>{
        const current=$('send'+i);
        try{await send(m)}catch(e){
-         if(current.isConnected&&$('modal').open){await show(x);$('receiptMsg').textContent='失敗・再試行待ち　'+e.message}
+         if(current.isConnected&&$('modal').open){await show(x,null,['send'+i,'失敗・再試行待ち　'+e.message])}
          else notice('送信できませんでした。保存と同期から再試行してください。');
          return;
        }
-       if(current.isConnected&&$('modal').open)await show(x);
+       if(current.isConnected&&$('modal').open){await show(x,null,['send'+i,'送りました。'])}
      });
      if(m.allowed)run($('cancel'+i),async()=>{await update(m,{allowed:false});await edits.update(m,d=>({...d,grant:false}));await show(x)});
    });
+   // First the words, then the place: they are part of the length.
+   if(said)say(...said);
+   place?.();
+   // The button that was pressed stays under the finger, however long the words are.
+   if(seat!=null)for(const el of [$('modal').querySelector('.sync-scroll'),$('modal')])el.scrollTop+=($(said[0])?.getBoundingClientRect().top??seat)-seat;
  }
  // What another device would see: compare every cloud original and the newest
  // edit with this device. Used by both the song list and the download list.
@@ -444,9 +462,10 @@ export function receipts({db,items,dialog,render,notice,activate,eraseCloud,open
    for(const m of list(x)){await update(m,{allowed:false});await edits.update(m,d=>({...d,grant:false}))}
  }
  async function renew(x,item){
-   for(const row of (item?.missing??[]).toSorted((a,b)=>Number(isMusic(b.kind))-Number(isMusic(a.kind))))await receive(row,false,false);
-   await prepare(x,true);
-   if(opened()===x)await activate(x);
+   await quietly(x,async()=>{
+     for(const row of (item?.missing??[]).toSorted((a,b)=>Number(isMusic(b.kind))-Number(isMusic(a.kind))))await receive(row,false,false);
+     await prepare(x,true);
+   });
  }
  async function obtain(item){
    for(const row of item.versions.toSorted((a,b)=>Number(isMusic(b.kind))-Number(isMusic(a.kind))))await receive(row,false,false);
@@ -540,8 +559,7 @@ export function receipts({db,items,dialog,render,notice,activate,eraseCloud,open
      // Without permission to send, an update is only received.
      const refreshed=async r=>{
        if(r.on)return renew(r.x,r.item);
-       await obtain(r.item);
-       if(opened()===r.x)await activate(r.x);
+       await quietly(r.x,()=>obtain(r.item));
      };
      const many=(list,fn)=>async()=>{
        const failed=[];

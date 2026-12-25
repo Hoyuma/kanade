@@ -46,3 +46,4 @@
 #compose.full :is(.ctop,.cplay,.cturn,.cmodes){display:none!important}#compose.full .cbody{grid-template-rows:minmax(0,1fr)}#compose.full.hud .ctop{display:flex!important;position:absolute;inset:0 0 auto;z-index:4}#compose.full.hud .cplay{display:flex!important;position:absolute;inset:auto 0 0;z-index:4}
 
 #compose .cpaper{position:relative;width:max-content}#compose .cwrite{position:absolute;z-index:3;left:50%;transform:translateX(-50%);top:10px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:7px 9px;box-shadow:0 6px 22px #0003;max-width:calc(100% - 20px)}#compose.drawing .cpaper{touch-action:none;cursor:crosshair}
+#compose.full .cpaper{padding-bottom:160px}

@@ -3,7 +3,7 @@
 // The music is never edited here. Works without a line.
 import {barOf,clock,settle} from './engine-notation.mjs';
 import {register} from './engine-library.mjs';
-import {esc,score} from './compose-view.mjs';
+import {esc,keepRows,rowsKept,score} from './compose-view.mjs';
 import {signedIn} from './sync.mjs';
 import {pageTurns} from './pages.mjs';
 import {lightLimit,lightPlayer} from './light-player.mjs';
@@ -50,7 +50,7 @@ async function open(piece,older=false,at){
  const going=want;swapping=true;light.pause();light.set(got.apart?.tracks??[got.audio]);swapping=false;want=going;register(got.music.mine??[]);const P=settle(got.music);
  if(row.fresh){row.fresh=false;const {io}=await import('./storage.mjs');await io(db,(s,f,t)=>t.put(row,['listen',piece]))}
  const keep=S?.row.piece===piece?S:null,url=URL.createObjectURL(got.audio);if(S?.url)URL.revokeObjectURL(S.url);
- S={row,latest:row,older,version:got.version,piece:P,sec:clock(P),url,layout:keep?.layout??store.get('layout','full'),part:P.parts.some(p=>p.id===keep?.part)?keep.part:P.parts.find(p=>p.id===store.get('part:'+piece,''))?.id??P.parts[0].id,sel:new Set(),bar:1,span:2,step:5040,sounding:true,tool:'look',at:0,notes:await notes(db,piece),ink:await openInk(db,piece),writing:null,sheet:keep?.sheet??null,apart:got.apart?.parts??[],levels:{},speed:1,loop:null,picking:null,audio:got.audio};
+ S={row,latest:row,older,version:got.version,piece:P,sec:clock(P),url,layout:keep?.layout??store.get('layout','full'),part:P.parts.some(p=>p.id===keep?.part)?keep.part:P.parts.find(p=>p.id===store.get('part:'+piece,''))?.id??P.parts[0].id,sel:new Set(),bar:1,span:2,step:5040,steady:rowsKept(),tool:'look',at:0,notes:await notes(db,piece),ink:await openInk(db,piece),writing:null,sheet:keep?.sheet??null,apart:got.apart?.parts??[],levels:{},speed:1,loop:null,picking:null,audio:got.audio};
  light.speed(1);light.loop(null);out=canLight()&&store.get('sound','light')==='light'?light:finished;
  S.free=null;S.full=keep?.full??false;leaves.clear();loading=true;dragging=null;S.at=at??Math.min(P.end-1,store.get('at:'+piece,0));
  audio.src=url;const begin=S.sec(S.at);try{await new Promise((ok,no)=>{audio.onloadedmetadata=ok;audio.addEventListener('error',()=>no(Error('この音を再生できません')),{once:true})})}catch(e){if(late())return false;throw e}finally{if(!late())loading=false}if(late())return false;out.time=begin;if(out===light)light.load().catch(()=>{});
@@ -82,7 +82,7 @@ function wake(){
 }
 // ---- Players on their own: the first track is everybody else.
 const levels=[['','ふつう'],['up','大きく'],['mute','消す']];
-function balance(){const l=S.apart.map(p=>S.levels[p]??''),up=l.includes('up');light.gains([up?.6:1,...l.map(x=>x==='mute'?0:x==='up'?1.4:up?.6:1)])}
+const balance=()=>light.levels(['',...S.apart.map(p=>S.levels[p]??'')]);
 const partOf=id=>S.piece.parts.find(p=>p.id===id)?.name??id;
 function setLoop(bar){
  if(S.loop.from==null)S.loop={wait:true,from:bar};else{const from=Math.min(S.loop.from,bar),to=Math.max(S.loop.from,bar);S.loop={from,to};light.loop([S.sec(S.piece.starts[from]),S.sec(S.piece.starts[to+1]??S.piece.end)]);seek(S.piece.starts[from])}
@@ -106,7 +106,7 @@ function draw(){
  const P=S.piece;if(!$('.lview'))root.innerHTML='<header class="ltop"></header><div class="lnew" hidden></div><div class="lsheets"><main class="lview" tabindex="-1"></main><button class="lback prime" data-l="return" hidden>再生中の小節へ戻る</button></div><section class="lnotes" hidden></section><section class="lsheet" hidden></section><section class="lpick" hidden></section><section class="lwrite" hidden></section><nav class="lsec" aria-label="区間"></nav><footer class="lplay"></footer><nav class="lmodes" aria-label="この曲の画面"><button data-l="practice">練習</button><button data-l="list" class="count"></button><button data-l="ink">書き込み</button></nav><div class="toast" role="status" hidden></div>';
  if(!$('.lview').dataset.turns){$('.lview').dataset.turns=1;pageTurns($('.lview'),{turn:d=>{if(!S?.writing?.tool)turnPage(d)},full:()=>S?.full,middle:()=>root.classList.toggle('hud')})}
  $('.ltop').innerHTML='<button data-l="close" aria-label="音楽棚へ戻る">‹</button><div class="grow lname"><b>'+esc(P.title)+'</b><small>第'+S.version+'版'+(S.older?'（前の版）':'')+'</small></div>'+(S.latest.older?'<button data-l="compare" aria-pressed="'+S.older+'">'+(S.older?'新しい版':'前の版')+'</button>':'')+'<button data-l="layout">'+(S.layout==='full'?'パート譜':'スコア譜')+'</button><button data-l="full">'+(S.full?'戻す':'全画面')+'</button><button data-l="dark" aria-label="明るさを切り替える">'+(dark()?'☀':'☾')+'</button>';root.classList.toggle('full',S.full);
- $('.lsec').innerHTML=(S.layout==='part'?'<select data-l="part" aria-label="楽器">'+P.parts.map(p=>'<option value="'+p.id+'"'+(p.id===S.part?' selected':'')+'>'+esc(p.name)+'</option>').join('')+'</select>':'')+P.sections.map(s=>'<button data-l="bar:'+s.from+'">'+esc(s.name)+'<small> '+s.from+'</small></button>').join('');
+ $('.lsec').innerHTML=(S.layout==='part'?'<select data-l="part" aria-label="楽器">'+P.parts.map(p=>'<option value="'+p.id+'"'+(p.id===S.part?' selected':'')+'>'+esc(p.name)+'</option>').join('')+'</select>':'<select data-l="rows" aria-label="スコアの行"><option value="steady">行を固定</option><option value="sounding"'+(S.steady?'':' selected')+'>鳴る楽器だけ</option></select>')+P.sections.map(s=>'<button data-l="bar:'+s.from+'">'+esc(s.name)+'<small> '+s.from+'</small></button>').join('');
  controls();
  paint();place();playState();noteList();newer();sheet();tools();
 }
@@ -128,13 +128,13 @@ function pick(){
  *  music plays costs nothing. Three at most: a phone has little room for pictures. */
 const leaves={list:new Map(),clear(){clearTimeout(this.soon);for(const l of this.list.values())this.free(l);this.list.clear()},free(l){for(const c of l.box.querySelectorAll('canvas'))c.width=c.height=0;l.box.remove()}};
 function leaf(bar){
- const v=$('.lview'),P=S.piece,key=[S.row.piece,S.version,S.layout,S.part,S.span,bar,v.clientWidth,devicePixelRatio].join();let l=leaves.list.get(key);
+ const v=$('.lview'),P=S.piece,key=[S.row.piece,S.version,S.steady,S.layout,S.part,S.span,bar,v.clientWidth,devicePixelRatio].join();let l=leaves.list.get(key);
  if(l){leaves.list.delete(key);leaves.list.set(key,l);return l}
  // The page is drawn into a box of its own; what it asks of the view is passed on.
  const box=document.createElement('div');box.className='lleaf';Object.defineProperties(box,{clientWidth:{value:v.clientWidth},clientHeight:{get:()=>v.clientHeight},scrollTop:{get:()=>v.scrollTop}});box.scrollTo=o=>v.scrollTo(o);
  let gone=null;const r=score(box,{...S,bar},{heard:()=>true,part:()=>{},seek:t=>gone=t,pick:(id,n)=>gone=n.at}),c=box.querySelector('canvas'),ask=c.onpointerdown;c.onpointerdown=null;
  c.onclick=e=>{if(S.writing?.tool)return;gone=null;ask(e);if(gone==null)return;const b=barOf(P,gone);if(S.loop?.wait)return setLoop(b);if(S.sheet){S.sheet.from=S.sheet.to=b;S.sheet.section=null;keepDraft();sheet();return}seek(P.starts[b])};
- leaves.list.set(key,l={box,follow:r.x,map:r.map});const own=S,failed=e=>{fail(e);inkNow()};
+ leaves.list.set(key,l={box,follow:r.x,map:r.map,rows:r.rows});const own=S,failed=e=>{fail(e);inkNow()};
  bindInk(box,r.map,{marks:()=>own.ink.marks,tool:()=>own===S?S.writing?.tool:null,color:()=>S.writing.color,add:m=>own.ink.add(m).then(inkNow,failed),remove:id=>own.ink.remove(id).then(inkNow,failed),text:m=>{S.writing.text=m;tools();$('#inkText').focus()}});while(leaves.list.size>3){const [k,old]=leaves.list.entries().next().value;leaves.list.delete(k);leaves.free(old)}return l;
 }
 function paint(){
@@ -165,7 +165,9 @@ function playState(){
  if(!want)root.classList.remove('calm');
  const b=$('.big');if(b){b.textContent=want?'❚❚':'▶';b.setAttribute('aria-label',want?'一時停止':'再生')}
  // A tap made before the new face was on the screen was meant for the old one.
- if(shown.on!==want){const s=shown={on:want,before:shown.on,at:Infinity};requestAnimationFrame(()=>setTimeout(()=>s.at=performance.now()))}
+ if(shown.on!==want){const s=shown={on:want,before:shown.on,at:Infinity};requestAnimationFrame(()=>setTimeout(()=>s.at=performance.now()));
+   // Counted anew from every start and stop: what is left of an older count must not hide the button.
+   wake()}
  if('mediaSession' in navigator){navigator.mediaSession.playbackState=out.paused?'paused':'playing';try{navigator.mediaSession.setPositionState({duration:S.sec(S.piece.end),position:out.time,playbackRate:S.speed})}catch{}}if(out.paused)remember()}
 function newer(){const el=$('.lnew');if(!el||!S)return;const more=S.latest.id!==S.row.id;el.hidden=!more;if(more)el.innerHTML='第'+S.latest.version+'版が届きました　<button data-l="swap">聴く</button>'}
 // ---- Writing. What is typed is kept at every key, and the sound goes on.
@@ -190,6 +192,7 @@ function typed(e){
 async function picked(e){
  if(e.target.matches('.lseek input')){dragging=+e.target.value;return letGo()}
  const op=e.target.dataset.l;
+ if(op==='rows'){S.steady=e.target.value==='steady';keepRows(S.steady);paint()}
  if(op==='part'){S.part=e.target.value;store.set('part:'+S.row.piece,S.part);paint()}
 }
 async function press(e){
