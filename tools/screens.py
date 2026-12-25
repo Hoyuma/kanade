@@ -7,7 +7,7 @@ Tests that need a server get one each, on a free port and with an empty vault.
 import os, pathlib, socket, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 
-SERVED = ['test_k01', 'test_k04', 'test_k07', 'test_k09', 'test_scoreflow', 'test_preferences', 'test_sync_stay']
+SERVED = ['test_k01', 'test_k04', 'test_k07', 'test_k09', 'test_scoreflow', 'test_preferences', 'test_sync_stay', 'test_tags']
 # A cloud, an installed desktop build, MuseScore's or Yui's own runtime. See docs/ARCHITECTURE.md.
 APART = ['test_k02', 'test_k03', 'test_k04_sync', 'test_k06', 'test_desktop', 'test_jobs', 'test_vision_session']
 

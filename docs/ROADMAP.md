@@ -1,5 +1,12 @@
 # 奏 - Kanade - 開発ロードマップ
 
+## 0.25.0　タグ
+
+- **達成**　記録と持ち寄り `app/tags.mjs`・`app/tag-facts.mjs`、画面 `app/tag-ui.mjs`、クラウド `cloud/tags.mjs`（`/api/tags`、表 `tag_facts`）。前のフォルダ（`['folders']`）は読むだけで、消さずに残す。
+- **確認**　`tests/tags.mjs`（3台のでたらめな操作1500回と応答の消失のあと全部が一致、進んだ時計、2つの画面、300個の分割、形の違う入力、消した曲）。`tools/test_tags.py`（スマホ幅と PC 幅、2台の共有、120個でも帯は1行）。クラウドは試験の中の代役と、手元の SQLite。
+- **未確認**　本物のクラウド、実機の iPhone、iPhone の入力でのよみの控え（取れないときは名前だけで探し、「他」に入る）。
+- **次の一手**　書き込みを端末どうしで共有する（同じ持ち寄りの形が使える）。
+
 ## 0.24.0　音量のつまみ、スコアの小節数
 
 - **達成**　`app/part-balance.mjs` の `balance` が、自動の差に利用者のずれを足す。倍率は音の再生機が約20ミリ秒でなめらかに移す。小節数は `app/compose-view.mjs` の `barChoices`・`barsKept`・`keepBars`。
