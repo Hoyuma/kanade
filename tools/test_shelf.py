@@ -28,9 +28,14 @@ def pc(pw):
         ctx = pw.new_context(viewport=dict(width=1440, height=860)); page = ctx.new_page(); page.set_default_timeout(8000); errors = []; page.on('pageerror', lambda e: errors.append(str(e))); page.on('dialog', lambda d: d.accept())
         shot = lambda n: SHOTS and page.screenshot(path=f'{SHOTS}/shelf-pc-{n}.png'); do = lambda op: page.locator(f'[data-do="{op}"]:visible').first.click(); c = lambda op: page.locator(f'#compose [data-c="{op}"]:visible').first.click()
         # 初めての起動は見本の譜面。次からは作曲の棚
-        page.goto(origin); page.wait_for_selector('.studio'); page.close(); page = ctx.new_page(); page.set_default_timeout(8000); page.on('pageerror', lambda e: errors.append(str(e))); page.on('dialog', lambda d: d.accept())
+        page.goto(origin); page.wait_for_selector('.studio'); page.close(); page = ctx.new_page(); page.set_default_timeout(8000); page.on('pageerror', lambda e: errors.append(str(e))); ask = {}; page.on('dialog', lambda d: d.accept(ask['name']) if d.type == 'prompt' else d.accept())
         page.goto(origin); page.wait_for_selector(f'[data-do="piece:{one}"]'); assert on(page) == '作曲'; shot('compose')
         page.fill('#findPiece', '夜'); assert page.locator('.piece').count() == 1; page.fill('#findPiece', '')
+        # フォルダを作って入れる。選んでも窓は閉じない。作曲と譜面で同じフォルダを使う
+        ask['name'] = '演奏会'; do(f'pieceMenu:{one}'); do(f'folderNew:{one}'); assert page.locator('#modal[open]').count(); page.wait_for_selector(f'#modal [data-do="folderPut:{one}:0"].on')
+        ask['name'] = '練習用'; do(f'folderNew:{one}'); page.wait_for_selector(f'#modal [data-do="folderPut:{one}:1"].on'); do(f'folderPut:{one}:0'); page.wait_for_selector(f'#modal [data-do="folderPut:{one}:0"].on'); do('close')
+        do('folder:0'); page.wait_for_function("()=>document.querySelectorAll('.piece').length===1"); shot('folder'); do('folder:none'); page.wait_for_function("()=>document.querySelector('.piece b')?.textContent==='合成の夜'"); do('folder:all')
+        do('linked:on'); page.wait_for_function("()=>!document.querySelector('.piece')"); do('linked:off'); page.wait_for_function("()=>document.querySelectorAll('.piece').length===2"); do('linked:all')
         do(f'piece:{two}'); page.wait_for_selector('#compose .cbody'); shot('practice')
         assert page.locator('#compose .modes button:visible').all_inner_texts() == ['練習', '作曲'], page.locator('#compose .modes button').all_inner_texts()
         assert not page.locator('#compose .cside').is_visible() and page.locator('#compose .cview canvas').is_visible()
@@ -65,6 +70,7 @@ def phone(pw):
 
         def log_message(self, *a): pass
     server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(ROOT / 'mobile'))); threading.Thread(target=server.serve_forever, daemon=True).start(); origin = f'http://127.0.0.1:{server.server_port}/'
+    sheet = pw.new_page(); sheet.set_content('<svg width=600 height=300><path stroke=black d="M20 70h550M20 80h550M20 90h550M20 100h550M20 110h550"/></svg>'); pdf = sheet.pdf(); sheet.close()
     for w, h in ((402, 874), (360, 640)):
         ctx = pw.new_context(viewport=dict(width=w, height=h), has_touch=True, is_mobile=True, device_scale_factor=2, service_workers='block'); page = ctx.new_page(); errors = []
         ready = lambda p: (p.set_default_timeout(8000), p.on('pageerror', lambda e: errors.append(str(e))), p.on('dialog', lambda d: d.accept()), p.add_init_script(WAV + 'window.score=' + json.dumps(SCORE)))
@@ -79,6 +85,13 @@ def phone(pw):
         # 譜面を開くと、下はその譜面の切り替えだけ。別の曲へ飛ぶものはない
         do('shelf:score'); shot('score'); assert fits(page); page.locator('.album [data-do^="open:"]').first.click(); page.wait_for_selector('.studio')
         assert page.locator('.studio .bottom button:visible').all_inner_texts() == ['練習', '校訂', '書き込み']; shot('song'); do('workspace:correct'); do('workspace:ink'); do('library'); assert on(page) == '譜面'
+        # 原譜だけの楽譜は、再生の代わりに「音を用意する」。見る・書くはできる
+        do('library'); do('import')
+        with page.expect_file_chooser() as f: page.locator('#modal [data-do="pdf"]').tap()
+        f.value.set_files(dict(name='合成の原譜.pdf', buffer=pdf, mimeType='application/pdf')); page.wait_for_selector('.original')
+        assert not page.locator('[data-do=play]').count() and page.locator('.quiet [data-do^="request:"]').inner_text() == '音を用意する'; shot('quiet'); page.keyboard.press('Space'); page.wait_for_timeout(150); assert not page.locator('#notice:visible').count() or '再生' not in page.locator('#notice').inner_text()
+        do('workspace:ink'); assert not page.locator('[data-do=play]').count(); do('library'); assert page.locator('.album .ready.none').count() == 1 and page.locator('.album .ready').count() == 4; shot('ready')
+        do('linked:off'); assert page.locator('.album:visible').count() == 4; do('linked:on'); assert not page.locator('.album:visible').count(); do('linked:all'); assert fits(page)
         do('syncAll'); page.wait_for_selector('#modal[open]'); do('close'); do('shelf:compose'); do('syncAll'); expect(page.locator('#modal')).to_contain_text('この端末'); shot('sync'); do('close')
         do('pieceMenu:p-0000000a'); shot('menu'); do('pieceForget:p-0000000a'); page.wait_for_function("()=>document.querySelectorAll('.piece [data-do^=\"piece:\"]').length===1")
         small = page.evaluate("()=>[...document.querySelectorAll('.shelf-nav button,.kinds button,.piece button')].filter(e=>e.offsetHeight<38).map(e=>e.textContent)"); assert not small, small

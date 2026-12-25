@@ -3,9 +3,50 @@
 import {esc} from './score.mjs';
 import {button as b} from './ui.mjs';
 import {desktop,signedIn} from './sync.mjs';
+import {jobInfo} from './job-ui.mjs';
+import {untouched} from './preview.mjs';
+import {pendingChecks} from './checks.mjs';
+import {io} from './storage.mjs';
 const kinds=[['compose','作曲'],['score','譜面']],time=t=>(t/60|0)+':'+String(Math.floor(t%60)).padStart(2,'0');
 export const kindTabs=now=>'<div class="segment kinds" role="group" aria-label="棚の種類">'+kinds.map(([k,t])=>b('shelf:'+k,t,k===now)).join('')+'</div>';
 export const shelfNav=()=>'<nav class="bottom shelf-nav" aria-label="画面">'+b('library','音楽棚',true)+b('syncAll','同期と保存')+b('preferences','設定')+'</nav>';
+// ---- フォルダと絞り込み。作曲と譜面で共通。1曲に1つで、この端末に覚える
+export const sift={folder:'all',link:'all'};let book={names:[],of:{}};
+export async function loadFolders(db){const b=db&&await io(db,(s,f,t)=>t.get(['folders']));if(b)book=b}
+const keep=db=>db?io(db,(s,f,t)=>t.put(book,['folders'])):Promise.resolve();
+const folderOf=id=>book.of[id]??'';
+export const folderPick=id=>'<h3>フォルダ</h3><div class="row chips">'+[...book.names,''].map((n,i)=>b('folderPut:'+id+':'+(n?i:-1),n||'未整理',folderOf(id)===n)).join('')+b('folderNew:'+id,'＋ 作る')+'</div>';
+export async function folderAct({op,v,i,db,notice}){
+ if(op==='folder'){sift.folder=v==='all'||v==='none'?v:book.names[+v];return}
+ if(op==='linked'){sift.link=v;return}
+ if(op==='folderNew'){
+   const name=prompt('フォルダの名前')?.trim().slice(0,30);if(!name)return;
+   if(book.names.includes(name))return notice('同じ名前のフォルダがあります');
+   book.names.push(name);if(v)book.of[v]=name;return keep(db);
+ }
+ if(op==='folderPut'){const n=book.names[+i];if(n)book.of[v]=n;else delete book.of[v];return keep(db)}
+ if(op==='folderDrop'){const n=sift.folder;if(!confirm('フォルダ「'+n+'」をなくしますか？　中の曲は消えず、未整理に移ります。'))return;book.names=book.names.filter(x=>x!==n);for(const k in book.of)if(book.of[k]===n)delete book.of[k];sift.folder='all';return keep(db)}
+}
+/** list: [{id,state}]. state: on, off, wait or bad. */
+export const siftBar=list=>{
+ const n=f=>list.filter(x=>folderOf(x.id)===f).length,chosen=book.names.includes(sift.folder);
+ return '<div class="chips" role="group" aria-label="フォルダ">'+b('folder:all','すべて '+list.length,sift.folder==='all')+book.names.map((t,i)=>b('folder:'+i,esc(t)+' '+n(t),sift.folder===t)).join('')+(book.names.length?b('folder:none','未整理 '+n(''),sift.folder==='none'):'')+b('folderNew','＋ フォルダ')+(chosen?b('folderDrop','このフォルダをなくす'):'')+'</div>'+
+   '<div class="chips" role="group" aria-label="連携で絞り込む">'+[['all','すべて'],['on','連携している'],['off','連携していない'],['need','途中・要対応']].map(([k,t])=>b('linked:'+k,t,sift.link===k)).join('')+'</div>';
+};
+export const sifted=x=>(sift.folder==='all'||(sift.folder==='none'?!folderOf(x.id):folderOf(x.id)===sift.folder))&&(sift.link==='all'||(sift.link==='on'?x.state!=='off':sift.link==='off'?x.state==='off':['wait','bad'].includes(x.state)));
+/** 譜面の同期の言葉から、連携の状態を読む */
+export const linkOf=text=>/失敗|競合|削除済み/.test(text)?'bad':/限定|同期解除|一時モード/.test(text)?'off':/待ち|未反映/.test(text)?'wait':'on';
+// ---- 音の準備。音のデータがどこまでそろっているか
+export function readiness(x){
+ if(untouched(x)){const job=jobInfo(x);return job&&['waiting','running'].includes(job.state)?{state:'make',text:'音を用意中',note:job.state==='waiting'?'PC が受け取るのを待っています。見る・書き込むは続けられます':'PC が原譜を読み取っています。見る・書き込むは続けられます'}:job?.state==='done'&&!job.adopted?{state:'make',text:'音ができました・確認前',note:'読み取った結果を確かめて採用すると、鳴らせます'}:{state:'none',text:'楽譜だけ・音なし',note:'見る・めくる・書き込むは、音がなくてもできます'}}
+ const left=pendingChecks(x).length;return left?{state:'check',text:'音あり・未確認 '+left+'小節',note:'音が違うかもしれない小節が '+left+' あります',left}:{state:'ok',text:x.measures.some(m=>m.recognition)?'音あり・気になる小節は確認済み':'音あり',note:''};
+}
+export const readyTag=r=>'<span class="ready '+r.state+'">'+esc(r.text)+'</span>';
+/** 音がない譜面では、再生の代わりにこれを出す */
+export function quiet(x,r){
+ const act=r.state==='make'?b('request:'+x.id,'様子を見る'):x.file?b('request:'+x.id,'音を用意する',false,'自宅の PC に読み取りを頼む','prime'):b('workspace:correct','音符を入れる',false,'','prime');
+ return '<div class="quiet row"><span>'+readyTag(r)+'<small>'+esc(x.file||r.state==='make'?r.note:'まだ音符がありません。「校訂」で入れると鳴らせます')+'</small></span>'+act+'<div class="row jump">'+b('prev','前へ')+b('next','次へ')+'</div></div>';
+}
 const link=(state,text)=>'<span class="link '+state+'">'+esc(text)+'</span>';
 const day=s=>new Date(s).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
 /** What is known of the pieces, from this PC or from what this phone has received. */
@@ -29,11 +70,12 @@ async function gather(db){
 }
 /** Draws the tab and keeps it up to date while it is on the screen. */
 export function composeShelf({page,db,shown,find,onfind}){
- page.innerHTML='<div class="row shelf-tools"><input type="search" id="findPiece" placeholder="曲名で探す" aria-label="作曲した曲を探す" value="'+esc(find)+'">'+(desktop()?b('newPiece','＋ 新しい曲',false,'','prime'):'')+'</div><p class="shelf-note" role="status">読み込んでいます…</p><div class="collection pieces"></div>';
+ page.innerHTML='<div class="row shelf-tools"><input type="search" id="findPiece" placeholder="曲名で探す" aria-label="作曲した曲を探す" value="'+esc(find)+'">'+(desktop()?b('newPiece','＋ 新しい曲',false,'','prime'):'')+'</div><div class="sift"></div><p class="shelf-note" role="status">読み込んでいます…</p><div class="collection pieces"></div>';
  const list=page.querySelector('.pieces'),note=page.querySelector('.shelf-note'),box=page.querySelector('#findPiece');let rows=[],last='',busy=false,again=false;
  const card=p=>'<article class="album panel piece" data-piece="'+p.piece+'"><button type="button" class="piece-open" '+(p.open?'data-do="piece:'+p.piece+'"':'disabled')+'><b>'+esc(p.title)+'</b><small>'+esc(p.line)+'</small>'+(p.text?'<small>'+esc(p.text)+'</small>':'')+(p.note?'<small class="mark">'+esc(p.note)+'</small>':'')+'</button>'+(p.busy!=null?'<progress max="1" value="'+p.busy+'" aria-label="受け取り中"></progress>':'')+'<div class="row between">'+p.link+(p.act??'')+b('pieceMenu:'+p.piece,'⋯',false,p.title+'の整理')+'</div></article>';
  function draw(){
-   const word=box.value.trim().toLowerCase(),seen=rows.filter(p=>p.title.toLowerCase().includes(word)).sort((a,z)=>z.at.localeCompare(a.at)),html=seen.map(card).join('');
+   const word=box.value.trim().toLowerCase(),all=rows.map(p=>Object.assign(p,{id:p.piece,state:/class="link (\w+)/.exec(p.link)[1]})),bar=siftBar(all),head=page.querySelector('.sift');if(head.last!==bar){const at=[...head.children].map(e=>e.scrollLeft);head.innerHTML=head.last=bar;[...head.children].forEach((e,i)=>e.scrollLeft=at[i]??0)}
+   const seen=all.filter(sifted).filter(p=>p.title.toLowerCase().includes(word)).sort((a,z)=>z.at.localeCompare(a.at)),html=seen.map(card).join('');
    if(html!==last){last=html;list.innerHTML=html}
    const text=!rows.length?desktop()?'まだ曲がありません。「＋ 新しい曲」から始めます。':'まだ曲がありません。PC の奏の「作曲」で曲を開き、「スマホへ」で送ると届きます。':!seen.length?'当てはまる曲はありません。':'';
    if(!note.dataset.error){note.textContent=text;note.hidden=!text}
@@ -52,9 +94,9 @@ export function composeShelf({page,db,shown,find,onfind}){
 /** The rest of what can be done with one piece. */
 export async function pieceMenu({db,piece,dialog}){
  const p=(await gather(db)).rows.find(p=>p.piece===piece);if(!p)throw Error('この曲が見つかりません');
- if(desktop())return dialog(p.title,'<p>'+p.link+'</p><p>スマホへ送る・やめる設定は、曲を開いて「スマホへ」から変えられます。</p><div class="row">'+b('piece:'+piece,'曲を開く',false,'','prime')+b('pieceTrash:'+piece,'片付ける')+'</div>');
+ if(desktop())return dialog(p.title,'<p>'+p.link+'</p><p>スマホへ送る・やめる設定は、曲を開いて「スマホへ」から変えられます。</p><div class="row">'+b('piece:'+piece,'曲を開く',false,'','prime')+b('pieceTrash:'+piece,'片付ける')+'</div>'+folderPick(piece));
  const {sizeText}=await import('./listen-store.mjs'),older=p.row?.older;
- return dialog(p.title,'<p>'+p.link+'</p>'+(p.open?'<div class="row">'+b('piece:'+piece,'曲を開く',false,'','prime')+b('pieceAsk:'+piece,'最新の版を PC に頼む')+'</div><h3>この端末</h3><div class="row">'+(older?b('pieceOlder:'+piece,'前の版（第'+older.version+'版・'+sizeText(older.size)+'）を消す'):'')+b('pieceForget:'+piece,'端末から消す',false,'','danger')+'</div><p class="hint">PC にある曲は消えません。</p>':'<div class="row">'+(p.act??'')+'</div>'));
+ return dialog(p.title,'<p>'+p.link+'</p>'+(p.open?'<div class="row">'+b('piece:'+piece,'曲を開く',false,'','prime')+b('pieceAsk:'+piece,'最新の版を PC に頼む')+'</div><h3>この端末</h3><div class="row">'+(older?b('pieceOlder:'+piece,'前の版（第'+older.version+'版・'+sizeText(older.size)+'）を消す'):'')+b('pieceForget:'+piece,'端末から消す',false,'','danger')+'</div><p class="hint">PC にある曲は消えません。</p>':'<div class="row">'+(p.act??'')+'</div>')+folderPick(piece));
 }
 export async function pieceAct({op,piece,db,dialog,dlg,notice}){
  if(op==='pieceMenu')return pieceMenu({db,piece,dialog});

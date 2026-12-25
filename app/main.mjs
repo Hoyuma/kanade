@@ -52,7 +52,7 @@ import {studyDialog} from './study-ui.mjs';
 import {recordTake} from './recording.mjs';
 import {manualReview} from './manual-review.mjs';
 import {board,palette,transport} from './ui.mjs';
-import {composeShelf,pieceAct,shelfNav,soundsDialog} from './music-shelf.mjs';
+import {composeShelf,folderAct,linkOf,loadFolders,pieceAct,quiet,readiness,readyTag,shelfNav,siftBar,sifted,soundsDialog} from './music-shelf.mjs';
 import {families,familyList,durations,signButton,noteSign,loadSigns} from './palettes.mjs';
 import {scoreGestures} from './gestures.mjs';
 import {top,workspace,recent,commands,categories,shortcut,transpose,reviews,checkList,viewOpen} from './workspace.mjs';
@@ -349,9 +349,11 @@ function desk(fresh){
  const tools=!u.stand&&u.route?routePanel(c,u):!u.stand&&u.workspace==='correct'&&u.palette?palette(c,u,at,j):'';
  if(oldPane){oldPane.fitObserver?.disconnect();oldPane.cardObserver?.disconnect();oldPane.observers?.forEach(o=>o.disconnect());paper.unmount(oldPane)}
  const panel=!u.route&&!u.stand&&u.workspace==='practice'?practicePanel(c,practice,u,bpm,logs,at):'';
+ // A score without notes has nothing to play. It offers to get them instead.
+ const stage=u.workspace!=='correct'&&untouched(c)&&readiness(c),soundless=stage&&['none','make'].includes(stage.state)?stage:null;
  const why=u.workspace==='correct'?locked(c,u.picks?.[0]??at):'';
  page.innerHTML=u.fixing?fixView(c,u,at,j,view,state.html,{ready:u.canFrame,why,start,count}):
-   workspace(c,u,at,view,ready,paper.pages(),state.html,tools,transport(c,u,start,count,bpm,loop,tick),panel,cardHere()?issueCard(c,at,{fix:u.fix,left:pendingChecks(c).filter(p=>!p.request).length,why,picks:u.picks,anchored:true}):'');
+   workspace(c,u,at,view,ready,paper.pages(),state.html,tools,soundless?quiet(c,soundless):transport(c,u,start,count,bpm,loop,tick),panel,cardHere()?issueCard(c,at,{fix:u.fix,left:pendingChecks(c).filter(p=>!p.request).length,why,picks:u.picks,anchored:true}):'');
  anchorCard();
  const folio=page.querySelector('.folio');
  wireRoute(page,c,u,offset=>{stop();play(null,offset).catch(fail)});
@@ -599,13 +601,13 @@ function slur(){
 let shelfKind=sessionStorage.getItem('kanade-kind')==='score'?'score':'compose',findPiece='',freshPieces;
 function shelf(){
  if(shelfKind==='compose'){freshPieces=composeShelf({page,db,shown:()=>tab==='shelf'&&shelfKind==='compose',find:findPiece,onfind:v=>findPiece=v});return}
- const rows=items.filter(x=>filters.every((f,i)=>!f||x[keys[i]]===f));
+ const all=items.map(x=>({id:x.id,state:linkOf(status(x)),x})),rows=all.filter(sifted).map(r=>r.x).filter(x=>filters.every((f,i)=>!f||x[keys[i]]===f));
  page.innerHTML=head('音楽棚',rows.length+' 件の楽譜',btn('recent','最近開いた')+btn('marks','書き込み一覧')+btn('trash','ごみ箱 '+library.trash.size)+btn('syncList','同期の一覧')+btn('jobs','結への依頼')+btn('cloud','クラウドから取得')+(signedIn()?btn('checkRemoved','削除を確認'):'')+btn('receive','持ち出しを読込')+btn('import','＋ 取り込む')+btn('new','＋ 新しい楽譜',false,'prime'))+
- '<div class="row"><input type="search" placeholder="曲名・パート・演奏会で探す" id="filterText" aria-label="棚を探す" value="'+esc(filterText)+'">'+keys.map((k,i)=>choose('filter'+i,[['',labels[i]+' すべて'],...[...new Set(items.map(x=>x[k]))].map(x=>[x,x])],filters[i],labels[i])).join('')+btn('clear','解除',false,'quiet')+'</div><div class="collection">'+
+ '<div class="row"><input type="search" placeholder="曲名・パート・演奏会で探す" id="filterText" aria-label="棚を探す" value="'+esc(filterText)+'">'+keys.map((k,i)=>choose('filter'+i,[['',labels[i]+' すべて'],...[...new Set(items.map(x=>x[k]))].map(x=>[x,x])],filters[i],labels[i])).join('')+btn('clear','解除',false,'quiet')+'</div><div class="sift">'+siftBar(all)+'</div><div class="collection">'+
  rows.map(x=>'<article class="album panel" data-song="'+esc(x.id)+'"><div class="cover"><span>'+esc(x.concert)+'</span><b>'+esc(x.title)+'</b></div>'+
    '<button type="button" class="thumb" data-do="peek:'+x.id+'" aria-label="'+esc(x.title)+'をプレビュー"></button>'+
    '<div class="hint">'+esc(x.part)+'　·　'+esc(x.genre)+'　·　'+x.bars.length+' 小節'+(credit(x)?'<br>'+esc(credit(x)):'')+'</div>'+
-   '<div class="row between"><small>'+esc(status(x))+'</small></div>'+
+   '<div>'+readyTag(readiness(x))+'</div><div class="row between"><span class="link '+linkOf(status(x))+'">'+esc(status(x))+'</span></div>'+
    '<div class="row">'+btn('open:'+x.id,'譜面を開く',false,'prime')+btn('metadata:'+x.id,'楽曲情報')+btn('request:'+x.id,esc(jobLabel(x)))+btn('organize:'+x.id,'整理・削除')+'</div></article>').join('')+'</div>'+(!rows.length?'<p>一致する楽譜はありません。</p>':'');
  fillThumbs(rows);
  filterShelf();
@@ -1223,6 +1225,7 @@ async function act(key){
    if(dlg.open)dlg.close();stop();if(desktop())return compose(v);
    const {openListen}=await import('./listen.mjs');return openListen(db,()=>{tab='shelf';shelfKind='compose';render()},v);
  }
+ if(/^(folder|linked)/.test(op)){const scroll=[...page.querySelectorAll('.sift .chips')].map(e=>e.scrollLeft);await folderAct({op,v,i,db,notice});if(tab==='shelf'){if(shelfKind==='score')render();else freshPieces?.();page.querySelectorAll('.sift .chips').forEach((e,k)=>e.scrollLeft=scroll[k]??0)}return}
  if(op==='syncAll')return shelfKind==='compose'&&tab==='shelf'?soundsDialog({db,dialog,dlg}):act('syncList');
  if(op.startsWith('piece')){await pieceAct({op,piece:v,db,dialog,dlg,notice});return freshPieces?.()}
  if(op==='arrange'){if(!desktop())return notice('作曲モードは PC の奏で使えます。');const {arrangeDialog}=await import('./arrange-ui.mjs');return arrangeDialog({c,io,originals,dialog,dlg,bpm,open:compose})}
@@ -2234,6 +2237,7 @@ async function init(){
  let first=false;
  try{
  db=await openLibrary();
+ await loadFolders(db);
  await originals.load();
  items=await loadLibrary(db,n=>setTimeout(()=>notice(n+' 曲を読み込めませんでした。元のデータは端末に残しています。'),0));
  items.forEach(originals.remember);items=await library.load(items);

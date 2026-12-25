@@ -2,6 +2,7 @@ import {cloud,signedIn} from './sync.mjs';
 import {io} from './storage.mjs';
 import {esc} from './score.mjs';
 import {button} from './ui.mjs';
+import {folderPick} from './music-shelf.mjs';
 
 // The trash flag hides a complete local record, including pending versions,
 // practice takes and unsubmitted Yui drafts. A remote event never deletes it.
@@ -64,7 +65,7 @@ export function shelfTools({db,items,originals,notice,dialog,remove,restore}){
    dialog('棚の整理　'+x.title,'<p>'+esc(x.concert)+' ・ '+esc(x.part)+'</p><div class="row">'+
      button('metadata:'+x.id,'曲名・演奏会・分類を編集')+
      (!x.file?button('attachHere:'+x.id,'この曲に原譜を追加'):'')+
-     button('sync:'+x.id,'保存と同期')+'</div><h3>この端末</h3><p>ごみ箱から編集・書き込みも戻せます。PC 保管庫の正本とバックアップは残ります。</p>'+
+     button('sync:'+x.id,'保存と同期')+'</div>'+folderPick(x.id)+'<h3>この端末</h3><p>ごみ箱から編集・書き込みも戻せます。PC 保管庫の正本とバックアップは残ります。</p>'+
      button('delete:'+x.id,'ごみ箱へ移す')+'<h3>クラウド</h3>'+
      (erased?'<p>削除済み。端末の内容を新しい曲として送信できます。</p>'+button('republish:'+x.id,'クラウドに戻す'):
      '<p>同期したすべての原本・編集・結の結果が削除対象です。</p>'+button('eraseCloud:'+x.id,'クラウドから完全に削除',false,'','danger')));
