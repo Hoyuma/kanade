@@ -21,6 +21,8 @@ import {phone} from './compose-phone.mjs';
 import {pairing} from './piece-pair.mjs';
 import {index as sounds} from './sound-files.mjs';
 import {taste} from './taste.mjs';
+import {aboutView,opening,settleIdea,settleTags,useCover,userWrites} from '../app/about.mjs';
+import {keepTagNames} from './tag-names.mjs';
 const here=dirname(fileURLToPath(import.meta.url)),store=pieceStore(),pair=pairing(store),jobs=new Map(),me='あなた';
 const server={name:'kanade-compose',command:process.execPath,args:[join(here,'compose-mcp.mjs')]};
 const list=x=>{if(!Array.isArray(x)||x.length>64||x.some(p=>!/^\w{1,24}$/.test(p)))throw Error('パートを確認してください');return x};
@@ -83,6 +85,11 @@ async function answer({action,piece:id,...x}){
  if(action==='pairAnswer')return pair.answer(x.offer,x.answer);
  if(action==='pairClash')return pair.clash(id);
  if(action==='pairChoose')return pair.choose(id,x.picks);
+ // Beside the music: who wrote it, the cover, tags that were suggested. No new version comes of it.
+ if(action==='about'){const a=await store.about(id,a=>x.fields?userWrites(a,x.fields):x.idea?settleIdea(a,x.idea,!!x.take):x.tags?settleTags(a,x.tags):x.use?useCover(a,x.use):a);return {about:aboutView(a)}}
+ if(action==='cover')return {svg:(await store.meta(id)).about?.cover?.[0]??null};
+ if(action==='opening'){const {piece:p}=await store.load(id);return {opening:opening(p),mine:catalogue().filter(d=>p.parts.some(q=>q.inst===d.id))}}
+ if(action==='tagNames'){await keepTagNames(store.home,x.names);return {ok:true}}
  if(action.startsWith('phone'))return phone(store,action,id,x);
  if(action==='trash'){await store.trash(id);return {ok:true}}
  if(action==='render'){const mute=list(x.mute??[]),f=soundFile(store,id,x.version,mute);await store.load(id,x.version);if(existsSync(f.wav))return {state:'ready'};const j=render(id,x.version,mute);return {state:j.state,error:j.error}}

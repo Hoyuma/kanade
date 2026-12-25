@@ -1,5 +1,13 @@
 # 奏 - Kanade - 開発ロードマップ
 
+## 0.28.0　作曲した曲の表紙と情報（画面案17の1つ目）
+
+- **達成**　決まり `app/about.mjs`、画面 `app/piece-about.mjs`、置き場は曲の `piece.json` の `about`（音楽の版とは別。版は増えない）。AI は `piece action=about` と guide `topic=about`。表紙の SVG は、許した要素と属性だけを書き直して通す。
+- **持ち出し用 PC**　ホストの知らせに `about` と `aboutKnown` を足し、`do:'about'` で渡す。欄ごとに新しい方を採る。`FORMAT` は変えない。片方が古い版でも書いたものは失わず、両方が新しくなると届く。
+- **確認**　`tests/about.mjs`、`tests/piece-pair.mjs`（古い版が混ざる場合を含む2件）、`tools/test_covers.py`（実際のサーバーと MCP、PC 幅とスマホ幅、表紙とカードの大きさ）、`tools/test_ink_share.py`（表紙と情報がクラウドの処理を通ってスマホへ届く）、`tools/test_travel.py`。
+- **未確認**　実機の iPhone と持ち出し用 PC。47パートの合成曲では、表紙に要る分を読むのに約10ミリ秒（絵を描く時間は別）。
+- **次の一手**　選んだ画像・元の PDF（スマホへは許可した曲だけ）・結のタグ付け。結は、合成の譜面でどのくらい当たるかを先に確かめる。
+
 ## 0.27.0　作曲した曲への書き込みの共有
 
 - **達成**　記録 `app/piece-ink.mjs`・`app/ink-facts.mjs`、持ち寄り `app/ink-share.mjs`、クラウド `cloud/ink.mjs`（`/api/ink`、表 `ink_facts`・`ink_sum`）。前からの書き込みは、最初に開いたときに「これから送るもの」になる。

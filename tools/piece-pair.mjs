@@ -11,6 +11,7 @@ import {gunzipSync,gzipSync} from 'node:zlib';
 import {settle} from '../engine/notation.mjs';
 import {merge} from '../engine/piece.mjs';
 import {OWN,isOwn,waiting} from './pieces.mjs';
+import {cleanAbout,joinAbout,missingIn} from '../app/about.mjs';
 import {foreignSounds,takeSounds} from './my-sounds.mjs';
 /** Raise this when a stored piece gets something that an older 奏 would lose by
  *  saving it. A computer with a lower number then opens such pieces read-only. */
@@ -31,7 +32,7 @@ export function pairing(store){
      const m=await store.meta(p.piece),key=p.piece+'/'+m.version;
      if(!sounds.has(key))try{const {piece}=await store.load(p.piece,m.version);sounds.set(key,piece.parts.some(q=>q.inst.startsWith('u_'))?piece.parts.map(q=>({inst:q.inst})):[])}catch{continue}
      const head={piece:p.piece,format:FORMAT,created:m.created,title:m.title,version:m.version,versions:m.versions.map(({version,by,summary,at,name,from})=>({version,by,summary,at,...(name?{name}:{}),...(from?{from}:{})})),
-       locks:m.locks,requests:m.requests??[],...(m.done?{done:m.done}:{}),...(m.phone?{phone:m.phone}:{}),sounds:foreignSounds({parts:sounds.get(key)})};
+       locks:m.locks,requests:m.requests??[],...(m.done?{done:m.done}:{}),...(m.phone?{phone:m.phone}:{}),...(m.about?{about:m.about}:{}),aboutKnown:true,sounds:foreignSounds({parts:sounds.get(key)})};
      out.push({piece:p.piece,version:m.version,changed:p.changed,sum:sha(JSON.stringify(head)),head});
    }
    // Only what lies in the trash counts as removed. A folder that cannot be read,
@@ -52,7 +53,7 @@ export function pairing(store){
    if(!here(id)){
      if(o.base!=null)return {state:'gone'};
      await mkdir(join(store.dir(id),'versions'),{recursive:true,mode:0o700});
-     return locked(id,async()=>{const m={id,created:new Date().toISOString(),locks:[],versions:[]},v=await put(id,m,next,info);finish(m,v);await write(id,m);return {state:'done',version:v}});
+     return locked(id,async()=>{const m={id,created:new Date().toISOString(),locks:[],versions:[],...(o.about?{about:cleanAbout(o.about)}:{})},v=await put(id,m,next,info);finish(m,v);await write(id,m);return {state:'done',version:v}});
    }
    return locked(id,async()=>{
      const {meta:m,piece:head}=await store.load(id),was=m.versions.find(v=>v.offer===offer);
@@ -82,6 +83,7 @@ export function pairing(store){
      if(o.do==='name'){const v=m.versions.find(v=>v.version===o.version);if(v)v.name=String(o.name).slice(0,60)}
      if(o.do==='done'&&m.versions.some(v=>v.version===o.version))m.done={version:o.version,by:String(o.by??'').slice(0,60),at:new Date().toISOString()};
      if(o.do==='phone')m.phone={...m.phone,...Object.fromEntries(['on','want'].filter(k=>typeof o.phone?.[k]==='boolean').map(k=>[k,o.phone[k]])),...(Array.isArray(o.phone?.apart)?{apart:o.phone.apart.filter(p=>/^\w{1,24}$/.test(p)).slice(0,64)}:{})};
+     if(o.do==='about')m.about=joinAbout(m.about,cleanAbout(o.about));
      if(o.do==='request'&&/^[\w-]{1,64}$/.test(o.request?.id)){
        const l=m.requests??=[],i=l.findIndex(r=>r.id===o.request.id),r={...o.request,text:String(o.request.text??'').slice(0,2000)};
        // An answer that was given here, or a newer writing from a phone, stays.
@@ -149,6 +151,9 @@ export function pairing(store){
      m.versions=[...[...base,...official].sort((a,b)=>a.version-b.version),...own(m)];
      if(!m.version)m.version=head.version;if(!waiting(m)&&!m.offer)m.title=head.title;
      if(!m.outbox?.length)Object.assign(m,{locks:head.locks??[],requests:head.requests??[],phone:head.phone,done:isOwn(m.done?.version??0)?m.done:head.done});
+     // The newer of each place stays. What only this PC knows is told once more, to a host that understands it.
+     if(head.about)m.about=joinAbout(m.about,cleanAbout(head.about));
+     if(head.aboutKnown&&m.about&&!m.outbox?.some(x=>x.do==='about')){const more=missingIn(head.about&&cleanAbout(head.about),m.about);if(more)(m.outbox??=[]).push({id:'o-'+randomUUID(),do:'about',about:more})}
      if((head.format??0)>FORMAT)m.closed=true;else delete m.closed;delete m.hostOld;m.remote??={version:head.version};
      // Written down first: a stop in between is made good when it arrives again.
      delete m.seen;await write(id,m);await join2(id,m);m.seen=sum;await write(id,m);
@@ -179,7 +184,7 @@ export function pairing(store){
          const {piece}=await store.load(id,m.offer.version),steps=mine(m).filter(v=>v.version<=m.offer.version),last=steps.at(-1),done=isOwn(m.done?.version??0)&&m.done.version<=m.offer.version&&m.done.version===m.offer.version?m.done.by:undefined;
          return {id:m.offer.id,piece:id,body:{format:FORMAT,piece:id,base:m.offer.base,data:zip(piece),...(m.offer.aside?{aside:(await bytes(id,m.offer.aside)).toString('base64')}:{}),
            by:steps.findLast(v=>v.by!=='奏')?.by??me,summary:[...new Set(steps.filter(v=>v.by!=='奏').map(v=>v.summary).filter(Boolean))].slice(-6).join('／').slice(0,300),name:steps.findLast(v=>v.name)?.name,
-           ai:steps.some(v=>!v.user&&v.version>(m.cleared??0)&&v.by!==me&&v.by!=='奏'),...(done?{done}:{}),sounds:foreignSounds(piece)}};
+           ai:steps.some(v=>!v.user&&v.version>(m.cleared??0)&&v.by!==me&&v.by!=='奏'),...(done?{done}:{}),...(m.offer.base==null&&m.about?{about:m.about}:{}),sounds:foreignSounds(piece)}};
        }
        return m.outbox?.length?{id:m.outbox[0].id,piece:id,body:{format:FORMAT,piece:id,...m.outbox[0]}}:null;
      });

@@ -48,6 +48,13 @@ mix vln1 gain=1.5 wet=1.1／master target=-16 hall=2.3 は write で。群は sh
 戻す　versions restore version=N parts=["hn"] from=9 to=16（一部だけも可）。`
 };
 export const topics={
+ about:()=>`曲の情報・表紙・タグの候補。piece action=about piece=… about={…}。about を省くと、今の内容と、今あるタグの名前（existingTags）を読む。版は増えない。
+項目　composer 作曲、arranger 編曲、band 編成（弦楽四重奏 など）、event 演奏会、level 難度 1〜5 の整数、tempoNote 目標テンポ・時間、publisher 出版・出典、memo メモ（500字）。ほかは120字まで。
+分かっていることだけを書く。作曲者や出典を推測で埋めない。利用者が書いた欄は変わらず、案として横に出る。利用者が選ぶ。
+tags　[{"name":"静かな曲","why":"弱い音が多く、ゆっくり"}]。候補として出て、利用者が選んだものだけ付く。先に existingTags を読み、同じ意味のものがあればその名前を使う。新しい名前は本当に要るときだけ。1曲3つほど。
+cover　表紙の SVG の文字列。横16：縦10、viewBox="0 0 160 100"。曲の情景を、大きな形と少ない色で。小さく表示されるので細かくしない。題名は奏が下に出すので、文字は入れない。
+使える要素　svg g defs path rect circle ellipse line polyline polygon linearGradient radialGradient stop clipPath。塗りは色か url(#id)。style・class・画像・リンク・動き・文字は使えない。30000字まで。
+渡さなくても、奏が冒頭の譜面を表紙にする。頼まれたときと、曲を仕上げたときに作る。`,
  paper:()=>`移調楽器と、総譜・パート譜の書き出し。
 ・write・read・画面の打ち込みは、いつも実音。移調は印刷と MusicXML だけに効く。B♭クラリネットの旋律も、鳴る高さで書く。
 ・ふつうの読み方は決まっている。クラリネット B♭、E♭・アルト E♭、バス B♭（1オクターブ高いト音）、サックス S=B♭ A=E♭ T=B♭ Bar=E♭、ホルン F、トランペット B♭、ピッコロ・グロッケン・コントラバス・ギター・ベースはオクターブ。ユーフォニアムは実音のヘ音記号。

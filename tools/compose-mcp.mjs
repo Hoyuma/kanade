@@ -17,6 +17,8 @@ import {reportOf,sound} from './compose-sound.mjs';
 import {ensembles,stages,topics} from './compose-guide.mjs';
 import {jobs} from './jobs-sound.mjs';
 import {hearings,taste} from './taste.mjs';
+import {aboutFields,aboutView,aiWrites} from '../app/about.mjs';
+import {tagNames} from './tag-names.mjs';
 import {overview,roll,spectrum} from './compose-picture.mjs';
 import {pagePng,sheets,writePaper,writeXml} from './paper.mjs';
 
@@ -31,7 +33,7 @@ const select={type:'object',description:'parts、from、to、low・high（MIDI�
 // not every client notices when a list of tools changes while it works.
 const tools=[
  tool('guide','手引き。stage を渡すと、その段階で使う操作・書き方・終わりの条件が短く返る（始めは idea）。topic は詳しい資料。',{stage:{type:'string',enum:Object.keys(stages)},topic:{type:'string',enum:Object.keys(topics)}}),
- tool('piece','曲を始める・探す。list 一覧と未返信の依頼（requests）と利用者が固定した所／start 新しい曲（title と、ensemble か text の part 行）／reply 利用者の依頼に返事をして閉じる（piece request reply）／done 仕上がった版に完成の印（piece）。印の付いた版だけがスマホへ自動で届く。',{action:{type:'string',enum:['list','start','reply','done']},title:str('曲名'),ensemble:{type:'string',enum:Object.keys(ensembles)},text:str('譜面テキスト'),piece:str('piece の id'),request:str('依頼の id'),reply:str('したこと。1〜3文')},['action']),
+ tool('piece','list 一覧・未返信の依頼・利用者が固定した所／start 新しい曲（title と ensemble か text）／reply 依頼に返事／done 仕上がった版に完成の印。印の付いた版だけがスマホへ届く／about 情報・表紙・タグの候補（guide topic=about）。',{action:{type:'string',enum:['list','start','reply','done','about']},about:{type:'object'},title:str('曲名'),ensemble:{type:'string',enum:Object.keys(ensembles)},text:str('譜面テキスト'),piece:str('piece の id'),request:str('依頼の id'),reply:str('したこと。1〜3文')},['action']),
  tool('read','曲を読む。parts・from・to で絞る。outline:true は頭の行と、どのパートがどの小節で鳴るかだけ（最初はこれ）。',{piece,parts,from,to,outline:{type:'boolean'},version:int('過去の版')},['piece']),
  tool('write','譜面テキストで書く。書いた小節は置き換わり、ほかは変わらない。複数のパート・区間・頭の行を1回にまとめてよい。書き方は guide の topic=text。checks は機械的な指摘で、意図どおりなら無視してよい。',{piece,base,text:str('譜面テキスト'),summary},['piece','base','text','summary']),
  tool('shape','書いた音を直す・表情を付ける。op='+[...Object.keys(shapes),'transpose','copy','move','art','marks','dynamics','louder','play','invert','reverse','stretch','thin','arpeggiate','clear','voice'].join(' ')+'。inspect の指摘は op=fix id=…。引数は guide の stage か、間違えたときの返事で分かる。voice だけは案を返し、曲を変えない。',{piece,base,summary,select,op:{type:'string'},id:str('fix の指摘の id'),args:{type:'object',description:'op ごとの引数'}},['piece','op']),
@@ -63,10 +65,17 @@ function whyOf(p,{part,bar}){
 const inside=(bars,a,b)=>!bars||String(bars).split(',').some(s=>{const [x,y=x]=s.split('-').map(Number);return x<=b&&y>=a});
 const call={
  async guide(x){if(x.stage)return say((stages[x.stage]??(()=>{throw Error('stage は '+Object.keys(stages).join(' ')+' です')})())());return say((topics[x.topic]??(()=>{throw Error('stage か topic を指定してください')})())())},
- async piece(x){return x.action==='start'?call.start_piece(x):x.action==='reply'?call.finish_request(x):x.action==='done'?call.mark_done(x):call.list_pieces()},
+ async piece(x){return x.action==='start'?call.start_piece(x):x.action==='reply'?call.finish_request(x):x.action==='done'?call.mark_done(x):x.action==='about'?call.about(x):call.list_pieces()},
  async mark_done(x){
    const m=await store.meta(x.piece),version=x.version??m.version;await store.done(x.piece,version,client);
    return say('第'+version+'版を完成としました。奏で自動の送信が入っていれば、PC の奏を開いてログインしている間に、この版の音がスマホへ届きます。');
+ },
+ /** Beside the music. What the user wrote is never replaced: it gets an idea next to it. */
+ async about(x){
+   const given=x.about??{},odd=Object.keys(given).filter(k=>k!=='cover'&&k!=='tags'&&!aboutFields.some(([f])=>f===k));if(odd.length)throw Error('使えない項目　'+odd.join(' ')+'。guide の topic=about を見てください');
+   if(given.tags!=null&&!Array.isArray(given.tags))throw Error('tags は [{name,why}] です');
+   let said;const {cover,tags=[],...fields}=given,any=Object.keys(given).length,a=any?await store.about(x.piece,a=>{const r=aiWrites(a,{fields,tags,cover},client);said=r.said;return r.about}):(await store.meta(x.piece)).about,v=aboutView(a);
+   return say({...(any?{written:said.written,ideas:said.ideas,...(said.ideas.length?{note:'利用者が書いた欄は変えず、案として出しました'}:{}),...(said.refused.length?{refused:said.refused}:{}),...(said.tags.length?{suggested:said.tags}:{}),...(said.cover?{cover:'保存しました'}:{})}:{}),about:v.values,writtenByAI:Object.keys(v.by),hasCover:!!v.cover,existingTags:(await tagNames(store.home)).slice(0,200)});
  },
  async sounds(x){const old={make:'make_sound',add:'add_samples'}[x.action];return old?call[old](x):call.my_sounds(x)},
  async start_piece(x){

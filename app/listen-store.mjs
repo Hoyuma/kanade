@@ -5,7 +5,10 @@ import {cloud,signedIn} from './sync.mjs';
 import {digest} from './document.mjs';
 import {io} from './storage.mjs';
 import {chunkSize,sizeText,unpack} from './sound-parcel.mjs';
+import {aboutView,cleanAbout} from './about.mjs';
 export {sizeText};
+// From a PC with an older 奏 there is nothing to show, and that is all right.
+const aboutOf=m=>m.about?aboutView({...cleanAbout(m.about),ideas:{},tags:{}}):null,svgOf=m=>m.about?cleanAbout(m.about).cover?.[0]??null:null;
 const post=async(path,body)=>(await cloud('sound'+path,body==null?'{}':typeof body==='string'?body:JSON.stringify(body))).json();
 const range=k=>IDBKeyRange.bound([k],[k,[]]),here=p=>['listen',p],before=p=>['listen',p,'before'],partKey=(id,i)=>['listen-part',id,i];
 const listeners=new Set();export const onChange=f=>{listeners.add(f);return ()=>listeners.delete(f)};const changed=()=>{for(const f of listeners)f()};
@@ -65,7 +68,7 @@ async function fetchSound(db,label){
  const old=await io(db,(s,f,t)=>t.get(here(piece))),kept=old&&!old.gone?await io(db,(s,f)=>f.get(here(piece))):null;
  const put=keep=>io(db,(s,f,t)=>{
    for(let i=0;i<parts.length;i++)f.delete(partKey(id,i));if(keep)f.put(kept,before(piece));else f.delete(before(piece));f.put(file,here(piece));
-   t.put({piece,id,version,title:label.title,seconds:label.seconds,size,at:new Date().toISOString(),words:inside.music.words??'',fresh:true,older:keep?{version:old.version,size:old.size}:null},here(piece))});
+   t.put({piece,id,version,title:label.title,seconds:label.seconds,size,at:new Date().toISOString(),words:inside.music.words??'',about:aboutOf(inside.music),svg:svgOf(inside.music),fresh:true,older:keep?{version:old.version,size:old.size}:null},here(piece))});
  // One version back is kept for comparison, unless the device is full.
  try{await put(!!kept&&old.version!==version)}catch{await put(false)}
  navigator.storage?.persist?.().catch(()=>{});
