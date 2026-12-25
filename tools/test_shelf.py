@@ -84,7 +84,7 @@ def phone(pw):
         shot = lambda n: SHOTS and page.screenshot(path=f'{SHOTS}/shelf-{w}-{n}.png'); do = lambda op: page.locator(f'[data-do="{op}"]:visible').first.click(); l = lambda op: page.locator(f'#listen [data-l="{op}"]:visible').first.click()
         page.goto(origin); page.wait_for_selector('.piece'); assert on(page) == '作曲' and page.locator('.shelf-nav button').all_inner_texts() == ['音楽棚', '同期と保存', '設定']; assert fits(page); shot('compose')
         do('piece:p-0000000b'); page.wait_for_selector('#listen .lview canvas'); expect(page.locator('#listen .lname b')).to_have_text('合成の夜'); shot('practice')
-        assert page.locator('#listen .lmodes button').all_inner_texts() == ['練習', '作曲']; l('play'); page.wait_for_timeout(500); l('list'); expect(page.locator('#listen .lnotes')).to_be_visible(); shot('notes')
+        assert page.locator('#listen .lmodes button').all_inner_texts() == ['練習', '作曲']; l('play'); assert not page.locator('[data-l=write]:visible').count(), '練習に指示のボタンがある'; page.wait_for_timeout(500); l('list'); assert page.locator('[data-l=write]:visible').count() == 1; expect(page.locator('#listen .lnotes')).to_be_visible(); shot('notes')
         l('practice'); expect(page.locator('#listen .lnotes')).to_be_hidden()
         # 指で横に払ってページを送る。音の位置は動かない
         T = "async()=>{const {S,audio}=(await import('./listen.mjs')).inspect();return [S.bar,audio.paused,S.layout]}"; l('play'); page.evaluate("async()=>{(await import('./listen.mjs')).inspect().audio.currentTime=0}"); page.wait_for_timeout(150); cdp = ctx.new_cdp_session(page)
@@ -98,7 +98,9 @@ def phone(pw):
         assert page.evaluate("async()=>(await import('./listen.mjs')).inspect().audio.paused"), '棚へ戻っても鳴っている'
         do('piece:p-0000000a'); expect(page.locator('#listen .lname b')).to_have_text('合成の朝'); l('close')
         # 譜面を開くと、下はその譜面の切り替えだけ。別の曲へ飛ぶものはない
-        do('shelf:score'); shot('score'); assert fits(page); page.locator('.album [data-do^="open:"]').first.click(); page.wait_for_selector('.studio')
+        do('shelf:score'); shot('score'); assert fits(page)
+        # 曲だけが動き、「作曲／譜面」・検索・絞り込みは残る
+        where = "()=>['#top .kinds','#filterText','.sift'].map(s=>Math.round(document.querySelector(s).getBoundingClientRect().top))"; before = page.evaluate(where); page.evaluate('()=>scrollTo(0,700)'); page.wait_for_timeout(100); assert page.evaluate('()=>scrollY') > 300 and page.evaluate(where) == before, (before, page.evaluate(where)); shot('scrolled'); page.evaluate('()=>scrollTo(0,0)'); page.locator('.album [data-do^="open:"]').first.click(); page.wait_for_selector('.studio')
         assert page.locator('.studio .bottom button:visible').all_inner_texts() == ['練習', '校訂', '書き込み']; shot('song'); do('workspace:correct'); do('workspace:ink'); do('library'); assert on(page) == '譜面'
         # 原譜だけの楽譜は、再生の代わりに「音を用意する」。見る・書くはできる
         do('library'); do('import')

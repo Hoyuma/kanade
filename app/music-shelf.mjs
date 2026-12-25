@@ -70,7 +70,7 @@ async function gather(db){
 }
 /** Draws the tab and keeps it up to date while it is on the screen. */
 export function composeShelf({page,db,shown,find,onfind}){
- page.innerHTML='<div class="row shelf-tools"><input type="search" id="findPiece" placeholder="曲名で探す" aria-label="作曲した曲を探す" value="'+esc(find)+'">'+(desktop()?b('newPiece','＋ 新しい曲',false,'','prime'):'')+'</div><div class="sift"></div><p class="shelf-note" role="status">読み込んでいます…</p><div class="collection pieces"></div>';
+ page.innerHTML='<div class="shelf-head"><div class="row shelf-tools"><input type="search" id="findPiece" placeholder="曲名で探す" aria-label="作曲した曲を探す" value="'+esc(find)+'">'+(desktop()?b('newPiece','＋ 新しい曲',false,'','prime'):'')+'</div><div class="sift"></div></div><p class="shelf-note" role="status">読み込んでいます…</p><div class="collection pieces"></div>';
  const list=page.querySelector('.pieces'),note=page.querySelector('.shelf-note'),box=page.querySelector('#findPiece');let rows=[],last='',busy=false,again=false;
  const card=p=>'<article class="album panel piece" data-piece="'+p.piece+'"><button type="button" class="piece-open" '+(p.open?'data-do="piece:'+p.piece+'"':'disabled')+'><b>'+esc(p.title)+'</b><small>'+esc(p.line)+'</small>'+(p.text?'<small>'+esc(p.text)+'</small>':'')+(p.note?'<small class="mark">'+esc(p.note)+'</small>':'')+'</button>'+(p.busy!=null?'<progress max="1" value="'+p.busy+'" aria-label="受け取り中"></progress>':'')+'<div class="row between">'+p.link+(p.act??'')+b('pieceMenu:'+p.piece,'⋯',false,p.title+'の整理')+'</div></article>';
  function draw(){

@@ -85,16 +85,16 @@ def main():
             ph.context.set_offline(True); ph.click('.piece [data-do^="piece:"]'); ph.wait_for_selector('.lview canvas'); S = "async()=>{const {S,audio}=(await import('./listen.mjs')).inspect();return "
             assert abs(ph.evaluate(S + 'audio.duration}') - 20.5) < .2; ph.click('[data-l=play]'); until(ph, S + 'audio.currentTime>.6}'); shot(ph, 'score')
             ph.click('[data-l="bar:5"]'); until(ph, S + 'audio.currentTime>=7.98&&S.bar===5}')
-            ph.click('[data-l=write]'); expect(ph.locator('.lsheet b').first).to_contain_text('第5小節'); ph.click('.lsheet [data-l="to:1"]'); ph.click('.lsheet [data-l="quick:0"]'); ph.click('.lsheet summary'); ph.click('.lsheet [data-l="who:slead"]'); assert ph.input_value('.lsheet textarea') == 'もっと静かに'
+            (ph.click('[data-l=list]') if ph.locator('.lnotes[hidden]').count() else None, ph.click('[data-l=write]')); expect(ph.locator('.lsheet b').first).to_contain_text('第5小節'); ph.click('.lsheet [data-l="to:1"]'); ph.click('.lsheet [data-l="quick:0"]'); ph.click('.lsheet summary'); ph.click('.lsheet [data-l="who:slead"]'); assert ph.input_value('.lsheet textarea') == 'もっと静かに'
             assert not ph.evaluate(S + 'audio.paused}'), '書いている間も止まらない'; shot(ph, 'write'); ph.click('.lsheet [data-l=save]')
-            ph.click('[data-l=write]'); ph.fill('.lsheet textarea', '最後はもう少し長く'); ph.click('.lsheet [data-l^="sect:"]'); ph.click('.lsheet [data-l=save]'); ph.wait_for_selector('.lsheet', state='hidden')
-            ph.click('[data-l=write]'); ph.fill('.lsheet textarea', '書きかけの言葉')
+            (ph.click('[data-l=list]') if ph.locator('.lnotes[hidden]').count() else None, ph.click('[data-l=write]')); ph.fill('.lsheet textarea', '最後はもう少し長く'); ph.click('.lsheet [data-l^="sect:"]'); ph.click('.lsheet [data-l=save]'); ph.wait_for_selector('.lsheet', state='hidden')
+            (ph.click('[data-l=list]') if ph.locator('.lnotes[hidden]').count() else None, ph.click('[data-l=write]')); ph.fill('.lsheet textarea', '書きかけの言葉')
             # ---- A tap on the staves goes to that bar; a part's own sheet turns by itself.
             ph.click('.lsheet [data-l=hide]'); box = ph.locator('.lview canvas').bounding_box(); ph.touchscreen.tap(box['x'] + box['width'] * .8, box['y'] + 120); assert ph.evaluate(S + 'audio.currentTime}') >= 9.9
             ph.click('[data-l=layout]'); ph.select_option('[data-l=part]', 'spad'); assert ph.evaluate(S + "[S.layout,S.part].join()}") == 'part,spad'; ph.click('[data-l=dark]'); shot(ph, 'part-dark')
             assert ph.evaluate("()=>document.body.scrollWidth<=innerWidth&&[...document.querySelectorAll('#listen .lkeys button')].every(b=>b.getBoundingClientRect().right<=innerWidth&&b.offsetHeight>=44)")
             ph.reload(); ph.wait_for_selector('#top [data-do]'); compose_shelf(ph); ph.click('.piece [data-do^="piece:"]'); ph.wait_for_selector('.lview canvas')
-            ph.click('[data-l=write]'); assert ph.input_value('.lsheet textarea') == '書きかけの言葉'; ph.click('.lsheet [data-l=hide]'); ph.click('[data-l=list]'); assert ph.locator('.lnote.device').count() == 2; shot(ph, 'notes-offline')
+            (ph.click('[data-l=list]') if ph.locator('.lnotes[hidden]').count() else None, ph.click('[data-l=write]')); assert ph.input_value('.lsheet textarea') == '書きかけの言葉'; ph.click('.lsheet [data-l=hide]'); ph.click('[data-l=list]'); assert ph.locator('.lnote.device').count() == 2; shot(ph, 'notes-offline')
             # ---- Back in range: the first answer is lost, so the same words are sent twice.
             ph.context.set_offline(False); ph.lose = [['/api/soundnote/', 1, True]]; signin(ph); sync(); sync(); expect(ph.locator('.lnote.cloud')).to_have_count(2)
             relay(); relay(); sync(); expect(ph.locator('.lnote.pc')).to_have_count(2)

@@ -549,6 +549,8 @@ html,body,.folio{overscroll-behavior-x:none}
 
 .phone-only{display:none!important}.shelf-tools+.shelf-selects{margin-top:8px}
 @media(max-width:740px),(max-height:510px){
- /* 曲を先に見せ、たまに使う道具は曲の後ろに置く */
- .on-shelf #screen:has(>.collection){display:flex;flex-direction:column}.on-shelf #screen>.heading{order:5;margin-top:26px}.on-shelf #screen>.shelf-selects{order:6}.phone-only{display:inline-block!important}
+ .phone-only{display:inline-block!important}
 }
+
+/* 棚で動くのは曲だけ。「作曲／譜面」、検索、絞り込みは上に残る */
+.on-shelf #top{position:sticky;top:0;z-index:7}.on-shelf #screen{padding-top:0}.shelf-head{position:sticky;top:var(--shelf-top,56px);z-index:6;background:var(--desk);padding:10px 0 12px;box-shadow:0 12px 10px -12px #0003}.shelf-head .heading{margin:0 0 8px}.shelf-foot{margin-top:28px;display:grid;gap:10px}
