@@ -76,6 +76,14 @@ def exercise(browser, w, h):
     page.evaluate("async id=>{const m=await import('/tags.mjs');for(const t of m.book.names())m.book.drop?.(t);const n=m.book.make('とても長い名前の演奏会のタグを付けてみた時の見え方');m.book.add(id,n);m.book.pin?.(n,true);await m.changed()}", ids['低音のエチュード']); page.locator('[data-do="shelf:compose"]:visible').first.click(); page.locator('[data-do="shelf:score"]:visible').first.click(); page.locator('.album').first.wait_for()
     long = page.evaluate("()=>[...document.querySelectorAll('.tagbar .tagchip')].filter(e=>e.offsetWidth).map(e=>{const r=e.getBoundingClientRect(),b=e.parentElement.getBoundingClientRect(),n=e.querySelector('small');return [e.textContent.slice(0,6),e.scrollWidth<=e.clientWidth,r.right<=b.right+1,!n||n.getBoundingClientRect().right<=r.right-8]})")
     assert any(x[0].startswith('とても') for x in long) and all(all(x[1:]) for x in long), long
+    # 長い曲名でも、窓は横に広がらず、ずれない。付いた長いタグ、長い言葉で探したとき、整理でも同じ
+    inside = "()=>{const s=document.querySelector('.tagsheet'),b=s.getBoundingClientRect();return [s.scrollWidth<=s.clientWidth&&!s.scrollLeft,...[...s.querySelectorAll('header,h2,header button,input,.tagbody,.tagbody>*')].map(e=>{const r=e.getBoundingClientRect();return r.left>=b.left&&r.right<=b.right+1})]}"
+    page.evaluate("id=>{const e=document.createElement('button');e.id='longSong';e.dataset.tag='song';e.dataset.id=id;e.dataset.title='A Very Long Synthetic Title Without Any End（フレックス編成のための長い長い題名）';document.body.append(e);e.click();e.remove()}", ids['低音のエチュード']); page.locator('.tagsheet[open] h2').wait_for(); shot('long')
+    for what in ('open', 'search', 'manage'):
+        if what == 'search': page.fill('#tagWord', 'まだない、とても長い名前の演奏会のタグを新しく作る')
+        if what == 'manage': tag('manage')
+        page.locator('.tagsheet button').last.focus(); page.locator('.tagsheet header button').first.focus(); seen = page.evaluate(inside); assert all(seen), (what, seen)
+    tag('shut'); tag('shut'); assert not page.locator('.tagsheet[open]').count()
     assert not page.errors + other.errors, page.errors + other.errors; print(w, 'OK')
 
 
