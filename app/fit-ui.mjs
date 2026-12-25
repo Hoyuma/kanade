@@ -1,7 +1,7 @@
 import {fitPlan,fitGroup,printed} from './rhythm.mjs';
 import {esc} from './score.mjs';
 
-const names={8:'全音符',4:'2分音符',2:'4分音符',1:'8分音符',.5:'16分音符',.25:'32分音符',.125:'64分音符'};
+const names={8:'全音符',4:'2分音符',2:'4分音符',1:'8分音符',.5:'16分音符',.25:'32分音符',.125:'64分音符',.0625:'128分音符',.03125:'256分音符'};
 const beats=d=>Number((d/2).toFixed(3))+'拍';
 
 // Turn misread plain notes and their leftover rests into one tuplet. The range

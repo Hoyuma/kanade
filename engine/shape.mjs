@@ -3,7 +3,7 @@
 import {instruments} from './library.mjs';
 import {inspect,looks} from './inspect.mjs';
 import {phrasesOf,settings} from './express.mjs';
-import {Q,barOf,clock,diatonic,dynamicsOf,keyAt,levels,parse,placeAt,settle} from './notation.mjs';
+import {Q,barOf,clock,diatonic,dynamicsOf,keyAt,levels,parse,placeAt,settle,tick} from './notation.mjs';
 import {choose,operations,transform} from './piece.mjs';
 const fail=m=>{throw Error(m)},clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
 export const shapes={
@@ -51,10 +51,10 @@ export function shape(source,{op,select={},sound,...x}){
      part.dynamics=[...rest,...uniq.flatMap((m,i)=>i<uniq.length-1&&uniq[i+1][1]!==m[1]?[{at:m[0],level:m[1]},{at:m[0],ramp:true}]:[{at:m[0],level:m[1]}])].sort((p,q)=>p.at-q.at||(p.ramp?1:0)-(q.ramp?1:0));changed+=uniq.length;
    }
  }else if(op==='repeat'){
-   const v=Math.round((x.value??.25)*Q);if(!(v>=Q/8&&v<=Q))fail('value は 0.125〜1 拍です');for(const {part,notes} of choose(piece,select)){const gone=new Set(notes);part.notes=[...part.notes.filter(n=>!gone.has(n)),...notes.flatMap(n=>{const k=Math.max(1,Math.floor(n.dur/v));if(k<2)return [n];changed++;return Array.from({length:k},(_,i)=>({...n,at:n.at+i*v,dur:i===k-1?n.dur-i*v:v,...(i?{accent:undefined}:{}),...(x.grow?{play:{...n.play,vel:Math.round(clamp(40+55*i/(k-1),1,100))}}:{})})).map(m=>{if(m.accent===undefined)delete m.accent;return m})})]}
+   const v=tick((x.value??.25)*Q);if(!(v>=Q/64&&v<=Q))fail('value は 0.015625（256分）〜1 拍です');for(const {part,notes} of choose(piece,select)){const gone=new Set(notes);part.notes=[...part.notes.filter(n=>!gone.has(n)),...notes.flatMap(n=>{const k=Math.max(1,Math.floor(n.dur/v));if(k<2)return [n];changed++;return Array.from({length:k},(_,i)=>({...n,at:n.at+i*v,dur:i===k-1?n.dur-i*v:v,...(i?{accent:undefined}:{}),...(x.grow?{play:{...n.play,vel:Math.round(clamp(40+55*i/(k-1),1,100))}}:{})})).map(m=>{if(m.accent===undefined)delete m.accent;return m})})]}
  }else if(op==='gliss'){
-   const v=Math.round((x.value??.125)*Q);if(!(v>=Q/16&&v<=Q))fail('value は 0.0625〜1 拍です');for(const {part,notes} of choose(piece,select)){const all=[...part.notes].sort((p,q)=>p.at-q.at);for(const n of notes){const o=all.filter(m=>m.at<n.at).at(-1);if(!o||Math.abs(o.midi-n.midi)<2)continue;const up=Math.sign(n.midi-o.midi),run=[];let m=o.midi;while(run.length<40){m=x.steps===false?m+up:diatonic(m,up,keyAt(piece,barOf(piece,n.at)));if(up>0?m>=n.midi:m<=n.midi)break;run.push(m)}
-     const room=Math.min(run.length,Math.floor((n.at-o.at-Q/16)/v));if(room<1)continue;const use=run.slice(-room);o.dur=Math.min(o.dur,n.at-room*v-o.at);use.forEach((k,i)=>part.notes.push({at:n.at-(room-i)*v,dur:v,midi:k,art:n.art,...(n.layer?{layer:n.layer}:{}),slur:true}));changed++}}
+   const v=tick((x.value??.125)*Q);if(!(v>=Q/64&&v<=Q))fail('value は 0.015625（256分）〜1 拍です');for(const {part,notes} of choose(piece,select)){const all=[...part.notes].sort((p,q)=>p.at-q.at);for(const n of notes){const o=all.filter(m=>m.at<n.at).at(-1);if(!o||Math.abs(o.midi-n.midi)<2)continue;const up=Math.sign(n.midi-o.midi),run=[];let m=o.midi;while(run.length<40){m=x.steps===false?m+up:diatonic(m,up,keyAt(piece,barOf(piece,n.at)));if(up>0?m>=n.midi:m<=n.midi)break;run.push(m)}
+     const room=Math.min(run.length,Math.floor((n.at-o.at-Math.min(v,Q/16))/v));if(room<1)continue;const use=run.slice(-room);o.dur=Math.min(o.dur,n.at-room*v-o.at);use.forEach((k,i)=>part.notes.push({at:n.at-(room-i)*v,dur:v,midi:k,art:n.art,...(n.layer?{layer:n.layer}:{}),slur:true}));changed++}}
  }else if(op==='voicing'){
    if(!['open','close','up','down'].includes(x.how))fail(shapes.voicing);for(const {part,notes} of choose(piece,select))for(const g of Map.groupBy(notes,n=>n.at).values()){if(g.length<3)continue;const s=g.sort((p,q)=>p.midi-q.midi),move=(n,d)=>{if(inRange(part,n.midi+d)&&!g.some(m=>m!==n&&m.midi===n.midi+d)){n.midi+=d;changed++}};
      if(x.how==='open')move(s.at(-2),-12);else if(x.how==='up')move(s[0],12);else if(x.how==='down')move(s.at(-1),-12);else for(const n of s.slice(1))while(n.midi-s[0].midi>12&&inRange(part,n.midi-12)&&!g.some(m=>m!==n&&m.midi===n.midi-12)){n.midi-=12;changed++}}

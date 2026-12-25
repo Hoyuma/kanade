@@ -28,7 +28,7 @@ export function arrange({title,sheets,sizes},{instruments,artsOf,format,Q},{expa
  catch(e){if(written)throw e;written=true;run=open(true);tell('演奏順を展開できないため、記譜どおりの1回分にしました（'+e.message+'）')}
  if(written&&plain[0].measures.some(m=>m.repeatEnd||m.signs||m.endingStart!=null))tell('反復・D.C.などの記号は写していません（1回分だけ）');
  const piece={title:String(title||'無題').replace(/[\r\n]/g,' ').slice(0,120),key:null,keys:[],meters:[],tempos:[],sections:[],motifs:{},master:{},mix:{},parts:[],bars:0};
- const starts=[0],origin=[]; // bar b begins at starts[b-1]; origin: the printed bar number
+ const starts=[0],rough=new Set(),origin=[]; // bar b begins at starts[b-1]; rough: bars with a place no value reaches; origin: the printed bar number
  const lines=new Map(); // one line of music: a staff, a voice and an instrument
  const curves=new Map(plain.map(s=>[s,{points:[],now:null}])),open_=new Map();
  // ---- Where a line goes. The staves of one player share a part when they fit.
@@ -63,7 +63,7 @@ export function arrange({title,sheets,sizes},{instruments,artsOf,format,Q},{expa
        for(const [voice,row] of Object.entries({1:m.events,...m.layers})){
          let q=0,loud=levels[v][voice-1]??levels[v][0];
          for(const [j,raw] of row.entries()){
-           const n=styles[v].styles.get(raw)??raw,span=time(raw)/2,pos=q,at=base+Math.round(q*Q),end=base+Math.round((q+span)*Q);q+=span;
+           const n=styles[v].styles.get(raw)??raw,span=time(raw)/2,pos=q,at=base+tick(q*Q),end=base+tick((q+span)*Q);if([q,q+span].some(x=>Math.abs(tick(x*Q)-x*Q)>1e-6))rough.add(starts.length-1);q+=span;
            if(raw.slot)continue;
            if(raw.dyn)loud=pressures[raw.dyn]??loud;
            const exit=exitLevel(loud,run.ramps.get(raw));
@@ -106,8 +106,9 @@ export function arrange({title,sheets,sizes},{instruments,artsOf,format,Q},{expa
              }
            }else{
              tell('トリル・装飾音・トレモロなどは、実際に鳴る細かい音符に書き換えました',shown);
-             // On the grid of 64ths, each stroke lasting until the next.
-             const grid=Q/16,times=[...new Set(events.map(e=>Math.min(end-grid,at+Math.round(e.at/beat*Q/grid)*grid)))].filter(t=>t>=at).sort((x,y)=>x-y);
+             // On the grid of 64ths, each stroke lasting until the next. Strokes too close
+             // for it, a short grace note say, take the grid of 256ths.
+             const near=g=>new Set(events.map(e=>Math.min(end-g,at+Math.round(e.at/beat*Q/g)*g))).size,grid=near(Q/16)<near(Q/64)?Q/64:Q/16,times=[...new Set(events.map(e=>Math.min(end-grid,at+Math.round(e.at/beat*Q/grid)*grid)))].filter(t=>t>=at).sort((x,y)=>x-y);
              if(times[0]>at)times[0]=at;
              const slot=e=>{const t=at+e.at/beat*Q;return times.reduce((p,x)=>Math.abs(x-t)<Math.abs(p-t)?x:p,times[0])};
              for(const [k,e] of events.entries()){const t=slot(e),i=times.indexOf(t);if(events.slice(0,k).some(o=>slot(o)===t&&o.raw[0]!==e.raw[0]))continue;put(rowOf(e),make(e,t,(times[i+1]??end)-t,i>0?!!events.find(o=>slot(o)===times[i-1])?.join:joined))}
@@ -138,25 +139,28 @@ export function arrange({title,sheets,sizes},{instruments,artsOf,format,Q},{expa
  for(const p of piece.parts)p.name=p.name.slice(0,40);
  if(!piece.parts.some(p=>p.notes.length))throw Error('写せる音がありません');
  if(piece.parts.length>64)throw Error('パートが64を超えるため、作曲へ写せません');
- fit(piece,starts,{format,Q},(what,bar)=>tell(what,origin[bar-1]));
+ fit(piece,starts,rough,{format,Q},(what,bar)=>tell(what,origin[bar-1]));
  piece.keys=piece.keys.filter((k,i)=>k.name!==(piece.keys[i-1]??piece.key).name);
  const notes=[...told].map(([what,bars])=>what+(bars.size?'　第'+list(bars)+'小節':''));
  return {piece,notes,expanded:!written&&run.end-run.start!==sizes.length};
 }
 // The composing screen writes every length as a printed value. What cannot be
-// spelled that way is moved to the nearest 64th.
-function fit(piece,starts,{format,Q},tell){
- const barOf=t=>{let lo=0,hi=starts.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(starts[m]<=t)lo=m;else hi=m-1}return lo+1},grid=Q/16;
+// spelled that way is moved to the nearest 64th, or 256th where notes are closer.
+const tick=x=>Math.round(x*8)/8; // as in the sound engine
+function fit(piece,starts,rough,{format,Q},tell){
+ const barOf=t=>{let lo=0,hi=starts.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(starts[m]<=t)lo=m;else hi=m-1}return lo+1};
  const view=part=>({...piece,starts:[0,...starts],end:starts.at(-1),key:{name:piece.key.name,fifths:0},keys:[],parts:[part]});
  for(const p of piece.parts){
    p.dynamics=tidy(p.dynamics.filter(d=>d.at<starts.at(-1)),Q/8);
    const spelled=(from,to)=>{try{format(view(p),{from,to,head:false});return true}catch{return false}};
-   if(spelled(1,piece.bars))continue;
+   if(!rough.size&&spelled(1,piece.bars))continue;
    for(let bar=1;bar<=piece.bars;bar++){
      const a=starts[bar-1],z=starts[bar],only={...p,notes:p.notes.filter(n=>n.at<z&&n.at+n.dur>a)};
-     try{format(view(only),{from:bar,to:bar,head:false});continue}catch{}
+     if(!rough.has(bar))try{format(view(only),{from:bar,to:bar,head:false});continue}catch{}
+     if(!only.notes.length)continue;
+     const near=g=>new Set(only.notes.map(n=>Math.round((Math.max(a,n.at)-a)/g))).size,grid=near(Q/16)<near(Q/64)||only.notes.some(n=>n.dur<Q/32)?Q/64:Q/16;
      for(const n of only.notes){const e=n.at+n.dur,s=n.at>=a?Math.min(z-grid,a+Math.round((n.at-a)/grid)*grid):n.at,t=e<=z?Math.max(s+grid,a+Math.round((e-a)/grid)*grid):e;n.at=s;n.dur=t-s}
-     tell('音価で書けない細かい連符などは、近い64分音符の位置に寄せました',bar);
+     tell('音価で書けない細かい連符などは、近い'+(grid<Q/16?256:64)+'分音符の位置に寄せました',bar);
    }
    const seen=new Set();p.notes=p.notes.filter(n=>{const k=[n.layer??1,n.at,n.stroke??n.midi].join();return !seen.has(k)&&seen.add(k)});
    if(spelled(1,piece.bars))continue;

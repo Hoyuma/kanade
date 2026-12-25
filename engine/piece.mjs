@@ -1,7 +1,7 @@
 // Work on a whole piece: choose notes, change them together, voice chords,
 // check the writing, compare two versions, write MIDI. No sound, no files.
 import {artsOf,instruments} from './library.mjs';
-import {Q,articulations,barOf,clock,diatonic,dynamicsOf,format,headText,keyAt,keyOf,levels,masterRange,mixRange,nameIn,nameOf,parse,settle,writingOf} from './notation.mjs';
+import {Q,articulations,barOf,clock,diatonic,dynamicsOf,format,headText,keyAt,keyOf,levels,masterRange,mixRange,nameIn,nameOf,onTick,parse,settle,tick,writingOf} from './notation.mjs';
 const fail=m=>{throw Error(m)};
 const whole=(x,name,lo,hi)=>Number.isInteger(x)&&x>=lo&&x<=hi?x:fail(name+' は '+lo+'〜'+hi+' の整数です');
 const number=(x,name,lo,hi)=>Number.isFinite(x)&&x>=lo&&x<=hi?x:fail(name+' は '+lo+'〜'+hi+' です');
@@ -90,10 +90,10 @@ export function transform(source,{op,select={},...x}){
  }else if(op==='invert'){
    for(const {part,notes} of chosen){if(instruments[part.inst].strokes)fail('打楽器群は反転できません');const axis=x.axis??notes[0]?.midi;for(const n of notes){const k=keyAt(piece,barOf(piece,n.at));let s=0;const dir=Math.sign(n.midi-axis);while(dir&&dir*(n.midi-diatonic(axis,s,k))>0&&Math.abs(s)<60)s+=dir;n.midi=place(part,n,diatonic(axis,-s,k))}}
  }else if(op==='reverse'){const a=piece.starts[from],z=piece.starts[to+1];for(const {notes} of chosen)for(const n of notes)n.at=Math.max(a,a+z-n.at-n.dur)}
- else if(op==='stretch'){if(![2,.5].includes(x.factor))fail('factor は 2 か 0.5 です');const a=piece.starts[from];for(const {part,notes} of chosen){if(x.factor===2){const z=a+(piece.starts[to+1]-a)*2,own=new Set(notes);part.notes=part.notes.filter(n=>own.has(n)||n.at<piece.starts[to+1]||n.at>=z)}for(const n of notes){n.at=a+(n.at-a)*x.factor;n.dur*=x.factor;if(!Number.isInteger(n.at)||!Number.isInteger(n.dur))fail('これ以上短くできません')}}}
+ else if(op==='stretch'){if(![2,.5].includes(x.factor))fail('factor は 2 か 0.5 です');const a=piece.starts[from];for(const {part,notes} of chosen){if(x.factor===2){const z=a+(piece.starts[to+1]-a)*2,own=new Set(notes);part.notes=part.notes.filter(n=>own.has(n)||n.at<piece.starts[to+1]||n.at>=z)}for(const n of notes){n.at=a+(n.at-a)*x.factor;n.dur*=x.factor;if(!onTick(n.at)||!onTick(n.dur))fail('これ以上短くできません')}}}
  else if(op==='thin'){whole(x.every,'every',2,16);for(const {part,notes} of chosen){const times=[...new Set(notes.map(n=>n.at))];replace(part,notes,notes.filter(n=>times.indexOf(n.at)%x.every===0))}}
  else if(op==='arpeggiate'){
-   const v=Math.round(number(x.value??.5,'value',.0625,4)*Q);
+   const v=tick(number(x.value??.5,'value',1/64,4)*Q);
    for(const {part,notes} of chosen){const made=[];for(const g of Map.groupBy(notes,n=>n.at).values()){const up=g.sort((a,b)=>a.midi-b.midi),order=x.pattern==='down'?up.toReversed():x.pattern==='updown'&&up.length>2?[...up,...up.slice(1,-1).reverse()]:up;for(let k=0;k*v<up[0].dur;k++)made.push({...order[k%order.length],at:up[0].at+k*v,dur:Math.min(v,up[0].dur-k*v)})}replace(part,notes,made)}
  }else if(op==='clear')for(const {part,notes} of chosen)replace(part,notes,[]);
  if(outside.length)fail('音域を外れます（fold:true でオクターブを折り返せます）\n'+outside.slice(0,12).join('\n'));
@@ -179,7 +179,7 @@ export function merge(base,mine,theirs,picks={}){
 }
 /** A piece that arrives from outside, checked field by field and rebuilt. */
 export function accept(raw){
- const bad=m=>{throw Error('曲の内容を確認してください　'+m)},int=(x,lo,hi,m)=>Number.isInteger(x)&&x>=lo&&x<=hi?x:bad(m),num=(x,lo,hi,m)=>Number.isFinite(x)&&x>=lo&&x<=hi?x:bad(m),str=(x,n,m)=>typeof x==='string'&&x.length<=n&&!/[\r\n]/.test(x)?x:bad(m),arr=(x,n,m)=>Array.isArray(x)&&x.length<=n?x:bad(m);
+ const bad=m=>{throw Error('曲の内容を確認してください　'+m)},int=(x,lo,hi,m)=>Number.isInteger(x)&&x>=lo&&x<=hi?x:bad(m),place=(x,lo,hi,m)=>onTick(x)&&x>=lo&&x<=hi?x:bad(m),num=(x,lo,hi,m)=>Number.isFinite(x)&&x>=lo&&x<=hi?x:bad(m),str=(x,n,m)=>typeof x==='string'&&x.length<=n&&!/[\r\n]/.test(x)?x:bad(m),arr=(x,n,m)=>Array.isArray(x)&&x.length<=n?x:bad(m);
  if(!raw||typeof raw!=='object')bad('形式');
  const meter=x=>{const m=/^([1-9]\d?)\/(1|2|4|8|16)$/.exec(x?.meter)??bad('拍子');return {bar:int(x.bar,1,2000,'拍子の小節'),meter:m[0],ticks:4*Q*m[1]/m[2]}};
  const strip=(o,range,m)=>{const r={};for(const [k,v] of Object.entries(o??{})){if(!Object.hasOwn(range,k))bad(m+' '+k);r[k]=num(v,...range[k],m+' '+k)}return r};
@@ -194,11 +194,11 @@ export function accept(raw){
    if(!/^\w{1,24}$/.test(p.id)||seen.has(p.id)||!Object.hasOwn(instruments,p.inst))bad('パート '+p.id);seen.add(p.id);
    const def=instruments[p.inst],last=2000*16*Q;total+=arr(p.notes,60000,'音の数').length;if(total>200000)bad('音の数');
    piece.parts.push({id:p.id,inst:p.inst,name:str(p.name,40,'パート名').replace(/\s+/g,'')||def.name,...writingOf(p),
-     notes:p.notes.map(n=>{const o={at:int(n.at,0,last,'音の位置'),dur:int(n.dur,1,last,'音の長さ'),midi:int(n.midi,0,127,'音の高さ'),art:Object.hasOwn(articulations,n.art)?n.art:bad('奏法')};
+     notes:p.notes.map(n=>{const o={at:place(n.at,0,last,'音の位置'),dur:place(n.dur,1,last,'音の長さ'),midi:int(n.midi,0,127,'音の高さ'),art:Object.hasOwn(articulations,n.art)?n.art:bad('奏法')};
        if(def.strokes){if(!Object.hasOwn(def.strokes,n.stroke))bad('打楽器');o.stroke=n.stroke}else if(n.midi<def.range[0]||n.midi>def.range[1])bad(p.id+' の音域');
        if(n.layer>1)o.layer=int(n.layer,2,4,'声部');for(const k of ['short','tenuto','slur'])if(n[k])o[k]=true;if(n.accent)o.accent=int(n.accent,1,2,'アクセント');if(n.swell)o.swell=[2,1,-1].includes(n.swell)?n.swell:bad('膨らみ');
        if(n.play){const r=strip(n.play,playRange,'演奏');if(Object.keys(r).length)o.play=r}return o}),
-     dynamics:arr(p.dynamics,20000,'強弱').map(d=>d.ramp?{at:int(d.at,0,last,'強弱'),ramp:true}:{at:int(d.at,0,last,'強弱'),level:num(d.level,0,1,'強弱')}).sort((a,b)=>a.at-b.at||(a.ramp?1:0)-(b.ramp?1:0))});
+     dynamics:arr(p.dynamics,20000,'強弱').map(d=>d.ramp?{at:place(d.at,0,last,'強弱'),ramp:true}:{at:place(d.at,0,last,'強弱'),level:num(d.level,0,1,'強弱')}).sort((a,b)=>a.at-b.at||(a.ramp?1:0)-(b.ramp?1:0))});
    while(piece.parts.at(-1).dynamics[0]?.ramp)piece.parts.at(-1).dynamics.shift();
  }
  for(const [id,m] of Object.entries(raw.mix??{}))if(seen.has(id)){const r=strip(m,mixRange,'mix');if(Object.keys(r).length)piece.mix[id]=r}

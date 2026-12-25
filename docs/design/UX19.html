@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>奏　画面案19　細かい音価の選び方</title>
+<meta name="description" content="奏の画面案19。作曲モードで32分から256分、付点、連符を選ぶ操作見本。音はすべて合成。">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="icon" href="data:,">
+<style>
+@font-face{font-family:Bravura;src:url(../../app/bravura.woff2)}
+*{box-sizing:border-box;min-width:0}:root{color-scheme:light;--ink:#1f1d1a;--dim:#6b6459;--line:#dcd6ca;--paper:#fbfaf7;--desk:#e9e6df;--accent:#4a3cc0;--soft:#ebe8fb}
+html,body{margin:0;height:100%;overflow:hidden}body{display:flex;flex-direction:column;height:100dvh;background:var(--desk);color:var(--ink);font:15px/1.5 "Yu Gothic UI","Hiragino Sans",system-ui,sans-serif}
+button{font:inherit;color:inherit;background:#fff;border:1px solid var(--line);border-radius:10px;min-height:44px;padding:4px 12px;cursor:pointer;white-space:nowrap}
+#kit{flex:none;display:flex;gap:6px 12px;align-items:center;flex-wrap:wrap;background:#24211d;color:#f3efe6;padding:5px 12px;font-size:13px}#kit button{background:#3a362f;border-color:#575044;color:#fff}#kit [aria-pressed=true]{background:#fff;color:#1f1d1a}
+.top{flex:none;display:flex;gap:8px;align-items:center;background:var(--paper);border-bottom:1px solid var(--line);padding:8px 12px;overflow-x:auto;position:relative}
+.seg{display:flex;background:#eeebe4;border-radius:11px;padding:3px;flex:none}.seg button{border:0;background:none;color:var(--dim);min-width:44px;padding:4px 9px}.seg [aria-pressed=true]{background:#fff;color:var(--ink);box-shadow:0 1px 3px #0002}
+#more[aria-pressed=true]{background:var(--soft);border-color:var(--accent);color:var(--accent);font-weight:600}#more{flex:none}
+#stage{flex:1;min-height:0;position:relative;overflow:hidden;padding:14px}canvas{display:block;width:100%;height:100%;background:#fffefb;border:1px solid var(--line);border-radius:12px;touch-action:none;cursor:crosshair}
+#pop{position:absolute;z-index:5;right:22px;top:22px;width:min(400px,calc(100% - 44px));background:var(--paper);border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 30px #0003;padding:12px 14px;display:grid;gap:10px}#pop[hidden]{display:none}
+#pop header{display:flex;align-items:center}#pop h2{font-size:16px;margin:0;flex:1}.row{display:grid;grid-template-columns:52px 1fr;gap:8px;align-items:center}.row>span{color:var(--dim);font-size:13px}.row div{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:5px}.row button{padding:2px 4px}.row [aria-pressed=true]{background:var(--soft);border-color:var(--accent);color:var(--accent);font-weight:600}
+.row i{font:normal 20px/62px Bravura;display:block;height:46px}.row .n{line-height:1.25;padding:5px 2px;font-size:13px}#say{margin:0;color:var(--dim);font-size:13px}
+@media(max-width:700px){#pop{position:fixed;left:0;right:0;top:auto;bottom:0;width:auto;border-radius:18px 18px 0 0;padding-bottom:20px}.wide{display:none}}
+</style></head><body>
+<div id="kit"><b>画面案19　見本</b><span class="wide">合成の音だけ・保存しません</span><button data-kit="a" aria-pressed="true">案A　「細かく」を足す</button><button data-kit="b" aria-pressed="false">案B　全部並べる</button></div>
+<div class="top" id="top"></div>
+<div id="stage"><canvas id="roll" aria-label="打ち込みの見本。押すと、選んだ音価の音を置きます"></canvas><section id="pop" aria-label="細かい音価" hidden></section></div>
+<script>
+const Q=10080,name=v=>v+'分',V={kit:'a',value:8,dots:0,tuplet:0,open:false,notes:[]},normal={3:2,5:4,7:4,9:8},glyph={32:'\uE1DB',64:'\uE1DD',128:'\uE1DF',256:'\uE1E1'};
+const step=()=>4*Q/V.value*[1,1.5,1.75][V.dots]*(V.tuplet?normal[V.tuplet]/V.tuplet:1),fine=()=>V.value>16||V.dots||V.tuplet&&!(V.value===8&&V.tuplet===3),label=()=>name(V.value)+['','・付点','・複付点'][V.dots]+(V.tuplet?'・'+V.tuplet+'連':'');
+const b=(k,v,t,on,c='')=>'<button data-'+k+'="'+v+'" aria-pressed="'+!!on+'" class="'+c+'">'+t+'</button>';
+function draw(){
+ const plain=!fine(),list=[2,4,8,16];
+ top_.innerHTML='<div class="seg" role="group" aria-label="道具">'+b('x','','✎ 置く',true)+b('x','','選ぶ')+'</div><div class="seg" role="group" aria-label="音価">'+(V.kit==='a'?list:[...list,32,64,128,256]).map(v=>b('value',v,name(v),V.value===v&&!V.dots&&!V.tuplet)).join('')+b('three','','3連',V.value===8&&V.tuplet===3&&!V.dots)+(V.kit==='b'?b('dot','','付点',V.dots)+[5,7,9].map(n=>b('tuplet',n,n+'連',V.tuplet===n)).join(''):'')+'</div>'+(V.kit==='a'?'<button id="more" aria-expanded="'+V.open+'" aria-pressed="'+!plain+'">'+(plain?'細かく':label())+' ▾</button>':'');
+ pop.hidden=!(V.open&&V.kit==='a');
+ pop.innerHTML='<header><h2>細かい音価</h2><button id="shut" aria-label="閉じる">閉じる</button></header><div class="row"><span>音価</span><div>'+[32,64,128,256].map(v=>b('value2',v,'<i>'+glyph[v]+'</i>'+name(v),V.value===v,'n')).join('')+'</div></div><div class="row"><span>付点</span><div>'+['なし','付点','複付点'].map((t,i)=>b('dots',i,t,V.dots===i)).join('')+'</div></div><div class="row"><span>連符</span><div>'+[0,3,5,7,9].map(n=>b('tuplet',n,n||'なし',V.tuplet===n)).join('')+'</div></div><p id="say">'+label()+'　1拍に '+Math.round(Q/step()*100)/100+' 個。選んでも閉じません。</p>';
+ paint();
+}
+function paint(){
+ const w=roll.clientWidth,h=roll.clientHeight,r=devicePixelRatio||1;roll.width=w*r;roll.height=h*r;const g=roll.getContext('2d');g.scale(r,r);const rows=14,rh=h/rows;
+ for(let i=0;i<rows;i++){g.fillStyle=i%2?'#f7f4ed':'#fffefb';g.fillRect(0,i*rh,w,rh)}
+ // 線が 6 px より詰まるときは、線だけを粗くする。置ける位置は細かいまま。
+ let s=step();while(s/(2*Q)*w<6)s*=2;for(let t=0;t<2*Q;t+=s){g.strokeStyle='#e8e2d5';g.beginPath();g.moveTo(t/(2*Q)*w,0);g.lineTo(t/(2*Q)*w,h);g.stroke()}
+ g.strokeStyle='#a9a294';for(const t of [0,Q]){g.beginPath();g.moveTo(t/(2*Q)*w+.5,0);g.lineTo(t/(2*Q)*w+.5,h);g.stroke()}
+ g.fillStyle='#4a3cc0';for(const n of V.notes)g.fillRect(n.at/(2*Q)*w,n.y*rh+2,Math.max(3,n.dur/(2*Q)*w-1),rh-4);
+}
+const top_=document.getElementById('top'),pop=document.getElementById('pop'),roll=document.getElementById('roll');
+document.onclick=e=>{const t=e.target.closest('button');if(!t)return;const d=t.dataset;
+ if(d.kit){V.kit=d.kit;for(const x of document.querySelectorAll('[data-kit]'))x.setAttribute('aria-pressed',x===t)}
+ else if(t.id==='more')V.open=!V.open;else if(t.id==='shut')V.open=false;
+ else if(d.value){V.value=+d.value;V.dots=V.tuplet=0}else if(d.value2)V.value=+d.value2;
+ else if('three' in d){V.value=8;V.dots=0;V.tuplet=3}else if('dot' in d){V.dots=V.dots?0:1;V.tuplet=0}
+ else if(d.dots){V.dots=+d.dots;if(V.dots)V.tuplet=0}else if(d.tuplet){V.tuplet=V.tuplet===+d.tuplet?0:+d.tuplet;if(V.tuplet)V.dots=0}
+ draw()};
+roll.onpointerdown=e=>{const r=roll.getBoundingClientRect(),s=step();V.notes.push({at:Math.floor((e.clientX-r.left)/r.width*2*Q/s)*s,dur:s,y:Math.floor((e.clientY-r.top)/r.height*14)});paint()};
+for(let i=0;i<16;i++)V.notes.push({at:i*Q/32,dur:Q/32,y:13-Math.floor(i*.8)});V.notes.push({at:Q/2,dur:Q,y:1});
+onresize=paint;document.fonts.load('25px Bravura','\uE1DF').then(draw);draw();
+</script></body></html>
