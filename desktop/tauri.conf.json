@@ -1,6 +1,6 @@
 {
   "productName": "奏",
-  "version": "0.20.1",
+  "version": "0.20.2",
   "identifier": "app.kanade.desktop",
   "app": { "windows": [] },
   "bundle": {
