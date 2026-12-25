@@ -604,3 +604,4 @@ main:has(.pieces.as-rows,.scores.as-rows){max-width:1840px}
 .piece-art.paper{background:#dcd6ca}.piece-art.paper img{padding:5px 0;filter:drop-shadow(0 1px 3px #0004)}.about-pdf{margin:0;overflow-wrap:anywhere}.about-covers{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}
 .about-told{margin:0 0 8px;background:#fdf0d8;border:1px solid #ecd5a4;border-radius:9px;padding:7px 12px}
 .shelf-look .look{order:2}.shelf-look [data-do=yuiTags]{order:1;margin-left:auto}.shelf-look:has([data-do=yuiTags]) .look{margin-left:0}.about-wait.yui{background:#ebe8fb;border-color:#c5bdf2}.yui-pick label{min-height:42px}
+@media(max-width:760px){.pieces.as-cover .piece>.row .link{flex:1 1 60%}.pieces.as-cover .piece>.row:has(button:nth-of-type(2)) .link{flex-basis:100%}}

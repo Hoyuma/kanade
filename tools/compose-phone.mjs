@@ -1,7 +1,14 @@
 // The phone's side of a piece, as this PC keeps it: whether the finished sound
 // is sent, and what was asked for while listening. The page does the sending.
+import {createHash} from 'node:crypto';
+import {forPhone} from '../app/about.mjs';
 import {partList} from '../app/sound-parcel.mjs';
 export async function phone(store,action,id,x){
+ // The covers and facts of the pieces that phones have, by a mark that changes with them. want: one of them whole.
+ if(action==='abouts'){
+   const out=[];for(const p of x.want?[{piece:x.want}]:await store.list()){const m=await store.meta(p.piece);if(!m.phone?.on)continue;const about=forPhone(m.about);out.push({piece:p.piece,sum:createHash('sha256').update(JSON.stringify(about)).digest('hex'),...(x.want?{about}:{})})}
+   return {pieces:out};
+ }
  if(action==='phones'){
    const out=[];
    for(const p of await store.list()){

@@ -44,7 +44,7 @@ const bucket={async put(k,v){objects.set(k,Buffer.from(v))},async get(k){const b
 const env={OWNER_UID:'owner',DEVICES:JSON.stringify({[hash(pc)]:'pc',[hash(phone)]:'mobile'}),ORIGINALS:bucket},lib=new Library({id:{toString:()=>'u'},storage},env);
 serve(async(q,path,body)=>{
  const id=hash(q.headers['x-device']||''),uid=(q.headers.authorization||'').replace('Bearer ',''),admin=/^\/api\/(who|apply|devices|adduser|setuser|approve|remove|rename|host)$/.exec(path);
- const reply=registry(sql,env,{uid,id,mark:q.headers['x-kanade-pc'],action:admin?admin[1]:'authorize',data:admin?JSON.parse(body.toString()||'{}'):/^\/api\/(sound|piece)/.test(path)?{phones:true}:{}});
+ const reply=registry(sql,env,{uid,id,mark:q.headers['x-kanade-pc'],action:admin?admin[1]:'authorize',data:admin?JSON.parse(body.toString()||'{}'):/^\/api\/(sound|piece|about)/.test(path)?{phones:true}:{}});
  if(admin||!reply.ok)return reply;
  const {role,phones=[],travels=[]}=await reply.json();calls.push([role,path.split('/')[2]]);
  return lib.fetch(new Request('http://x'+path,{method:'POST',body,headers:{'content-length':String(body.length),'x-device':id,'x-role':role,'x-phones':phones.join(),'x-travels':travels.join(),...(q.headers['x-kanade-receiving']?{'x-kanade-receiving':'1'}:{})}}));

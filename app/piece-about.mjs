@@ -6,9 +6,10 @@ import {desktop,travelling} from './sync.mjs';
 import {io} from './storage.mjs';
 import {aboutFields,coverOf,coverUrl,opening} from './about.mjs';
 import {book,changed as tagsChanged} from './tags.mjs';
+import {pokeAbout} from './about-share.mjs';
 export const pdfToPhone=8*1048576;
 export const stars=n=>n?'<span class="stars" aria-label="難度 '+n+'">'+'★'.repeat(n)+'☆'.repeat(5-n)+'</span>':'';
-const ask=async(action,data)=>(await import('./sound-send.mjs')).compose(action,data);
+const ask=async(action,data)=>{const r=await (await import('./sound-send.mjs')).compose(action,data);if(action==='about')pokeAbout();return r};
 // ---- 並び替えと見せ方。端末ごとに覚える
 export const sorts={changed:['更新した順','新しい順','古い順'],created:['追加した順','新しい順','古い順'],title:['曲名','逆順','五十音順'],composer:['作曲者','逆順','五十音順'],level:['難度','難しい順','易しい順']};
 const read=()=>{try{const x=JSON.parse(localStorage.getItem('kanade-shelf'));return x&&Object.hasOwn(sorts,x.sort)&&['cover','rows'].includes(x.view)?x:null}catch{return null}};
@@ -101,7 +102,7 @@ export function aboutForm(p){
  const one=(k,t)=>'<button type="button" data-do="pieceCover:'+p.piece+':'+k+'" aria-pressed="'+(v.use===k)+'"><span class="piece-art'+(k==='pdf'?' paper':'')+'" data-own="'+k+'"></span><span>'+t+'</span></button>';
  const said=saidLast;saidLast='';
  return '<h3>表紙</h3>'+(said?'<p class="about-told" role="status">'+esc(said)+'</p>':'')+'<div class="about-covers">'+(v.own?one('own','選んだ画像'):'')+(v.pdf?one('pdf','PDF の1ページ目'):'')+(v.cover?one('ai','AI の表紙'):'')+one('auto','自動（冒頭の譜面）')+'</div><div class="row">'+b('pieceFile:'+p.piece+':image',v.own?'画像を選び直す':'画像を選ぶ')+b('pieceCoverAsk:'+p.piece,v.cover?'AI に別の表紙を頼む':'AI に表紙を頼む')+'</div>'+
-   '<h3>元の PDF</h3>'+(v.pdf?'<p class="about-pdf"><b>'+esc(v.pdf.name)+'</b>　<small>'+(v.pdf.size/1048576).toFixed(1)+' MB　入れた PC に、そのまま保存しています</small></p><div class="row">'+b('piecePdf:'+p.piece,'開く')+b('pieceFile:'+p.piece+':pdf','別の PDF にする')+'</div><label class="row"><input type="checkbox" data-share="'+p.piece+'"'+(v.share?' checked':'')+'><span>スマホにも PDF を送る　<small>次に音を送るときに一緒に届きます（'+pdfToPhone/1048576+' MB まで）。外すと、次からは表紙だけです</small></span></label>':'<div class="row">'+b('pieceFile:'+p.piece+':pdf','PDF を入れる')+'<small>1ページ目が表紙になり、いつでも開けます</small></div>')+
+   '<h3>元の PDF</h3>'+(v.pdf?'<p class="about-pdf"><b>'+esc(v.pdf.name)+'</b>　<small>'+(v.pdf.size/1048576).toFixed(1)+' MB　入れた PC に、そのまま保存しています</small></p><div class="row">'+b('piecePdf:'+p.piece,'開く')+b('pieceFile:'+p.piece+':pdf','別の PDF にする')+'</div><label class="row"><input type="checkbox" data-share="'+p.piece+'"'+(v.share?' checked':'')+'><span>スマホにも PDF を送る　<small>次に音を送るときに一緒に届きます（'+pdfToPhone/1048576+' MB まで）。表紙と情報は、許さなくてもすぐ届きます</small></span></label>':'<div class="row">'+b('pieceFile:'+p.piece+':pdf','PDF を入れる')+'<small>1ページ目が表紙になり、いつでも開けます</small></div>')+
    '<h3>曲の情報</h3><div class="about-form" data-piece="'+p.piece+'">'+aboutFields.map(([k,t])=>field(k,t,v)).join('')+'</div><p class="hint" role="status" id="aboutSaid">書いた所から保存します。</p>';
 }
 /** After the window is drawn: the two pictures, and saving at every change. */
@@ -121,7 +122,7 @@ async function act({op,piece,v,notice}){
    const pdf=v[0]==='pdf',file=await pick(pdf?'application/pdf,.pdf':'image/*');if(!file)return;
    if(!pdf)return void await ask('about',{piece,kind:'own',picture:await readImage(file)});
    if(file.size>96*1048576)throw Error('PDF は 96 MB までです');const line=new TextEncoder().encode(JSON.stringify({piece,name:file.name})),n=new DataView(new ArrayBuffer(4));n.setUint32(0,line.length);
-   const r=await fetch('/vault/compose-pdf',{method:'POST',headers:{'x-kanade':'1'},body:new Blob([n,line,file])});if(!r.ok)throw Error((await r.json().catch(()=>({}))).error||'PDF を保存できません');saidLast='PDF を曲と一緒に保存しました';return
+   const r=await fetch('/vault/compose-pdf',{method:'POST',headers:{'x-kanade':'1'},body:new Blob([n,line,file])});if(!r.ok)throw Error((await r.json().catch(()=>({}))).error||'PDF を保存できません');saidLast='PDF を曲と一緒に保存しました';pokeAbout();return
  }
  if(op==='pieceCoverAsk'){await ask('ask',{piece,text:'この曲の表紙を作ってください（guide の topic=about）。曲の情報の分かる所と、タグの候補もあれば出してください。'});notice('依頼に入れました。Claude などで「奏の依頼を見て」と頼むと、作ってもらえます。')}
 }
