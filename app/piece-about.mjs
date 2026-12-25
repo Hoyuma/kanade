@@ -6,6 +6,7 @@ import {desktop} from './sync.mjs';
 import {io} from './storage.mjs';
 import {aboutFields,coverOf,coverUrl,opening} from './about.mjs';
 import {book,changed as tagsChanged} from './tags.mjs';
+export const pdfToPhone=8*1048576;
 export const stars=n=>n?'<span class="stars" aria-label="難度 '+n+'">'+'★'.repeat(n)+'☆'.repeat(5-n)+'</span>':'';
 const ask=async(action,data)=>(await import('./sound-send.mjs')).compose(action,data);
 // ---- 並び替えと見せ方。端末ごとに覚える
@@ -27,8 +28,8 @@ export function sortPieces(rows){
 }
 // ---- 表紙。作った絵は端末に控え、版が変わったら作り直す
 const ready=new Map(),wanted=[];let working=false;
-export const coverBox=p=>{const url=ready.get(p.piece+'/'+keyOf(p));return '<span class="piece-art" data-cover="'+esc(p.piece)+'">'+(url?'<img alt="" src="'+url+'">':'')+'</span>'};
-const keyOf=p=>p.about?.use==='ai'?'ai'+p.about.cover:'auto'+(p.version??0);
+export const coverBox=p=>{const url=ready.get(p.piece+'/'+keyOf(p));return '<span class="piece-art'+(p.about?.use==='pdf'?' paper':'')+'" data-cover="'+esc(p.piece)+'">'+(url?'<img alt="" src="'+url+'">':'')+'</span>'};
+const keyOf=p=>{const a=p.about;return a?.use==='ai'?'ai'+a.cover:a?.use==='own'?'own'+a.own:a?.use==='pdf'?'pdf'+a.pdf.at+'-'+a.page:'auto'+(p.version??0)};
 /** Fills the covers that are on the screen and not there yet, one after the other. */
 export function fillCovers(list,rows,db){
  const fit=()=>{while(wanted.length>200)wanted.pop()};
@@ -46,11 +47,32 @@ async function next(){
 }
 async function cover(p,db){
  const key=keyOf(p);
- if(p.about?.use==='ai'){const svg=p.svg??(desktop()?(await ask('cover',{piece:p.piece})).svg:null),good=svg&&coverOf(svg,true);if(good)return coverUrl(good)}
+ const use=p.about?.use;
+ if(use&&use!=='auto'){
+   const got=p.art??(p.svg?{svg:p.svg}:desktop()?await ask('cover',{piece:p.piece}):{}),good=use==='ai'&&got.svg&&coverOf(got.svg,true);if(good)return coverUrl(good);
+   const url=use==='own'?got.own:use==='pdf'?got.page??(desktop()?await firstPage(p).catch(()=>null):null):null;if(url)return url;
+ }
  const kept=db&&await io(db,(s,f,t)=>t.get(['piece-cover',p.piece])).catch(()=>null);if(kept?.key===key)return kept.url;
  const o=desktop()?await ask('opening',{piece:p.piece}):await fromSound(p.piece,db);const url=o?.opening&&await drawOpening(o);
  if(url&&db)io(db,(s,f,t)=>t.put({key,url},['piece-cover',p.piece])).catch(()=>{});return url;
 }
+/** The file as it was given. */
+export async function sourcePdf(piece,name='元の楽譜.pdf'){const r=await fetch('/vault/compose-pdf',{method:'POST',headers:{'x-kanade':'1'},body:JSON.stringify({piece})});if(!r.ok)throw Error((await r.json().catch(()=>({}))).error||'元の PDF を開けません');return new File([await r.blob()],name,{type:'application/pdf'})}
+/** Whole, whatever its shape, and small enough to go to the other devices. */
+function small(from,w=640,h=440){
+ const k=Math.min(1,w/from.width,h/from.height),c=document.createElement('canvas');c.width=Math.max(1,Math.round(from.width*k));c.height=Math.max(1,Math.round(from.height*k));const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.imageSmoothingQuality='high';g.drawImage(from,0,0,c.width,c.height);
+ for(const q of [.86,.75,.6,.45,.3]){const url=c.toDataURL('image/jpeg',q);if(url.length<=64000)return url}
+ return k<.05?null:small(c,w*.7,h*.7);
+}
+async function firstPage(p){
+ const {openDocument}=await import('./paper.mjs'),doc=await openDocument(await sourcePdf(p.piece,p.about.pdf.name));
+ try{const url=small(await doc.render(1,1280));p.about=(await ask('about',{piece:p.piece,kind:'page',picture:url})).about;return url}finally{doc.close()}
+}
+async function readImage(file){
+ if(!/^image\/(png|jpeg|webp|gif|bmp|avif)$/.test(file.type)||file.size>40e6)throw Error('PNG・JPEG・WebP などの画像（40 MB まで）を選んでください');
+ const img=await createImageBitmap(file).catch(()=>{throw Error('この画像は開けません')});try{return small(img)}finally{img.close()}
+}
+const pick=accept=>new Promise(ok=>{const i=document.createElement('input');i.type='file';i.accept=accept;i.onchange=()=>ok(i.files[0]??null);i.oncancel=()=>ok(null);i.click()});
 async function fromSound(piece,db){const {openSound}=await import('./listen-store.mjs'),{music}=await openSound(db,piece);return {opening:opening(music),mine:music.mine??[]}}
 /** The first bars, drawn as on the score screen. */
 export async function drawOpening({opening:o,mine=[]}){
@@ -76,18 +98,31 @@ const field=(k,label,v)=>{
 };
 export function aboutForm(p){
  const v=p.about;if(!desktop()){const l=aboutFields.filter(([k])=>v?.values[k]);return l.length?'<h3>曲の情報</h3><dl class="about-list">'+l.map(([k,t])=>'<div><dt>'+t+'</dt><dd>'+(k==='level'?stars(v.values[k]):esc(v.values[k]))+'</dd></div>').join('')+'</dl>':''}
- return '<h3>表紙</h3><div class="about-covers"><button type="button" data-do="pieceCover:'+p.piece+':auto" aria-pressed="'+(v.use==='auto')+'"><span class="piece-art" data-own="auto"></span><span>自動（冒頭の譜面）</span></button>'+(v.cover?'<button type="button" data-do="pieceCover:'+p.piece+':ai" aria-pressed="'+(v.use==='ai')+'"><span class="piece-art" data-own="ai"></span><span>AI の表紙</span></button>':'')+'</div><div class="row">'+b('pieceCoverAsk:'+p.piece,v.cover?'AI に別の表紙を頼む':'AI に表紙を頼む')+'</div>'+
+ const one=(k,t)=>'<button type="button" data-do="pieceCover:'+p.piece+':'+k+'" aria-pressed="'+(v.use===k)+'"><span class="piece-art'+(k==='pdf'?' paper':'')+'" data-own="'+k+'"></span><span>'+t+'</span></button>';
+ const said=saidLast;saidLast='';
+ return '<h3>表紙</h3>'+(said?'<p class="about-told" role="status">'+esc(said)+'</p>':'')+'<div class="about-covers">'+(v.own?one('own','選んだ画像'):'')+(v.pdf?one('pdf','PDF の1ページ目'):'')+(v.cover?one('ai','AI の表紙'):'')+one('auto','自動（冒頭の譜面）')+'</div><div class="row">'+b('pieceFile:'+p.piece+':image',v.own?'画像を選び直す':'画像を選ぶ')+b('pieceCoverAsk:'+p.piece,v.cover?'AI に別の表紙を頼む':'AI に表紙を頼む')+'</div>'+
+   '<h3>元の PDF</h3>'+(v.pdf?'<p class="about-pdf"><b>'+esc(v.pdf.name)+'</b>　<small>'+(v.pdf.size/1048576).toFixed(1)+' MB　入れた PC に、そのまま保存しています</small></p><div class="row">'+b('piecePdf:'+p.piece,'開く')+b('pieceFile:'+p.piece+':pdf','別の PDF にする')+'</div><label class="row"><input type="checkbox" data-share="'+p.piece+'"'+(v.share?' checked':'')+'><span>スマホにも PDF を送る　<small>次に音を送るときに一緒に届きます（'+pdfToPhone/1048576+' MB まで）。外すと、次からは表紙だけです</small></span></label>':'<div class="row">'+b('pieceFile:'+p.piece+':pdf','PDF を入れる')+'<small>1ページ目が表紙になり、いつでも開けます</small></div>')+
    '<h3>曲の情報</h3><div class="about-form" data-piece="'+p.piece+'">'+aboutFields.map(([k,t])=>field(k,t,v)).join('')+'</div><p class="hint" role="status" id="aboutSaid">書いた所から保存します。</p>';
 }
 /** After the window is drawn: the two pictures, and saving at every change. */
 export async function bindAbout(dlg,p,db,again){
  const form=dlg.querySelector('.about-form');if(!form)return;
+ for(const box of dlg.querySelectorAll('[data-share]'))box.onchange=async()=>{const said=dlg.querySelector('#aboutSaid');try{p.about=(await ask('about',{piece:p.piece,share:box.checked})).about;if(said)said.textContent=box.checked?'次に音を送るとき、PDF も届きます':'次からは、PDF を送りません'}catch(e){box.checked=!box.checked;if(said)said.textContent=e.message}};
  form.onchange=async e=>{const k=e.target.dataset.about;if(!k)return;const said=dlg.querySelector('#aboutSaid');try{p.about=(await ask('about',{piece:p.piece,fields:{[k]:e.target.value}})).about;if(said)said.textContent='保存しました';e.target.closest('label')?.querySelector('.by-ai')?.remove();again()}catch(x){if(said)said.textContent='保存できません　'+x.message}};
  for(const el of dlg.querySelectorAll('[data-own]')){const q={...p,about:{...p.about,use:el.dataset.own}},url=await cover(q,db).catch(()=>null);if(url&&el.isConnected)el.innerHTML='<img alt="" src="'+url+'">'}
 }
-export async function aboutAct({op,piece,v,notice}){
+// What went wrong is said in the window that was open, and it stays open.
+let saidLast='';
+export async function aboutAct(x){try{return await act(x)}catch(e){saidLast=e.message;x.notice(e.message)}}
+async function act({op,piece,v,notice}){
  if(op==='pieceIdea')return void await ask('about',{piece,idea:v[0],take:v[1]==='1'});
  if(op==='pieceCover')return void await ask('about',{piece,use:v[0]});
+ if(op==='pieceFile'){
+   const pdf=v[0]==='pdf',file=await pick(pdf?'application/pdf,.pdf':'image/*');if(!file)return;
+   if(!pdf)return void await ask('about',{piece,kind:'own',picture:await readImage(file)});
+   if(file.size>96*1048576)throw Error('PDF は 96 MB までです');const line=new TextEncoder().encode(JSON.stringify({piece,name:file.name})),n=new DataView(new ArrayBuffer(4));n.setUint32(0,line.length);
+   const r=await fetch('/vault/compose-pdf',{method:'POST',headers:{'x-kanade':'1'},body:new Blob([n,line,file])});if(!r.ok)throw Error((await r.json().catch(()=>({}))).error||'PDF を保存できません');saidLast='PDF を曲と一緒に保存しました';return
+ }
  if(op==='pieceCoverAsk'){await ask('ask',{piece,text:'この曲の表紙を作ってください（guide の topic=about）。曲の情報の分かる所と、タグの候補もあれば出してください。'});notice('依頼に入れました。Claude などで「奏の依頼を見て」と頼むと、作ってもらえます。')}
 }
 // ---- タグの候補

@@ -1,5 +1,13 @@
 # 奏 - Kanade - 開発ロードマップ
 
+## 0.29.0　元の PDF と画像の表紙（画面案17の2つ目）
+
+- **達成**　`tools/piece-pdf.mjs`（曲のフォルダーに `source-<SHA-256 の頭32字>.pdf`。上書きせず、開くときに内容を確かめる）。小さな絵は `about` の `own`・`page`（1枚 64,000 字まで）、PDF の印は `pdf`、スマホへの許可は `share`。`/vault/compose-pdf` で出し入れする。スマホへは音の荷物の曲データに添えるので、荷物の形とクラウドは変えていない。
+- **見つけて直した不具合**　返事を始めてから失敗すると、サーバーごと落ちる所（作曲側の入口）。0.26.2 と同じ種類で、入口に守りを入れた。
+- **確認**　`tests/about.mjs`、`tests/piece-pair.mjs`（本体は渡らない、0.28 が混ざっても消えない）、`tools/test_piece_pdf.py`（実際のサーバーと MCP。縦・横・見開きの四隅の印が残ること、大きい画像、にせもの、壊れたファイル）、`tools/test_ink_share.py`（許した曲だけ PDF がスマホで開ける）、`tools/test_fit.py`・`test_covers.py`（列の間が12 px 以上）。
+- **未確認**　実機の iPhone と持ち出し用 PC、実際の楽譜の PDF。
+- **次の一手**　結のタグ付け（合成の譜面で当たり方を先に確かめる）、持ち出し用 PC へ PDF の本体を渡す。
+
 ## 0.28.0　作曲した曲の表紙と情報（画面案17の1つ目）
 
 - **達成**　決まり `app/about.mjs`、画面 `app/piece-about.mjs`、置き場は曲の `piece.json` の `about`（音楽の版とは別。版は増えない）。AI は `piece action=about` と guide `topic=about`。表紙の SVG は、許した要素と属性だけを書き直して通す。

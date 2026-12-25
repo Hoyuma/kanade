@@ -8,7 +8,8 @@ import {join} from 'node:path';
 import {pieceStore,pieceFrom,isOwn} from '../tools/pieces.mjs';
 import {FORMAT,pairing} from '../tools/piece-pair.mjs';
 import {parse} from '../engine/notation.mjs';
-import {aboutView,aiWrites,userWrites} from '../app/about.mjs';
+import {aboutView,aiWrites,putPicture,userWrites} from '../app/about.mjs';
+import {attachPdf,readPdf} from '../tools/piece-pdf.mjs';
 const text='title 合成\nkey C\npart vln1\npart hn\npart vc\n@vln1 1 {leg mf} c5:4 d5 e5 f5\n@hn 1 {leg mf} c4:1\n@vc 1 {leg mf} c3:1';
 const bar=(part,notes)=>p=>parse('@'+part+' 1 {leg mf} '+notes,p),notesOf=(piece,id)=>piece.parts.find(p=>p.id===id).notes.map(n=>n.midi).join();
 function two(t){
@@ -118,4 +119,11 @@ test('an older 奏 on either side loses nothing that was written, and catches up
  await settle();assert.deepEqual(await view(home),{composer:'外で書いた'});
  // 古い持ち出し用 PC が知らない項目を受け取っても、曲はそのまま使える
  const [h]=await H.heads();assert.equal(h.head.format,FORMAT);
+});
+test('the pictures reach the other PC, the PDF itself stays where it was put, and an older 奏 takes nothing away',async t=>{
+ const {home,away,H,A,settle}=two(t),{id}=await home.create(pieceFrom(text),{by:'あなた',summary:'作る'}),url='data:image/jpeg;base64,/9j/4AAQ',bytes=Buffer.from('%PDF-1.4 合成'),view=async s=>aboutView((await s.meta(id)).about);
+ await attachPdf(home,id,'架空.pdf',bytes,'user');await home.about(id,a=>putPicture(a,'page',url));await settle();assert.equal((await view(away)).use,'pdf');assert.equal((await away.meta(id)).about.page[0],url);assert.deepEqual(await readPdf(home,id),bytes);await assert.rejects(readPdf(away,id),/入れた PC/);
+ assert.ok(!JSON.stringify((await H.heads())[0]).includes('%PDF'),'本体は渡らない');await away.about(id,a=>putPicture(a,'own',url));await settle();for(const s of [home,away])assert.equal((await view(s)).use,'own');
+ // 0.28 の奏は、知らない項目を捨てて返す
+ const [h]=await H.heads(),{own,page,pdf,...rest}=h.head.about;void own;void page;void pdf;await A.arrive({head:{...h.head,about:{...rest,use:null}},sum:'old',...await H.version(id,1)});assert.equal((await view(away)).use,'own');await settle();assert.equal((await view(home)).use,'own');assert.deepEqual(await A.outgoing(),[]);
 });

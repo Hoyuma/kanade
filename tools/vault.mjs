@@ -154,6 +154,7 @@ export async function localApi(req,res,origin){
      res.setHeader('content-type','application/json');
      return res.end(JSON.stringify(await aiApi(req.url,await body(req,12*chunkSize),home)));
    }
+   if(req.url==='/vault/compose-pdf')return composeApi(req.url,await body(req,97*1024*1024),res);
    if(/^\/vault\/compose(-sound|-kit)?$/.test(req.url))return composeApi(req.url,await body(req,32*1024*1024),res);
    if(req.url==='/vault/muse')return res.end(JSON.stringify(await muse(home,JSON.parse((await body(req,24*1024*1024)).toString()))));
    if(req.url==='/vault/rescue'){

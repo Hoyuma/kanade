@@ -8,7 +8,7 @@ import {jobInfo} from './job-ui.mjs';
 import {untouched} from './preview.mjs';
 import {pendingChecks} from './checks.mjs';
 import {afterDraw,drawBar,emptyNote,pickButton,sifted,tagLine,tagPick,tagWords} from './tag-ui.mjs';
-import {aboutAct,aboutCells,aboutForm,aboutLine,aboutWords,bindAbout,coverBox,fillCovers,flipCandidate,listHead,look,lookBar,putTags,setLook,sortPieces,tagReview,tellNames,waitingNote} from './piece-about.mjs';
+import {aboutAct,aboutCells,aboutForm,aboutLine,aboutWords,bindAbout,coverBox,fillCovers,flipCandidate,listHead,look,lookBar,putTags,setLook,sortPieces,sourcePdf,tagReview,tellNames,waitingNote} from './piece-about.mjs';
 const kinds=[['compose','作曲'],['score','譜面']],time=t=>(t/60|0)+':'+String(Math.floor(t%60)).padStart(2,'0');
 export const kindTabs=now=>'<div class="segment kinds" role="group" aria-label="棚の種類">'+kinds.map(([k,t])=>b('shelf:'+k,t,k===now)).join('')+'</div>';
 export const shelfNav=tab=>'<nav class="bottom shelf-nav" aria-label="画面">'+b('library','音楽棚',tab==='shelf')+b('syncAll','同期と保存',tab==='sync')+b('preferences','設定')+'</nav>';
@@ -48,7 +48,7 @@ async function gather(db){
  const here=rows.filter(r=>!r.gone),away=[...there,...rows.filter(r=>r.gone&&!there.some(s=>s.piece===r.piece))].filter(s=>!here.some(r=>r.piece===s.piece));
  const wished=p=>asks.some(n=>n.piece===p&&n.kind==='send'),words=p=>{const l=asks.filter(n=>n.piece===p&&n.kind!=='send'),w=l.filter(n=>!['done','cancelled'].includes(n.state)).length,d=l.filter(n=>n.state==='done'&&!n.read).length;return [d?'返事 '+d+'件':'',w?'指示 '+w+'件':''].filter(Boolean).join('　')};
  return {error:status.error,rows:[
-   ...here.map(r=>({piece:r.piece,title:r.title,at:r.at,about:r.about??null,svg:r.svg,version:r.version,open:true,line:'第'+r.version+'版　'+time(r.seconds)+'　'+sizeText(r.size),text:r.words,note:[r.fresh?'新着':'',words(r.piece)].filter(Boolean).join('　'),busy:status.busy.get(r.piece),link:link('on','この端末に保存　圏外でも聴ける'),row:r})),
+   ...here.map(r=>({piece:r.piece,title:r.title,at:r.at,about:r.about??null,svg:r.svg,art:r.art,version:r.version,open:true,line:'第'+r.version+'版　'+time(r.seconds)+'　'+sizeText(r.size),text:r.words,note:[r.fresh?'新着':'',words(r.piece)].filter(Boolean).join('　'),busy:status.busy.get(r.piece),link:link('on','この端末に保存　圏外でも聴ける'),row:r})),
    ...away.map(s=>{const ready=s.state==='ready';return {piece:s.piece,title:s.title,at:s.at??'',line:'第'+s.version+'版　'+time(s.seconds??0),busy:status.busy.get(s.piece),row:s,
      link:ready?link('wait','クラウドにあります　未受信'):s.state==='open'?link('wait','PC が送信中'):link('off',wished(s.piece)?'PC に頼みました':'この端末にない'),act:ready?b('pieceGet:'+s.piece,'受け取る',false,'','prime'):wished(s.piece)?'':b('pieceAsk:'+s.piece,'PC に頼む')}})]};
 }
@@ -86,12 +86,17 @@ export async function pieceMenu({db,piece,dialog,dlg,again=()=>{}}){
  const p=(await gather(db)).rows.find(p=>p.piece===piece);if(!p)throw Error('この曲が見つかりません');
  if(desktop()){dialog(p.title,'<p>'+p.link+'</p><p>スマホへ送る・やめる設定は、曲を開いて「スマホへ」から変えられます。'+(travelling()?'送るのはホストです。片付けると、ホストでも片付きます。':'')+'</p><div class="row">'+b('piece:'+piece,'曲を開く',false,'','prime')+b('pieceTrash:'+piece,'片付ける')+'</div>'+tagPick(piece,p.title)+aboutForm(p));return bindAbout(dlg,p,db,again)}
  const {sizeText}=await import('./listen-store.mjs'),older=p.row?.older;
- return dialog(p.title,'<p>'+p.link+'</p>'+(p.open?'<div class="row">'+b('piece:'+piece,'曲を開く',false,'','prime')+b('pieceAsk:'+piece,'最新の版を PC に頼む')+'</div><h3>この端末</h3><div class="row">'+(older?b('pieceOlder:'+piece,'前の版（第'+older.version+'版・'+sizeText(older.size)+'）を消す'):'')+b('pieceForget:'+piece,'端末から消す',false,'','danger')+'</div><p class="hint">PC にある曲は消えません。</p>':'<div class="row">'+(p.act??'')+'</div>')+tagPick(piece,p.title)+aboutForm(p));
+ return dialog(p.title,'<p>'+p.link+'</p>'+(p.open?'<div class="row">'+b('piece:'+piece,'曲を開く',false,'','prime')+b('pieceAsk:'+piece,'最新の版を PC に頼む')+(p.row?.hasPdf?b('piecePdf:'+piece,'元の PDF を見る'):'')+'</div><h3>この端末</h3><div class="row">'+(older?b('pieceOlder:'+piece,'前の版（第'+older.version+'版・'+sizeText(older.size)+'）を消す'):'')+b('pieceForget:'+piece,'端末から消す',false,'','danger')+'</div><p class="hint">PC にある曲は消えません。</p>':'<div class="row">'+(p.act??'')+'</div>')+tagPick(piece,p.title)+aboutForm(p));
 }
 export async function pieceAct({op,piece,rest=[],db,dialog,dlg,notice,again}){
  if(op==='pieceMenu')return pieceMenu({db,piece,dialog,dlg,again});
  // In the window of a piece a press changes one thing and stays there (menus.mjs).
  if(['pieceIdea','pieceCover','pieceCoverAsk'].includes(op)){const own=op==='pieceIdea'?dlg.querySelector('.about-form').dataset.piece:piece;await aboutAct({op,piece:own,v:op==='pieceIdea'?[piece,...rest]:rest,notice});return again?.()}
+ if(op==='pieceFile'){await aboutAct({op,piece,v:rest,notice});return again?.()}
+ if(op==='piecePdf'){
+   const [{previewDialog},file]=await Promise.all([import('./preview.mjs'),desktop()?sourcePdf(piece):(await import('./listen-store.mjs')).pdfOf(db,piece)]),p=(await gather(db)).rows.find(p=>p.piece===piece);
+   return previewDialog({title:p?.title??'元の PDF',part:'元の PDF',score:null,file,dialog,dlg});
+ }
  if(op==='pieceTags'){const {rows}=await gather(db);if(tagReview(rows,dialog)){fillCovers(dlg,rows,db);dlg.onclick=e=>{const el=e.target.closest('[data-shelf=cand]');if(el)flipCandidate(el)}}return}
  if(op==='pieceTagsPut'||op==='pieceTagsNone'){const n=await putTags(op==='pieceTagsPut');dlg.close();notice(op==='pieceTagsPut'?n+' 個のタグを付けました':'付けずに閉じました');return again?.()}
  if(op==='pieceClash')return (await import('./piece-clash.mjs')).clashDialog({piece,dialog,dlg,notice});
