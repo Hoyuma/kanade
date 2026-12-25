@@ -53,6 +53,7 @@ export async function erase(lib,song,expected){
        queue('edits/'+id+'/'+checksum);
      sql.exec('DELETE FROM edits WHERE song=?',song);
      sql.exec('DELETE FROM uploads WHERE song=?',song);
+     if(has('tag_facts'))sql.exec('DELETE FROM tag_facts WHERE substr(key,1,?)=?',song.length+3,'s/'+song+'/');
      sql.exec('INSERT INTO erased VALUES (?,?)',song,crypto.randomUUID());
    });
  }
