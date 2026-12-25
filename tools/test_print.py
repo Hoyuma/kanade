@@ -98,7 +98,7 @@ try:
         # 点線の段を決める。練習から「見直す」を押すと作曲の側で並べて開き、1段ずつ聞く
         kept = lambda: (json.loads((folder / 'print-user.json').read_text(encoding='utf8'))['by'] or {}).popitem()[1]['pins'] if (folder / 'print-user.json').exists() else []; idle = lambda: page.wait_for_function("()=>!document.querySelector('.pstate [role=status]')", timeout=30000); dots = lambda: len({b['at'] for b in state()['print']['map']['bars'] if b and b.get('doubt')})
         idle(); had = dots(); assert had >= 2, had; press('fixOpen'); page.wait_for_selector('.pfix'); page.wait_for_selector('.psys'); shot('fix'); assert state()['face'] == 'both' and page.locator('.cview canvas').is_visible(), state()['face']; q = page.locator('.pfix p b').inner_text(); a, z = [int(x) for x in q.replace(' 小節', '').split('〜')]
-        assert state()['at'] == state()['starts'][a], '問いの段の最初の小節へ移る'; press('fixYes'); page.wait_for_timeout(150); idle(); assert kept()[0]['bar'] == a and kept()[0]['last'] == z and kept()[0]['by'] == 'user' and dots() < had
+        assert state()['at'] == state()['starts'][a], '問いの段の最初の小節へ移る'; press('fixYes'); page.wait_for_timeout(150); idle(); assert kept()[0]['bar'] == a and [len(c) for _, c in kept()[0]['runs']] == [z - a + 2] and kept()[0]['by'] == 'user' and dots() < had
         # 1つ前に戻すと、記録も点線も戻る
         press('fixUndo'); idle(); page.wait_for_timeout(150); assert kept() == [] and dots() == had and str(a) in page.locator('.pfix p b').inner_text()
         # わざと違う番号にしても、決めたとおりになり、取り消せる

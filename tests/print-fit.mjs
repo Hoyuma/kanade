@@ -64,7 +64,7 @@ test('控えは元の PDF と結び付き、替わった PDF・壊れたファ�
    await writeFile(join(dir,'print-seen.json.gz'),'broken');assert.equal((await seenOf(store,'x')).pages,null);
    // 決めた段は別のファイルに残り、表を作り直しても、PDF を替えて戻しても消えない。AI の案は、利用者が決めた段を動かさない
    const marks=marksOf(piece),at={page:0,top:map.systems[0].top};await pinPrint(store,'x',{source:hash,marks,set:{...at,bar:2}},'yui');assert.equal((await printOf(store,'x')).user.pins[0].by,'yui');
-   await pinPrint(store,'x',{source:hash,marks,set:{...at,bar:1,last:4,a:.1,by:'yui'}});let u=(await printOf(store,'x')).user;assert.deepEqual([u.pins.length,u.pins[0].by,u.pins[0].bar],[1,'user',1]);
+   await pinPrint(store,'x',{source:hash,marks,set:{...at,bar:1,runs:[[1,[.1,.3]]],by:'yui'}});let u=(await printOf(store,'x')).user;assert.deepEqual([u.pins.length,u.pins[0].by,u.pins[0].bar],[1,'user',1]);
    await pinPrint(store,'x',{source:hash,marks,set:{...at,bar:3}},'claude');await pinPrint(store,'x',{source:hash,marks,drop:at},'claude');assert.equal((await printOf(store,'x')).user.pins[0].bar,1);
    await assert.rejects(pinPrint(store,'x',{source:hash,marks,set:{...at,bar:0}}));await assert.rejects(pinPrint(store,'x',{source:'b'.repeat(64),marks}),/替わりました/);
    const kept=await readFile(join(dir,'print-user.json'),'utf8');await writeFile(join(dir,'print-user.json'),'{');u=await printOf(store,'x');assert.ok(u.pdf&&u.user===null&&/読めません/.test(u.lost));await assert.rejects(pinPrint(store,'x',{source:hash,marks,drop:at}),/読めません/);assert.equal(await readFile(join(dir,'print-user.json'),'utf8'),'{');await writeFile(join(dir,'print-user.json'),kept);
@@ -80,14 +80,21 @@ test('決めた段は動かず、周りの点線も減る',()=>{
  // 見立てと違う番号でも、利用者の決定が勝つ
  const odd=fit(p,pages,[{...pin,bar:15}]);assert.equal(odd.bars[14].sys,3);assert.ok(!odd.bars.some((x,i)=>i<14&&x.sys===3),JSON.stringify([r.near,odd.bars.map(x=>[x.bar,x.sys,x.x0])]));assert.ok(r.near[3].includes(13));
  // 区切りまで確かめた段は、線の数が怪しくても点線にしない
- const s2=r.systems[2],run=r.bars.filter(x=>x.sys===2).map(x=>x.bar),seen={page:s2.page,top:topOf(r,pages,2),bar:run[0],last:run.at(-1),a:r.bars[run[0]-1].x0/1000},w=fit(p,pages,[seen]);assert.ok(w.bars.filter(x=>x.sys===2).every(x=>x.sure));
- assert.ok(!fit(p,pages,[{...seen,last:seen.last+1}]).bars.filter(x=>x.sys===2).every(x=>x.sure));
+ const s2=r.systems[2],run=r.bars.filter(x=>x.sys===2).map(x=>x.bar),seen={page:s2.page,top:topOf(r,pages,2),bar:run[0],runs:[[run[0],[...run.map(b=>r.bars[b-1].x0/1000),r.bars[run.at(-1)-1].x1/1000]]]},w=fit(p,pages,[seen]);assert.ok(w.bars.filter(x=>x.sys===2).every(x=>x.sure));
+ // 確かめたのは一部だけなら、同じ段の残りは点線のまま
+ const part=fit(p,pages,[{...seen,runs:[[run[0],seen.runs[0][1].slice(0,3)]]}]);assert.ok(part.bars.filter(x=>x.bar<run[0]+2&&x.sys===2).every(x=>x.sure)&&!part.bars.filter(x=>x.sys===2).every(x=>x.sure));
+ // 線ごとに順に並べると決めれば、そのとおりの位置に置く
+ const e=r.even[3].map(x=>x/1000),k=fit(p,pages,[{page:1,top:topOf(r,pages,3),bar:13,runs:[[13,e]]}]);assert.deepEqual(k.bars.slice(12,16).map(x=>[x.sys,x.x0,x.sure]),[[3,135,true],[3,335,true],[3,535,true],[3,735,true]]);
 });
 test('小節を足す・消す・直すと、決めた番号も付いていく',()=>{
  const m=(...l)=>l.map(String);assert.equal(movedBars(m(1,2,3,4,5),m(1,2,9,3,4,5))(4),5);assert.equal(movedBars(m(1,2,3,4,5),m(1,4,5))(5),3);assert.equal(movedBars(m(1,2,3,4,5),m(1,2,8,4,5))(3),3);
- const user={marks:m(1,2,3,4,5,6),pins:[{page:0,top:.1,bar:3,last:5,a:.2,by:'user'}]};assert.deepEqual(movedPins(user,m(9,1,2,3,4,5,6))[0],{page:0,top:.1,by:'user',bar:4,last:6,a:.2});
+ const user={marks:m(1,2,3,4,5,6),pins:[{page:0,top:.1,bar:3,runs:[[3,[.2,.4,.6,.8]]],by:'user'}]};assert.deepEqual(movedPins(user,m(9,1,2,3,4,5,6))[0],{page:0,top:.1,by:'user',bar:4,runs:[[4,[.2,.4,.6,.8]]]});
  // 決めた範囲の中に小節が入ったら、最初の番号だけを残し、区切りは聞き直す
  assert.deepEqual(movedPins(user,m(1,2,3,9,4,5,6))[0],{page:0,top:.1,by:'user',bar:3});
  const b=printed(6),p=pieceOf(b,seq([0,5])),q=pieceOf(b,[0,0,1,2,3,4,5]);assert.equal(marksOf(p).length,6);assert.equal(movedBars(marksOf(p),marksOf(q))(6),7);
- const one=withPin([],{page:0,top:.1,bar:3,by:'user'});assert.equal(withPin(one,{page:0,top:.11,bar:5,by:'yui'})[0].bar,3);assert.equal(withPin(one,{page:0,top:.11,bar:5,by:'user'})[0].bar,5);assert.equal(pinOn(one,{page:0,top:.5}),undefined);assert.throws(()=>checkPin({page:0,top:.1,bar:4,last:3,a:.1}));
+ const one=withPin([],{page:0,top:.1,bar:3,by:'user'});assert.equal(withPin(one,{page:0,top:.11,bar:5,by:'yui'})[0].bar,3);assert.equal(withPin(one,{page:0,top:.11,bar:5,by:'user'})[0].bar,5);assert.equal(pinOn(one,{page:0,top:.5}),undefined);assert.throws(()=>checkPin({page:0,top:.1,bar:4,runs:[[4,[.3,.1]]]}));
+});
+test('2回弾く段は、両方の回を一度に確かめられる',()=>{
+ const b=printed(24),o=seq([0,11],[4,23]),pages=paper(b,{signs:{4:{start:1},11:{end:1}}}),p=pieceOf(b,o),r=fit(p,pages),cut=a=>[a,[...[0,1,2,3].map(i=>r.bars[a-1+i].x0/1000),r.bars[a+2].x1/1000]],pin={page:0,top:topOf(r,pages,1),bar:5,runs:[cut(5),cut(13)]};
+ const q=fit(p,pages,[checkPin(pin)]);assert.deepEqual(spots(q),o);assert.ok(q.bars.filter(x=>x.sys===1).length===8&&q.bars.every(x=>x.sys!==1||x.sure));
 });

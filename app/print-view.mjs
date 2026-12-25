@@ -48,7 +48,7 @@ export async function openPrint({api,file,id,piece,seek,told,say=()=>{}}){
  }
  // ---- 点線の段を決める ---------------------------------------------------------------
  const own=s=>pinOn(user?.pins??[],s),runs=i=>{const l=[];map.bars.forEach((b,k)=>{if(b?.at!==i)return;const last=l.at(-1);if(last&&last[1]===k&&map.bars[k-1]?.at===i)last[1]=k+1;else l.push([k+1,k+1])});return l};
- const doubts=()=>map?map.systems.flatMap((s,i)=>!own(s)?.last&&map.bars.some(b=>b?.at===i&&b.doubt)?[i]:[]):[],span=l=>l.map(([a,z])=>a===z?a:a+'〜'+z).join('、');
+ const doubts=()=>map?map.systems.flatMap((s,i)=>map.bars.some(b=>b?.at===i&&b.doubt)?[i]:[]):[],span=l=>l.map(([a,z])=>a===z?a:a+'〜'+z).join('、');
  /** After the places were worked out again the same system may have another number. */
  function settle(){if(!review||!map)return;const k=map.systems.findIndex(s=>samePlace(s,review));if(k<0)review=null;else if(review.wait&&!map.bars.some(b=>b?.at===k&&b.doubt)){next(1)}else review={...map.systems[k],i:k}}
  function goTo(i){const s=map.systems[i];if(!s){review=null;return}review={...s,i};const r=runs(i)[0];if(r)seek(r[0],[],true);paint(s.page);told()}
@@ -59,17 +59,18 @@ export async function openPrint({api,file,id,piece,seek,told,say=()=>{}}){
  const fix={
    open(i){past=[];if(i!=null)goTo(i);else if(!next())goTo(map.systems.findIndex(s=>s.page===page))},
    at:i=>goTo(i),later:()=>next(1),close(){review=null;paint(page);told()},
-   async yes(){const [a,z]=runs(review.i)[0],b=map.bars[a-1];await decide({set:{page:review.page,top:review.top,bar:a,last:z,a:b.a}});for(const x of map.bars)if(x?.at===review.i)delete x.doubt;next(1)},
+   async yes(){const i=review.i,l=runs(i).map(([a,z])=>{const b=map.bars.slice(a-1,z);return [a,[...b.map(x=>x.a),b.at(-1).b]]});await decide({set:{page:review.page,top:review.top,bar:l[0][0],runs:l}});for(const x of map.bars)if(x?.at===i)delete x.doubt;next(1)},
+   async even(){const c=map.systems[review.i].even,a=runs(review.i)[0]?.[0]??review.near[0];review.wait=true;await decide({set:{page:review.page,top:review.top,bar:a,runs:[[a,c]]}});told()},
    async first(n){if(!(Number.isInteger(n)&&n>=1&&n<=piece().bars))throw Error('1〜'+piece().bars+' の小節番号を入れてください');review.wait=true;await decide({set:{page:review.page,top:review.top,bar:n}});told()},
    async drop(){await decide({drop:{page:review.page,top:review.top}});told()},
    async undo(){const p=past.pop();if(!p)return;review=map.systems.map((s,i)=>({...s,i})).find(s=>samePlace(s,p.at))??review;await decide(p.was?.by==='user'?{set:p.was}:{drop:p.at},true);goTo(review.i)},
  };
  /** The card beside the page: one question at a time. */
  function card(){
-   if(!review||!map)return '';const i=review.i,r=runs(i),mine=own(review),left=doubts().length,k=map.systems.slice(0,i+1).filter(s=>s.page===review.page).length,more=(review.near??[]).filter(n=>n!==r[0]?.[0]).slice(0,3),b=(op,t,cls='')=>'<button type="button" data-c="'+op+'" class="'+cls+'"'+(job&&(!job.fitting||review.wait)&&op!=='fixClose'?' disabled':'')+'>'+t+'</button>';
+   if(!review||!map)return '';const i=review.i,r=runs(i),mine=own(review),left=doubts().length,k=map.systems.slice(0,i+1).filter(s=>s.page===review.page).length,at=r[0]?.[0]??review.near?.[0],lines=(map.systems[i].even??[]).length-1,evenly=at&&lines>0&&at+lines-1<=piece().bars&&!(r.length===1&&r[0][1]-at+1===lines)?span([[at,at+lines-1]]):'',more=(review.near??[]).filter(n=>n!==r[0]?.[0]).slice(0,3),b=(op,t,cls='')=>'<button type="button" data-c="'+op+'" class="'+cls+'"'+(job&&(!job.fitting||review.wait)&&op!=='fixClose'?' disabled':'')+'>'+t+'</button>';
    return '<section class="pfix" aria-label="枠の見直し"><h3>枠の見直し　<small>'+(review.page+1)+'ページの'+k+'段目'+(left?'　あと '+left+' 段':'')+'</small></h3>'+
      (job&&(!job.fitting||review.wait)?'<p role="status">'+(job.fitting?'合わせ直しています…':'準備しています…')+'</p>':r.length?'<p>この段は、打ち込みの <b>'+span(r)+' 小節</b>ですか。</p>'+(r.length>1?'<small>くり返して弾く段です。</small>':''):'<p>この段に当てはまる小節が見つかっていません。</p>')+
-     '<div class="row">'+(r.length?b('fixYes',(mine?.last?'✓ ':'')+span(r.slice(0,1))+' で合っている','prime'):'')+'</div><small>違うときは、この段の最初の小節を選びます。</small><div class="row">'+more.map(n=>b('fixFirst:'+n,n)).join('')+'<input id="fixNumber" type="number" min="1" max="'+piece().bars+'" inputmode="numeric" aria-label="この段の最初の小節" placeholder="番号">'+b('fixFirst','決める')+'</div>'+
+     '<div class="row">'+(r.length?b('fixYes',(mine?.runs?'✓ ':'')+span(r)+' で合っている','prime'):'')+(evenly?b('fixEven',evenly+' と、線ごとに順に並べる'):'')+'</div><small>違うときは、この段の最初の小節を選びます。</small><div class="row">'+more.map(n=>b('fixFirst:'+n,n)).join('')+'<input id="fixNumber" type="number" min="1" max="'+piece().bars+'" inputmode="numeric" aria-label="この段の最初の小節" placeholder="番号">'+b('fixFirst','決める')+'</div>'+
      '<div class="row">'+(mine?b('fixDrop','決めたのを取り消す'):'')+(past.length?b('fixUndo','↶ 1つ前に戻す'):'')+'<span class="grow"></span>'+(left?b('fixLater','あとで'):'')+b('fixClose','閉じる')+'</div><small>'+(mine?'手で決めた段です。計算し直しても変わりません。':'決めた段は、計算し直しても変わりません。')+'</small></section>';
  }
  // ---- The page --------------------------------------------------------------------------

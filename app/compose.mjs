@@ -99,7 +99,7 @@ async function fixAct(op,v){
  const f=S.print.fix;
  if(op==='fixOpen'){if(S.mode!=='compose')setMode('compose');S.writing=null;S.input=S.fine=false;S.low=false;S.view='score';S.layout='full';if(innerWidth>1100&&S.face!=='both')setFace('both');else draw();return f.open()}
  if(op==='fixFirst')return f.first(v?+v:+$('#fixNumber').value);
- return f[{fixYes:'yes',fixAt:'at',fixLater:'later',fixClose:'close',fixDrop:'drop',fixUndo:'undo'}[op]](v==null?undefined:+v);
+ return f[{fixYes:'yes',fixEven:'even',fixAt:'at',fixLater:'later',fixClose:'close',fixDrop:'drop',fixUndo:'undo'}[op]](v==null?undefined:+v);
 }
 function setFace(to){S.face=to;localStorage.setItem('kanade-face',to);S.free=false;if(to==='print'){S.writing=null;S.input=S.fine=false;S.sel=new Set()}page(S.at);drawn=null;draw()}
 const soundCard=s=>'<div class="ask" id="soundCard">'+(s.more?'<h2>追加の録音があります</h2><p>この版で増えた楽器（サックスなど）の録音です。取得するまで、その楽器だけ鳴りません。</p><small>通信 '+(s.more.mb==null?'約2.2GB（全体）':'約'+s.more.mb+'MB')+'。取得元　':'<h2>音源の準備</h2><p>奏者の録音（弦・木管・金管・打楽器など、CC0）を GitHub から取得します。1回だけで、曲ごとの取得はありません。</p><small>通信 約2.2GB、空き 約4GB が必要です。取得元　')+'sgossner/VSCO-2-CE、sgossner/VCSL　保存先　'+esc(s.place)+'</small><div class="row">'+(s.state==='working'?'<span role="status">'+esc(s.line??'')+'</span>':'<button class="prime" data-c="sounds">'+(s.state==='error'?'続きから取得する':s.more?'追加の録音を取得する':'音源を準備する')+'</button><small>'+(s.state==='error'?esc(s.error):'準備の前でも、譜面は作れます。')+'</small>')+'</div></div>';
