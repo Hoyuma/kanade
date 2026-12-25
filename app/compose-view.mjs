@@ -1,6 +1,7 @@
 // The four views of a piece. Each draws from the piece alone and reports what
 // was touched; nothing here changes the music.
 import {Q,barOf,dynamicsOf,layersOf,meterAt,segments} from './engine-notation.mjs';
+import {gridLines} from './fine-values.mjs';
 import {instruments} from './engine-library.mjs';
 import {strokeNames} from './engine-electro.mjs';
 import {clefBase as base,crossed,inKey as keyAcc,keyFor,midiAt,pageNote,readingOf,stavesOf,strokeLine as drumLine} from './engine-notate.mjs';
@@ -42,7 +43,7 @@ export function form(v,S,on){
  return {x:t=>{cur.style.left=bx(t)+14+'px'}};
 }
 // ---- Staves
-const G={g:'\uE050',f:'\uE062',c:'\uE05C',t:'\uE05C',perc:'\uE069','#':'\uE262','##':'\uE263',b:'\uE260',bb:'\uE264',n:'\uE261',1:'\uE0A2',2:'\uE0A3',4:'\uE0A4',x:'\uE0A9'},R={1:'\uE4E3',2:'\uE4E4',4:'\uE4E5',8:'\uE4E6',16:'\uE4E7',32:'\uE4E8',64:'\uE4E9'},flagUp={8:'\uE240',16:'\uE242',32:'\uE244',64:'\uE246'},flagDown={8:'\uE241',16:'\uE243',32:'\uE245',64:'\uE247'};
+const G={g:'\uE050',f:'\uE062',c:'\uE05C',t:'\uE05C',perc:'\uE069','#':'\uE262','##':'\uE263',b:'\uE260',bb:'\uE264',n:'\uE261',1:'\uE0A2',2:'\uE0A3',4:'\uE0A4',x:'\uE0A9'},R={1:'\uE4E3',2:'\uE4E4',4:'\uE4E5',8:'\uE4E6',16:'\uE4E7',32:'\uE4E8',64:'\uE4E9',128:'\uE4EA',256:'\uE4EB',512:'\uE4EC',1024:'\uE4ED'},flagUp={8:'\uE240',16:'\uE242',32:'\uE244',64:'\uE246',128:'\uE248',256:'\uE24A',512:'\uE24C',1024:'\uE24E'},flagDown={8:'\uE241',16:'\uE243',32:'\uE245',64:'\uE247',128:'\uE249',256:'\uE24B',512:'\uE24D',1024:'\uE24F'};
 const letters='CDEFGAB',accName={'-2':'bb','-1':'b',0:'',1:'#',2:'##'};
 const signs={'#':[38,35,39,36,33,37,34],b:[34,37,33,36,32,35,31]},shift={g:0,f:-14,c:-7,t:-9};
 // Two readings of the same music. "full" is a conductor's score: every
@@ -72,7 +73,8 @@ export function score(v,S,on){
  const lines=shown.flatMap(p=>stavesOf(p,S.pitch).map((s,i,all)=>({...s,p,i,all:all.length}))),hits=[],top0=steady?82:one||first===1?102:54;
  // A staff takes the height its own notes need, so nothing runs into its neighbour.
  let sum0=0;for(const l of lines){let hi=base[l.clef]+8,lo=base[l.clef];if(steady)[hi,lo]=reach(P,l,S.pitch);else for(const n of l.notes){if(!one&&(n.at>=P.starts[last+1]||n.at+n.dur<=P.starts[first]))continue;const k=pageNote(P,n,l.shift,keyFor(P,first,l.shift.semi)).step;hi=Math.max(hi,k);lo=Math.min(lo,k)}
-   l.above=sp*Math.max(3.4,(hi-base[l.clef]-8)/2+(one?3.4:2.8));l.below=sp*Math.max(one?5:3.6,(base[l.clef]-lo)/2+(one?5:4));l.low=sp*Math.max(3.1,(base[l.clef]-lo)/2+2.9);l.y=sum0+l.above;sum0+=l.above+sp*4+l.below}
+   l.above=sp*Math.max(3.4,(hi-base[l.clef]-8)/2+(one?3.4:2.8));l.below=sp*Math.max(one?5:3.6,(base[l.clef]-lo)/2+(one?5:4));l.low=sp*Math.max(3.1,(base[l.clef]-lo)/2+2.9);const tiny=l.notes.reduce((s,n)=>Math.min(s,n.dur),Q);if(tiny<Q/28){const more=sp*(1.9+.8*Math.max(0,Math.ceil(Math.log2(Q/64/tiny))));l.low+=more;l.below+=more} // five beams and more
+   l.y=sum0+l.above;sum0+=l.above+sp*4+l.below}
  // Cells: one bar, or a run of empty ones on a player's sheet.
  const cells=[];
  if(!one)for(let b=first;b<=last;b++)cells.push({from:b,to:b});
@@ -135,11 +137,12 @@ export function score(v,S,on){
          const q=meterAt(P,b),beat=/^(6|9|12)\/8$/.test(q.meter)?1.5*Q:Q,groups=[];
          for(const s of stems){const g0=groups.at(-1),k=Math.floor((s.at-P.starts[b])/beat);if(s.value>=8&&g0?.k===k&&g0.lane===s.k&&g0.end===s.at)g0.list.push(s),g0.end=s.at+s.ticks;else groups.push({k:s.value>=8?k:-1,lane:s.k,end:s.at+s.ticks,list:[s]})}
          for(const {list} of groups){
-           g.fillStyle=col;const L=sp*3.3,number=(x,y)=>{g.font='italic 600 '+sp*1.5+'px Georgia';g.fillText(list[0].tuplet,x-sp*.4,y)};g.lineWidth=1.1;
+           // Beams and flags beyond the third need a longer stem.
+           g.fillStyle=col;const L=sp*(3.3+.8*Math.max(0,Math.log2(Math.max(...list.map(s=>s.value)))-6)),number=(x,y)=>{g.font='italic 600 '+sp*1.5+'px Georgia';g.fillText(list[0].tuplet,x-sp*.4,y)};g.lineWidth=1.1;
            if(list.length===1){const s=list[0],e=s.up?s.tip-L:s.tip+L;line(s.x,s.far,s.x,e);if(s.value>=8)put((s.up?flagUp:flagDown)[s.value],s.x-.5,e);if(s.tuplet)number(s.x,e+(s.up?-sp*.5:sp*1.6));continue}
            const up=list.filter(s=>s.up).length*2>=list.length,xs=list.map(s=>s.x+(s.up===up?0:up?sp*1.08:-sp*1.08)),e=up?Math.min(...list.map(s=>Math.min(s.tip,s.far)))-L*.85:Math.max(...list.map(s=>Math.max(s.tip,s.far)))+L*.85,bar=(a,z,k)=>g.fillRect(a-.5,e+(up?k:-k-.55)*sp*.75,z-a+1,sp*.45);
            list.forEach((s,i)=>line(xs[i],up?Math.max(s.tip,s.far):Math.min(s.tip,s.far),xs[i],e));bar(xs[0],xs.at(-1),0);
-           for(const [v,k] of [[16,1],[32,2],[64,3]])list.forEach((s,i)=>{if(s.value<v)return;if(list[i+1]?.value>=v)bar(xs[i],xs[i+1],k);else if(!(list[i-1]?.value>=v))i?bar(xs[i]-sp,xs[i],k):bar(xs[i],xs[i]+sp,k)});
+           for(const [v,k] of [[16,1],[32,2],[64,3],[128,4],[256,5],[512,6],[1024,7]])list.forEach((s,i)=>{if(s.value<v)return;if(list[i+1]?.value>=v)bar(xs[i],xs[i+1],k);else if(!(list[i-1]?.value>=v))i?bar(xs[i]-sp,xs[i],k):bar(xs[i],xs[i]+sp,k)});
            if(list[0].tuplet)number((xs[0]+xs.at(-1))/2,e+(up?-sp*.5:sp*1.7));
          }
        }
@@ -179,7 +182,7 @@ export function roll(v,S,on){
  const paint=g=>{
    g.fillStyle='#fffefb';g.fillRect(0,0,w,top+gh);
    for(let m=lo;m<=hi;m++){const black=!keys&&[1,3,6,8,10].includes(m%12);g.fillStyle=black?'#f4f1ea':'#fffefb';g.fillRect(kw,ny(m),W,rh);g.strokeStyle=!keys&&m%12===0?'#d8d1c2':'#eee9de';g.lineWidth=1;g.beginPath();g.moveTo(kw,ny(m)+rh);g.lineTo(w,ny(m)+rh);g.stroke();g.fillStyle=black?'#3a362f':'#fff';g.fillRect(0,ny(m),kw-2,rh-1);if(keys||!black&&rh>=13||m%12===0){g.fillStyle='#4b463d';g.font=Math.min(12,rh-2)+'px '+FONT;g.fillText(keys?strokes[keys[keys.length-1-m]]??keys[keys.length-1-m]:kana[m%12]+(Math.floor(m/12)-1),keys?6:kw-36,ny(m)+rh-(rh>18?7:3))}}
-   for(let b=first;b<=last;b++)for(let t=P.starts[b];t<P.starts[b+1];t+=S.step){const bar=t===P.starts[b];g.strokeStyle=bar?'#a9a294':(t-P.starts[b])%Q===0?'#ddd7ca':'#f0ece3';g.beginPath();g.moveTo(bx(t),top);g.lineTo(bx(t),top+gh);g.stroke();if(bar){g.fillStyle='#6c665c';g.font='12px '+FONT;g.fillText(b,bx(t)+4,14)}}
+   for(let b=first;b<=last;b++)for(const line of gridLines(P.starts[b+1]-P.starts[b],S.step,W/span)){const t=P.starts[b]+line,bar=t===P.starts[b];g.strokeStyle=bar?'#a9a294':(t-P.starts[b])%Q===0?'#ddd7ca':'#f0ece3';g.beginPath();g.moveTo(bx(t),top);g.lineTo(bx(t),top+gh);g.stroke();if(bar){g.fillStyle='#6c665c';g.font='12px '+FONT;g.fillText(b,bx(t)+4,14)}}
    if(!keys)for(const o of P.parts)if(o!==p&&!instruments[o.inst].strokes&&on.heard(o.id)){g.globalAlpha=.1;g.fillStyle=colorOf(o);for(const n of o.notes)if(n.at<z&&n.at+n.dur>a&&n.midi>=lo&&n.midi<=hi)g.fillRect(Math.max(kw,bx(n.at)),ny(n.midi)+1,bx(n.at+n.dur)-Math.max(kw,bx(n.at))-1,rh-2)}
    g.globalAlpha=1;g.save();g.beginPath();g.rect(kw,0,W,top+gh);g.clip();
    const moved=ghost?.map;for(const n0 of ghost?.fresh?[...here,ghost.fresh]:here){const n=moved?.get(n0.id)??n0,x=bx(n.at),nw=Math.max(4,bx(n.at+n.dur)-x-1.5),y=ny(rowOf(n))+1,h=rh-2,brief=['spic','stac','pizz'].includes(n.art)||n.short;g.fillStyle=col;g.globalAlpha=(locked?.45:1)*(.35+.65*(n.play?.vel!=null?n.play.vel/100:lev(n.at)));g.beginPath();g.roundRect(x,y,brief?Math.min(nw,Math.max(6,rh*.9)):nw,h,3);g.fill();

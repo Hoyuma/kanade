@@ -5,7 +5,7 @@ import {Q,keyAt,layersOf,meterAt} from './notation.mjs';
 import {strokeKey} from './piece.mjs';
 import {beamGroups,clefsOf,crossed,dynamicMarks,inKey,isPercussion,keyFor,pageNote,playingWords,readingOf,rehearsal,shiftOf,slursOf,stavesOf,strokeLine,tempoMarks,values} from './notate.mjs';
 const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,''),order='CDEFGAB';
-const types={.5:'breve',1:'whole',2:'half',4:'quarter',8:'eighth',16:'16th',32:'32nd',64:'64th'},clefXml={g:['G',2],f:['F',4],c:['C',3],t:['C',4],perc:['percussion']},signs={'-2':'flat-flat','-1':'flat',0:'natural',1:'sharp',2:'double-sharp'},depth={8:1,16:2,32:3,64:4};
+const types={.5:'breve',1:'whole',2:'half',4:'quarter',8:'eighth',16:'16th',32:'32nd',64:'64th',128:'128th',256:'256th',512:'512th',1024:'1024th'},clefXml={g:['G',2],f:['F',4],c:['C',3],t:['C',4],perc:['percussion']},signs={'-2':'flat-flat','-1':'flat',0:'natural',1:'sharp',2:'double-sharp'},depth={8:1,16:2,32:3,64:4,128:5,256:6,512:7,1024:8};
 const gcd=(a,b)=>b?gcd(b,a%b):a;
 export function musicxml(piece,{parts,pitch='written',marks='letters',slurs='auto'}={}){
  const list=piece.parts.filter(p=>!parts?.length||parts.includes(p.id));if(!list.length)throw Error('書き出すパートがありません');

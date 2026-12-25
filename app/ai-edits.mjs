@@ -12,7 +12,7 @@ import {pendingChecks} from './checks.mjs';
 export {rowsOf};
 
 const steps='CDEFGAB',marks={'-2':'bb','-1':'b',0:'',1:'#',2:'##'};
-const values={maxima:null,breve:16,whole:8,half:4,quarter:2,eighth:1,'16th':.5,'32nd':.25,'64th':.125};
+const values={maxima:null,breve:16,whole:8,half:4,quarter:2,eighth:1,'16th':.5,'32nd':.25,'64th':.125,'128th':.0625,'256th':.03125,'512th':.015625,'1024th':.0078125};
 const valueName=d=>Object.entries(values).find(([,v])=>v===printed(d))?.[0]??String(d);
 const articulations=['staccato','tenuto','accent','strong-accent','staccatissimo','detached-legato','fermata','trill','turn','inverted-turn','mordent','inverted-mordent','breath-mark','caesura'];
 const fail=text=>{throw Error(text)};

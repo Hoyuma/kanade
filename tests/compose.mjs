@@ -111,7 +111,9 @@ test('two writers are joined by part, and the same part is never overwritten',()
 test('a piece from the screen is rebuilt field by field or refused',()=>{
  const p=start('@vln1 1 {p <} d5:4! e5 f5 g5 | {f} a5:1'),plain=x=>JSON.parse(JSON.stringify(x)),with_=f=>{const q=plain(p);f(q);return ()=>accept(q)};
  assert.deepEqual(plain(accept(plain(p))),plain(p));
- for(const f of [q=>q.parts[0].notes[0].midi=20,q=>q.parts[0].notes[0].at=.5,q=>q.parts[0].notes[0].art='kazoo',q=>q.parts[0].id='../x',q=>q.mix={vln1:{gain:900}},q=>q.mix={vln1:{constructor:1}},q=>q.parts.push(q.parts[0]),q=>q.title='a\nb',q=>q.meters=[],q=>q.meters[0].meter='4/3',q=>q.bars=1e9])assert.throws(with_(f),/確認|調は/);
+ for(const f of [q=>q.parts[0].notes[0].midi=20,q=>q.parts[0].notes[0].at=.3,q=>q.parts[0].notes[0].art='kazoo',q=>q.parts[0].id='../x',q=>q.mix={vln1:{gain:900}},q=>q.mix={vln1:{constructor:1}},q=>q.parts.push(q.parts[0]),q=>q.title='a\nb',q=>q.meters=[],q=>q.meters[0].meter='4/3',q=>q.bars=1e9])assert.throws(with_(f),/確認|調は/);
+ // Eighths of a tick are places, but a gap of half a tick has no written value.
+ assert.throws(with_(q=>q.parts[0].notes[0].at=.5),/第1小節.*音符で書けません/);
  const q=plain(p);q.extra='x';q.parts[0].notes[0].evil=1;const clean=accept(q);assert.ok(!('extra' in clean)&&!('evil' in clean.parts[0].notes[0]));
 });
 test('written values for the staff fill each bar exactly',()=>{
@@ -120,10 +122,10 @@ test('written values for the staff fill each bar exactly',()=>{
  const one=segments(p,get(p,'vln1').notes,1);assert.deepEqual(one.map(s=>[s.value,s.dots,s.tuplet]),[[8,0,3],[8,0,3],[8,0,3],[4,1,0],[8,0,0],[4,0,0]]);assert.ok(one.at(-1).tied);assert.equal(segments(p,get(p,'vln1').notes,2)[0].first,false);
 });
 test('one note without a written length neither closes the score nor gets stored',async()=>{
- const p=start('@vln1 1 d5:1 | e5:1'),q=structuredClone(p);Object.assign(q.parts[0].notes[0],{at:Q*4-Q/24,dur:Q/24});
+ const p=start('@vln1 1 d5:1 | e5:1'),q=structuredClone(p);Object.assign(q.parts[0].notes[0],{at:Q*4-Q/24-1,dur:Q/24+1});
  const s=segments(q,q.parts[0].notes,1);assert.equal(s.reduce((n,x)=>n+x.ticks,0),q.starts[2]-q.starts[1]);assert.ok(s.every(x=>x.value>0));
  const home=await mkdtemp(join(tmpdir(),'kanade-odd-')),store=pieceStore(home);
- try{const {id}=await store.create(p,{by:'試験'});await assert.rejects(store.edit(id,1,()=>q,{by:'試験'}),/書けない長さ/);assert.equal((await store.load(id)).meta.version,1)}
+ try{const {id}=await store.create(p,{by:'試験'});await assert.rejects(store.edit(id,1,()=>q,{by:'試験'}),/第1小節.*音符で書けません/);assert.equal((await store.load(id)).meta.version,1)}
  finally{await rm(home,{recursive:true,force:true})}
 });
 test('the compose server registers beside the correction server',()=>{

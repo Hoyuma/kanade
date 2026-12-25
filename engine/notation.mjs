@@ -7,7 +7,15 @@ import {settings,warp} from './express.mjs';
 // How a part is written down for its player. The sound never depends on it.
 export const pitchForm=/^(C|Bb|A|F|G|Eb|D|Db|Ab|E)(-?8|-?15)?$/,clefForm=/^(g|f|c|t|gf)$/;
 export const writingOf=p=>({...(pitchForm.test(p?.pitch??'')?{pitch:p.pitch}:{}),...(clefForm.test(p?.clef??'')?{clef:p.clef}:{}),...(typeof p?.abbr==='string'&&/^\S{1,16}$/.test(p.abbr)?{abbr:p.abbr}:{})});
-export const Q=10080; // ticks per quarter: exact for 64ths, triplets, 5, 7 and 9
+// Ticks per quarter. A place or a length may also end in 128ths of a tick (39.375 is a
+// 1024th), which a floating number holds without any error. That is a whole note in
+// 16384 parts, the same steps the correction side counts in (app/model.mjs): 1024ths
+// with up to four dots, and in 3, 5, 7 and 9, are exact. Every piece written with
+// whole ticks before stays as it is, to the letter. docs/COMPOSE.md 4 says why.
+export const Q=10080;
+/** The nearest place a piece can hold, and whether a number is one. */
+export const tick=x=>Math.round(x*128)/128,onTick=x=>Number.isInteger(x*128);
+export const shortest=1024;
 export const levels={ppp:.08,pp:.18,p:.32,mp:.46,mf:.6,f:.75,ff:.89,fff:1};
 export const articulations={leg:'レガート',sus:'ふつう',nv:'ノンビブラート',vib:'ビブラート',spic:'スピッカート',stac:'スタッカート',pizz:'ピチカート',trem:'トレモロ',mute:'弱音器',roll:'ロール',bow:'弓で弾く',exp:'息を膨らませる',harmon:'ハーマンミュート',...electronicArts};
 const step={c:0,d:2,e:4,f:5,g:7,a:9,b:11},order='fcgdaeb';
@@ -33,14 +41,14 @@ export function diatonic(midi,steps,key){
  return (octave+Math.floor(to/7))*12+scale[(to%7+7)%7]+off;
 }
 const valueOf=text=>{
- const m=/^(\d+)(\.{0,2})(?:‹(\d+)(?::(\d+))?›)?$/.exec(text);if(!m)return 0;
- let v=4*Q/m[1];v*=[1,1.5,1.75][m[2].length];
- if(m[3])v*=(m[4]??2**Math.floor(Math.log2(m[3]-.5)))/m[3];
- return Number.isInteger(v)?v:0;
+ const m=/^(\d+)(\.{0,4})(?:‹(\d+)(?::(\d+))?›)?$/.exec(text);if(!m)return 0;
+ // Whole numbers above and below the line, divided once: nothing is lost on the way.
+ const d=m[2].length,over=4*Q*[1,3,7,15,31][d]*(m[3]?m[4]??2**Math.floor(Math.log2(m[3]-.5)):1),under=m[1]*2**d*(m[3]??1);
+ return +m[1]>=1&&+m[1]<=shortest&&over*128%under===0?over/under:0;
 };
 const meterTicks=m=>{const [a,b]=String(m).split('/').map(Number);const v=4*Q*a/b;if(!(v>0)||!Number.isInteger(v))throw Error('拍子を確認してください　'+m);return v};
 function expand(text,motifs,where){
- const tuplet=t=>t.replace(/:(\d+\.{0,2})\((\d+(?::\d+)?)\)/g,':$1‹$2›'); // keep (3) apart from ( … )*3
+ const tuplet=t=>t.replace(/:(\d+\.{0,4})\((\d+(?::\d+)?)\)/g,':$1‹$2›'); // keep (3) apart from ( … )*3
  text=tuplet(text);
  for(let depth=0;/[$(]/.test(text)&&depth<9;depth++){
    text=text.replace(/\$([\p{L}\w]+)((?:[+-]\d+)?)((?:\/-?\d+)?)/gu,(_,name,semi,steps)=>{
@@ -161,9 +169,13 @@ export function parse(text,base){
        if(token[0]==='⟨'){[shift,steps]=[...token.matchAll(/-?\d+/g)].map(Number);shift??=0;steps??=0;continue}
        if(token[0]==='{'){
          for(const word of token.slice(1,-1).trim().split(/\s+/)){
-           if(word==='<'||word==='>')out.dynamics.push({at:base+at,ramp:true});
-           else if(levels[word]!=null)out.dynamics.push({at:base+at,level:levels[word]});
-           else if(/^\d{1,3}$/.test(word)&&+word<=100)out.dynamics.push({at:base+at,level:+word/100});
+           // {f@1.25} stands 1.25 beats into the bar, whatever notes are there.
+           const placed=/^(.+)@(\d+(?:\.\d+)?)$/.exec(word),mark=placed?placed[1]:word,t=base+(placed?tick(placed[2]*Q):at);
+           if(placed&&t>=base+size)throw Error(where+'　{'+word+'} は小節の外です。@ の後ろは小節の頭からの拍数で、0 以上 '+size/Q+' 未満です');
+           if(mark==='<'||mark==='>')out.dynamics.push({at:t,ramp:true});
+           else if(Object.hasOwn(levels,mark))out.dynamics.push({at:t,level:levels[mark]});
+           else if(/^\d{1,3}$/.test(mark)&&+mark<=100)out.dynamics.push({at:t,level:+mark/100});
+           else if(placed)throw Error(where+'　{'+word+'} は使えません。@ で場所を付けられるのは強弱と < > だけです');
            else if(articulations[word])s.art=word;
            else throw Error(where+'　{'+word+'} は使えません。強弱 '+Object.keys(levels).join(' ')+' か 0〜100、奏法 '+Object.keys(articulations).join(' '));
          }
@@ -171,7 +183,7 @@ export function parse(text,base){
        }
        const m=/^(\[[^\]]+\]|[a-g](?:##|bb|#|b)?-?\d|r|[a-z]+)(?::([\d.]+(?:‹\d+(?::\d+)?›)?))?([~'!_^<>&]*)$/.exec(token);
        if(!m)throw Error(where+'　読めない語　'+token.replace('‹','(').replace('›',')'));
-       if(m[2]){s.value=valueOf(m[2]);if(!s.value)throw Error(where+'　音価を確認してください　'+token)}
+       if(m[2]){s.value=valueOf(m[2]);if(!s.value)throw Error(where+'　音価を確認してください　'+token.replace('‹','(').replace('›',')')+'　使えるのは :1〜:'+shortest+' と付点4つまで、連符は (3) (5) (7) (9) など')}
        if(m[1]!=='r'){
          const names=m[1][0]==='['?m[1].slice(1,-1).trim().split(/\s+/):[m[1]];
          for(const name of names){
@@ -263,15 +275,37 @@ export function dynamicsOf(part){
  return tick=>{const p=pts.findLast(p=>p.at<=tick);if(!p)return pts[0]?.level??.6;return p.end>p.at?p.level+(p.to-p.level)*Math.min(1,(tick-p.at)/(p.end-p.at)):p.to};
 }
 // ---- Piece → text. Reads back to the same notes -------------------------------
-const spell=[...[1,2,4,8,16,32,64].flatMap(v=>['','.','..'].map(d=>v+d)),...[2,4,8,16,32].flatMap(v=>[v+'(3)',v+'(5)',v+'(7)',v+'(9)'])].map(t=>[valueOf(t.replace('(','‹').replace(')','›')),t]).filter(([v])=>v);
-const values=new Map();for(const [v,t] of spell)if(!values.has(v))values.set(v,t);
-const sizes=[...values.keys()].sort((a,b)=>b-a);
-function split(ticks){
- // The fewest written values that fill a length; exact or not at all.
- let level=[[ticks,[]]];const seen=new Set();
- for(let depth=0;depth<6;depth++){const next=[];for(const [left,list] of level)for(const v of sizes){if(v===left)return [...list,v];if(v<left&&!seen.has(left-v)){seen.add(left-v);next.push([left-v,[...list,v]])}}level=next}
- throw Error('譜面テキストで書けない長さがあります（'+ticks/Q+' 拍）');
+const table=(values,tuplets,dots)=>{const out=new Map();for(const t of [...values.flatMap(v=>Array.from({length:dots+1},(_,d)=>v+'.'.repeat(d))),...tuplets.flatMap(v=>[3,5,7,9].map(n=>v+'('+n+')'))]){const v=valueOf(t.replace('(','‹').replace(')','›'));if(v&&!out.has(v))out.set(v,t)}return out};
+/** Every printed value, a whole note first; the same names as on the correction side. */
+export const printedValues=Array.from({length:11},(_,i)=>2**i);
+// Down to 64ths as they have always been written, then everything there is.
+const coarse=table([1,2,4,8,16,32,64],[2,4,8,16,32],2),values=new Map([...coarse,...table(printedValues,printedValues.slice(1),4)]);for(const v of coarse.keys())if(!Number.isInteger(v))coarse.delete(v);
+const byLength=(a,b)=>b-a,sizes=[...values.keys()].sort(byLength),old=[...coarse.keys()].sort(byLength),even=sizes.filter(v=>!values.get(v).includes('('));
+/** The fewest of some values that add up to a length, the longest first; null when six do not.
+ *  Sums of two and three are kept, so that "not at all" is answered at once. */
+function adding(list){
+ const sums=[null,new Set(list)],known=new Map(),of=k=>{if(!sums[k]){const s=sums[k]=new Set();for(const a of of(k-1))for(const v of list)s.add(a+v)}return sums[k]};
+ const can=(t,k)=>{if(t<=0)return false;if(k<4)return of(k).has(t);const rest=of(3);for(const s of of(k-3))if(rest.has(t-s))return true;return false},find=(t,k)=>{if(k===1)return [t];const v=list.find(v=>can(t-v,k-1));return [v,...find(t-v,k-1)]};
+ return (t,most=6)=>{if(!known.has(t)){let made=null;for(let k=1;k<=most&&!made;k++)if(can(t,k))made=find(t,k);if(!made&&most<6)return null;known.set(t,made)}return known.get(t)};
 }
+const oldSum=adding(old),evenSum=adding(even),kin=[3,5,7,9].map(n=>adding(sizes.filter(v=>!values.get(v).includes('(')||values.get(v).endsWith('('+n+')')))),finest=Q/4096;
+/** A length as printed values without tuplets: [[ticks, value, dots] …], or null. */
+export const evenValues=ticks=>evenSum(ticks)?.map(v=>[v,+/^\d+/.exec(values.get(v))[0],values.get(v).split('.').length-1])??null;
+// What 64ths can write stays as it was written. A finer length without a tuplet in it
+// is made of plain values, then come plain ones with one kind of tuplet.
+const ofKin=(ticks,most)=>{for(const sum of kin){const l=sum(ticks,most);if(l)return l}return null};
+const spelled=ticks=>(ticks%(Q/16)===0?oldSum(ticks):ticks%finest===0?evenSum(ticks):null)??oldSum(ticks)??ofKin(ticks);
+/** The same from a place in the bar: between two kinds of tuplet it divides at the plain
+ *  point where the one ends and the other begins. */
+const spelledAt=(at,ticks)=>{
+ const whole=spelled(ticks);if(whole)return whole;
+ for(let g=Q;g>=Q/256;g/=2)for(let c=(Math.floor(at/g)+1)*g;c<at+ticks;c+=g){const l=ofKin(c-at,3),r=l&&ofKin(at+ticks-c,3);if(r)return [...l,...r]}
+ return null;
+};
+// A sign cuts a note only where a player could still read the pieces.
+const neat=ticks=>{const l=ticks%finest===0?evenSum(ticks,4):ofKin(ticks,4);return !!l&&l.length<5};
+function split(ticks){return spelled(ticks)??(()=>{throw Error('譜面テキストで書けない長さがあります（'+beatsText(ticks)+' 拍）')})()}
+const beatsText=ticks=>String(+(ticks/Q).toFixed(8));
 const levelName=v=>Object.entries(levels).find(([,x])=>Math.abs(x-v)<.004)?.[0]??String(Math.round(v*100));
 export function layersOf(part){
  // Overlapping notes need separate lines. Notes keep the layer they have when it is free.
@@ -285,7 +319,7 @@ export function layersOf(part){
 }
 /** For the screen: a length without a written value takes the nearest one, so that
  *  one odd note never keeps a whole score from opening. */
-const shown=ticks=>{try{return split(ticks).map(v=>[v,v])}catch{return [[ticks,sizes.reduce((a,b)=>Math.abs(b-ticks)<Math.abs(a-ticks)?b:a)]]}};
+const shown=(at,ticks)=>{const l=spelledAt(at,ticks);if(l)return l.map(v=>[v,v]);return [[ticks,sizes.reduce((a,b)=>Math.abs(b-ticks)<Math.abs(a-ticks)?b:a)]]};
 /** What one line of a part looks like in a bar: notes and rests as written values. */
 export function segments(piece,notes,bar){
  const a=piece.starts[bar],z=piece.starts[bar+1],here=notes.filter(n=>n.at<z&&n.at+n.dur>a),out=[];
@@ -293,7 +327,7 @@ export function segments(piece,notes,bar){
  const cuts=[...new Set([a,z,...here.flatMap(n=>[Math.max(a,n.at),Math.min(z,n.at+n.dur)])])].sort((x,y)=>x-y);
  for(const [i,s] of cuts.slice(0,-1).entries()){
    const sound=here.filter(n=>n.at<=s&&n.at+n.dur>s);let t=s;
-   for(const [v,w] of shown(cuts[i+1]-s)){const text=values.get(w),m=/^(\d+)(\.*)(?:\((\d+)\))?/.exec(text);out.push({at:t,ticks:v,value:+m[1],dots:m[2].length,tuplet:+(m[3]??0),notes:sound,first:sound[0]?.at===t,tied:!!sound[0]&&t+v<sound[0].at+sound[0].dur});t+=v}
+   for(const [v,w] of shown(s-a,cuts[i+1]-s)){const text=values.get(w),m=/^(\d+)(\.*)(?:\((\d+)\))?/.exec(text);out.push({at:t,ticks:v,value:+m[1],dots:m[2].length,tuplet:+(m[3]??0),notes:sound,first:sound[0]?.at===t,tied:!!sound[0]&&t+v<sound[0].at+sound[0].dur});t+=v}
  }
  return out;
 }
@@ -316,6 +350,14 @@ export function headText(piece){
  if(Object.keys(piece.master).length)out.push('master '+Object.entries(piece.master).map(x=>x.join('=')).join(' '));
  return out.join('\n');
 }
+const unwritten=(part,bar,at,ticks,note)=>part.name+'（'+part.id+'）第'+bar+'小節　'+(+(at/Q+1).toFixed(3))+'拍目から始まる'+(note?'音':'すき間')+'の長さ（'+beatsText(ticks)+' 拍）は、音符で書けません。音の始まりか長さを、'+shortest+'分音符までの音価か 3・5・7・9連符にそろえてください';
+/** Where signs cut the line of notes, and which signs cannot. */
+function signCuts(edges,signs){
+ const all=[...new Set([...edges,...signs.map(d=>d.at)])].sort((x,y)=>x-y),fits=list=>list.every((t,i)=>!i||neat(t-list[i-1]));
+ if(all.length===edges.length||fits(all))return {cuts:all,loose:[]};
+ const cuts=[...edges];for(const d of signs){if(cuts.includes(d.at))continue;const i=cuts.findIndex(t=>t>d.at);if(neat(d.at-cuts[i-1])&&neat(cuts[i]-d.at))cuts.splice(i,0,d.at)}
+ return {cuts,loose:signs.filter(d=>!cuts.includes(d.at))};
+}
 export function format(piece,{parts,from=1,to=piece.bars,head=true}={}){
  const out=head?[headText(piece)]:[];
  for(const part of piece.parts){
@@ -326,12 +368,14 @@ export function format(piece,{parts,from=1,to=piece.bars,head=true}={}){
      for(let b=from;b<=to;b++){
        const a=piece.starts[b],z=piece.starts[b+1],here=notes.filter(n=>n.at<z&&n.at+n.dur>a),dyn=row?[]:part.dynamics.filter(d=>d.at>=a&&d.at<z);
        if(b===from&&!row&&from>1&&!dyn.some(d=>d.at===a&&!d.ramp)&&part.dynamics.length){const run=part.dynamics.findLast(d=>d.at<a);if(run){dyn.unshift({at:a,level:dynamicsOf(part)(a)});if(run.ramp&&!dyn.some(d=>d.at===a&&d.ramp))dyn.splice(1,0,{at:a,ramp:true})}}
-       const cuts=[...new Set([a,z,...here.flatMap(n=>[Math.max(a,n.at),Math.min(z,n.at+n.dur)]),...dyn.map(d=>d.at)])].sort((x,y)=>x-y),full=[];
+       const edges=[...new Set([a,z,...here.flatMap(n=>[Math.max(a,n.at),Math.min(z,n.at+n.dur)])])].sort((x,y)=>x-y),{cuts,loose}=signCuts(edges,dyn),full=[];
+       // A sign no printed value reaches names its place instead of cutting the notes.
+       if(loose.length)full.push(['{'+loose.map(d=>(d.ramp?'<':levelName(d.level))+'@'+beatsText(d.at-a)).join(' ')+'}','','']);
        for(const [i,s] of cuts.slice(0,-1).entries()){
-         const marks=dyn.filter(d=>d.at===s).map(d=>d.ramp?'<':levelName(d.level)),sound=here.filter(n=>n.at<=s&&n.at+n.dur>s),e=cuts[i+1];
+         const marks=dyn.filter(d=>d.at===s&&!loose.includes(d)).map(d=>d.ramp?'<':levelName(d.level)),sound=here.filter(n=>n.at<=s&&n.at+n.dur>s),e=cuts[i+1];
          if(sound[0]&&sound[0].art!==art)marks.unshift(art=sound[0].art);
          if(marks.length)full.push(['{'+marks.join(' ')+'}','','']);
-         const pieces=split(e-s);let t=s;
+         const pieces=spelledAt(s-a,e-s);let t=s;if(!pieces)throw Error(unwritten(part,b,s-a,e-s,sound.length));
          for(const v of pieces){
            const first=sound.length&&sound[0].at===t,tie=sound.length&&t+v<sound[0].at+sound[0].dur,names=sound.map(n=>n.stroke??nameIn(keyAt(piece,b).fifths,n.midi));
            full.push([!names.length?'r':names.length>1?'['+names.join(' ')+']':names[0],values.get(v),(first?marksText(sound[0]):'')+(tie?'~':'')]);t+=v;
