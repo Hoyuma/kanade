@@ -209,7 +209,7 @@ export async function localApi(req,res,origin){
    if(req.url==='/vault/read')return res.end(await store.read(data));
    return res.writeHead(404).end();
  }catch(e){
-   // An answer that has begun cannot be begun again. One failed request must never end the server.
+   // An answer that has begun cannot be replaced; a second one would end the server.
    if(res.headersSent)return res.destroy();
    if(e?.museStatus===422)return res.writeHead(422).end('MUSE_ROUTE');
    if(e?.editionDamaged)return res.writeHead(500).end('EDITION_DAMAGED');
