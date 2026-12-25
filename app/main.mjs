@@ -36,7 +36,8 @@ import {openReview,decide,outstanding,reviewAudit,summary as reviewSummary} from
 import {settingsForHistory,replaySettings} from './journal.mjs';
 import {historyRange,visitPass,plans,position,practiceDialog,practicePanel,selectPlan,practiceStart,practiceRates,validateStart,savedRange} from './practice.mjs';
 import {pcPanel,startPC} from './pc.mjs';
-import {post,desktop,onLogin,mobileProfile,signedIn} from './sync.mjs';
+import {asked,firstRun,hostChip,onHost,startRole,startTravel} from './travel.mjs';
+import {post,desktop,onLogin,mobileProfile,signedIn,travelling} from './sync.mjs';
 import {shelfTools} from './shelf.mjs';
 import {selection,applyRange} from './selection.mjs';
 import {tempoMap} from './tempo.mjs';
@@ -664,6 +665,7 @@ function render(fresh=false){
    return;
  }
  $('top').innerHTML=top(c,u,at,tab,c?status(c):'',shelfKind);
+ if(tab!=='desk')$('top').querySelector('.push')?.insertAdjacentHTML('afterend',hostChip());
  try{sessionStorage.setItem('kanade-here',tab);sessionStorage.setItem('kanade-kind',shelfKind)}catch{}
  document.body.classList.toggle('on-shelf',tab!=='desk');
  const marker=$('top').querySelector('.state');
@@ -2239,13 +2241,15 @@ page.onchange=e=>{
 };
 async function init(){
  let first=false;
+ await startRole();
  try{
  db=await openLibrary();
  await loadFolders(db);
  await originals.load();
  items=await loadLibrary(db,n=>setTimeout(()=>notice(n+' 曲を読み込めませんでした。元のデータは端末に残しています。'),0));
  items.forEach(originals.remember);items=await library.load(items);
- if(!items.length&&!localStorage.getItem('ka-welcome')){
+ if(!asked())await firstRun({db});
+ if(!items.length&&!localStorage.getItem('ka-welcome')&&!travelling()){
  first=true;
  items=[0,1,2].map(demo);
  await io(s=>{for(const x of items)s.add(record(x),x.id)});items.forEach(originals.remember);localStorage.setItem('ka-welcome','1');
@@ -2263,7 +2267,8 @@ async function init(){
    if(!desktop())mobileProfile(db).catch(()=>notice('ログインを復元できません。接続後に再試行するか、設定からログインしてください。'));
  }
  if(db)watchAI({items:()=>items});
- if(db&&desktop())startPC(db,notice).catch(()=>notice('PC 設定から接続とログインを確認してください。'));
+ if(db&&travelling()){startTravel({originals,notice});onHost(()=>{const el=$('top').querySelector('.host-chip');if(el)el.outerHTML=hostChip()})}
+ if(db&&desktop())startPC(db,notice).catch(()=>travelling()||notice('PC 設定から接続とログインを確認してください。'));
  if(!items.length){tab='shelf';render();return}
  // The shelf comes first. Only a page that the browser itself loaded again goes
  // back to the score that was open in it, and the very first start shows a sample.

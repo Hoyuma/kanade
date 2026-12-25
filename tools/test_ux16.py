@@ -1,4 +1,4 @@
-"""画面案15（持ち出し用の PC）の操作確認。導入済みの Edge を使う。"""
+"""画面案16（持ち出し用の PC）の操作確認。導入済みの Edge を使う。"""
 import functools, http.server, sys, threading
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -12,7 +12,7 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
 
 server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(root)))
 threading.Thread(target=server.serve_forever, daemon=True).start()
-url = f'http://127.0.0.1:{server.server_port}/docs/design/UX15.html'
+url = f'http://127.0.0.1:{server.server_port}/docs/design/UX16.html'
 shots = sys.argv[1] if len(sys.argv) > 1 else None
 # 1093x614 は 1366x768 のノート PC を 125% 表示にした広さ
 sizes = [('pc', 1440, 860), ('note', 1093, 614), ('small', 900, 600)]

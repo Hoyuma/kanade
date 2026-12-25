@@ -1,4 +1,5 @@
-import {windowsProfile,onLogin,localList,post,signedIn,fingerprint} from './sync.mjs';
+import {windowsProfile,onLogin,localList,post,signedIn,fingerprint,host,travelling,cloud as askCloud,readRole} from './sync.mjs';
+import {checkHost,firstRun,pairCode} from './travel.mjs';
 import {inbox,pollNow,lastPoll,useWindowsReceiver,listening,listen,receivingStatus,jobApi} from './job-client.mjs';
 import {esc} from './score.mjs';
 
@@ -8,8 +9,10 @@ export async function startPC(db,notice){
  const info=await (await post('/vault/desktop')).json();
  if(!info.windows)return;
  windows=true;useWindowsReceiver();
- onLogin(()=>{
-   if(localStorage.getItem(autoKey)!=='off'&&!listening())listen(true,notice,db);
+ onLogin(async()=>{
+   // An older cloud, or none in reach, does not answer this. Nothing changes then.
+   await checkHost(notice).catch(()=>{});
+   if(host()&&localStorage.getItem(autoKey)!=='off'&&!listening())listen(true,notice,db);
  });
  const resume=()=>{if(listening()&&Date.now()-lastPoll>8000)pollNow()};
  addEventListener('online',resume);
@@ -18,10 +21,11 @@ export async function startPC(db,notice){
 }
 export async function pcPanel({db,dialog,notice,access,items}){
  const open=()=>pcPanel({db,dialog,notice,access,items});
- const info=await (await post('/vault/desktop')).json();
+ const info=await (await post('/vault/desktop')).json(),role=await readRole().catch(()=>({})),away=role.role==='travel'||travelling();
  const row=(name,value)=>'<div><dt>'+name+'</dt><dd>'+esc(value)+'</dd></div>';
- dialog('この PC の設定',`<p class="hint">奏を開いている間だけ、スマホからの依頼を受け取れます。終了後も未受信の依頼はクラウドに残ります。</p>
+ dialog('この PC の設定',`<p class="hint">${away?'持ち出し用の PC です。直した所はクラウドを通してホストへ届き、結の依頼はホストが実行します。':'奏を開いている間だけ、スマホや持ち出し用の PC からの依頼を受け取れます。終了後も未受信の依頼はクラウドに残ります。'}</p>
  <dl class="pc-health">
+ ${row('この PC の役割',away?'持ち出し用':role.role==='host'?'ホスト（正本を置く PC）':'確認できません')}
  ${row('接続先',info.origin||'未設定')}
  ${row('結の Python',info.python?'検出済み':'未検出')}
  ${row('Qwen 画像校正',info.qwen||'未確認')}
@@ -29,15 +33,16 @@ export async function pcPanel({db,dialog,notice,access,items}){
  <div><dt>保管庫</dt><dd id="pcVault">確認中…</dd></div>
  <div><dt>クラウド</dt><dd id="pcCloud">未確認</dd></div>
  </dl>
- ${info.origin?'':'<p>Windows のユーザー環境変数 KANADE_CLOUD に奏の HTTPS URL を設定し、奏を開き直してください。PC 単独でも利用できます。</p>'}
+ ${info.origin?'':'<p>スマホやほかの PC とつなぐには「接続と役割を設定」を押してください。PC 単独でも利用できます。</p>'}
+ <div class="row"><button type="button" id="pcRole">接続と役割を設定</button><button type="button" id="pcHost" hidden>この PC をホストにする</button></div>
  ${info.python?'':'<p>結を使う場合は KANADE_PYTHON に結の仮想環境の python.exe を指定してください。</p>'}
  <p class="hint">自動起動時は結のタスクの順番を待ちます。画像校正後は奏専用のモデルだけを終了します。設定未検出の場合は KANADE_RUNTIME に結の qwen-runtime.toml を指定してください。</p>
- <section class="panel"><h3>端末登録と受信</h3><p>この PC の登録用 ID</p><code id="pcId"></code>
- ${windows?'<label><input id="pcAuto" type="checkbox" '+(localStorage.getItem(autoKey)!=='off'?'checked':'')+'> ログイン後に自動受信（奏の起動中のみ）</label>':''}
+ <section class="panel"><h3>端末登録と受信</h3><p>この PC の符号</p><code id="pcCode" class="device-code"></code><details><summary>端末 ID</summary><code id="pcId"></code></details>
+ ${windows&&!away?'<label><input id="pcAuto" type="checkbox" '+(localStorage.getItem(autoKey)!=='off'?'checked':'')+'> ログイン後に自動受信（奏の起動中のみ）</label>':''}
  <div id="access"></div><p role="status" id="receiptMsg"></p>
  <div class="row"><button type="button" id="pcRefresh">接続を診断</button>
- <button type="button" class="prime" id="pcListen" disabled>${listening()?'受信を停止':'遠隔依頼を受信'}</button></div>
- <button id="pcNow">今すぐ確認</button><p role="status" id="pcStatus"></p><div id="pcInbox"></div></section>`);
+ <button type="button" class="prime" id="pcListen" disabled ${away?'hidden':''}>${listening()?'受信を停止':'遠隔依頼を受信'}</button></div>
+ <button id="pcNow" ${away?'hidden':''}>今すぐ確認</button><p role="status" id="pcStatus"></p><div id="pcInbox"></div></section>`);
  const get=id=>document.getElementById(id);
  const vault=get('pcVault'),cloud=get('pcCloud'),button=get('pcListen'),status=get('pcStatus');
  const pending=get('pcInbox');
@@ -58,7 +63,8 @@ export async function pcPanel({db,dialog,notice,access,items}){
  };
  if(get('pcAuto'))get('pcAuto').onchange=e=>localStorage.setItem(autoKey,e.target.checked?'on':'off');
  access(open);
- get('pcId').textContent=await fingerprint();
+ get('pcId').textContent=await fingerprint();get('pcCode').textContent=pairCode(get('pcId').textContent);
+ get('pcRole').onclick=()=>{get('pcRole').closest('dialog').close();firstRun({db,start:away?'connect':'role'})};
  if(!button.isConnected)return;
  get('pcRefresh').onclick=()=>open().catch(e=>notice(e.message));
  button.onclick=()=>{
@@ -81,6 +87,16 @@ export async function pcPanel({db,dialog,notice,access,items}){
  cloud.textContent='確認中…';
  try{
    if(signedIn()){
+     const who=await (await askCloud('who','{}')).json();
+     if(!button.isConnected)return;
+     if(who.host===null&&who.role==='pc'){
+       const pick=get('pcHost');pick.hidden=false;
+       pick.onclick=async()=>{
+         if(!confirm('この PC を、正本を置くただ1台のホストにしますか？ ほかの PC は持ち出し用として扱われます。'))return;
+         try{await askCloud('host',JSON.stringify(role.name?{name:role.name}:{}));await open()}catch(e){notice(e.message)}
+       };
+     }
+     if(away){cloud.textContent=who.role==='travel'?'持ち出し用として登録済み':who.pending?'承認待ち':who.role==='pc'?'以前の「PC」の登録のままです。ホストかスマホで切り離し、設定し直してください':'端末登録が必要です';return}
      const rows=await jobApi(true,'list');
      if(!signedIn())return;
      cloud.textContent='PC 権限あり・受信対象 '+rows.length+' 件';

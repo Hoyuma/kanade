@@ -16,7 +16,7 @@ for(const file of readdirSync('app')){
 }
 process.env.KANADE_DIST=join(root,'app');
 await import('./build.mjs');
-for(const file of ['serve.mjs','vault.mjs','jobs.mjs','practice.mjs','history.mjs','muse.mjs','notebook.mjs','ai.mjs','ai-picture.mjs','ai-setup.mjs','mcp.mjs',
+for(const file of ['serve.mjs','vault.mjs','role.mjs','jobs.mjs','practice.mjs','history.mjs','muse.mjs','notebook.mjs','ai.mjs','ai-picture.mjs','ai-setup.mjs','mcp.mjs',
   'job_runner.py','yui.py','vision_session.py','qwen_demand.py','desktop-settings.mjs','updates.mjs']){
  assert(tracked.has('tools/'+file),file);
  copyFileSync('tools/'+file,join(root,'tools',file));

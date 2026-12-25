@@ -1,4 +1,4 @@
-// 画面案15 の操作見本。曲・PC の名前・符号・接続先はすべて合成。保存も通信もしない。
+// 画面案16 の操作見本。曲・PC の名前・符号・接続先はすべて合成。保存も通信もしない。
 const $=s=>document.querySelector(s),app=$('#app'),shade=$('#shade'),toast=$('#toast');
 const screens={first:'初回',shelf:'棚',sync:'同期と保存',ask:'ホストへの依頼',devices:'端末'};
 const nets={ok:'つながっている',off:'圏外',halt:'ホストが止まっている'};

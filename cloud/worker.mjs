@@ -18,7 +18,7 @@ async function route(request,env){
  const path=new URL(request.url).pathname;
  if(!path.startsWith('/api/'))return fail(404);
  const manager=env.LIBRARY.get(env.LIBRARY.idFromName(env.FIREBASE_PROJECT_ID+'/'+env.OWNER_UID));
- const admin=path.match(/^\/api\/(who|apply|devices|adduser|setuser|approve|remove)$/);
+ const admin=path.match(/^\/api\/(who|apply|devices|adduser|setuser|approve|remove|rename|host)$/);
  let data={};
  if(admin){
    if(Number(request.headers.get('content-length')||0)>2048)return fail(413);
@@ -27,7 +27,7 @@ async function route(request,env){
    try{data=JSON.parse(raw||'{}')}catch{return fail(400)}
  }
  const decision=await manager.fetch('https://directory.invalid/internal',{
-   method:'POST',body:JSON.stringify({uid,id,action:admin?admin[1]:'authorize',data:!admin&&path.startsWith('/api/sound')?{phones:true}:data})
+   method:'POST',body:JSON.stringify({uid,id,mark:request.headers.get('x-kanade-pc'),action:admin?admin[1]:'authorize',data:!admin&&path.startsWith('/api/sound')?{phones:true}:data})
  });
  if(admin||!decision.ok)return decision;
  const {role,phones=[]}=await decision.json();
@@ -35,6 +35,7 @@ async function route(request,env){
  const req=new Request(request);
  req.headers.delete('authorization');
  req.headers.set('x-device',id);
+ req.headers.delete('x-kanade-pc');
  req.headers.set('x-role',role);
  req.headers.set('x-phones',phones.join());
  return env.LIBRARY.get(env.LIBRARY.idFromName(owner)).fetch(req);

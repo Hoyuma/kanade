@@ -1,5 +1,5 @@
 import {asset,isMusic,same} from './asset.mjs';
-import {cloud,post,desktop,signedIn,retrieve,savePC as saveOriginal,acknowledge,localList} from './sync.mjs';
+import {cloud,post,desktop,host,travelling,signedIn,retrieve,savePC as saveOriginal,acknowledge,localList} from './sync.mjs';
 import {edition,verifyEdition,combineInk} from './edition.mjs';
 import {digest,record,readRecord,schemaVersion,notationVersion} from './document.mjs';
 import {io,transferKey,openLibrary} from './storage.mjs';
@@ -61,20 +61,20 @@ export async function mirror(m,permit=async()=>{}){
      if(other.song!==m.song||other.version!==row.version)throw mismatch();
      await permit();
      const present=(await localList()).versions.some(item=>same(item,other));
-     if(!present||!row.saved){
+     if(!present||!row.saved&&host()){
        await saveOriginal(other,await retrieve(other,present));
        await permit();
-       await acknowledge({...other,pc:true,allowed:true,accepted:true});
+       if(host())await acknowledge({...other,pc:true,allowed:true,accepted:true});
      }
      checked.add(row.version);
    }
-   if(known.get(row.id)?.checksum===row.checksum&&row.saved){
+   if(known.get(row.id)?.checksum===row.checksum&&(row.saved||!host())){
      if(row.head)await fetchEdition(m,row,true);
      continue;
    }
    await permit();
    await savePC(await fetchEdition(m,row),{permit});
-   if(!row.saved){await permit();await confirmPC(row)}
+   if(!row.saved&&host()){await permit();await confirmPC(row)}
  }
  return rows;
 }
@@ -113,6 +113,7 @@ export function delivered(d,row){
    deleted:row.deleted,saved:row.saved,conflict:false};
 }
 export function summary(d){
+ if(travelling()&&!d.backupFailed&&!d.conflict&&!d.deleted)return d.pending||d.dirty&&d.grant?'この PC に保存・送信待ち':d.dirty||!d.base?'この PC に保存・限定':d.saved?'ホストに保存済み':'クラウド受付済み・ホスト未反映';
  if(d.backupFailed)return 'バックアップ失敗・端末に保持。「保存と同期」で PC 内に退避できます';
  if(d.conflict)return '競合・両版を保管';
  if(d.deleted)return '同期先で削除・端末に保持';
@@ -286,7 +287,7 @@ export function journal(db,notice,refreshed=()=>{}){
      throw error;
    }
    if(row.id!==revision.id||row.checksum!==await sum(revision))throw mismatch();
-   if(desktop()&&!row.saved){await permit(m);await confirmPC(row)}
+   if(host()&&!row.saved){await permit(m);await confirmPC(row)}
    return update(m,d=>delivered(d,row));
  }
  async function queue(m,revision,d,replacing=false){
@@ -381,6 +382,7 @@ export function journal(db,notice,refreshed=()=>{}){
    }else if(heads.length>1)await update(m,now=>({...now,conflict:true}));
  }
  async function rebuild(m,upload){
+   if(!host())throw Error('同期先の再構築は、ホストの PC で行ってください。');
    const cloudRows=await mirror(m,()=>permit(m));
    const ids=new Set(cloudRows.map(r=>r.id)),sent=new Set([m.version]);
    const rows=await localHistory({version:m.version});

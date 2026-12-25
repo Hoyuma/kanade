@@ -2,6 +2,18 @@ import {isMusic,asset,chunkSize,hex,identify,kinds,same} from './asset.mjs';
 import {digest,uid} from './document.mjs';
 
 export const desktop=()=>location.origin==='http://127.0.0.1:5178';
+// The Windows app is not always where the originals live. Only the host vouches
+// for what is saved and runs Yui; a PC taken along works like a phone there.
+let pcRole=null;
+export const roleOf=()=>pcRole;
+export function setRole(role){pcRole=role}
+export const host=()=>desktop()&&(pcRole===null||pcRole==='host');
+export const travelling=()=>desktop()&&pcRole==='travel';
+export async function readRole(change={}){
+ const x=await (await post('/vault/role',JSON.stringify(change))).json();
+ if(x.error&&Object.keys(change).length)throw Error(x.error);
+ return x;
+}
 export async function original(x,file){
  const kind=await identify(file);
  const xml=isMusic(kind);
@@ -11,6 +23,7 @@ export async function original(x,file){
 }
 export function label(m){
  if(!m)return '端末限定';
+ if(travelling())return (m.accepted?m.saved?'原本 ホストに保存済み':'クラウド受付済み・ホスト未反映':'この PC に保存')+(m.allowed?m.accepted?'':'・送信待ち':m.accepted?'・同期解除':'・限定');
  const pc=m.pc||m.saved;
  if(m.accepted){
    const state=pc?'原本 PC 保存済み':'クラウド受付済み・PC 未反映';
@@ -37,7 +50,8 @@ export async function post(path,body,headers={},signal){
      425:'原本の受付が完了していません。原本を再送してから再試行してください。',
      507:'PC のバックアップ先の接続・空き容量を確認し、保存を再試行してください。'
    };
-   throw Object.assign(Error(messages[res.status]||'接続先・容量を確認し、再試行してください。'),{status:res.status,revoked});
+   const why=res.status===409?await res.json().catch(()=>null):null;
+   throw Object.assign(Error(messages[res.status]||'接続先・容量を確認し、再試行してください。'),{status:res.status,revoked,...(why?.code?{code:why.code,host:why.host}:{})});
  }
  return res;
 }
@@ -80,12 +94,13 @@ async function rememberProfile(db,origin){
        rememberProfile(db,origin).catch(()=>{}).finally(()=>profile.busy=false);
      }
    };
-   profile={db,origin,busy:false};
+   profile={db,origin,busy:false,retry};
    addEventListener('online',retry);
    document.addEventListener('visibilitychange',()=>{if(!document.hidden)retry()});
  }
  const row=await memory.load(db);
  if(!row||generation!==attempt||session)return;
+ profile.kept=true;
  const refreshToken=await memory.unseal(row,origin,await fingerprint());
  const {apiKey}=await (await post('/api/config')).json();
  if(generation!==attempt||!apiKey||session)return;
@@ -96,6 +111,9 @@ async function rememberProfile(db,origin){
  if(session===current)loggedIn();
 }
 export const canRemember=()=>!!profile;
+/** A kept login that could not be renewed yet, because nothing was in reach. */
+export const loginWaits=()=>!session&&!!profile?.kept;
+export const retryLogin=()=>{if(loginWaits())profile.retry()};
 let session,attempt=0;
 const listeners=new Set();
 export function onLogout(fn){listeners.add(fn);return ()=>listeners.delete(fn)}
@@ -105,9 +123,13 @@ function device(){
  return secret;
 }
 export const fingerprint=()=>digest(new Blob([device()]));
+/** A device that was cut off never comes back under its old key. */
+export async function renewDevice(){
+ logout();if(profile)await memory.forget(profile.db);localStorage.removeItem('kanade-device');
+}
 export const signedIn=()=>!!session;
 export function logout(){
- attempt++;session=undefined;
+ attempt++;session=undefined;if(profile)profile.kept=false;
  if(profile)memory.forget(profile.db).catch(()=>alert('保存したログインの削除に失敗しました。再度ログアウトしてください。'));
  for(const notify of listeners)notify();
 }
