@@ -62,7 +62,7 @@ def pc(pw):
         do('newPiece'); page.wait_for_selector('#compose .home'); assert '作った曲' not in page.locator('#compose .home').inner_text(); c('leave:shelf')
         # 譜面
         do('shelf:score'); assert on(page) == '譜面'; shot('score'); page.locator('.album [data-do^="open:"]').first.click(); page.wait_for_selector('.studio')
-        assert page.locator('#top .modes button:visible').all_inner_texts() == ['練習', '校訂', '書き込み'] and not page.locator('[data-do=listen],[data-do=compose]').count(); shot('song')
+        assert page.locator('#top .modes button:visible').all_inner_texts() == ['練習', '校訂', '書き込み'] and not page.locator('[data-do=listen],[data-do=compose]').count(); shot('song'); do('workspace:correct'); do('panel:check'); shot('correct'); assert page.locator('.studio>.familybar').count() == 1 and page.locator('.playerbar').count() == 1; do('workspace:practice')
         page.reload(); page.wait_for_selector('.studio')   # 同じタブの読み直しは、開いていた譜面へ
         do('library'); assert on(page) == '譜面'; do('shelf:compose'); do(f'pieceMenu:{two}'); shot('menu'); do(f'pieceTrash:{two}'); page.wait_for_function("()=>document.querySelectorAll('.piece').length===1")
         do('syncAll'); page.wait_for_selector('.sync-song'); assert page.locator('.way li').all_inner_texts()[0].startswith('PC') and page.locator('.sync-song').count() == 1; page.locator('[data-sync^="on:"]').check(); page.wait_for_function("()=>document.querySelector('.sync-song .way').textContent.includes('ログインが必要')"); shot('sync'); do('shelf:score'); page.wait_for_selector('[data-do^="sync:"]'); assert page.locator('.sync-song').count() == 3 and on(page) == '譜面'; shot('sync-score'); assert fits(page); assert not errors, errors; print('PC OK')
@@ -114,7 +114,11 @@ def phone(pw):
         do('shelf:score'); shot('score'); assert fits(page)
         # 曲だけが動き、「作曲／譜面」・検索・絞り込みは残る
         where = "()=>['#top .kinds','#filterText','.sift'].map(s=>Math.round(document.querySelector(s).getBoundingClientRect().top))"; before = page.evaluate(where); page.evaluate('()=>scrollTo(0,700)'); page.wait_for_timeout(100); assert page.evaluate('()=>scrollY') > 300 and page.evaluate(where) == before, (before, page.evaluate(where)); shot('scrolled'); page.evaluate('()=>scrollTo(0,0)'); page.locator('.album [data-do^="open:"]').first.click(); page.wait_for_selector('.studio')
-        assert page.locator('.studio .bottom button:visible').all_inner_texts() == ['練習', '校訂', '書き込み']; shot('song'); do('workspace:correct'); do('workspace:ink'); do('library'); assert on(page) == '譜面'
+        assert page.locator('.studio .bottom button:visible').all_inner_texts() == ['練習', '校訂', '書き込み']; shot('song'); do('workspace:correct')
+        # 校訂の欄。5つのタブと、欄の中の分類。再生は上の帯から
+        assert page.locator('.panel-tabs button').all_inner_texts()[0].startswith('確認') and page.locator('.palette .families button').count() == 14 and not page.locator('.playerbar').count(); shot('correct')
+        do('panel:check'); expect(page.locator('.side-check')).to_contain_text('確認リスト'); shot('correct-check'); do('panel:bars'); expect(page.locator('.side-bars')).to_contain_text('2つに分ける'); do('panel:signs'); assert page.locator('.panel-tabs .on').inner_text() == '記号'; do('panel:notes'); assert page.locator('.panel-tabs .on').inner_text() == '音'
+        do('palette'); assert not page.locator('.palette').count() and page.locator('.familybar').count() == 1; do('family:5'); assert page.locator('.palette .familybar').count() == 1; do('workspace:ink'); do('library'); assert on(page) == '譜面'
         # 原譜だけの楽譜は、再生の代わりに「音を用意する」。見る・書くはできる
         do('library'); do('import')
         with page.expect_file_chooser() as f: page.locator('#modal [data-do="pdf"]').tap()

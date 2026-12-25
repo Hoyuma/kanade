@@ -54,6 +54,7 @@ import {manualReview} from './manual-review.mjs';
 import {board,palette,transport} from './ui.mjs';
 import {composeShelf,folderAct,linkOf,loadFolders,pieceAct,quiet,readiness,readyTag,shelfNav,siftBar,sifted} from './music-shelf.mjs';
 import {scoreStages,syncPage} from './sync-page.mjs';
+import {sidePanel} from './workspace.mjs';
 import {families,familyList,durations,signButton,noteSign,loadSigns} from './palettes.mjs';
 import {scoreGestures} from './gestures.mjs';
 import {top,workspace,recent,commands,categories,shortcut,transpose,reviews,checkList,viewOpen} from './workspace.mjs';
@@ -347,7 +348,7 @@ function desk(fresh){
  const practiceY=page.querySelector('.practice-panel')?.scrollTop||0;
  u.event=j;
  const detailY=page.querySelector('.palette .details')?.scrollTop||0;
- const tools=!u.stand&&u.route?routePanel(c,u):!u.stand&&u.workspace==='correct'&&u.palette?palette(c,u,at,j):'';
+ const tools=!u.stand&&u.route?routePanel(c,u):!u.stand&&u.workspace==='correct'&&u.palette?sidePanel(c,u,at,palette(c,u,at,j),{why:locked(c,u.picks?.[0]??at),ready:u.canFrame}):'';
  if(oldPane){oldPane.fitObserver?.disconnect();oldPane.cardObserver?.disconnect();oldPane.observers?.forEach(o=>o.disconnect());paper.unmount(oldPane)}
  const panel=!u.route&&!u.stand&&u.workspace==='practice'?practicePanel(c,practice,u,bpm,logs,at):'';
  // A score without notes has nothing to play. It offers to get them instead.
@@ -679,6 +680,8 @@ function render(fresh=false){
  if(marker&&c)marker.dataset.song=c.id;
  ({desk,shelf,book,storage,sync:syncTab})[tab](fresh);
  if(tab!=='desk'){page.insertAdjacentHTML('beforeend',shelfNav(tab));page.style.setProperty('--shelf-top',$('top').offsetHeight+'px')}
+ // What is brought into view must not end up under the part that stays.
+ document.documentElement.style.scrollPaddingTop=tab==='shelf'?$('top').offsetHeight+(page.querySelector('.shelf-head')?.offsetHeight??0)+8+'px':'';
  if(tab==='desk'&&u.rangeId){
    const selected=new Set(selection(selectedVoice(),u.rangeId,focusedEvent()));
    if(u.lane>1)for(const el of page.querySelectorAll('.lane-notes [data-do^="laneSelect:"]')){
@@ -1357,12 +1360,15 @@ async function act(key){
    return notice('第 '+(at+1)+' 小節の弾き直しを記録しました。');
  case 'tick':tick=!tick;if(u.rehearse?.id)savePractice();break;
  case 'beam':return notice('範囲選択で2音以上を指定してください');
- case 'family':u.family=Math.max(0,Math.min(families.length-1,+v||0));u.folded=false;if(!u.palette)u.palette=true;u.workspace='correct';u.freshFamily=true;break;
+ case 'family':u.family=Math.max(0,Math.min(families.length-1,+v||0));u.folded=false;u.panel='signs';if(!u.palette)u.palette=true;u.workspace='correct';u.freshFamily=true;break;
  case 'families':return dialog('分類を選択',familyList(u.family||0)+'<p>'+btn('commands','名前から検索')+'</p>');
  case 'viewbar':u.viewbar=!viewOpen(u);break;
  case 'sidebar':
-   if(innerWidth<=1240)return act('checks');
-   u.sidebar=page.querySelector('.studio')?.classList.contains('side-closed');break;
+   if(u.palette&&u.panel==='check')u.panel='signs';else{u.palette=true;u.panel='check'}break;
+ case 'panel':
+   if(v==='frame')return act('frames:'+at);
+   u.panel=v==='notes'?'signs':v;u.palette=true;u.folded=false;u.mode='select';u.freshFamily=true;
+   if(v==='notes')u.family=0;if(v==='signs'&&!u.family)u.family=4;break;
  case 'foldPane':u.folded=!u.folded;break;
  case 'soloVoice':u.soloVoice=!u.soloVoice;break;
  case 'tint':u.tint=u.tint===false;break;
