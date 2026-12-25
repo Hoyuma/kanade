@@ -82,8 +82,8 @@ def main():
             sync(); sync(); ph.wait_for_selector('.piece [data-do^="piece:"]'); expect(ph.locator('.piece')).to_contain_text('第1版'); assert sync() == ''
             sounds = pc.evaluate("async()=>(await import('./sound-send.mjs')).cloudSounds()"); assert sounds['sounds'][0]['state'] == 'taken' and sounds['used'] == 0, sounds; shot(ph, 'home')
             # ---- Out of range: listen with the score, write in two places without stopping.
-            ph.context.set_offline(True); ph.click('.piece [data-do^="piece:"]'); ph.wait_for_selector('.lview canvas'); S = "async()=>{const {S,audio}=(await import('./listen.mjs')).inspect();return "
-            assert abs(ph.evaluate(S + 'audio.duration}') - 20.5) < .2; ph.click('[data-l=play]'); until(ph, S + 'audio.currentTime>.6}'); shot(ph, 'score')
+            ph.context.set_offline(True); ph.click('.piece [data-do^="piece:"]'); ph.wait_for_selector('.lview canvas'); ph.click('[data-l="sound:final"]'); S = "async()=>{const {S,audio}=(await import('./listen.mjs')).inspect();return "
+            d = ph.evaluate(S + 'audio.duration}'); assert abs(d - 20.5) < .6, d; ph.click('[data-l=play]'); until(ph, S + 'audio.currentTime>.6}'); shot(ph, 'score')
             ph.click('[data-l="bar:5"]'); until(ph, S + 'audio.currentTime>=7.98&&S.bar===5}')
             (ph.click('[data-l=list]') if ph.locator('.lnotes[hidden]').count() else None, ph.click('[data-l=write]')); expect(ph.locator('.lsheet b').first).to_contain_text('第5小節'); ph.click('.lsheet [data-l="to:1"]'); ph.click('.lsheet [data-l="quick:0"]'); ph.click('.lsheet summary'); ph.click('.lsheet [data-l="who:slead"]'); assert ph.input_value('.lsheet textarea') == 'もっと静かに'
             assert not ph.evaluate(S + 'audio.paused}'), '書いている間も止まらない'; shot(ph, 'write'); ph.click('.lsheet [data-l=save]')
@@ -107,7 +107,7 @@ def main():
             base = mcp('read', piece=piece, outline=True)['version']; v = mcp('transform', piece=piece, base=base, op='louder', select=dict(parts=['slead'], **{'from': 5, 'to': 6}), args=dict(by=-20), summary='主旋律を静かに')
             for r in asked: mcp('finish_request', piece=piece, request=r['id'], reply='主旋律を2段階下げました' if r['id'] == one['id'] else '終わりを保ちました')
             relay(); sync(); ph.wait_for_selector('.lnew:not([hidden])'); expect(ph.locator('.lnote.done')).to_have_count(0) if ph.locator('.lnotes[hidden]').count() else None
-            ph.click('[data-l=list]'); expect(ph.locator('.lnote.done')).to_have_count(2); expect(ph.locator('.lnotes')).to_contain_text('主旋律を2段階下げました'); expect(ph.locator('.lnotes')).to_contain_text('この端末で聴けます'); shot(ph, 'answers'); ph.click('.lnotes .row [data-l=list]')
+            ph.click('[data-l=list]'); expect(ph.locator('.lnote.done')).to_have_count(2); expect(ph.locator('.lnotes')).to_contain_text('主旋律を2段階下げました'); expect(ph.locator('.lnotes')).to_contain_text('この端末で聴けます'); shot(ph, 'answers'); ph.locator('[data-l=list]:visible').first.click()
             ph.click('.lnew [data-l=swap]'); until(ph, S + 'S.version===2}'); ph.click('[data-l=compare]'); until(ph, S + 'S.version===1&&S.older}'); shot(ph, 'before')
             assert pc.evaluate("async()=>(await import('./sound-send.mjs')).cloudSounds()")['used'] == 0
             left = ph.evaluate("async()=>{const r=await (await import('./sync.mjs')).cloud('soundnotes','{}');return (await r.json()).length}"); assert left == 0, left

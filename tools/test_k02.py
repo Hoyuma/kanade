@@ -45,7 +45,7 @@ def client(browser, mobile, width, height):
 
 def tap(page, op):
     if op in ('sync','cloud','vault'):
-        page.locator('#top [data-do="preferences"]').tap()
+        page.locator('[data-do="preferences"]:visible').first.tap()
         page.locator('#modal [data-do="syncList"]').tap()
         if op=='sync':
             # The list names every score. Details of the open one come next.

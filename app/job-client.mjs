@@ -1,4 +1,4 @@
-import {post,cloud,desktop,signedIn,onLogout,cloudList,localList,savePC,retrieve,acknowledge} from './sync.mjs';
+import {post,cloud,host,signedIn,onLogout,cloudList,localList,savePC,retrieve,acknowledge} from './sync.mjs';
 import {same} from './asset.mjs';
 import {index,fetchEdition,mirror} from './editions.mjs';
 import {ensure,progress,maxResult,checkHead,resultData} from './jobs.mjs';
@@ -40,7 +40,7 @@ export function listen(enabled,notice,db){
  timer=null;lastPoll=0;
  controller?.abort();controller=null;wake=null;
  if(!enabled)return;
- ensure(desktop()&&signedIn());
+ ensure(host()&&signedIn());
  const tick=async rows=>{
    if(generation!==run)return;
    if(!signedIn()){listen(false);notice('結の依頼受信を停止しました');return}
@@ -96,7 +96,7 @@ export function listen(enabled,notice,db){
 }
 
 export async function receiveJobs(db,generation=run,rows){
- ensure(desktop()&&signedIn());
+ ensure(host()&&signedIn());
  const jobs=rows??await jobApi(true,'list');
  if(generation!==run||!signedIn())return '';
  ensure(Array.isArray(jobs));

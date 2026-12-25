@@ -1,6 +1,6 @@
 // The PC's end of the relay. While 奏 is open and signed in it brings in what
 // was written on a phone, carries answers back, and sends finished sounds.
-import {cloud,desktop,signedIn} from './sync.mjs';
+import {cloud,host,signedIn} from './sync.mjs';
 import {digest} from './document.mjs';
 import {apartRate,chunkSize,pack,sizeText,soundLimits} from './sound-parcel.mjs';
 export {sizeText};
@@ -56,7 +56,7 @@ export const autoSend={get on(){return localStorage.getItem('kanade-auto-send')!
 let busy=false,again=false,failed=new Map();
 /** One round. force: a piece the user has just asked to send. */
 export async function relay(force){
- if(force)failed.delete(force);if(busy){again=true;return}if(!desktop()||!signedIn())return;busy=true;
+ if(force)failed.delete(force);if(busy){again=true;return}if(!host()||!signedIn())return;busy=true;
  try{
    // ---- From the phone. The cloud forgets the words only after they are on disk here.
    for(const n of await post('notes')){

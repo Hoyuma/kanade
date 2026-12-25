@@ -117,7 +117,7 @@ with tempfile.TemporaryDirectory(prefix="kanade-webview-") as tmp, sync_playwrig
         p.click('[data-do="syncList"]')
         p.click('[data-do="pcSettings"]')
         p.locator('#pcVault').filter(has_text='件を確認').wait_for()
-        assert len(p.inner_text('#pcId')) == 64
+        assert len(p.text_content('#pcId')) == 64
         assert p.is_disabled('#pcListen')
         def auth(route):
             if route.request.method == "OPTIONS":
@@ -141,7 +141,7 @@ with tempfile.TemporaryDirectory(prefix="kanade-webview-") as tmp, sync_playwrig
         p.locator('#pcListen').filter(has_text='受信を停止').wait_for()
         p.click('#manageDevices')
         p.locator('#directory').filter(has_text='照合して承認').wait_for()
-        assert 'registered-PC' in p.inner_text('#directory')
+        assert 'registered-PC' in p.text_content('#directory')
         p.click('[data-do="close"]')
         p.locator('[data-do="preferences"]:visible').first.click()
         p.click('[data-do="syncList"]')

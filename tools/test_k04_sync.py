@@ -81,6 +81,7 @@ def exercise(browser, folder):
     tap(pc,"library")
     tap(pc,"recent")
     pc.locator(".mini button:first-child").filter(has_text="S09").filter(has_not_text="別版").tap()
+    pc.locator("#top .song strong").filter(has_text="S09").wait_for(); pc.locator(".original").first.wait_for()
     tap(pc,"sync")
     pc.click("#editSync")
     pc.locator("#editSync:enabled").wait_for()

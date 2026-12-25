@@ -2,7 +2,7 @@ import * as paper from './paper.mjs';
 import {openRecognition} from './recognition-ui.mjs';
 import {showReview,confirmCoverage} from './result-review.mjs';
 import {isMusic} from './asset.mjs';
-import {desktop,signedIn,onLogout,post} from './sync.mjs';
+import {host,signedIn,onLogout,post} from './sync.mjs';
 import {io,transferKey} from './storage.mjs';
 import {draftKey,index as editionList,fetchEdition,localHistory} from './editions.mjs';
 import {esc,parse} from './score.mjs';
@@ -40,16 +40,16 @@ const note=(x,row,count=1)=>{infos.set(x.id,{id:row.spec.id,op:row.spec.op,state
 // when the player opens the request. A PC knows its own requests as well.
 let checking=false;
 export async function refreshJobLabels(items,originals){
- if(checking||!desktop()&&!signedIn()||document.hidden)return;
+ if(checking||!host()&&!signedIn()||document.hidden)return;
  checking=true;
  try{
    const latest=new Map(),put=row=>{const old=latest.get(row.version);if(!old||(row.at??0)>(old.at??0)||row.id===old.id&&!old.own)latest.set(row.version,row)};
-   if(desktop())for(const row of (await jobApi(false,'summary')).toReversed())latest.set(row.spec.version,{version:row.spec.version,id:row.spec.id,op:row.spec.op,state:row.state,at:row.at,own:true});
-   if(signedIn())try{for(const row of await jobApi(true,'summary'))put(row)}catch(e){if(!desktop())throw e}
-   if(!desktop()&&!signedIn())return;
+   if(host())for(const row of (await jobApi(false,'summary')).toReversed())latest.set(row.spec.version,{version:row.spec.version,id:row.spec.id,op:row.spec.op,state:row.state,at:row.at,own:true});
+   if(signedIn())try{for(const row of await jobApi(true,'summary'))put(row)}catch(e){if(!host())throw e}
+   if(!host()&&!signedIn())return;
    for(const x of items){
      const version=originals.list(x).find(m=>x.sourceId?m.version===x.sourceId:isMusic(m.kind));
-     if(!version||!desktop()&&!version.allowed)continue;
+     if(!version||!host()&&!version.allowed)continue;
      const row=latest.get(version.version);
      if(row&&jobName[row.state])infos.set(x.id,row);else infos.delete(x.id);
      for(const b of document.querySelectorAll('.album [data-do="request:'+x.id+'"],.mini [data-do="request:'+x.id+'"]'))b.textContent=jobLabel(x);
@@ -60,14 +60,14 @@ export async function refreshJobLabels(items,originals){
 }
 const description=row=>{
  const progress=row.total?' ・ '+row.count+' / '+row.total+(row.spec.op==='batch'?' 小節':' ページ'):'';
- const name=!row.remote&&desktop()&&row.state==='waiting'?'PC 受付済み・未着手':jobName[row.state];
+ const name=!row.remote&&host()&&row.state==='waiting'?'PC 受付済み・未着手':jobName[row.state];
  return [name+progress,row.stage,row.span,row.reason].filter(Boolean).join('　');
 };
 const range=spec=>spec.op==='transcribe'?'打ち込み ・ '+(spec.pages?spec.pages+' ページ':'全ページ'):
  '校訂 ・ 第 '+spec.targets.map(t=>t.index+1).join('、')+' 小節';
 
 export async function jobDialog({x,index,next:following=()=>null,originals,dialog,db,notice,legacy,adopt,source=false,batch=false,redraw,reader:openReader=null,straighten=null}){
- const remote=!desktop();
+ const remote=!host();
  const {state,save:saveValue}=await draftsFor(db,x);
  const version=originals.list(x).find(m=>x.sourceId?m.version===x.sourceId:isMusic(m.kind));
  const grant=async(force=false)=>{

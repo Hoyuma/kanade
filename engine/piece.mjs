@@ -162,17 +162,18 @@ export function check(piece,{from=1,to=piece.bars}={}){
 // ---- Two writers at once --------------------------------------------------------------
 const fields=['title','by','key','keys','meters','tempos','sections','motifs','master','bars','sound','play','leads','phrases','flows','buses'],text=x=>JSON.stringify(x??null);
 /** Join two edits of the same piece. Parts are the grain: if both sides changed one part, it is named. */
-export function merge(base,mine,theirs){
+export function merge(base,mine,theirs,picks={}){
+ // picks names a side for what both have changed: {vln1:'mine',key:'theirs'}.
  const out=structuredClone(theirs),conflicts=[],changed=(a,b)=>text(a)!==text(b),list=p=>new Map(p.parts.map(x=>[x.id,x])),[b,m,t]=[base,mine,theirs].map(list);
- for(const f of fields)if(changed(base[f],mine[f])){if(changed(base[f],theirs[f])&&changed(mine[f],theirs[f])){if(f==='bars')out.bars=Math.max(mine.bars,theirs.bars);else conflicts.push(f)}else if(mine[f]===undefined)delete out[f];else out[f]=structuredClone(mine[f])}
+ for(const f of fields)if(changed(base[f],mine[f])){if(changed(base[f],theirs[f])&&changed(mine[f],theirs[f])){if(f==='bars')out.bars=Math.max(mine.bars,theirs.bars);else if(!picks[f])conflicts.push(f);else if(picks[f]==='mine'){if(mine[f]===undefined)delete out[f];else out[f]=structuredClone(mine[f])}}else if(mine[f]===undefined)delete out[f];else out[f]=structuredClone(mine[f])}
  for(const id of new Set([...b.keys(),...m.keys(),...t.keys()])){
    const [x,y,z]=[b,m,t].map(k=>k.get(id));if(!changed(x,y)||!changed(y,z))continue;
-   if(changed(x,z)){conflicts.push(id);continue}
+   if(changed(x,z)){if(!picks[id]){conflicts.push(id);continue}if(picks[id]==='theirs')continue}
    out.parts=out.parts.filter(p=>p.id!==id);if(y)out.parts.push(structuredClone(y));
  }
- for(const id of new Set([base,mine,theirs].flatMap(p=>Object.keys(p.mix)))){const [x,y,z]=[base,mine,theirs].map(p=>p.mix[id]);if(!changed(x,y)||!changed(y,z))continue;if(changed(x,z)&&!conflicts.includes(id))conflicts.push(id);else if(y)out.mix[id]=structuredClone(y);else delete out.mix[id]}
+ for(const id of new Set([base,mine,theirs].flatMap(p=>Object.keys(p.mix)))){const [x,y,z]=[base,mine,theirs].map(p=>p.mix[id]);if(!changed(x,y)||!changed(y,z))continue;if(changed(x,z)&&!picks[id]){if(!conflicts.includes(id))conflicts.push(id)}else if(changed(x,z)&&picks[id]==='theirs')continue;else if(y)out.mix[id]=structuredClone(y);else delete out.mix[id]}
  const moved=a=>changed(base.meters,a.meters),touched=a=>changed(base.parts,a.parts);
- if((moved(mine)&&touched(theirs)||moved(theirs)&&touched(mine))&&!conflicts.includes('meters'))conflicts.push('meters');
+ if((moved(mine)&&touched(theirs)||moved(theirs)&&touched(mine))&&!conflicts.includes('meters')){if(picks.meters)return {piece:settle(structuredClone(picks.meters==='mine'?mine:theirs)),conflicts:[]};conflicts.push('meters')}
  const order=[...m.keys(),...t.keys()];out.parts.sort((p,q)=>order.indexOf(p.id)-order.indexOf(q.id));
  return {piece:conflicts.length?null:settle(out),conflicts};
 }

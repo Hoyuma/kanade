@@ -10,17 +10,18 @@ import {accept,midi} from '../engine/piece.mjs';
 import {instruments,needed} from '../engine/library.mjs';
 import {takesOf} from '../engine/perform.mjs';
 import {setupState,register} from './ai-setup.mjs';
-import {pieceStore,pieceFrom} from './pieces.mjs';
+import {isOwn,pieceStore,pieceFrom} from './pieces.mjs';
 import {drop,keep,loadMine,myFile,myGroups} from './my-sounds.mjs';
 import {reportOf,soundFile,splitFile,splitReady} from './compose-sound.mjs';
 import {ensembles} from './compose-guide.mjs';
 import {renderPiece,soundsReady,wavFile} from './compose.mjs';
-import {plan,soundHome} from './sounds.mjs';
+import {clearFetched,plan,planMissing,soundHome,thrifty} from './sounds.mjs';
 import {pdfOf,sheets,writePaper,writeXml} from './paper.mjs';
 import {phone} from './compose-phone.mjs';
+import {pairing} from './piece-pair.mjs';
 import {index as sounds} from './sound-files.mjs';
 import {taste} from './taste.mjs';
-const here=dirname(fileURLToPath(import.meta.url)),store=pieceStore(),jobs=new Map(),me='あなた';
+const here=dirname(fileURLToPath(import.meta.url)),store=pieceStore(),pair=pairing(store),jobs=new Map(),me='あなた';
 const server={name:'kanade-compose',command:process.execPath,args:[join(here,'compose-mcp.mjs')]};
 const list=x=>{if(!Array.isArray(x)||x.length>64||x.some(p=>!/^\w{1,24}$/.test(p)))throw Error('パートを確認してください');return x};
 let running=0;const waiting=[];
@@ -40,16 +41,16 @@ async function newSounds(){
  if(!soundsReady())return null;
  const have=JSON.parse(await readFile(join(soundHome,'ready','index.json'),'utf8')).groups;if(needed().every(k=>have[k]))return null;
  if(!existsSync(join(soundHome,'raw','vsco.tree.json')))return {mb:null};
- let n=0;for(const t of await plan())if((await stat(t.file).catch(()=>null))?.size!==t.size)n+=t.size;return {mb:Math.round(n/1e6)};
+ let n=0;for(const t of await (thrifty()?planMissing():plan()))if((await stat(t.file).catch(()=>null))?.size!==t.size)n+=t.size;return {mb:Math.round(n/1e6)};
 }
 export const working=()=>[...(running?['仕上げの音の生成']:[]),...(setup.state==='working'?['録音の取得と準備']:[])];
 async function prepareSounds(){
  if(setup.state==='working')return;
  await mkdir(soundHome,{recursive:true});const disk=await statfs(soundHome);
- if(disk.bavail*disk.bsize<(soundsReady()?1e9:4e9))throw Error('空きが足りません。録音の取得と準備に'+(soundsReady()?'約1GB':'約4GB')+'の空きが必要です');
+ if(disk.bavail*disk.bsize<(soundsReady()?1e9:thrifty()?6e9:4e9))throw Error('空きが足りません。録音の取得と準備に'+(soundsReady()?'約1GB':thrifty()?'約6GB':'約4GB')+'の空きが必要です');
  setup={state:'working',line:'取得する録音を確かめています'};const mine=setup;
  const run=file=>new Promise((ok,no)=>{let e='';const c=spawn(process.execPath,[join(here,file)],{stdio:['ignore','pipe','pipe'],windowsHide:true});c.stdout.on('data',d=>{const l=d.toString().trim().split('\n').at(-1);if(l)mine.line=file==='sounds.mjs'?'録音を取得しています　'+l:'演奏できる形に整えています　'+l});c.stderr.on('data',d=>e+=d);c.on('error',no);c.on('close',n=>n?no(Error(e.match(/Error: ([^\n]+)/)?.[1]??'準備できませんでした')):ok())});
- (async()=>{await run('sounds.mjs');await run('sounds-prepare.mjs');index=undefined;mine.state='ready'})().catch(e=>{mine.state='error';mine.error=e.message});
+ (async()=>{await run('sounds.mjs');await run('sounds-prepare.mjs');index=undefined;if(thrifty()&&soundsReady())await clearFetched();mine.state='ready'})().catch(e=>{mine.state='error';mine.error=e.message});
 }
 const catalogue=()=>loadMine().map(({group,...d})=>d);
 // A new piece uses the new player, with what its listener has chosen so far.
@@ -65,7 +66,7 @@ async function answer({action,piece:id,...x}){
  if(action==='sounds'){if(x.start)await prepareSounds();return {ready:soundsReady(),more:await newSounds(),place:soundHome,...setup}}
  if(action==='create'){const made=await store.create(x.next?accept(x.next):await fresh((ensembles[x.ensemble]??[]).map(p=>'part '+p).join('\n')),{by:me,summary:String(x.summary??'曲を作る').slice(0,200)});return {piece:made.id,version:made.version}}
  if(action==='load'){const {meta,piece}=await store.load(id,x.version);return {meta,piece,sounds:soundsReady(),mine:catalogue()}}
- if(action==='head'){const m=await store.meta(id),v=m.versions.at(-1);return {version:m.version,by:v.by,summary:v.summary,locks:m.locks,requests:m.requests??[],phone:m.phone??null}}
+ if(action==='head'){const m=await store.meta(id),v=m.versions.find(v=>v.version===m.version)??m.versions.at(-1);return {version:m.version,by:v.by,summary:v.summary,locks:m.locks,requests:m.requests??[],phone:m.phone??null,...(store.away()&&(!isOwn(m.version)||v.by==='奏')?{pair:true}:{})}}
  if(action==='save')return store.save(id,x.base,accept(x.next),{by:me,summary:String(x.summary??'').slice(0,200)});
  if(action==='lock')return {locks:await store.lock(id,{part:x.part})};
  if(action==='unlock')return {locks:await store.unlock(id,x.part)};
@@ -73,6 +74,15 @@ async function answer({action,piece:id,...x}){
  if(action==='restore'){const m=await store.meta(id),old=(await store.load(id,x.version)).piece;return {version:(await store.edit(id,m.version,()=>old,{by:me,user:true,summary:'第'+x.version+'版に戻す',from:x.version})).version}}
  if(action==='ask'){if(typeof x.text!=='string'||!x.text.trim()||x.text.length>2000)throw Error('依頼を2000字以内で書いてください');return {requests:await store.requests(id,l=>[...l,{id:Date.now().toString(36),text:x.text.trim(),...(Number.isInteger(x.from)&&Number.isInteger(x.to)?{from:x.from,to:x.to}:{}),at:new Date().toISOString()}])}}
  if(action==='unask')return {requests:await store.requests(id,l=>l.flatMap(r=>r.id!==x.request?[r]:r.phone?[{...r,done:new Date().toISOString(),reply:'PC で取り下げました。'}]:[]))};
+ if(action==='pairHeads')return (await pair.heads()).filter(h=>x.known?.[h.piece]!==h.sum);
+ if(action==='pairVersion')return pair.version(id,x.version);
+ if(action==='pairTake')return pair.take(x.offer,x.body);
+ if(action==='pairArrive')return pair.arrive(x);
+ if(action==='pairOlder')return pair.older(id,x.version,x.data);
+ if(action==='pairOut')return pair.outgoing();
+ if(action==='pairAnswer')return pair.answer(x.offer,x.answer);
+ if(action==='pairClash')return pair.clash(id);
+ if(action==='pairChoose')return pair.choose(id,x.picks);
  if(action.startsWith('phone'))return phone(store,action,id,x);
  if(action==='trash'){await store.trash(id);return {ok:true}}
  if(action==='render'){const mute=list(x.mute??[]),f=soundFile(store,id,x.version,mute);await store.load(id,x.version);if(existsSync(f.wav))return {state:'ready'};const j=render(id,x.version,mute);return {state:j.state,error:j.error}}

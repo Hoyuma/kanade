@@ -2,6 +2,7 @@ import {composeApi,working as composing} from './compose-api.mjs';
 import {history as generations} from './history.mjs';
 import {windowsUpdate} from './updates.mjs';
 import {diagnostics} from './desktop-settings.mjs';
+import {chooseRole,loadRole,shown,useOrigin} from './role.mjs';
 import {openNotebook} from './notebook.mjs';
 import {aiApi} from './ai.mjs';
 import {muse} from './muse.mjs';
@@ -109,6 +110,12 @@ export async function localApi(req,res,origin){
      res.setHeader('content-type','application/json');
      return res.end(JSON.stringify(diagnostics()));
    }
+   if(req.url==='/vault/role'){
+     const x=JSON.parse((await body(req,2048)).toString()||'{}');
+     res.setHeader('content-type','application/json');
+     try{const now=Object.keys(x).length?chooseRole(x):loadRole();useOrigin();return res.end(JSON.stringify(shown(now)))}
+     catch(e){return res.end(JSON.stringify({role:'unknown',error:e.message}))}
+   }
    if(req.url.startsWith('/api/')){
      if(!process.env.KANADE_CLOUD)return res.writeHead(503).end('NO_CLOUD');
      // Only a fixed administrator-configured destination, with no redirects or cookies.
@@ -117,7 +124,9 @@ export async function localApi(req,res,origin){
      if(!/^\/api\/[a-z0-9_-]+(?:\/[a-zA-Z0-9_-]+){0,2}$/.test(req.url))throw Error();
      const receiver=req.url==='/api/joblisten'&&process.env.KANADE_DESKTOP==='1';
      const headers={authorization:req.headers.authorization||'','x-device':req.headers['x-device']||''};
-     let payload=await body(req,req.url.startsWith('/api/publish/')?4*chunkSize:chunkSize);
+     // Tells the cloud which computer this is. The page never sees it.
+     try{headers['x-kanade-pc']=loadRole().mark}catch{}
+     let payload=await body(req,/^\/api\/(publish|pieceoffer)\//.test(req.url)?4*chunkSize:chunkSize);
      // One outstanding, cancellable request per window. The Node clock owns
      // the next read even when the WebView throttles timers while minimized.
      if(receiver){
