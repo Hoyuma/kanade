@@ -31,7 +31,7 @@ export function receipts({db,items,dialog,render,notice,activate,settle=async()=
    return edits.exclusive(m,async()=>{
      if(remote){
        await edits.permit(m);
-       if(sync.desktop()&&(!m.pc||!m.saved)){await send(m);m=await state(m)}
+       if(sync.desktop()&&(!m.pc||sync.host()&&!m.saved)){await send(m);m=await state(m)}
        const revision=await edits.synchronize(m,x,options);
        if(!m.saved){
          const found=(await sync.cloudList()).find(r=>same(r,m));
@@ -76,12 +76,13 @@ export function receipts({db,items,dialog,render,notice,activate,settle=async()=
    if(d?.deleted)return '編集は削除済み';
    if(d?.grant&&m?.accepted){
      if(d.dirty||d.pending)return '編集 送信待ち';
+     if(d.base&&sync.travelling())return d.saved?'ホストに保存済み':'クラウド受付済み・ホスト未反映';
      if(d.base)return d.saved?'編集 PC 保存済み':'編集 PC 未反映';
    }
    return sync.label(m);
  };
  /** Where the score is, step by step, for the page 同期と保存. */
- const stages=x=>{const m=list(x).find(m=>m.allowed&&!m.saved)||list(x).find(m=>!isMusic(m.kind))||list(x)[0],d=drafts.get(primary(x)?.version);return {text:status(x),allowed:!!m?.allowed,cloud:!!m?.accepted&&!d?.dirty&&!d?.pending,pc:!!(m?.pc||m?.saved)&&(!d?.grant||!!d.saved)}};
+ const stages=x=>{const m=list(x).find(m=>m.allowed&&!m.saved)||list(x).find(m=>!isMusic(m.kind))||list(x)[0],d=drafts.get(primary(x)?.version);return {text:status(x),allowed:!!m?.allowed,cloud:!!m?.accepted&&!d?.dirty&&!d?.pending,pc:!!(m?.pc&&!sync.travelling()||m?.saved)&&(!d?.grant||!!d.saved)}};
  async function update(m,patch){
    let next;
    await io(db(),(s,f,t)=>{
@@ -154,7 +155,7 @@ export function receipts({db,items,dialog,render,notice,activate,settle=async()=
      return same(row,current)&&row.allowed;
    });
    m=await update(m,{accepted:true,saved:reply.saved});
-   if(sync.desktop()&&!reply.saved){
+   if(sync.host()&&!reply.saved){
      await sync.acknowledge(await state(m));
      await update(m,{saved:true});
    }
@@ -243,7 +244,7 @@ export function receipts({db,items,dialog,render,notice,activate,settle=async()=
      if(sync.desktop()&&receipt.allowed){
        // A cloud receipt may predate restoration of this PC's vault.
        if((old&&!attach)||!receipt.pc)await save(receipt,file);
-       if(!row.saved){
+       if(!row.saved&&sync.host()){
          await sync.acknowledge(await state(m));
          await update(m,{saved:true});
        }
@@ -477,6 +478,35 @@ export function receipts({db,items,dialog,render,notice,activate,settle=async()=
    if(!file&&!score)throw Error('この曲は取得すると表示できます。');
    return preview({title:item.title,part:item.part+'　·　クラウドの内容（端末には保存していません）',file,score},parent);
  }
+ const onceOn=song=>['travel-on',song];
+ /** A PC taken along keeps itself up to date. Each song is switched on once,
+  *  so that one the user switched off stays off. Returns what went wrong. */
+ async function follow(){
+   if(!db()||!sync.travelling()||!sync.signedIn())return [];
+   const rows=await sync.cloudList(),heads=await shelf(),failed=[],news=[];
+   await io(db(),(s,f,t)=>t.put({rows,heads},'shelf'));
+   const cloud=await cloudState(rows,heads),decided=song=>io(db(),(s,f,t)=>t.get(onceOn(song))),decide=song=>io(db(),(s,f,t)=>t.put(true,onceOn(song)));
+   const attempt=async(title,fn)=>{if(!sync.signedIn())return;try{await fn();news.push(title)}catch(e){failed.push(title+'（'+e.message+'）')}};
+   for(const item of cloud.values())if(item.state==='missing')await attempt(item.title,()=>obtain(item));
+   for(const x of [...items()]){
+     if(!list(x).length&&!x.file||trashed(x.id)||await decided(x.id))continue;
+     await attempt(x.title,async()=>{await turnOn(x);await decide(x.id)});
+   }
+   for(const x of [...items()]){
+     if(!enabled(x))continue;
+     const item=cloud.get(x.id),m=primary(x),d=await edits.state(m);
+     if(d.conflict)continue;
+     if(item)for(const v of item.versions){const known=list(x).find(k=>k.version===v.version);if(known&&v.saved&&!known.saved){await update(known,{saved:true});news.push(x.title)}}
+     // A score that is open is handed in, but never changed under the hand.
+     const mine=d.dirty||d.pending,head=item?.heads.find(h=>!h.deleted),behind=item?.state==='update'||!!head&&d.base!==head.id;
+     if(mine&&!behind&&opened()===x)await attempt(x.title,()=>prepare(x,true));
+     else if((mine||behind)&&opened()!==x)await attempt(x.title,()=>renew(x,item));
+     else if(head?.saved&&!d.saved&&d.base===head.id){await edits.update(m,n=>n.base===head.id?{...n,saved:true}:n);news.push(x.title)}
+   }
+   // The shelf shows where each song has got to. A score on the desk is left alone.
+   if(news.length&&document.body.classList.contains('on-shelf'))render();
+   return failed;
+ }
  let remote=null;
  // One list decides what is kept in the cloud, song by song.
  async function overview(filter='all'){
@@ -661,7 +691,7 @@ export function receipts({db,items,dialog,render,notice,activate,settle=async()=
    if(!db()||document.querySelector('.record-bar'))throw Error('録音を終了し、端末への保存を確認してください。');
    await edits.beforeUpgrade();
  }
- return {beforeUpgrade,overview,access,suspend,republish,stages,
+ return {beforeUpgrade,follow,overview,access,suspend,republish,stages,
    async enableJob(x){
      const m=primary(x);
      if(!sync.signedIn()||!m)throw Error('「設定」→「保存と同期」でログインしてください。');

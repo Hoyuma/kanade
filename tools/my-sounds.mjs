@@ -64,3 +64,21 @@ export function describe(d,rate=48000){
    const band=(a,b)=>{let s=0;for(let i=Math.ceil(a*n/rate);i<b*n/rate;i++)s+=re[i]**2+im[i]**2;return s},all=band(20,16000)||1,h=d.patch.hit?null:pitch(L.slice(Math.min(first+1200,L.length-9000),Math.min(first+1200,L.length-9000)+8192),rate,30,4200);
    return {midi,attackMs:Math.round(first/rate*1000),lengthMs:Math.round(last/rate*1000),peak:Math.round(peak*100)/100,balance:{low:Math.round(100*band(20,250)/all),mid:Math.round(100*band(250,2500)/all),high:Math.round(100*band(2500,16000)/all)},...(h?.hz?{centsOff:Math.round(1200*Math.log2(h.hz/(440*2**((midi-69)/12))))}:{})};})};
 }
+// ---- With a piece, to another computer ------------------------------------------------
+/** The sounds of the user that a piece plays. A recording is too large to go
+ *  along: a plain tone of the same range stands in for it there. */
+export function foreignSounds(piece){
+ loadMine();const out=[];
+ for(const id of new Set(piece.parts.map(p=>p.inst).filter(i=>i.startsWith('u_')))){const d=mine.find(d=>d.id===id);if(!d)continue;const {group,arts,own,...rest}=d;out.push(d.patch?rest:{...rest,standIn:true,patch:{osc:[{wave:'triangle'}]},styles:{sus:{}}})}
+ return out;
+}
+/** Checked and rebuilt like a sound that an AI sends. Never replaces a recording, or something newer. */
+export async function takeSounds(list){
+ for(const x of Array.isArray(list)?list.slice(0,64):[]){
+   if(!/^u_[0-9a-f]{8}$/.test(x?.id))continue;loadMine();const old=mine.find(d=>d.id===x.id);
+   if(old&&(!old.patch||x.standIn||!old.standIn&&String(old.at)>=String(x.at)))continue;
+   const patch=checkPatch(x.patch),styles={};for(const [k,v] of Object.entries(x.styles??{sus:{}})){if(!/^[a-z][a-z0-9]{1,11}$/.test(k))fail('styles の名前を確認してください');checkPatch(mergePatch(patch,v),'styles.'+k);styles[k]=v}
+   const d={...base(x),id:x.id,at:String(x.at??new Date().toISOString()).slice(0,40),patch,styles,...(['clean','drive','lead','bass'].includes(x.amp)?{amp:x.amp}:{}),...(patch.hit?{hit:true}:{}),...(x.standIn?{standIn:true}:{})};
+   patchVoice(patch,{midi:Math.round((d.range[0]+d.range[1])/2),dur:.4,curve:Float32Array.of(1,1),seed:1},48000);await save(d);
+ }
+}

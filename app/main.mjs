@@ -36,9 +36,10 @@ import {openReview,decide,outstanding,reviewAudit,summary as reviewSummary} from
 import {settingsForHistory,replaySettings} from './journal.mjs';
 import {historyRange,visitPass,plans,position,practiceDialog,practicePanel,selectPlan,practiceStart,practiceRates,validateStart,savedRange} from './practice.mjs';
 import {pcPanel,startPC} from './pc.mjs';
+import {asked,firstRun,hostChip,onHost,startRole,startTravel} from './travel.mjs';
 import {loadTags,onTags,syncTags} from './tags.mjs';
 import {afterDraw,drawBar,onSift,pickButton,sifted,tagLine} from './tag-ui.mjs';
-import {post,desktop,onLogin,mobileProfile,signedIn} from './sync.mjs';
+import {post,desktop,onLogin,mobileProfile,signedIn,travelling} from './sync.mjs';
 import {shelfTools} from './shelf.mjs';
 import {selection,applyRange} from './selection.mjs';
 import {tempoMap} from './tempo.mjs';
@@ -671,7 +672,7 @@ function filterShelf(){
 let onlySong=false,freshSync;
 function syncTab(){
  freshSync=syncPage({page,db,kind:shelfKind,shown:()=>tab==='sync',notice,
-   scores:()=>items.map(x=>({id:x.id,title:x.title,part:x.part,stages:scoreStages({...originals.stages(x),deviceIsPC:desktop()})}))});
+   scores:()=>items.map(x=>({id:x.id,title:x.title,part:x.part,stages:scoreStages({...originals.stages(x),deviceIsPC:desktop()&&!travelling(),away:travelling()})}))});
 }
 function book(){
  const scoped=onlySong&&c;
@@ -693,6 +694,7 @@ function render(fresh=false){
    return;
  }
  $('top').innerHTML=top(c,u,at,tab,c?status(c):'',shelfKind);
+ if(tab!=='desk')$('top').querySelector('.push')?.insertAdjacentHTML('afterend',hostChip());
  try{sessionStorage.setItem('kanade-here',tab);sessionStorage.setItem('kanade-kind',shelfKind)}catch{}
  document.body.classList.toggle('on-shelf',tab!=='desk');
  const marker=$('top').querySelector('.state');
@@ -2272,13 +2274,15 @@ page.onchange=e=>{
 };
 async function init(){
  let first=false;
+ await startRole();
  try{
  db=await openLibrary();
  await loadTags(db).catch(()=>setTimeout(()=>notice('タグを読み込めませんでした。曲はそのまま使えます。'),0));
  await originals.load();
  items=await loadLibrary(db,n=>setTimeout(()=>notice(n+' 曲を読み込めませんでした。元のデータは端末に残しています。'),0));
  items.forEach(originals.remember);items=await library.load(items);
- if(!items.length&&!localStorage.getItem('ka-welcome')){
+ if(!asked())await firstRun({db});
+ if(!items.length&&!localStorage.getItem('ka-welcome')&&!travelling()){
  first=true;
  items=[0,1,2].map(demo);
  await io(s=>{for(const x of items)s.add(record(x),x.id)});items.forEach(originals.remember);localStorage.setItem('ka-welcome','1');
@@ -2292,12 +2296,15 @@ async function init(){
    document.addEventListener('visibilitychange',()=>{if(!document.hidden)reconnect()});
    setInterval(()=>{if(tab==='shelf'||dlg.open&&dlg.now?.op==='jobs')refreshJobLabels(items,originals)},20000);
    if(desktop()){setInterval(()=>shareJobs(db,items,originals),20000);onLogin(()=>setTimeout(()=>shareJobs(db,items,originals),4000));
-     const pass=()=>import('./sound-send.mjs').then(m=>m.relay()).catch(()=>{});setInterval(pass,20000);onLogin(()=>setTimeout(pass,3000))}
+     const pass=()=>import('./sound-send.mjs').then(m=>m.relay()).catch(()=>{});setInterval(pass,20000);onLogin(()=>setTimeout(pass,3000));
+     // Composed pieces, between the host and the computers taken along.
+     const pieces=()=>import('./piece-sync.mjs').then(m=>m.passPieces()).catch(()=>{});setInterval(pieces,20000);onLogin(()=>setTimeout(pieces,2000));addEventListener('online',()=>setTimeout(pieces,1500));setTimeout(pieces,2500)}
    if(!desktop()){const pass=()=>import('./listen-store.mjs').then(m=>m.sync(db)).catch(()=>{});onLogin(()=>setTimeout(pass,1500));addEventListener('online',()=>setTimeout(pass,1500));document.addEventListener('visibilitychange',()=>{if(!document.hidden)pass()});setInterval(()=>{if(!document.hidden)pass()},30000)}
    if(!desktop())mobileProfile(db).catch(()=>notice('ログインを復元できません。接続後に再試行するか、設定からログインしてください。'));
  }
  if(db)watchAI({items:()=>items});
- if(db&&desktop())startPC(db,notice).catch(()=>notice('PC 設定から接続とログインを確認してください。'));
+ if(db&&travelling()){startTravel({originals,notice});onHost(()=>{const el=$('top').querySelector('.host-chip');if(el)el.outerHTML=hostChip()})}
+ if(db&&desktop())startPC(db,notice).catch(()=>travelling()||notice('PC 設定から接続とログインを確認してください。'));
  if(!items.length){tab='shelf';render();return}
  // The shelf comes first. Only a page that the browser itself loaded again goes
  // back to the score that was open in it, and the very first start shows a sample.

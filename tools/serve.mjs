@@ -1,5 +1,6 @@
 import {configure} from './desktop-settings.mjs';
 import {localApi} from './vault.mjs';
+import {useOrigin} from './role.mjs';
 import {tidy} from './updates.mjs';
 import http from 'node:http';
 import {readFile} from 'node:fs/promises';
@@ -11,6 +12,7 @@ const python=fileURLToPath(new URL('../../qwen-local-harness/.venv/'+
   (process.platform==='win32'?'Scripts/python.exe':'bin/python'),import.meta.url));
 if(!process.env.KANADE_PACKAGED&&!process.env.KANADE_PYTHON&&existsSync(python))process.env.KANADE_PYTHON=python;
 configure();
+useOrigin();
 const types={js:'text/javascript',html:'text/html',mjs:'text/javascript',css:'text/css',txt:'text/plain',woff2:'font/woff2',ttf:'font/ttf',pfb:'application/octet-stream',bcmap:'application/octet-stream'};
 // The page sets its CSP by meta. Framing and referrers can only be limited by header.
 const guard={'content-security-policy':"frame-ancestors 'none'",'x-frame-options':'DENY','x-content-type-options':'nosniff','referrer-policy':'no-referrer'};

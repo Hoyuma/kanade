@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><title>奏　画面案16　持ち出し用の PC</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box;min-width:0}
+:root{color-scheme:light;--ink:#1f1d1a;--dim:#6b6459;--line:#dcd6ca;--paper:#fbfaf7;--desk:#eae6dd;--accent:#4a3cc0;--soft:#ebe8fb;--green:#1f7a5c;--gsoft:#e2f1ea;--amber:#8a5300;--asoft:#fdf0d8;--red:#b0341f;--rsoft:#fbe7e2;--serif:"Yu Mincho","Hiragino Mincho ProN",serif}
+html,body{margin:0;height:100%;overflow:hidden}
+body{display:flex;flex-direction:column;background:var(--desk);color:var(--ink);font:15px/1.55 "Yu Gothic UI","Hiragino Sans",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+button,input{font:inherit;color:inherit;background:#fff;border:1px solid var(--line);border-radius:10px;min-height:44px;padding:6px 14px}
+button{cursor:pointer;font-weight:600;white-space:nowrap}button.prime{background:var(--accent);border-color:var(--accent);color:#fff}button.danger{background:var(--red);border-color:var(--red);color:#fff}button.quiet{background:none;border-color:transparent}
+button:disabled{opacity:.45;cursor:default}:focus-visible{outline:3px solid #c46932;outline-offset:1px}
+h1,h2,h3,p,ul{margin:0}h1{font:600 26px/1.4 var(--serif)}h2{font:600 19px/1.4 var(--serif)}h3{font-size:15px}small,.dim{color:var(--dim);font-size:13px}[hidden]{display:none!important}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.grow{flex:1}
+/* 見本の操作。奏の画面ではない。 */
+#kit{flex:none;display:flex;gap:6px 14px;align-items:center;flex-wrap:wrap;background:#24211d;color:#f3efe6;padding:6px 12px;font-size:13px}
+#kit div{display:flex;gap:4px;align-items:center}#kit button{background:#3a362f;border-color:#575044;color:#fff;min-height:34px;font-size:13px;padding:2px 11px}#kit button[aria-pressed=true]{background:#f0c35a;border-color:#f0c35a;color:#24211d}
+#app{flex:1;min-height:0;display:flex;flex-direction:column}
+.top{flex:none;display:flex;gap:12px;align-items:center;background:var(--paper);border-bottom:1px solid var(--line);padding:7px 16px}
+.seal{width:38px;height:38px;border-radius:9px;background:var(--ink);color:#fff;font:600 20px/38px var(--serif);text-align:center;flex:none}
+.seg{display:flex;background:#e9e5dc;border-radius:11px;padding:3px;gap:2px}.seg button{border:0;background:none;color:var(--dim);min-height:40px;min-width:92px}.seg button[aria-pressed=true]{background:var(--accent);color:#fff}
+.host{display:flex;gap:9px;align-items:center;text-align:left;line-height:1.3;padding:4px 14px}.host small{display:block;font-weight:400}
+.dot{width:11px;height:11px;border-radius:50%;background:var(--green);flex:none}.dot.wait{background:var(--amber)}.dot.off{background:none;border:2px solid var(--dim)}.dot.bad{background:var(--red);border-radius:2px}
+.main{flex:1;overflow:auto;padding:18px 20px 40px}.wide{max-width:1000px;margin:auto;display:grid;gap:14px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(236px,1fr));gap:14px}
+.card{background:var(--paper);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:flex;flex-direction:column}
+.card .art{height:88px;background:#27223f;display:flex;align-items:flex-end;gap:3px;padding:12px}.card .art i{flex:1;background:#a99ff0;border-radius:2px 2px 0 0;opacity:.85}.card.score .art{background:repeating-linear-gradient(#fff 0 11px,#b9b2a5 11px 12px) 0 -2px;border-bottom:1px solid var(--line)}.card.score .art i{display:none}
+.card .txt{padding:10px 14px 4px;flex:1}.card b{font:600 17px/1.4 var(--serif);display:block}
+.state{display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;padding:8px 14px 12px;color:var(--green)}.state.wait{color:var(--amber)}.state.bad{color:var(--red)}.state button{margin-left:auto;min-height:36px;padding:2px 12px}
+.box{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:14px 18px;display:grid;gap:9px}.box.note{background:var(--asoft);border-color:#ecd5a4}.box.bad{background:var(--rsoft);border-color:#e9bfb4}.box.good{background:var(--gsoft);border-color:#b9dccd}
+.song{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.9fr);gap:8px 18px;align-items:center}
+.way{display:grid;grid-template-columns:repeat(3,1fr);font-size:13px;line-height:1.35}.way>div{position:relative;padding:21px 8px 0 0;color:var(--dim)}.way b{display:block;color:var(--ink)}
+.way>div::before{content:"";position:absolute;top:3px;left:0;width:13px;height:13px;border-radius:50%;border:2px solid #aaa294;background:#fff;z-index:1}.way>div:not(:last-child)::after{content:"";position:absolute;top:9px;left:13px;right:0;height:2px;background:#cbc4b6}.way .ok::before{background:var(--green);border-color:var(--green)}.way .ok::after{background:var(--green)!important}.way .now::before{border-color:var(--amber);background:linear-gradient(90deg,var(--amber) 50%,#fff 50%)}
+/* 初回 */
+.first{min-height:100%;display:grid;place-content:center;justify-items:center}.first>div{width:min(860px,calc(100vw - 48px));display:grid;gap:16px}
+.steps{display:flex;gap:6px;font-size:13px;color:var(--dim)}.steps b{color:var(--accent)}
+.pick{display:grid;grid-template-columns:1fr 1fr;gap:14px}.pick button{white-space:normal;text-align:left;font-weight:400;padding:16px 18px;border-radius:14px;border-width:2px;display:grid;gap:6px;align-content:start}.pick button b{font:600 20px/1.35 var(--serif)}.pick button[aria-pressed=true]{border-color:var(--accent);background:var(--soft)}
+.pick ul,.plain{padding-left:1.2em;font-size:14px}.code{font:600 30px/1.2 Consolas,monospace;letter-spacing:.18em}
+label.check{display:flex;gap:11px;align-items:flex-start;cursor:pointer}label.check input{width:20px;height:20px;min-height:0;margin:2px 0 0;flex:none;accent-color:var(--accent)}label.check small{display:block}
+input[type=text]{width:100%}.meter{height:10px;border-radius:5px;background:#e3ded3;overflow:hidden}.meter i{display:block;height:100%;background:var(--accent)}
+.dev{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 14px;align-items:center}.badge{font-size:12.5px;font-weight:700;border-radius:7px;padding:2px 9px;background:#ece8df;white-space:nowrap}.badge.h{background:var(--soft);color:var(--accent)}.badge.t{background:var(--gsoft);color:var(--green)}
+#shade{position:fixed;inset:0;background:#1f1d1a80;display:grid;place-items:center;padding:20px;z-index:9}.sheet{background:var(--paper);border-radius:16px;padding:20px 24px;width:min(640px,100%);max-height:100%;overflow:auto;display:grid;gap:13px}
+.both{display:grid;grid-template-columns:1fr 1fr;gap:10px}.both button{white-space:normal;text-align:left;font-weight:400;display:block}.both button[aria-pressed=true]{border-color:var(--accent);background:var(--soft);box-shadow:inset 0 0 0 1px var(--accent)}.both b{display:block}
+#toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--ink);color:#fff;border-radius:12px;padding:10px 18px;z-index:10;max-width:calc(100% - 30px)}
+@media(max-width:760px){.pick,.both,.song{grid-template-columns:1fr}.top{flex-wrap:wrap}.dev{grid-template-columns:auto 1fr}}
+</style></head><body>
+<nav id="kit" aria-label="見本の操作"></nav><div id="app"></div><div id="shade" hidden></div><div id="toast" role="status" hidden></div>
+<script src="UX16.js"></script></body></html>

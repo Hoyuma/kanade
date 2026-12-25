@@ -155,3 +155,7 @@
 !/core/src/*.rs
 !/core/examples/
 !/core/examples/*.rs
+!/docs/design/UX16.html
+!/docs/design/UX16.js
+!/tools/test_ux16.py
+!/docs/REMOTE.md

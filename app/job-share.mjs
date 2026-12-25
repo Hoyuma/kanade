@@ -1,7 +1,7 @@
 // Requests made on this PC never reach the cloud queue. Copy their record, and the
 // newest result, so that the other devices see the same history. Only songs whose
 // original and edits the user already allowed to sync are ever sent.
-import {desktop,signedIn,onLogout} from './sync.mjs';
+import {host,signedIn,onLogout} from './sync.mjs';
 import {jobApi} from './job-client.mjs';
 import {io,transferKey} from './storage.mjs';
 import {draftKey} from './editions.mjs';
@@ -25,7 +25,7 @@ export function sharePlan(rows,versions,sent){
  return out;
 }
 export async function shareJobs(db,items,originals,wake=()=>{}){
- if(busy||!db||!desktop()||!signedIn())return 0;
+ if(busy||!db||!host()||!signedIn())return 0;
  busy=true;
  let done=0;
  try{

@@ -2,11 +2,18 @@
 // 行は場所（stage）の列でできている。受け取る端末が増えたら、場所を足すだけでよい。
 import {esc} from './score.mjs';
 import {button as b} from './ui.mjs';
-import {desktop,signedIn} from './sync.mjs';
+import {desktop,signedIn,travelling} from './sync.mjs';
 const left=(until,now)=>Math.max(0,Math.ceil((until-now)/86400000)),many=(l,none='')=>l.length?l:[{name:none,state:'',text:''}];
 /** 作曲　PC → クラウド → 受け取る端末 */
 async function pieces(db){
  const send=await import('./sound-send.mjs'),{sizeText}=send;
+ if(travelling()){
+   const {pieceState,versionText}=await import('./piece-sync.mjs');
+   return {error:pieceState.error,cloud:null,sizeText,rows:(await send.compose('home')).pieces.map(p=>{const q=p.pair??{},mine=q.own+q.wishes,held=pieceState.held.has(p.piece),away=mine||!q.official;
+     return {id:p.piece,title:p.title,info:versionText(p.version),act:q.clash?b('pieceClash:'+p.piece,'選ぶ',false,'','prime'):'',stages:[{name:'この PC',state:'ok',text:mine?'直した所 '+mine+' 件':'保存済み'},
+       q.clash?{name:'クラウド',state:'bad',text:'選ぶまで送らない'}:{name:'クラウド',state:!away||held?'ok':'now',text:!away?'渡して消去済み':held?'受付済み':signedIn()?'つながると送る':'ログインが必要'},
+       q.clash?{name:'ホスト',state:'bad',text:'両方で直しました'}:q.hostOld?{name:'ホスト',state:'bad',text:'奏の更新待ち'}:{name:'ホスト',state:!away?'ok':held?'now':'',text:!away?'第'+q.official+'版 保存済み':held?'受け取り待ち':'まだ'}]}})};
+ }
  if(desktop()){
    const [home,phones]=await Promise.all([send.compose('home'),send.compose('phones')]);let cloud=null,error='';if(signedIn())try{cloud=await send.cloudSounds()}catch(e){error=e.message}
    return {error,cloud,sizeText,rows:home.pieces.map(p=>{
@@ -24,12 +31,12 @@ async function pieces(db){
      stages:[{name:'PC',state:'ok',text:asks.some(n=>n.piece===r.piece&&n.kind==='send')?'送るよう頼みました':'保存済み'},{name:'クラウド',state:ready?'ok':s?.state==='open'?'now':'',text:ready?'第'+s.version+'版を受付　あと'+left(s.until,status.cloud.now)+'日':s?.state==='open'?'PC が送信中':r.gone?'ない':'渡して消去済み'},{name:'この端末',state:busy!=null?'now':r.gone?'':newer?'now':'ok',text:busy!=null?'受け取り中 '+Math.round(busy*100)+'%':r.gone?'未受信':'第'+r.version+'版 保存済み'}]};
  })};
 }
-/** 譜面　端末 → クラウド → PC */
-export function scoreStages({text,cloud,pc,allowed,deviceIsPC}){
- const bad=/失敗|競合|削除済み/.test(text),wait=/待ち/.test(text),here=deviceIsPC?'この PC':'この端末';
+/** 譜面　端末 → クラウド → PC（持ち出し用の PC では、この PC → クラウド → ホスト） */
+export function scoreStages({text,cloud,pc,allowed,deviceIsPC,away=false}){
+ const bad=/失敗|競合|削除済み/.test(text),wait=/待ち/.test(text),here=deviceIsPC||away?'この PC':'この端末';
  return [{name:here,state:/端末への保存失敗/.test(text)?'bad':'ok',text:/端末への保存失敗/.test(text)?'保存できていない':'保存済み'},
    !allowed?{name:'クラウド',state:'',text:'送らない'}:{name:'クラウド',state:bad?'bad':wait&&!/PC/.test(text)?'now':cloud?'ok':'now',text:bad?text:wait&&!/PC/.test(text)?'送信待ち':cloud?'受付済み':'送信待ち'},
-   ...(deviceIsPC?[{name:'ほかの端末',state:allowed&&cloud?'ok':'',text:allowed&&cloud?'取得できる':'なし'}]:[{name:'PC',state:pc?'ok':allowed?'now':'',text:pc?'保存済み':allowed?'未保存':'なし'}])];
+   ...(deviceIsPC?[{name:'ほかの端末',state:allowed&&cloud?'ok':'',text:allowed&&cloud?'取得できる':'なし'}]:[{name:away?'ホスト':'PC',state:pc?'ok':allowed?'now':'',text:pc?'保存済み':allowed?'未保存':'なし'}])];
 }
 const way=l=>'<ol class="way">'+l.map(s=>'<li class="'+s.state+'"><b>'+esc(s.name)+'</b><span>'+esc(s.text)+'</span></li>').join('')+'</ol>';
 /** Draws the page and keeps it up to date while it is shown. */
@@ -42,11 +49,12 @@ export function syncPage({page,db,kind,shown,scores,act,notice}){
    try{
      const login=signedIn()?'':'<div class="row"><span class="grow">ログインすると、端末のあいだで受け渡しできます。</span>'+b('pref:1','ログイン',false,'','prime')+'</div>';
      if(kind==='score'){
-       const l=scores();put(head,'<h2>譜面　端末どうしでそろえる</h2><p>クラウドの受付と、PC への保存を分けて示します。クラウドにも残ります。</p>'+login+'<div class="row">'+b('syncList','送る曲を選ぶ・まとめて送る')+b('cloud','クラウドから取得')+(desktop()?b('vault','PC 保管庫を見る'):'')+'</div>');
+       const l=scores();put(head,'<h2>譜面　端末どうしでそろえる</h2><p>'+(travelling()?'直した所は自動で送ります。ホストに保存されるまで、この PC の曲を消さないでください。':'クラウドの受付と、PC への保存を分けて示します。クラウドにも残ります。')+'</p>'+login+'<div class="row">'+b('syncList','送る曲を選ぶ・まとめて送る')+b('cloud','クラウドから取得')+(desktop()?b('vault','PC 保管庫を見る'):'')+'</div>');
        put(rows,l.map(r=>'<article class="panel sync-song"><div><b>'+esc(r.title)+'</b><small>'+esc(r.part)+'</small></div>'+way(r.stages)+'<div>'+b('sync:'+r.id,'設定')+'</div></article>').join(''));note.hidden=!!l.length;note.textContent='譜面がありません。';return;
      }
      const {pieces:_,...x}={pieces:0,...await pieces(db)},send=await import('./sound-send.mjs');if(!rows.isConnected)return;
-     put(head,'<h2>作曲　PC からスマホへ</h2><p>スマホが受け取るか14日たつと、クラウドから消えます。PC の曲は消えません。</p>'+login+(x.cloud?'<div class="row"><span class="grow">クラウドの置き場</span><small>'+x.sizeText(x.cloud.used)+' / '+x.sizeText(x.cloud.limits.total)+'</small></div><progress max="'+x.cloud.limits.total+'" value="'+x.cloud.used+'"></progress>':'')+
+     if(travelling()){put(head,'<h2>作曲　この PC からホストへ</h2><p>直した所は自動で送ります。ホストが保存すると、クラウドから消えます。それまで、この PC の曲を消さないでください。</p>'+login);}
+     else put(head,'<h2>作曲　PC からスマホへ</h2><p>スマホが受け取るか14日たつと、クラウドから消えます。PC の曲は消えません。</p>'+login+(x.cloud?'<div class="row"><span class="grow">クラウドの置き場</span><small>'+x.sizeText(x.cloud.used)+' / '+x.sizeText(x.cloud.limits.total)+'</small></div><progress max="'+x.cloud.limits.total+'" value="'+x.cloud.used+'"></progress>':'')+
        (desktop()?'<label class="row"><input type="checkbox" data-sync="auto"'+(send.autoSend.on?' checked':'')+'><span><b>AI が完成の印を付けた版を、自動で送る</b><small>途中の版と自分の編集は送りません。</small></span></label>':'<div class="row"><span class="grow">この端末の曲</span><small>'+x.sizeText(x.used)+'</small></div><label class="row"><input type="checkbox" data-sync="take"'+(localStorage.getItem('kanade-listen-auto')==='off'?'':' checked')+'><span><b>届いた曲を自動で受け取る</b><small>1分あたり約1.2MB。分けたパートがあると増えます。</small></span></label>'));
      put(rows,x.rows.map(r=>'<article class="panel sync-song"><div><b>'+esc(r.title)+'</b><small>'+esc(r.info)+'</small></div>'+way(r.stages)+'<div>'+(r.on!=null?'<label class="sync-on"><input type="checkbox" data-sync="on:'+r.id+'"'+(r.on?' checked':'')+' aria-label="'+esc(r.title)+'をスマホと連携する"><small>連携</small></label>':r.act??'')+'</div>'+(r.error?'<div class="why"><p>'+esc(r.error)+(r.full?'。空くと自動で送り直します。':'')+'</p><button type="button" data-sync="again:'+r.id+'">今すぐ送り直す</button></div>':'')+'</article>').join('')+
        (desktop()&&x.cloud?.sounds.some(s=>s.state!=='taken')?'<h3>クラウドに置いてあるもの</h3>'+x.cloud.sounds.filter(s=>s.state!=='taken').map(s=>'<div class="row sync-left"><span class="grow">'+esc(s.title)+'　第'+s.version+'版　'+x.sizeText(s.size)+'</span><button type="button" data-sync="drop:'+s.id+'">'+(asked===s.id?'本当に消す':'クラウドから消す')+'</button></div>').join(''):''));
@@ -67,5 +75,6 @@ export function syncPage({page,db,kind,shown,scores,act,notice}){
  };
  const timer=setInterval(refresh,6000);
  if(kind==='compose')(desktop()?import('./sound-send.mjs').then(m=>m.onWork(refresh)):import('./listen-store.mjs').then(m=>{m.sync(db);return m.onChange(refresh)})).then(f=>off.push(f)).catch(()=>{});
+ if(kind==='compose'&&travelling())import('./piece-sync.mjs').then(m=>off.push(m.onPieces(refresh)));
  refresh();return refresh;
 }

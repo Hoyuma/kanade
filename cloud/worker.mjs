@@ -3,6 +3,7 @@ import {setup,editions} from './editions.mjs';
 import {jobs} from './jobs.mjs';
 import {registry} from './registry.mjs';
 import {setupSounds,sounds,tidySounds} from './sounds.mjs';
+import {pieces,setupPieces} from './pieces.mjs';
 import {setupTags,tags} from './tags.mjs';
 import {identity} from './auth.mjs';
 import {asset,chunkSize,hex,manifest} from '../app/asset.mjs';
@@ -19,7 +20,7 @@ async function route(request,env){
  const path=new URL(request.url).pathname;
  if(!path.startsWith('/api/'))return fail(404);
  const manager=env.LIBRARY.get(env.LIBRARY.idFromName(env.FIREBASE_PROJECT_ID+'/'+env.OWNER_UID));
- const admin=path.match(/^\/api\/(who|apply|devices|adduser|setuser|approve|remove)$/);
+ const admin=path.match(/^\/api\/(who|apply|devices|adduser|setuser|approve|remove|rename|host)$/);
  let data={};
  if(admin){
    if(Number(request.headers.get('content-length')||0)>2048)return fail(413);
@@ -28,16 +29,18 @@ async function route(request,env){
    try{data=JSON.parse(raw||'{}')}catch{return fail(400)}
  }
  const decision=await manager.fetch('https://directory.invalid/internal',{
-   method:'POST',body:JSON.stringify({uid,id,action:admin?admin[1]:'authorize',data:!admin&&path.startsWith('/api/sound')?{phones:true}:data})
+   method:'POST',body:JSON.stringify({uid,id,mark:request.headers.get('x-kanade-pc'),action:admin?admin[1]:'authorize',data:!admin&&/^\/api\/(sound|piece)/.test(path)?{phones:true}:data})
  });
  if(admin||!decision.ok)return decision;
- const {role,phones=[]}=await decision.json();
+ const {role,phones=[],travels=[]}=await decision.json();
  if(path.startsWith('/api/revoke/')&&uid!==env.OWNER_UID)return fail(403);
  const req=new Request(request);
  req.headers.delete('authorization');
  req.headers.set('x-device',id);
+ req.headers.delete('x-kanade-pc');
  req.headers.set('x-role',role);
  req.headers.set('x-phones',phones.join());
+ req.headers.set('x-travels',travels.join());
  return env.LIBRARY.get(env.LIBRARY.idFromName(owner)).fetch(req);
 }
 export default {fetch(request,env){return route(request,env)}};
@@ -49,7 +52,7 @@ export class Library {
    this.prefix=ctx.id.toString()+'/';
    this.storage=ctx.storage;
    this.sql=ctx.storage.sql;
-   setup(this.sql);setupRemoval(this.sql);setupSounds(this.sql);setupTags(this.sql);this.writers=0;
+   setup(this.sql);setupRemoval(this.sql);setupSounds(this.sql);setupPieces(this.sql);setupTags(this.sql);this.writers=0;
    this.sql.exec('CREATE TABLE IF NOT EXISTS revoked (device TEXT PRIMARY KEY)');
    this.sql.exec(`CREATE TABLE IF NOT EXISTS uploads (
      version TEXT PRIMARY KEY, song TEXT NOT NULL, metadata TEXT NOT NULL,
@@ -79,6 +82,10 @@ export class Library {
    const [,op,version,num]=path;
    if(op.startsWith('sound')){
      const reply=await sounds(this,{req,pc,device,denied,op:op.slice(5),id:version,num,mobiles:(req.headers.get('x-phones')||'').split(',').filter(Boolean)});
+     return denied()?revoked():reply;
+   }
+   if(op.startsWith('piece')){
+     const reply=await pieces(this,{req,pc,travel:req.headers.get('x-role')==='travel',device,denied,op:op.slice(5),id:version,travels:(req.headers.get('x-travels')||'').split(',').filter(Boolean)});
      return denied()?revoked():reply;
    }
    if(op==='tags'){const reply=await tags(this,req,denied);return denied()?revoked():reply}

@@ -48,6 +48,7 @@ python tools/screens.py
 |`test_library` `test_mobile` `test_p14`|棚、スマホ版とオフライン、縦置きの見本|
 |`test_ensemble` `test_cue_counts` `test_inline_voices` `test_member_slurs` `test_octaves` `test_slides` `test_instrument_range` `test_notation_touch`|合奏、声部、記号ごとの入力と再生|
 |`test_exchange`|MusicXML と MXL、MuseScore との往復。MuseScore Studio が要る|
+|`test_travel`|ホストと持ち出し用の PC を2台分動かし、合成のクラウドで承認・同期・圏外・切り離しを確かめる|
 |`test_ai` `test_yui`|AI に校訂を頼む流れ、試験用の結接続|
 
 別に動かすもの　`test_k02` `test_k03` `test_k04_sync` `test_k06` は試験用のクラウド、`test_desktop` は Windows 版の実行ファイル、`test_jobs` `test_vision_session` は結の Python 環境が要る。必要な環境変数は各ファイルの先頭にある。`verify_*.py` は記譜を広げたときの詳しい検査で、対象の記号を変えたときに使う。

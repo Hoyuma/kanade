@@ -80,6 +80,8 @@ class Cloud:
             return dict(rows=[], now=[], seq=0, more=False)
         if op == 'config':
             return dict(apiKey='synthetic')
+        if path == 'piecestate':
+            return dict(travels=0, epoch='', heads={}, wants=[], offers=[])
         if path == 'soundnotes':
             return []
         if path == 'soundlist':

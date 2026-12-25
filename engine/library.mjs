@@ -80,6 +80,11 @@ export function register(list){
 const built=()=>Object.entries(instruments).filter(([k])=>!k.startsWith('u_'));
 /** Every group of takes the catalogue plays from, by the name the index uses. */
 export const needed=()=>[...new Set(built().flatMap(([id,i])=>[...Object.values(i.arts??{}),...i.release?[i.release]:[],...Object.entries(i.strokes??{}).filter(([,v])=>Array.isArray(v)).map(([k])=>id+'/'+k)]))];
+/** The folders one of those groups is made from. */
+export function foldersFor(key){
+ const stroke=built().flatMap(([id,i])=>Object.entries(i.strokes??{}).filter(([k,v])=>Array.isArray(v)&&id+'/'+k===key).map(([,v])=>v))[0];
+ return stroke?stroke[2]?stroke[2].map(m=>stroke[0]+'/'+m[0]):[stroke[0]]:[key];
+}
 // Only the strokes in use are fetched from folders that hold many others.
 export const folders=new Map();
 for(const [,i] of built()){
