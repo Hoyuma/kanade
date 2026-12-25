@@ -94,6 +94,7 @@ export async function body(req,max){
 export const transfer=/^\/api\/(?:(?:sound\/)?(?:begin|part|finish)|get|publish|edition|jobresult)\//;
 let relaying=0,relayed=-Infinity;
 const working=()=>[...reading(),...composing(),...(relaying||performance.now()-relayed<2000?['クラウドとの同期']:[])];
+const away=()=>{try{return loadRole().role==='travel'}catch{return false}};
 export async function localApi(req,res,origin){
  res.setHeader('cache-control','no-store');
  res.setHeader('x-content-type-options','nosniff');
@@ -170,13 +171,13 @@ export async function localApi(req,res,origin){
      const target=generations(root,copy,join(root,'Backup'));
      try{
        await copy.save(m,await store.read(m));
-       return res.end(JSON.stringify(await target.save(e,true,false,{recognized:data.recognized?Buffer.from(data.recognized):await history.adopted(e)})));
+       return res.end(JSON.stringify(await target.save(e,true,false,{recognized:data.recognized?Buffer.from(data.recognized):await history.adopted(e).catch(error=>{if(away())return undefined;throw error}),copy:away()})));
      }finally{target.close()}
    }
    if(req.url==='/vault/edition'){
      const {revision,local,automatic,recognized}=JSON.parse((await body(req,12*chunkSize+256)).toString());
      if(recognized!==undefined&&typeof recognized!=='string')throw Error();
-     return res.end(JSON.stringify(await history.save(revision,local===true,automatic===true,{recognized:recognized?Buffer.from(recognized):undefined})));
+     return res.end(JSON.stringify(await history.save(revision,local===true,automatic===true,{recognized:recognized?Buffer.from(recognized):undefined,copy:away()})));
    }
    if(req.url==='/vault/recognition'){
      const {song,hash}=JSON.parse((await body(req,2048)).toString());

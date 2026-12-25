@@ -250,3 +250,39 @@ test('N10: adopted XML survives queue loss and independent restore, corruption c
    assert.deepEqual(await copy.get(e.id,true),e);
  }finally{copy.close()}
 });
+test('a PC taken along keeps an edition without what Yui read; the host still insists on it',async t=>{
+ const {root,m,bytes}=await fixture(t,true),away=join(root,'away'),store=vault(away),h=history(away,store,join(away,'Backup'));
+ try{
+ await store.save(m,bytes);
+ const x=createScore({id:m.song,bars:study(),bass:false,title:m.title,part:m.part,genre:'Study',concert:'合成'});
+ Object.assign(x,{sourceId:m.version,sourceHash:m.hash,file:{name:'original.pdf',size:m.size}});
+ x.measures[0].recognition={id:'j-123',attempt:1,remote:false,hash:'a'.repeat(64)};
+ const e=edition(m,x);
+ await assert.rejects(h.save(e),error=>error.missingRecognition===true);
+ assert.equal((await h.save(e,false,false,{copy:true})).id,e.id);
+ assert.deepEqual(await h.get(e.id),e);assert.equal((await h.list(m.version)).length,1);assert.deepEqual(await h.get(e.id,true),e);
+ // Received again, and corrected on the road: both go on without it.
+ await h.save(e,false,false,{copy:true});const next=edition(m,x);next.parents=[e.id];
+ await h.save(next,false,false,{copy:true});assert.equal((await h.get(next.id)).score.measures[0].recognition.id,'j-123');
+ // A malformed mark, or a wrong file, is still refused.
+ const odd=structuredClone(x);odd.measures[0].recognition={...x.measures[0].recognition,id:'../x'};
+ await assert.rejects(async()=>h.save(edition(m,odd),false,false,{copy:true}));await assert.rejects(h.save(edition(m,x),false,false,{copy:true,recognized:Buffer.from('<x/>')}));
+ }finally{h.close()}
+});
+test('the running server: only a PC taken along takes an edition without what Yui read',async t=>{
+ const {root,m,bytes}=await fixture(t,true),{spawn}=await import('node:child_process'),{createServer}=await import('node:net'),{fileURLToPath}=await import('node:url');
+ const x=createScore({id:m.song,bars:study(),bass:false,title:m.title,part:m.part,genre:'Study',concert:'合成'});
+ Object.assign(x,{sourceId:m.version,sourceHash:m.hash,file:{name:'original.pdf',size:m.size}});x.measures[0].recognition={id:'j-123',attempt:1,remote:false,hash:'a'.repeat(64)};
+ const e=edition(m,x),head=Buffer.from(JSON.stringify(m)),size=Buffer.alloc(4);size.writeUInt32BE(head.length);
+ for(const [role,status] of [['host',424],['travel',200]]){
+   const home=join(root,'server-'+role),port=await new Promise(ok=>{const s=createServer().listen(0,'127.0.0.1',()=>{const {port}=s.address();s.close(()=>ok(port))})}),origin='http://127.0.0.1:'+port;
+   await mkdir(home,{recursive:true});await writeFile(join(home,'role.json'),JSON.stringify({mark:'b'.repeat(64),role,name:'',origin:''}));
+   const c=spawn(process.execPath,[fileURLToPath(new URL('../tools/serve.mjs',import.meta.url))],{env:{...process.env,KANADE_TEST_PORT:String(port),KANADE_VAULT:home,KANADE_DIST:home,KANADE_COMPOSE:join(home,'c'),KANADE_BACKUP:join(home,'Backup')},stdio:['ignore','pipe','inherit']}),ended=new Promise(ok=>c.on('close',ok));
+   try{
+     await new Promise((ok,no)=>{c.stdout.once('data',ok);c.once('close',()=>no(Error('stopped')))});
+     const post=(path,body)=>fetch(origin+path,{method:'POST',headers:{origin,'x-kanade':'1'},body});
+     assert.equal((await post('/vault/save',Buffer.concat([size,head,bytes]))).status,200,role);
+     const r=await post('/vault/edition',JSON.stringify({revision:e,local:false}));assert.equal(r.status,status,role);if(status===200)assert.equal((await r.json()).id,e.id);
+   }finally{c.kill();await ended}
+ }
+});

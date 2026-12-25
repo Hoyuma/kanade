@@ -244,7 +244,7 @@ export function history(root,store,backup=process.env.KANADE_BACKUP||join(root,'
      await rmdir(temp).catch(()=>{});
    }
  }
- async function save(input,local=false,automatic=false,{restoring=false,recognized}={}){
+ async function save(input,local=false,automatic=false,{restoring=false,recognized,copy=false}={}){
    const m=await assetFor(input);
    const e=verifyEdition(m,input),data=JSON.stringify(e);
    if(Buffer.byteLength(data)>editionLimit)throw Error('編集版の容量を確認してください。');
@@ -260,7 +260,12 @@ export function history(root,store,backup=process.env.KANADE_BACKUP||join(root,'
    const files={'edition.json':data,...(e.score?exportsFor(e):{})};
    if(previous&&!local)await get(e.id);
    const ref=recognitionRef(e);
-   if(ref&&(!restoring||recognized))files['recognized.musicxml']=recognized?checkedXml(recognized,ref.hash):await adopted(e);
+   if(ref&&(!restoring||recognized)){
+     // What Yui read is kept by the host. A PC taken along holds copies, and one
+     // without that file is still whole: the score itself is in the edition.
+     const read=recognized?checkedXml(recognized,ref.hash):await adopted(e).catch(error=>{if(copy&&error.missingRecognition)return null;throw error});
+     if(read)files['recognized.musicxml']=read;
+   }
    const when=local&&automatic?(restoring?automatic:Date.now()):undefined;
    await backupOriginal(m);
    try{
