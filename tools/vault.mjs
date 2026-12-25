@@ -1,4 +1,4 @@
-import {composeApi} from './compose-api.mjs';
+import {composeApi,working as composing} from './compose-api.mjs';
 import {history as generations} from './history.mjs';
 import {windowsUpdate} from './updates.mjs';
 import {diagnostics} from './desktop-settings.mjs';
@@ -6,7 +6,7 @@ import {chooseRole,loadRole,shown,useOrigin} from './role.mjs';
 import {openNotebook} from './notebook.mjs';
 import {aiApi} from './ai.mjs';
 import {muse} from './muse.mjs';
-import {localJobs} from './jobs.mjs';
+import {localJobs,working as reading} from './jobs.mjs';
 import {listPractice,readTake,savePracticeEntry} from './practice.mjs';
 import {createHash} from 'node:crypto';
 import {open,readFile,mkdir,mkdtemp,rename,readdir,stat,rm} from 'node:fs/promises';
@@ -88,16 +88,23 @@ export async function body(req,max){
  for await(const data of req){n+=data.length;if(n>max)throw Error();parts.push(data)}
  return Buffer.concat(parts,n);
 }
+// What closing 奏 would cut off, in the user's words.
+// Only transfers of content count, not the regular questions to the cloud. One
+// is a run of short requests, so it lasts a little beyond each of them.
+export const transfer=/^\/api\/(?:(?:sound\/)?(?:begin|part|finish)|get|publish|edition|jobresult)\//;
+let relaying=0,relayed=-Infinity;
+const working=()=>[...reading(),...composing(),...(relaying||performance.now()-relayed<2000?['クラウドとの同期']:[])];
 export async function localApi(req,res,origin){
  res.setHeader('cache-control','no-store');
  res.setHeader('x-content-type-options','nosniff');
  if(req.method!=='POST'||req.headers.origin!==origin||req.headers['x-kanade']!=='1')return res.writeHead(403).end();
  try{
-   if(req.url==='/vault/update-check'||req.url==='/vault/update-download'){
-     const version=(await body(req,64)).toString();
-     if(!!version!==(req.url==='/vault/update-download'))return res.writeHead(400).end();
+   if(/^\/vault\/update-(check|state|seen|start|apply)$/.test(req.url)){
+     // Only a version ("0.1.2"), and "!" to go on although work is running.
+     const step=req.url.slice(14),data=(await body(req,64)).toString();
+     if(!(step==='start'?/^\d{1,6}\.\d{1,6}\.\d{1,6}!?$/:step==='apply'?/^!?$/:/^$/).test(data))return res.writeHead(400).end();
      res.setHeader('content-type','application/json');
-     return res.end(JSON.stringify(await windowsUpdate(version)));
+     return res.end(JSON.stringify(await windowsUpdate(step,data,working)));
    }
    if(req.url==='/vault/desktop'){
      res.setHeader('content-type','application/json');
@@ -131,6 +138,7 @@ export async function localApi(req,res,origin){
        if(res.destroyed)return;
        payload=Buffer.from('{}');
      }
+     if(transfer.test(req.url)){relaying++;res.once('close',()=>{relaying--;relayed=performance.now()})}
      const reply=await fetch(target.origin+(receiver?'/api/joblist':req.url),{method:'POST',body:payload,headers,redirect:'error',signal:AbortSignal.timeout(90000)});
      return res.writeHead(reply.status,{'content-type':'application/octet-stream'}).end(Buffer.from(await reply.arrayBuffer()));
    }

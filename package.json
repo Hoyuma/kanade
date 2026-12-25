@@ -1,6 +1,6 @@
 {
   "name": "kanade-studio",
-  "version": "0.21.1",
+  "version": "0.23.0",
   "type": "module",
   "private": true,
   "engines": {

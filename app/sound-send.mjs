@@ -2,7 +2,7 @@
 // was written on a phone, carries answers back, and sends finished sounds.
 import {cloud,host,signedIn} from './sync.mjs';
 import {digest} from './document.mjs';
-import {chunkSize,pack,sizeText,soundLimits} from './sound-parcel.mjs';
+import {apartRate,chunkSize,pack,sizeText,soundLimits} from './sound-parcel.mjs';
 export {sizeText};
 export const compose=async(action,data={},raw)=>{const r=await fetch(raw??'/vault/compose',{method:'POST',headers:{'x-kanade':'1'},body:JSON.stringify(raw?data:{action,...data})});if(!r.ok)throw Error((await r.json().catch(()=>({}))).error||'この PC の保存先につながりません');return raw?new Uint8Array(await r.arrayBuffer()):r.json()};
 const post=async(path,body)=>(await cloud('sound'+path,body==null?'{}':body instanceof Blob?body:typeof body==='string'?body:JSON.stringify(body))).json();
@@ -16,10 +16,10 @@ export const dropSound=async id=>post('drop/'+id);
 const wait=ms=>new Promise(ok=>setTimeout(ok,ms)),uploads=new Map();
 /** Make, compress and hand over one version. A stopped transfer goes on from
  *  the parts that arrived, as long as the page is open; else it starts anew. */
-async function send(piece,version){
+async function send(piece,version,parts=[]){
  const {canEncode,encode}=await import('./aac.mjs');if(!await canEncode())throw Error('この PC のブラウザー部品では音を圧縮できません。Windows と WebView2 を更新してください');
  let up=uploads.get(piece);
- if(up?.version!==version){
+ if(up?.version!==version||up.parts!==parts.join()){
    say(piece,{text:'仕上げの音を作っています'});
    for(let n=0;;n++){const r=await compose('render',{piece,version});if(r.state==='ready')break;if(r.state==='error')throw Error(r.error||'仕上げの音を作れませんでした');if(n>900)throw Error('仕上げの音の生成が終わりません');await wait(700)}
    const {piece:music,meta,mine=[]}=await compose('load',{piece,version}),wav=await compose('',{piece,version,mute:[]},'/vault/compose-sound');
@@ -27,10 +27,18 @@ async function send(piece,version){
    const versionInfo=meta.versions.find(v=>v.version===version);music.words=versionInfo?.name??versionInfo?.summary??'';
    // Sounds that were added on this PC: the phone only needs their names and staves.
    music.mine=mine.filter(d=>music.parts.some(p=>p.inst===d.id)).map(({patch,styles,samples,...d})=>({...d,patch:{},styles:Object.fromEntries(Object.keys(styles??{}).map(k=>[k,{}]))}));
-   const blob=await pack({piece,version,title:music.title,seconds,music,audio:file});
-   if(blob.size>soundLimits.piece)throw Error('この曲は圧縮しても '+sizeText(blob.size)+' あり、1曲の上限 '+sizeText(soundLimits.piece)+' を超えます');
+   // A part that has left the piece since it was chosen is passed over.
+   const own=parts.filter(p=>music.parts.some(q=>q.id===p&&q.notes.length));let apart;
+   if(own.length){
+     say(piece,{text:'選んだパートを分けています'});
+     for(let n=0;;n++){const r=await compose('split',{piece,version,parts:own});if(r.state==='ready')break;if(r.state==='error')throw Error(r.error||'パートを分けられませんでした');if(n>900)throw Error('パートを分ける処理が終わりません');await wait(700)}
+     const tracks=[];for(let k=0;k<=own.length;k++)tracks.push((await encode(await compose('',{piece,version,parts:own,split:k},'/vault/compose-sound'),part=>say(piece,{text:'選んだパートを圧縮しています',part:(k+part)/(own.length+1)}),apartRate)).file);
+     apart={parts:own,tracks};
+   }
+   const blob=await pack({piece,version,title:music.title,seconds,music,audio:file,apart});
+   if(blob.size>soundLimits.piece)throw Error('この曲は圧縮しても '+sizeText(blob.size)+' あり、1曲の上限 '+sizeText(soundLimits.piece)+' を超えます'+(own.length?'。分けて送るパートを減らすと収まることがあります':''));
    const chunks=[];for(let i=0;i<blob.size;i+=chunkSize)chunks.push(await digest(blob.slice(i,i+chunkSize)));
-   uploads.set(piece,up={version,blob,label:{id:'s-'+crypto.randomUUID(),piece,version,title:music.title,seconds,size:blob.size,hash:await digest(blob),chunks}});
+   uploads.set(piece,up={version,parts:parts.join(),blob,label:{id:'s-'+crypto.randomUUID(),piece,version,title:music.title,seconds,size:blob.size,hash:await digest(blob),chunks}});
  }
  const {label,blob}=up,begun=await post('begin/'+label.id,label).catch(e=>{if([404,409].includes(e.status))uploads.delete(piece);throw old(e)});
  if(begun.full)throw Object.assign(Error('クラウドの置き場がいっぱいです。あと '+sizeText(begun.need)+' 空ける必要があります'),{full:begun});
@@ -54,7 +62,7 @@ export async function relay(force){
    for(const n of await post('notes')){
      if(n.kind==='send'){
        const known=(await compose('phones')).pieces.find(p=>p.piece===n.piece&&p.on);if(!known)continue;
-       if(!n.cancel)await compose('phoneSet',{piece:n.piece,want:true});
+       if(!n.cancel)await compose('phoneSet',{piece:n.piece,want:true,...(n.apart?{apart:n.apart}:{})}).catch(e=>{if(!n.apart)throw e;return compose('phoneSet',{piece:n.piece,want:true})});
        await post('noted/'+n.id,{rev:n.rev});continue;
      }
      const {state}=await compose('phoneNote',{piece:n.piece,note:n});if(state==='elsewhere')continue;
@@ -66,7 +74,7 @@ export async function relay(force){
    for(const p of pieces){
      const version=choose(p,{force,auto:autoSend.on,quiet:relay.quiet});
      if(!version||failed.get(p.piece)===version)continue;
-     try{if(!p.on)await compose('phoneSet',{piece:p.piece,on:true});await send(p.piece,version);say(p.piece,null)}
+     try{if(!p.on)await compose('phoneSet',{piece:p.piece,on:true});await send(p.piece,version,p.apart);say(p.piece,null)}
      catch(e){
        if(!signedIn())throw e;
        say(p.piece,{error:e.message,full:e.full});

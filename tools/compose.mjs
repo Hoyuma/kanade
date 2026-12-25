@@ -30,11 +30,11 @@ const engine=code.digest('hex');
 const keyOf=(piece,i,seconds,options)=>createHash('sha1').update(JSON.stringify([engine,piece.parts[i].inst.startsWith('u_')?instruments[piece.parts[i].inst]:0,piece.title,piece.parts[i],piece.mix[piece.parts[i].id],piece.mix[piece.parts[i].id]?.duck?kicks(piece):0,piece.tempos,piece.meters,piece.bars,seconds,options])).digest('hex');
 const recorded=d=>!d?.patch&&!d?.synth&&!d?.group&&(!d?.strokes||Object.values(d.strokes).some(v=>!v.patch));
 // each(part,stem) sees every finished stem once; only its description is kept.
-export async function renderPiece(piece,options={},each,mute=[]){
+export async function renderPiece(piece,{gain,...options}={},each,mute=[]){
  // A piece of electronic sounds alone needs no recordings.
  if(!soundsReady()&&piece.parts.some(p=>p.notes.length&&recorded(instruments[p.inst])))throw Error('音源の準備がまだです。奏の「作曲」→「音源を準備する」で取得します（約1.8GB）。');
  if(!piece.parts.length)throw Error('パートがありません');
- if(piece.sound===2)return renderTwo(piece,options,each,mute);
+ if(piece.sound===2)return renderTwo(piece,{...options,...(gain?{gain}:{})},each,mute);
  const seconds=clock(piece)(piece.end)+4.5,files=[],order=[];let next=0;
  if(seconds>1800)throw Error('30分を超える曲は生成できません');
  mkdirSync(cache(),{recursive:true});
@@ -49,7 +49,7 @@ export async function renderPiece(piece,options={},each,mute=[]){
  for(const [i,file] of files.entries()){const {L,R,...meta}=openStem(file);if(!mute.includes(piece.parts[i].id))mix.add({...meta,L,R});each?.(piece.parts[i],{L,R});stems.push(meta)}
  // Keep the newest few gigabytes, and never what this piece just used.
  let total=0;for(const f of readdirSync(cache()).map(f=>({f:join(cache(),f),s:statSync(join(cache(),f))})).sort((a,b)=>b.s.mtimeMs-a.s.mtimeMs)){total+=f.s.size;if(total>4e9&&!files.includes(f.f))rmSync(f.f)}
- return {stems,out:finish(mix,piece),seconds,reused:files.length-order.length};
+ return {stems,out:finish(mix,piece,gain),seconds,reused:files.length-order.length};
 }
 if(!isMainThread&&workerData?.kanadeStem){
  loadMine();const idx=index(),files=new Map(),load=id=>{let d=files.get(id);if(!d){const b=readFileSync(id.startsWith('mine:')?myFile(id):join(soundHome,'ready',id+'.pcm'));files.set(id,d=new Int16Array(b.buffer,b.byteOffset,b.length/2))}return d};

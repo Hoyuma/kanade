@@ -269,7 +269,7 @@ def exercise(browser, width, height, label):
     assert p.input_value("input[name=first]")=="9"
     p.locator("button[value=bind]").tap()
     p.locator("canvas[data-cut]").first.wait_for()
-    assert p.locator("#jump").input_value()=="9"
+    assert "第 9 小節" in p.inner_text(".song")
     tap("undo")
     tap("layout:page")
     p.locator(".page-ink path").first.wait_for()
@@ -378,6 +378,7 @@ def verify_switch(p,tap,choose):
     p.locator("#notice").filter(has_text="synthetic opening failure").wait_for()
     open_score(False)
     p.locator(".page-ink path").first.wait_for()
+    tap("workspace:practice")
     tap("practicePlan")
     p.fill('#practicePlan [name="bpm"]','112')
     p.locator("#practicePlan .prime").tap()
@@ -385,7 +386,8 @@ def verify_switch(p,tap,choose):
     p.once("dialog", lambda d:d.accept())
     p.locator("#plans button").filter(has_text="削除").tap()
     tap("close")
-    assert "112" in p.inner_text("#tempo")
+    # 音のない原譜には再生の帯がないので、テンポは範囲の窓で確かめる
+    tap("practicePlan");assert p.input_value('#practicePlan [name="bpm"]')=="112";tap("close")
     tap("library")
     p.locator(".album").filter(has_text="低音のエチュード").locator('[data-do^="open:"]').tap()
     p.locator(".song").filter(has_text="低音のエチュード").wait_for()

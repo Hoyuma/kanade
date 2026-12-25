@@ -8,7 +8,7 @@ from playwright.sync_api import sync_playwright
 root = Path(__file__).resolve().parents[1]
 which = [a for a in sys.argv[1:] if not a.startswith('--')] or ['pc', 'phone']
 measure = '--measure' in sys.argv
-PAGE = b'<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="compose.css"><link rel="stylesheet" href="listen.css"><body><section id="listen" hidden></section>'
+PAGE = b'<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="compose.css"><link rel="stylesheet" href="listen.css"><body><section id="listen" hidden></section>'
 
 
 def serve(folder):
@@ -49,7 +49,7 @@ PHONE = '''async([many])=>{
  const P=parse(text);while(P.parts.length<many){const q=structuredClone(P.parts[P.parts.length%24]);q.id+='x'+P.parts.length;q.name+='２';q.notes.forEach(n=>n.id=q.id+n.id);P.parts.push(q)}
  const seconds=clock(P)(P.end)+1,file=await pack({piece:'p-0000000a',version:1,title:P.title,seconds,music:P,audio:wav(seconds,220)});
  await io(db,(s,f,t)=>{f.put(file,['listen','p-0000000a']);f.put(file,['listen','p-0000000a','before']);t.put({piece:'p-0000000a',id:'s1',version:2,title:P.title,seconds,size:file.size,at:new Date().toISOString(),words:'',older:{version:1,size:file.size}},['listen','p-0000000a'])});
- window.reopen=()=>L.openListen(db,()=>{window.left=true},'p-0000000a');const t=performance.now();reopen();while(!document.querySelector('.lview canvas'))await wait(10);window.L=L;return {parts:P.parts.length,open:Math.round(performance.now()-t)}}'''
+ localStorage.setItem('kanade-listen-sound','"final"');window.reopen=()=>L.openListen(db,()=>{window.left=true},'p-0000000a');const t=performance.now();reopen();while(!document.querySelector('.lview canvas'))await wait(10);window.L=L;return {parts:P.parts.length,open:Math.round(performance.now()-t)}}'''
 
 
 def pc(browser):
@@ -70,6 +70,8 @@ def phone(browser):
     tap('[data-l=play]'); page.wait_for_timeout(12000); out['long'] = page.evaluate('long.splice(0)'); g = page.evaluate('gaps.map(Math.round).sort((a,b)=>b-a)'); out['gaps'] = g[:6]; out['frames'] = len(g); out['stuck'] = max(out['long'] + g[:1])
     out['canvas'] = page.evaluate("(()=>{const c=document.querySelector('.lview canvas');return [c.width,c.height]})()")
     # 2　止めるボタンを押してから止まるまで。曲のいろいろな所で、実際の指の操作として押す
+    # 操作が隠れている。押すと出るだけで、止まらない（ボタンのあった場所を押しても）
+    assert page.locator('.big:visible').count() == 0; page.touchscreen.tap(200, 750); page.wait_for_timeout(150); assert page.locator('.big:visible').count() == 1 and not page.evaluate('A.paused'), '出てきたボタンを押してしまう'
     box = page.locator('.big').first.bounding_box(); x, y = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2; waits = []
     page.evaluate("()=>{addEventListener('pointerdown',e=>window.down=e.timeStamp,true)}")
     for k in range(10):

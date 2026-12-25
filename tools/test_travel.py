@@ -159,6 +159,10 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory(ignore_cleanup_errors=
         until('持ち出し用にも伝わる', lambda: 'ホストに保存済み' in away.locator('.album').filter(has_text=own).inner_text(), page=away); shot(away, 'saved')
         print('OK つながると1回だけ届き、ホストが保存してから「ホストに保存済み」になる')
 
+        away.locator('#top [data-do="syncAll"]').last.click(); line = away.locator('.sync-song').filter(has_text=own); line.locator('li').nth(2).wait_for()
+        assert [x.split('\n') for x in line.locator('li').all_inner_texts()] == [['この PC', '保存済み'], ['クラウド', '受付済み'], ['ホスト', '保存済み']], line.inner_text()
+        shot(away, 'sync'); away.locator('#top [data-do="library"]').click(); shelf(away)
+
         # 切り離す
         home.keyboard.press('Escape'); settings(home); home.locator('#manageDevices').click()
         box = home.locator('#directory section').filter(has_text='ノート').filter(has_text='登録済み'); box.wait_for()

@@ -141,8 +141,15 @@ export function score(v,S,on){
      if(row.clef==='perc')return on.add(at,60,Object.entries(drumLine).sort((p,q)=>Math.abs(p[1]-step)-Math.abs(q[1]-step))[0][0]);
      return on.add(at,midiAt(step,keyAcc(keyFor(P,b,row.shift.semi),letters[(step%7+7)%7]))-row.shift.semi)}
    if(row.p.id!==S.part)on.part(row.p.id);on.seek(t)};
+ // Where a bar of a player lies on this page, and which one lies at a point.
+ const cellOf=bar=>{for(const s of geometry){const i=s.row.findIndex(c=>bar>=c.from&&bar<=c.to);if(i>=0)return [s,i]}return null};
+ const rect=(s,i,bar,l)=>{const c=s.row[i],n=c.to-c.from+1,w=(s.edge[i+1]-s.edge[i])/n;return {x:s.edge[i]+(bar-c.from)*w,w,y:s.y+l.y,sp}};
+ const map={
+   place(m){const l=lines.find(l=>l.p.id===m.part&&l.i===(m.staff??0)),q=l&&cellOf(m.bar);return q?rect(...q,m.bar,l):null},
+   find(x,y){const s=geometry.findLast(s=>y>=s.y-30)??geometry[0],l=lines[Math.max(0,lines.findLastIndex(l=>y-s.y>=l.y-l.above))],i=Math.max(0,Math.min(s.row.length-1,s.edge.findLastIndex(q=>q<=x)));if(!l)return null;const c=s.row[i],n=c.to-c.from+1,bar=c.from+Math.max(0,Math.min(n-1,Math.floor((x-s.edge[i])/(s.edge[i+1]-s.edge[i])*n))),r=rect(s,i,bar,l);return {part:l.p.id,staff:l.i,bar,u:(x-r.x)/r.w,v:(y-r.y)/sp}}
+ };
  let seen=null;
- return {x:(t,moving)=>{const q=find(Math.min(t,P.end-1));cur.hidden=!q;if(!q)return;const [s,i]=q;cur.style.left=bx(s,i,t)-2+'px';cur.style.top=s.y+'px';if(one&&s!==seen){if(seen||moving){const y=s.y-40;if(moving&&(y<v.scrollTop||y+sysH+40>v.scrollTop+v.clientHeight))v.scrollTo({top:y,behavior:'smooth'})}seen=s}}};
+ return {map,x:(t,moving)=>{const q=find(Math.min(t,P.end-1));cur.hidden=!q;if(!q)return;const [s,i]=q;cur.style.left=bx(s,i,t)-2+'px';cur.style.top=s.y+'px';if(one&&s!==seen){if(seen||moving){const y=s.y-40;if(moving&&(y<v.scrollTop||y+sysH+40>v.scrollTop+v.clientHeight))v.scrollTo({top:y,behavior:'smooth'})}seen=s}}};
 }
 // ---- Piano roll
 export function roll(v,S,on){

@@ -1,6 +1,7 @@
 import {configure} from './desktop-settings.mjs';
 import {localApi} from './vault.mjs';
 import {useOrigin} from './role.mjs';
+import {tidy} from './updates.mjs';
 import http from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
@@ -33,4 +34,4 @@ http.createServer(async(req,res)=>{
  if(f==='sync.mjs'&&port!==5178)b=b.toString().replace('127.0.0.1:5178',host);
  res.writeHead(200,{'content-type':types[f.split('.').at(-1)]+'; charset=utf-8','cache-control':'no-store',...guard}).end(b);
  }catch{res.writeHead(404).end()}
-}).listen(port,'127.0.0.1',()=>console.log('http://'+host));
+}).listen(port,'127.0.0.1',()=>{console.log('http://'+host);tidy().catch(()=>{})});

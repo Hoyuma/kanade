@@ -180,6 +180,12 @@ def check(browser, origin, width, height):
             item = page.locator(selector).first
             item.tap() if touch else item.click()
 
+        def route():
+            # スマホの校訂には再生の帯がない。開いた演奏順は校訂欄の代わりに出るので、その「閉じる」で閉じる
+            if page.locator('.transport').count(): return click('.transport [data-do="route"]')
+            if page.locator('.route-panel').count(): return click('.route-panel [data-do="route"]')
+            click('.families [data-do="family:3"]'); click('[data-do="route"]:visible')
+
         click('.families [data-do="family:11"]')
         click('.voice-strip [data-do="lane:2"]')
         click('.voice-strip [data-do="memberTie:1"]')
@@ -202,7 +208,7 @@ def check(browser, origin, width, height):
         assert members()==[0]*4
         click('[data-do="redo"]:visible')
         assert members()==[.5]*4
-        click('.transport [data-do="route"]')
+        route()
         seek = page.locator(".route-seek")
         seek.get_by_label("検索小節").fill("4")
         seek.get_by_label("通過回数").fill("10002")
@@ -236,12 +242,12 @@ def check(browser, origin, width, height):
         page.evaluate("figureFixture()")
         click('.keybar [data-do="rangeSelect"]')
         click('[data-do="select:0:2"]')
-        click('.transport [data-do="route"]')
+        route()
         if not page.locator('.route-edit[open]').count():
             click('.route-edit summary')
         click('[data-do="figureRepeat"]')
         assert page.evaluate("figureStatus()") == [6, 3, 3], page.inner_text("#notice")
-        click('.transport [data-do="route"]')
+        route()
         if not page.locator('.route-edit[open]').count():
             click('.route-edit summary')
         click('[data-do="figureRepeat"]')
@@ -250,7 +256,7 @@ def check(browser, origin, width, height):
         page.evaluate("spanFixture()")
         click('.keybar [data-do="rangeSelect"]')
         click('[data-do="select:1:1"]')
-        click('.transport [data-do="route"]')
+        route()
         if not page.locator('.route-edit[open]').count():
             click('.route-edit summary')
         click('[data-do="figureRepeat"]')
@@ -264,7 +270,7 @@ def check(browser, origin, width, height):
         click('.voice-strip [data-do="lane:3"]')
         click('.keybar [data-do="rangeSelect"]')
         click('.lane-notes [data-do="laneSelect:1"]')
-        click('.transport [data-do="route"]')
+        route()
         if not page.locator('.route-edit[open]').count():
             click('.route-edit summary')
         click('[data-do="figureRepeat"]')
@@ -275,7 +281,7 @@ def check(browser, origin, width, height):
         click('[data-do="redo"]:visible')
         assert page.evaluate("voiceState()") == expected_voice
         page.evaluate("polyFixture()")
-        click('.transport [data-do="route"]')
+        route()
         if not page.locator('.route-edit[open]').count():
             click('.route-edit summary')
         click('.route-panel [data-do="pattern:1"]')
@@ -285,6 +291,7 @@ def check(browser, origin, width, height):
         click('[data-do="redo"]:visible')
         assert page.evaluate("polyStatus()") == [1, 31, 27, 28, 29]
         page.evaluate("expressionFixture()")
+        if not page.locator('.voice-strip').count(): click('.families [data-do="family:11"]')
         click('.voice-strip [data-do="inline"]')
         page.select_option('#inlineChange [name=clef]', "F")
         page.fill('#inlineChange [name=meter]', "3/8")

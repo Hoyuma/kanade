@@ -4,11 +4,11 @@
 import {readFileSync,writeFileSync} from 'node:fs';
 import {registerHooks} from 'node:module';
 import {brotliDecompressSync} from 'node:zlib';
-globalThis.location={origin:'http://127.0.0.1:5178'}; // PC で開いた画面として描く
+globalThis.location={origin:'http://127.0.0.1:5178'};globalThis.innerWidth=1440;globalThis.innerHeight=900; // PC で開いた画面として描く
 // コマンド一覧は npm run build が作る。ここでは版管理済みの表を使うので空でよい。
 registerHooks({resolve:(s,c,next)=>s==='./catalog.mjs'?{url:'data:text/javascript,export default []',shortCircuit:true}:next(s,c)});
 const {families,tips,familySections,signButton,durations,noteSign}=await import('../app/palettes.mjs');
-const {workspace}=await import('../app/workspace.mjs');
+const {workspace,sidePanel}=await import('../app/workspace.mjs');
 const {palette,transport}=await import('../app/ui.mjs');
 const {fixView}=await import('../app/fix-view.mjs');
 const {issueCard,barTools,kinds}=await import('../app/issues.mjs');
@@ -68,7 +68,7 @@ const out={
  key:flat(buttons(only(wide,'<div class="command keybar">','<div class="familybar">'))),
  view:loose(flat(buttons(only(wide,'<div class="command viewbar">','<div class="stage">')),buttons(only(all,'<div class="command viewbar">','<div class="stage">')),buttons(only(pre,'<div class="command viewbar">','<div class="stage">')))),
  line:flat(buttons(only(page({rangeId:'x',zoom:2}),'<div class="select-line">','</section>')),buttons(only(wide,'<div class="select-line">','</section>'))),
- list:loose(flat(buttons(only(wide,'<aside class="inspector">','</aside>')))).filter(x=>!x[0].startsWith('review:')),
+ list:loose(flat(buttons(only(sidePanel(full,{...u,panel:'check'},5,''),'<div class="inspector inside">','</aside>')))).filter(x=>!x[0].startsWith('review:')),
  review:flat(buttons(only(palette(full,{...u,family:0},5,0),'check-entry','<div class="details">')),[['',[['reviewedSource','原譜で確認した','原譜で確認した']]]]),
  head:flat(buttons(head(0))),
  notes:merge(buttons(only(fix('notes'),'<div class="fix-body">','</aside>'))),
@@ -90,7 +90,7 @@ const src=f=>readFileSync(new URL('../app/'+f,import.meta.url),'utf8');
 {
  const keys=['key','view','line','list','review','head','step','focus','card','bars','voice','play','all'],have=new Set([...out.families.flatMap(f=>f[2].flatMap(g=>g[1])),...keys.flatMap(k=>out[k]),...out.notes.flatMap(g=>g[1]),...out.next,...out.commands.map(x=>[x[2]])].map(x=>x[0].split(':')[0]));
  // 校訂の道具ではないもの（棚・書き込み・譜面台・見出し）
- const other=new Set('back recent syncAll library marks preferences checks compose listen standInk mode tool color thick stylus stamps inkGroup unlock open request import pickBar laneAt review'.split(' '));
+ const other=new Set('back recent syncAll library marks preferences checks compose listen standInk mode tool color thick stylus stamps inkGroup unlock open request import pickBar laneAt review panel'.split(' '));
  const cut=(f,a,b)=>{const t=src(f),i=a?t.indexOf(a):0,j=b?t.indexOf(b,i):t.length;if(i<0||j<0)throw Error('作りが変わりました '+f+' '+a);return t.slice(i,j)};
  const code=src('palettes.mjs')+src('fix-view.mjs')+src('issues.mjs')+cut('voices.mjs','export function voicePanel','const choices')+cut('ui.mjs','export function palette')+cut('workspace.mjs','','export function recent')+cut('workspace.mjs','export function checkList','export function transpose');
  const lost=[...new Set([...code.matchAll(/\b(?:b|btn|key|tool|step|layer)\('([A-Za-z]+)[:']/g)].map(x=>x[1]))].filter(k=>!have.has(k)&&!other.has(k)&&!['source','overlay','edit','both'].includes(k));

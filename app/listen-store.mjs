@@ -34,15 +34,16 @@ export async function cancelNote(db,id){
  else await io(db,(s,f,t)=>t.put({...old,rev:old.rev+1,cancel:true,state:'device'},['listen-note',id]));
  changed();sync(db);
 }
-export const askAgain=(db,p)=>writeNote(db,{piece:p.piece,kind:'send',title:p.title,text:''});
+/** Ask the PC for the newest version; apart: the players wanted on their own. */
+export const askAgain=(db,p,apart)=>writeNote(db,{piece:p.piece,kind:'send',title:p.title,text:'',...(apart?{apart}:{})});
 // Only this field set of the row is changed: a rewriting made meanwhile stays.
 const patch=(db,id,change)=>io(db,(s,f,t)=>{const k=['listen-note',id],r=t.get(k);r.onsuccess=()=>{if(!r.result)return;const x=change(r.result);if(x)t.put(x,k);else if(x===null)t.delete(k)};return r});
 const settle=(db,r)=>patch(db,r.id,n=>r.state==='done'?{...n,state:'done',reply:r.reply,version:r.version,doneRev:r.doneRev,read:false}:r.state==='cancelled'&&n.cancel&&n.rev===r.rev?null:n.rev===r.rev?{...n,state:r.state}:undefined);
 async function syncNotes(db){
  const mine=await notes(db);
  for(const n of mine)if(n.rev>n.sent&&n.state!=='done'){
-   const {piece,rev,kind,text,from,to,section,parts,heard,at,cancel}=n;await patch(db,n.id,x=>({...x,trying:true}));
-   try{const r=await post('note/'+n.id,{piece,rev,kind,cancel,text,from,to,section,parts,heard,at});await patch(db,n.id,x=>({...x,sent:Math.max(x.sent,rev)}));await settle(db,r)}
+   const {piece,rev,kind,text,from,to,section,parts,heard,at,cancel,apart}=n;await patch(db,n.id,x=>({...x,trying:true}));
+   try{const r=await post('note/'+n.id,{piece,rev,kind,cancel,text,from,to,section,parts,heard,at,apart});await patch(db,n.id,x=>({...x,sent:Math.max(x.sent,rev)}));await settle(db,r)}
    catch(e){if([400,409,413,429].includes(e.status)){await patch(db,n.id,x=>x.rev===rev?{...x,error:e.status===429?'未対応の指示が多すぎます。済んでから送ってください':'この指示は送れません。書き直してください'}:undefined);continue}throw e}
  }
  const rows=await post('notes'),seen=new Set(rows.map(r=>r.id));

@@ -1,5 +1,6 @@
 // The phone's side of a piece, as this PC keeps it: whether the finished sound
 // is sent, and what was asked for while listening. The page does the sending.
+import {partList} from '../app/sound-parcel.mjs';
 export async function phone(store,action,id,x){
  if(action==='phones'){
    const out=[];
@@ -10,11 +11,12 @@ export async function phone(store,action,id,x){
      const due=!!m.phone?.on&&(!!m.phone.want||sent!==m.version&&asked.some(r=>r.done&&(r.doneVersion??0)>sent));
      // What an AI has marked as finished goes by itself, unless the user took this piece off the phone.
      const byAI=m.versions[0]?.by!=='あなた',finished=m.done&&m.done.version>sent&&(m.phone?.on??byAI)?m.done.version:null;
-     out.push({finished,piece:p.piece,title:m.title,version:m.version,changed:m.versions.at(-1).at,on:!!m.phone?.on,want:!!m.phone?.want,sent:m.phone?.sent??null,due,answers});
+     out.push({finished,apart:m.phone?.apart??[],piece:p.piece,title:m.title,version:m.version,changed:m.versions.at(-1).at,on:!!m.phone?.on,want:!!m.phone?.want,sent:m.phone?.sent??null,due,answers});
    }
    return {pieces:out};
  }
- if(action==='phoneSet'){const {on,want}=x,m=await store.phone(id,{...(typeof on==='boolean'?{on}:{}),...(typeof want==='boolean'?{want}:{})});return {phone:m}}
+ if(action==='phoneSet'){const {on,want,apart}=x;if(apart!=null){const {piece}=await store.load(id);if(!partList(apart)||apart.some(p=>!piece.parts.some(q=>q.id===p)))throw Error('分けて送るパートを確認してください')}
+   const m=await store.phone(id,{...(apart?{apart}:{}),...(typeof on==='boolean'?{on}:{}),...(typeof want==='boolean'?{want}:{})});return {phone:m}}
  if(action==='phoneSent'){if(!Number.isInteger(x.version))throw Error('版を確認してください');return {phone:await store.phone(id,{want:false,sent:{version:x.version,id:String(x.parcel).slice(0,64),at:new Date().toISOString()}})}}
  if(action==='phoneTold'){await store.requests(id,l=>l.map(r=>r.id===x.request&&r.phone&&r.done&&(r.rev??1)===x.rev?{...r,told:true}:r));return {ok:true}}
  if(action==='phoneNote'){
