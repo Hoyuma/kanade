@@ -51,7 +51,8 @@ export async function renderTwo(piece,options={},each,mute=[]){
      h.update(Buffer.from(j.numbers.buffer));for(const s of j.sources)if(s.file)h.update(s.file+s.offset+'/'+s.frames);for(const v of voices)if(v.synth)h.update(JSON.stringify([v.synth,v.patch,v.midi,v.from,v.beat,v.dur,v.seed]));
      return {part:p,voices,file:join(home,h.digest('hex')+'.f32')};
    });
-   const todo=[];for(const p of plans)if(existsSync(p.file))utimesSync(p.file,new Date(),new Date());else todo.push(p);
+   // Parts with the same content (several silent ones, say) are one file, made once.
+   const todo=[],making=new Set();for(const p of plans)if(existsSync(p.file))utimesSync(p.file,new Date(),new Date());else if(!making.has(p.file)){making.add(p.file);todo.push(p)}
    let done=0;const steps=todo.length*2+2,tick=()=>say(++done/steps);
    // Patches are played by the same code as in the browser, one worker per part.
    const played=todo.filter(p=>p.voices.some(v=>v.synth));

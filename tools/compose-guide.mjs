@@ -31,7 +31,7 @@ shape op=copy select={"parts":["vln1"],"from":9,"to":16} args={"part":"fl","semi
 強弱の大きな流れ　shape op=dynamics args={"points":[[9,"p"],[15,"f"],[17,"mp"]]}、重ねるなら op=curve args={"how":"add","points":[[9,0],[13,12],[17,0]]}。
 奏法　歌う線は op=art args={"art":"leg"} か & のスラー。刻みは spic・stac。
 指示　op=direct args={"text":"…"}。行は
- play 9-16 [パート,…] phrase=1.6（強弱の山）rubato=1.2（テンポの揺れ）final=1（終わりの伸びと間）tension contrast meter lead=10（主役の先行ms）spread=14（奏者のずれms）legato glide gap swing=1.8 grid=8 push=10 tune vibrato vary
+ play 9-16 [パート,…] phrase=1.6（強弱の山）rubato=1.2（テンポの揺れ）final=1（終わりの伸びと間）tension contrast meter lead=10（主役の先行ms）spread=14（奏者のずれms）legato glide=0.3（音程の滑り。普通は 0。ポルタメントが欲しい所だけ）gap swing=1.8 grid=8 push=10 tune vibrato vary
  lead 9-16 hn／phrase vln1 9 13.5 17（フレーズの始まり）／flow 15.5-17 1>0.8（速さの倍率）／flow 16.75 hold=0.4（止まる秒数）／drop play 9
 テンポの揺れは控えめから。大きな揺れは、ない方がましなことがある。ドラムのある所は自動では揺れない。
 1音だけ　op=play args={"push":-10,"vel":80}。理由は inspect why={"part":"vln1","bar":9}。
@@ -95,7 +95,7 @@ layout の項目　what score|part|parts|all、part、parts、size A4|A3|B4|B5�
 ・長い音には <> か <。伸ばしたままの音は機械的に聞こえる。
 ・フレーズの終わりで少し弱く、次の前に短い休符。
 ・終わりと頂点の前で遅くする（tempo a-b 84>70）。戻すときは tempo を書く。
-・1音だけの調整は transform play。vel 強さ、push 遅らせる/早めるミリ秒（歌は +10〜+25）、atk 立ち上がり（小さいほど鋭い）、glide つなぎ目の滑り、vib 揺れの深さ。50 が普通、glide は 30 が普通。`,
+・1音だけの調整は transform play。vel 強さ、push 遅らせる/早めるミリ秒（歌は +10〜+25）、atk 立ち上がり（小さいほど鋭い）、glide つなぎ目の滑り、vib 揺れの深さ。50 が普通。glide は書かなければ滑らない（ギター・ベースを除く）。軽く滑らせるなら 10〜30。`,
  mix:()=>`ミックス。初期値で舞台の席、遠近、響きは入っている。直すのは必要な所だけ。
 mix の項目　gain dB／pan -1〜1／depth 0手前〜1奥／wet 残響 1が普通／width／players 人数／human 人らしさ 1が普通／attack／pedal=1（ピアノ・ハープを小節の終わりまで響かせる）／cut 低い所を切るHz／low mid high dB（lowHz midHz highHz）／comp しきい値dB と ratio／drive ひずみ／echo echoTime echoBack
 master　target 音量 LUFS（映画・クラシック -18〜-14）／hall 残響秒（室内 1.2、ホール 2.3、大聖堂 5）／wet／low mid high／ceiling
