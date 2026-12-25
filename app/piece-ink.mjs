@@ -2,19 +2,45 @@
 // 持つ。画面の幅や、スコア譜とパート譜を変えても、同じ音のそばに出る。
 import {io} from './storage.mjs';
 import {esc} from './score.mjs';
+import {later,markOf} from './ink-facts.mjs';
 export const inkColors=['#c43d2b','#2456b8','#1f7a5c','#2a2722'],inkTools=[['pen','ペン'],['marker','蛍光'],['text','文字'],['erase','消す']];
 const fine=n=>Math.round(n*1000)/1000;
-/** The marks of one piece on this device. Every change is kept before it is shown. */
+// ---- 記録。marks は今ある書き込み、rows は1つごとの [時刻, 端末の印]（消したものも残る）、wait はまだ送っていないもの
+export const blankInk=piece=>({piece,marks:[],rows:{},wait:{}});
+const inOrder=l=>l.sort((a,b)=>a.at<b.at?-1:a.at>b.at?1:a.id<b.id?-1:1);
+/** From before marks were shared: all of them are still to be sent. */
+export function inkRecord(r){
+ if(r.rows)return r;const out={...r,rows:{},wait:{}};for(const m of r.marks){const at=Math.max(1,Date.parse(m.at)||1);out.rows[m.id]=[at,deviceMark()];out.wait[m.id]=at}return out;
+}
+function put(r,id,mark,at,who){r.marks=r.marks.filter(m=>m.id!==id);if(mark)inOrder(r.marks=[...r.marks,mark]);r.rows[id]=[at,who]}
+/** Done here. mark: null wipes it. */
+export function write(r,id,mark,at,who){if(!later([at,who],r.rows[id]))return false;put(r,id,mark,at,who);r.wait[id]=at;return true}
+/** Sent, and nothing newer was done here meanwhile. */
+export function settled(r,facts){for(const [,id,,at] of facts)if(r.wait[id]===at)delete r.wait[id]}
+/** From the cloud. What was done here and is newer stays. */
+export function arrive(r,facts){let any=false;for(const [,id,mark,at,who] of facts){if(r.wait[id]!=null&&later(r.rows[id],[at,who]))continue;delete r.wait[id];if(r.rows[id]?.join()===at+','+who)continue;put(r,id,mark&&markOf(mark),at,who);any=true}return any}
+let mine;function deviceMark(){if(mine)return mine;try{mine=localStorage.getItem('kanade-tag-by');if(!mine)localStorage.setItem('kanade-tag-by',mine=crypto.randomUUID().slice(0,8))}catch{mine='here'}return mine}
+let edited=()=>{};export const onEdit=f=>edited=f;
+/** The marks of one piece on this device. */
 export async function openInk(db,piece){
- let marks=(db&&await io(db,(s,f,t)=>t.get(['piece-ink',piece])))?.marks??[],undo=[],rev=0,last=Promise.resolve();
- const keep=next=>{const was=marks;undo.push(was);if(undo.length>60)undo.shift();marks=next;rev++;return last=last.catch(()=>{}).then(()=>db&&io(db,(s,f,t)=>t.put({piece,marks:next},['piece-ink',piece]))).catch(e=>{if(marks===next){marks=was;undo.pop();rev++}throw e})};
+ const load=async()=>inkRecord((db&&await io(db,(s,f,t)=>t.get(['piece-ink',piece])))??blankInk(piece));
+ let rec=await load(),undo=[],rev=0,last=Promise.resolve();
+ // Each change is written into what is stored now, so that marks which came from elsewhere stay.
+ function change(id,mark){
+   const at=Math.max(Date.now(),(rec.rows[id]?.[0]??0)+1),who=deviceMark();rec=structuredClone(rec);write(rec,id,mark,at,who);rev++;
+   return last=last.catch(()=>{}).then(()=>db&&io(db,(s,f,t)=>{const q=t.get(['piece-ink',piece]);q.onsuccess=()=>{const r=inkRecord(q.result??blankInk(piece));write(r,id,mark,at,who);t.put(r,['piece-ink',piece])};return q})).then(()=>edited(piece),async e=>{rec=await load().catch(()=>rec);rev++;throw e});
+ }
+ const step=(id,back)=>{undo.push([id,back]);if(undo.length>60)undo.shift()},find=id=>rec.marks.find(m=>m.id===id)??null;
  return {
-   get marks(){return marks},get rev(){return rev},get canUndo(){return undo.length>0},
-   add:m=>keep([...marks,{...m,id:'k-'+crypto.randomUUID(),at:new Date().toISOString()}]),
-   remove:id=>keep(marks.filter(m=>m.id!==id)),
-   undo(){if(!undo.length)return;const back=undo.pop(),r=keep(back);undo.pop();return r},
+   piece,get marks(){return rec.marks},get rev(){return rev},get canUndo(){return undo.length>0},get waiting(){return Object.keys(rec.wait).length},
+   add(m){const id='k-'+crypto.randomUUID();step(id,null);return change(id,{...m,id,at:new Date().toISOString()})},
+   remove(id){const was=find(id);if(!was)return Promise.resolve();step(id,was);return change(id,null)},
+   /** Only what was done here is taken back. The marks of others stay. */
+   undo(){const l=undo.pop();return l?change(...l):Promise.resolve()},
+   /** What is stored now, after marks came from elsewhere. */
+   reload(){return last=last.catch(()=>{}).then(async()=>{rec=await load();rev++})},
    /** Marks whose bar or player is no longer in the piece. They stay until the user removes them. */
-   lost:P=>marks.filter(m=>m.bar>P.bars||!P.parts.some(p=>p.id===m.part))
+   lost:P=>rec.marks.filter(m=>m.bar>P.bars||!P.parts.some(p=>p.id===m.part))
  };
 }
 /** Draws the marks that belong to what is on this page. map: from the score view. */
@@ -50,10 +76,10 @@ function nearest(box,map,marks,x,y){
  return best;
 }
 /** The tools, for both screens. attr: the attribute their buttons carry. */
-export function inkBar(attr,w,ink,P){
+export function inkBar(attr,w,ink,P,status=''){
  const b=(op,t,on,label)=>'<button '+attr+'="'+op+'"'+(label?' aria-label="'+label+'"':'')+(on==null?'':' aria-pressed="'+on+'" class="'+(on?'on':'')+'"')+'>'+t+'</button>',lost=ink.lost(P);
  if(w.text)return '<div class="ink-row"><input id="inkText" maxlength="80" aria-label="書き込む文字" placeholder="第'+w.text.bar+'小節に書く言葉">'+b('inkPut','置く')+b('inkDrop','やめる')+'</div>';
- return '<div class="ink-row">'+inkTools.map(([k,t])=>b('inkTool:'+k,t,w.tool===k)).join('')+inkColors.map((c,i)=>b('inkColor:'+i,'<span style="display:block;width:20px;height:20px;border-radius:50%;background:'+c+'"></span>',w.color===i,['赤','青','緑','黒'][i])).join('')+'<button '+attr+'="inkUndo"'+(ink.canUndo?'':' disabled')+'>↶ 取消</button>'+(lost.length?b('inkLost','行き先のない書き込み '+lost.length):'')+'</div>'+
+ return '<div class="ink-row">'+inkTools.map(([k,t])=>b('inkTool:'+k,t,w.tool===k)).join('')+inkColors.map((c,i)=>b('inkColor:'+i,'<span style="display:block;width:20px;height:20px;border-radius:50%;background:'+c+'"></span>',w.color===i,['赤','青','緑','黒'][i])).join('')+'<button '+attr+'="inkUndo"'+(ink.canUndo?'':' disabled')+'>↶ 取消</button>'+(lost.length?b('inkLost','行き先のない書き込み '+lost.length):'')+'</div>'+(status?'<small class="ink-state" role="status">'+esc(status)+'</small>':'')+
    (w.lost?'<div class="ink-lost"><p>曲が変わり、小節か楽器がなくなった書き込みです。</p>'+lost.map(m=>'<div class="ink-row"><span style="flex:1">'+(m.kind==='text'?esc(m.text):'手書き')+'　<small>第'+m.bar+'小節</small></span>'+b('inkGone:'+m.id,'消す')+'</div>').join('')+'</div>':'');
 }
 /** What the buttons of the bar do. w: {tool,color,text,lost}. True when it was one of them. */
