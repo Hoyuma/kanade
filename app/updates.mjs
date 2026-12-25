@@ -60,6 +60,91 @@ async function activate(reg){
  });
  location.reload();
 }
+// ---- Windows. One press goes from the download to the new version opening. ----
+const ask=async(step,data='')=>(await post('/vault/update-'+step,data)).json();
+const wait=ms=>new Promise(ok=>setTimeout(ok,ms));
+const mb=n=>Math.round(n/1e6);
+/** Everything on the screen is on disk, or an error says what is not. */
+async function saved(guard){
+ await guard();
+ const {inspect}=await import('./compose.mjs');
+ for(let n=0;n<40;n++){const s=inspect();if(!s||!s.dirty&&!s.saving)return;await wait(250)}
+ throw Error('作曲の編集をまだ保存できていません。作曲の画面で「保存済み」になってから、もう一度押してください。');
+}
+function windowsControls(el,button,msg,guard){
+ let wanted=null,force=false,going=false;
+ const bar=document.createElement('progress');bar.hidden=true;bar.setAttribute('aria-label','更新の進み具合');el.insertBefore(bar,msg);
+ const label=()=>{button.textContent=!wanted?'アップデートを確認':force?'中断して奏 '+wanted+' に更新する':'奏 '+wanted+' に更新する'};
+ const stop=text=>{going=force=false;bar.hidden=true;button.disabled=false;label();msg.textContent=text};
+ const busy=work=>{stop('進行中のものがあります：'+work.join('、')+'。終わってから更新できます。今すぐ更新すると、ここで中断します。');force=true;label();watch()};
+ // The wording goes back by itself when the work is over.
+ async function watch(){
+   while(el.isConnected&&force&&!going){
+     await wait(3000);if(going||!force)return;
+     const s=await ask('state').catch(()=>null);if(going||!s)continue;
+     if(!s.working.length){stop('進行中のものが終わりました。更新できます。');return}
+   }
+ }
+ async function follow(){
+   going=true;button.disabled=true;let asked=false,lost=0;
+   while(going){
+     let s;
+     // No answer after "closing" is what should happen: the window goes next.
+     try{s=await ask('state');lost=0}catch{if(++lost<20){await wait(500);continue}return stop('奏の応答がありません。奏を閉じて開き直してください。')}
+     if(!el.isConnected&&s.state!=='closing')return; // Left the settings: nothing closes by surprise.
+     wanted=s.version??wanted;
+     if(s.state==='failed'){if(s.last&&!s.last.ok)ask('seen').catch(()=>{});return stop(s.reason+' もう一度押すと、最初からやり直します。')}
+     bar.hidden=false;
+     if(s.state==='downloading'){if(s.size){bar.max=s.size;bar.value=s.done}else bar.removeAttribute('value');msg.textContent='ダウンロード中…'+(s.size?' '+mb(s.done)+' / '+mb(s.size)+' MB':'')}
+     else{bar.removeAttribute('value');msg.textContent=s.state==='checking'?'公式の配布物と一致するか照合中…':s.state==='ready'?'編集を保存しています…':'奏を閉じて入れ替えます。終わると自動で開きます。'}
+     if(s.state==='idle')return stop('更新を始められませんでした。もう一度押してください。');
+     if(s.state==='ready'&&!asked){
+       try{await saved(guard)}catch(e){return stop(e.message)}
+       if(!el.isConnected)return;
+       const next=await ask('apply',force?'!':'').catch(()=>null);
+       if(next?.state==='ready'){if(next.working.length)return busy(next.working);asked=true}
+     }
+     await wait(300);
+   }
+ }
+ async function check(){
+   button.disabled=true;msg.textContent='GitHub Releases を確認中…';
+   try{
+     const r=await ask('check');
+     if(r.development){stop('開発版はソースから更新してください。');return}
+     wanted=r.available;
+     stop(wanted?'押すと、ダウンロードと照合をして奏を閉じ、入れ替えて開き直します。':'公開済みの Windows 版は最新です。');
+   }catch{wanted=null;stop('配布元を確認できませんでした。通信を確認して、もう一度押してください。今の版はそのまま使えます。')}
+ }
+ button.onclick=async()=>{
+   if(!wanted)return check();
+   button.disabled=true;
+   try{
+     await saved(guard);
+     const s=await ask('start',wanted+(force?'!':''));
+     if(!force&&s.working.length&&!['downloading','checking'].includes(s.state))return busy(s.working);
+     await follow();
+   }catch(e){stop(e.message)}
+ };
+ (async()=>{
+   const s=await ask('state').catch(()=>null);
+   if(s?.development){stop('開発版はソースから更新してください。');return}
+   if(['downloading','checking','closing'].includes(s?.state))return follow();
+   if(s?.state==='ready'){wanted=s.version;stop('ダウンロードと照合が終わっています。押すと、奏を閉じて入れ替えます。');return}
+   await check();
+ })();
+}
+/** What became of the update that ran while 奏 was closed. */
+async function outcome(){
+ const {last,state}=await ask('state').catch(()=>({}));
+ if(!last||state!=='idle')return;
+ await ask('seen').catch(()=>{});
+ const note=document.createElement('button');note.className='update-note';note.setAttribute('role','status');
+ note.textContent=last.ok?'奏 '+last.version+' に更新しました':'奏 '+last.version+' に更新できませんでした。'+last.reason+' ×';
+ note.onclick=()=>note.remove();document.body.append(note);
+ if(last.ok)setTimeout(()=>note.remove(),12000);
+}
+if(globalThis.document&&desktop())outcome();
 export function updateControls(parent,guard){
  const el=document.createElement('section');el.className='update-tools';
  const title=document.createElement('strong'),msg=document.createElement('small'),button=document.createElement('button');
@@ -67,25 +152,10 @@ export function updateControls(parent,guard){
  msg.setAttribute('role','status');msg.textContent=status()?.textContent||'';
  button.textContent=available?'更新して再読み込み':'アップデートを確認';
  el.append(title,button,msg);parent.append(el);
- let wanted;
+ if(desktop())return windowsControls(el,button,msg,guard);
  button.onclick=async()=>{
    button.disabled=true;
    try{
-     if(desktop()){
-       const path=wanted?'/vault/update-download':'/vault/update-check';
-       if(wanted&&!confirm('GitHub Releases から奏 '+wanted+' を取得して照合し、保存先を開きます。続けますか？'))return;
-       msg.textContent=wanted?'ダウンロード・照合中…':'GitHub Releases を確認中…';
-       const result=await (await post(path,wanted||'')).json();
-       if(result.development){msg.textContent='開発版はソースから更新してください。';return}
-       if(result.file){
-         msg.textContent='SHA-256 照合済み。編集を保存し、受信・録音を終えて奏を閉じ、次のセットアップで上書き更新してください。未署名の試用版です。アンインストールは不要です。 '+result.path+'　SHA-256 '+result.hash;
-         wanted=null;button.textContent='アップデートを確認';return;
-       }
-       wanted=result.available;
-       msg.textContent=wanted?'Windows x64 ・ 試用版の更新があります。':'公開済みの Windows 版は最新です。';
-       button.textContent=wanted?'奏 '+wanted+' をダウンロード':'アップデートを確認';
-       return;
-     }
      if(!registration)throw Error('オンラインで奏を開き直してください。');
      if(registration.waiting){
        if(!confirm('奏を更新して再読み込みします。再ログインが必要になることがあります。続けますか？'))return;
@@ -107,9 +177,7 @@ export function updateControls(parent,guard){
      }
      msg.textContent=available?'更新できます。':registration.installing?'更新を取得中です。準備ができるとボタンが変わります。':message;
    }catch(error){
-     msg.textContent=desktop()?'配布情報の取得またはファイルの照合に失敗しました。通信を確認し、再度更新を確認してください。':
-       error instanceof TypeError?'通信を確認し、もう一度お試しください。':error.message;
-     if(desktop()){wanted=null;button.textContent='アップデートを確認'}
+     msg.textContent=error instanceof TypeError?'通信を確認し、もう一度お試しください。':error.message;
    }finally{button.disabled=false}
  };
 }

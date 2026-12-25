@@ -1,7 +1,8 @@
 // Build only from tracked sources. Never copy a developer's dist, vault or settings.
 import {execFileSync} from 'node:child_process';
 import {copyFileSync,existsSync,mkdirSync,readFileSync,readdirSync,writeFileSync,rmSync,statSync} from 'node:fs';
-import {join,dirname,resolve} from 'node:path';
+import {join,dirname,resolve,relative} from 'node:path';
+import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 
 assert(process.platform==='win32'&&process.arch==='x64','Windows x64 Node.js が必要です');
@@ -17,7 +18,7 @@ for(const file of readdirSync('app')){
 process.env.KANADE_DIST=join(root,'app');
 await import('./build.mjs');
 for(const file of ['serve.mjs','vault.mjs','jobs.mjs','practice.mjs','history.mjs','muse.mjs','notebook.mjs','ai.mjs','ai-picture.mjs','ai-setup.mjs','mcp.mjs',
-  'job_runner.py','yui.py','vision_session.py','qwen_demand.py','desktop-settings.mjs','updates.mjs']){
+  'job_runner.py','yui.py','vision_session.py','qwen_demand.py','desktop-settings.mjs','updates.mjs','update-install.mjs']){
  assert(tracked.has('tools/'+file),file);
  copyFileSync('tools/'+file,join(root,'tools',file));
 }
@@ -39,5 +40,8 @@ copyFileSync(process.execPath,join(root,'node.exe'));
 const license=process.env.KANADE_NODE_LICENSE||join(dirname(process.execPath),'LICENSE');
 if(!existsSync(license))throw Error('同じ Node.js の配布物の LICENSE を KANADE_NODE_LICENSE に指定してください。');
 copyFileSync(license,join(root,'NODE-LICENSE.txt'));
+// The updater and the installer check compare what was installed with this list.
+const files=readdirSync(root,{recursive:true,withFileTypes:true}).filter(e=>e.isFile()).map(e=>relative(root,join(e.parentPath,e.name)).replaceAll('\\','/')).sort();
+writeFileSync(join(root,'files.json'),JSON.stringify(Object.fromEntries(files.map(f=>[f,createHash('sha256').update(readFileSync(join(root,f))).digest('hex')])),null,1));
 writeFileSync('desktop/release.json',JSON.stringify({bundle:{resources:['runtime/']}}));
 console.log('奏 '+config.version+' • Windows x64 • Node.js '+process.version);
