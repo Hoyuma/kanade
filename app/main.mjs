@@ -52,7 +52,9 @@ import {studyDialog} from './study-ui.mjs';
 import {recordTake} from './recording.mjs';
 import {manualReview} from './manual-review.mjs';
 import {board,palette,transport} from './ui.mjs';
-import {composeShelf,folderAct,linkOf,loadFolders,pieceAct,quiet,readiness,readyTag,shelfNav,siftBar,sifted,soundsDialog} from './music-shelf.mjs';
+import {composeShelf,folderAct,linkOf,loadFolders,pieceAct,quiet,readiness,readyTag,shelfNav,siftBar,sifted} from './music-shelf.mjs';
+import {scoreStages,syncPage} from './sync-page.mjs';
+import {sidePanel} from './workspace.mjs';
 import {families,familyList,durations,signButton,noteSign,loadSigns} from './palettes.mjs';
 import {scoreGestures} from './gestures.mjs';
 import {top,workspace,recent,commands,categories,shortcut,transpose,reviews,checkList,viewOpen} from './workspace.mjs';
@@ -346,7 +348,7 @@ function desk(fresh){
  const practiceY=page.querySelector('.practice-panel')?.scrollTop||0;
  u.event=j;
  const detailY=page.querySelector('.palette .details')?.scrollTop||0;
- const tools=!u.stand&&u.route?routePanel(c,u):!u.stand&&u.workspace==='correct'&&u.palette?palette(c,u,at,j):'';
+ const tools=!u.stand&&u.route?routePanel(c,u):!u.stand&&u.workspace==='correct'&&u.palette?sidePanel(c,u,at,palette(c,u,at,j),{why:locked(c,u.picks?.[0]??at),ready:u.canFrame}):'';
  if(oldPane){oldPane.fitObserver?.disconnect();oldPane.cardObserver?.disconnect();oldPane.observers?.forEach(o=>o.disconnect());paper.unmount(oldPane)}
  const panel=!u.route&&!u.stand&&u.workspace==='practice'?practicePanel(c,practice,u,bpm,logs,at):'';
  // A score without notes has nothing to play. It offers to get them instead.
@@ -598,17 +600,21 @@ function slur(){
  if(n().r)throw Error('音符を選択してください');
  u.mode='select';u.from=[at,j];notice('スラーの終点を選んでください');render()
 }
+const slim=matchMedia('(max-width:740px),(max-height:510px)');slim.addEventListener('change',()=>{if(tab==='shelf'&&shelfKind==='score')render()});
 let shelfKind=sessionStorage.getItem('kanade-kind')==='score'?'score':'compose',findPiece='',freshPieces;
 function shelf(){
  if(shelfKind==='compose'){freshPieces=composeShelf({page,db,shown:()=>tab==='shelf'&&shelfKind==='compose',find:findPiece,onfind:v=>findPiece=v});return}
  const all=items.map(x=>({id:x.id,state:linkOf(status(x)),x})),rows=all.filter(sifted).map(r=>r.x).filter(x=>filters.every((f,i)=>!f||x[keys[i]]===f));
- page.innerHTML=head('音楽棚',rows.length+' 件の楽譜',btn('recent','最近開いた')+btn('marks','書き込み一覧')+btn('trash','ごみ箱 '+library.trash.size)+btn('syncList','同期の一覧')+btn('jobs','結への依頼')+btn('cloud','クラウドから取得')+(signedIn()?btn('checkRemoved','削除を確認'):'')+btn('receive','持ち出しを読込')+btn('import','＋ 取り込む')+btn('new','＋ 新しい楽譜',false,'prime'))+
- '<div class="row shelf-tools"><input type="search" placeholder="曲名・パート・演奏会で探す" id="filterText" aria-label="棚を探す" value="'+esc(filterText)+'">'+btn('import','＋ 取り込む',false,'phone-only prime')+'</div><div class="row shelf-selects">'+keys.map((k,i)=>choose('filter'+i,[['',labels[i]+' すべて'],...[...new Set(items.map(x=>x[k]))].map(x=>[x,x])],filters[i],labels[i])).join('')+btn('clear','解除',false,'quiet')+'</div><div class="sift">'+siftBar(all)+'</div><div class="collection">'+
+ // Only the songs move. On a phone the tools that are seldom needed come after them.
+ const rare=head('音楽棚',rows.length+' 件の楽譜',btn('recent','最近開いた')+btn('marks','書き込み一覧')+btn('trash','ごみ箱 '+library.trash.size)+btn('syncList','同期の一覧')+btn('jobs','結への依頼')+btn('cloud','クラウドから取得')+(signedIn()?btn('checkRemoved','削除を確認'):'')+btn('receive','持ち出しを読込')+btn('import','＋ 取り込む')+btn('new','＋ 新しい楽譜',false,'prime'))+
+  '<div class="row shelf-selects">'+keys.map((k,i)=>choose('filter'+i,[['',labels[i]+' すべて'],...[...new Set(items.map(x=>x[k]))].map(x=>[x,x])],filters[i],labels[i])).join('')+btn('clear','解除',false,'quiet')+'</div>',narrow=slim.matches;
+ page.innerHTML='<div class="shelf-head">'+(narrow?'':rare)+
+ '<div class="row shelf-tools"><input type="search" placeholder="曲名・パート・演奏会で探す" id="filterText" aria-label="棚を探す" value="'+esc(filterText)+'">'+(narrow?btn('import','＋ 取り込む',false,'phone-only prime'):'')+'</div><div class="sift">'+siftBar(all)+'</div></div><div class="collection">'+
  rows.map(x=>'<article class="album panel" data-song="'+esc(x.id)+'"><div class="cover"><span>'+esc(x.concert)+'</span><b>'+esc(x.title)+'</b></div>'+
    '<button type="button" class="thumb" data-do="peek:'+x.id+'" aria-label="'+esc(x.title)+'をプレビュー"></button>'+
    '<div class="hint">'+esc(x.part)+'　·　'+esc(x.genre)+'　·　'+x.bars.length+' 小節'+(credit(x)?'<br>'+esc(credit(x)):'')+'</div>'+
    '<div>'+readyTag(readiness(x))+'</div><div class="row between"><span class="link '+linkOf(status(x))+'">'+esc(status(x))+'</span></div>'+
-   '<div class="row">'+btn('open:'+x.id,'譜面を開く',false,'prime')+btn('metadata:'+x.id,'楽曲情報')+btn('request:'+x.id,esc(jobLabel(x)))+btn('organize:'+x.id,'整理・削除')+'</div></article>').join('')+'</div>'+(!rows.length?'<p>一致する楽譜はありません。</p>':'');
+   '<div class="row">'+btn('open:'+x.id,'譜面を開く',false,'prime')+btn('metadata:'+x.id,'楽曲情報')+btn('request:'+x.id,esc(jobLabel(x)))+btn('organize:'+x.id,'整理・削除')+'</div></article>').join('')+'</div>'+(!rows.length?'<p>一致する楽譜はありません。</p>':'')+(narrow?'<div class="shelf-foot">'+rare+'</div>':'');
  fillThumbs(rows);
  filterShelf();
 }
@@ -643,7 +649,11 @@ function filterShelf(){
  const term=filterText.trim().toLowerCase();
  for(const el of page.querySelectorAll('.album'))el.hidden=!el.textContent.toLowerCase().includes(term);
 }
-let onlySong=false;
+let onlySong=false,freshSync;
+function syncTab(){
+ freshSync=syncPage({page,db,kind:shelfKind,shown:()=>tab==='sync',notice,
+   scores:()=>items.map(x=>({id:x.id,title:x.title,part:x.part,stages:scoreStages({...originals.stages(x),deviceIsPC:desktop()})}))});
+}
 function book(){
  const scoped=onlySong&&c;
  page.innerHTML=head('書き込み一覧',scoped?c.title:'小節と原譜ページのメモ',(c?btn('back','‹ '+esc(c.title)+'に戻る'):'')+(scoped?btn('marks','全曲の書き込み'):''))+'<div class="list">'+((scoped?[c]:items).flatMap(x=>x.notes.map((m,i)=>'<article class="panel"><small>'+esc(x.concert)+'　·　'+esc(x.part)+'</small><h3>'+esc(x.title)+'　'+(m.page?m.page+' ページ':'第 '+(resolveMark(x,m).at+1)+' 小節')+' ・ '+inkGroups[m.group??'self']+'</h3><p style="white-space:pre-wrap">'+esc(m.points?'手書きメモ':m.text)+'</p><div class="row">'+btn('recall:'+x.id+':'+i,m.page?'このページを開く':'この小節を開く')+(m.needsTarget?btn('retarget:'+x.id+':'+i,'音を再指定'):'')+btn('del:'+x.id+':'+i,'削除',false,'quiet')+'</div></article>')).join('')||'<div class="panel">練習室で小節を選び、メモを残すとここから開けます。</div>')+'</div>';
@@ -668,8 +678,10 @@ function render(fresh=false){
  document.body.classList.toggle('on-shelf',tab!=='desk');
  const marker=$('top').querySelector('.state');
  if(marker&&c)marker.dataset.song=c.id;
- ({desk,shelf,book,storage})[tab](fresh);
- if(tab!=='desk')page.insertAdjacentHTML('beforeend',shelfNav());
+ ({desk,shelf,book,storage,sync:syncTab})[tab](fresh);
+ if(tab!=='desk'){page.insertAdjacentHTML('beforeend',shelfNav(tab));page.style.setProperty('--shelf-top',$('top').offsetHeight+'px')}
+ // What is brought into view must not end up under the part that stays.
+ document.documentElement.style.scrollPaddingTop=tab==='shelf'?$('top').offsetHeight+(page.querySelector('.shelf-head')?.offsetHeight??0)+8+'px':'';
  if(tab==='desk'&&u.rangeId){
    const selected=new Set(selection(selectedVoice(),u.rangeId,focusedEvent()));
    if(u.lane>1)for(const el of page.querySelectorAll('.lane-notes [data-do^="laneSelect:"]')){
@@ -1215,19 +1227,19 @@ function usePlan(plan){
 async function compose(id){
  if(!desktop())return notice('作曲モードは PC の奏で使えます。');
  stop();const {openCompose}=await import('./compose.mjs');
- await openCompose($('compose'),to=>{void to;tab='shelf';shelfKind='compose';render()},id);
+ await openCompose($('compose'),to=>{void to;tab='shelf';shelfKind='compose';render()},id,db);
 }
 async function act(key){
  const [op,v,i]=key.split(':'),x=items.find(t=>t.id===v);
- if(op==='shelf'){stop();shelfKind=v==='score'?'score':'compose';tab='shelf';if(dlg.open)dlg.close();return render()}
+ if(op==='shelf'){stop();shelfKind=v==='score'?'score':'compose';if(tab!=='sync')tab='shelf';if(dlg.open)dlg.close();return render()}
  if(op==='newPiece')return compose('new');
  if(op==='piece'){
    if(dlg.open)dlg.close();stop();if(desktop())return compose(v);
    const {openListen}=await import('./listen.mjs');return openListen(db,()=>{tab='shelf';shelfKind='compose';render()},v);
  }
  if(/^(folder|linked)/.test(op)){const scroll=[...page.querySelectorAll('.sift .chips')].map(e=>e.scrollLeft);await folderAct({op,v,i,db,notice});if(tab==='shelf'){if(shelfKind==='score')render();else freshPieces?.();page.querySelectorAll('.sift .chips').forEach((e,k)=>e.scrollLeft=scroll[k]??0)}return}
- if(op==='syncAll')return shelfKind==='compose'&&tab==='shelf'?soundsDialog({db,dialog,dlg}):act('syncList');
- if(op.startsWith('piece')){await pieceAct({op,piece:v,db,dialog,dlg,notice});return freshPieces?.()}
+ if(op==='syncAll'){stop();if(tab==='desk')shelfKind='score';tab='sync';if(dlg.open)dlg.close();return render()}
+ if(op.startsWith('piece')){await pieceAct({op,piece:v,db,dialog,dlg,notice});return tab==='sync'?freshSync?.():freshPieces?.()}
  if(op==='arrange'){if(!desktop())return notice('作曲モードは PC の奏で使えます。');const {arrangeDialog}=await import('./arrange-ui.mjs');return arrangeDialog({c,io,originals,dialog,dlg,bpm,open:compose})}
  if(opening&&!['open','recent','library','close','recall','request'].includes(op))return;
  if(u.stand&&!['unlock','leaveStand','keepStand','turn','prev','next','flip','standInk','close'].includes(op)&&
@@ -1348,12 +1360,15 @@ async function act(key){
    return notice('第 '+(at+1)+' 小節の弾き直しを記録しました。');
  case 'tick':tick=!tick;if(u.rehearse?.id)savePractice();break;
  case 'beam':return notice('範囲選択で2音以上を指定してください');
- case 'family':u.family=Math.max(0,Math.min(families.length-1,+v||0));u.folded=false;if(!u.palette)u.palette=true;u.workspace='correct';u.freshFamily=true;break;
+ case 'family':u.family=Math.max(0,Math.min(families.length-1,+v||0));u.folded=false;u.panel='signs';if(!u.palette)u.palette=true;u.workspace='correct';u.freshFamily=true;break;
  case 'families':return dialog('分類を選択',familyList(u.family||0)+'<p>'+btn('commands','名前から検索')+'</p>');
  case 'viewbar':u.viewbar=!viewOpen(u);break;
  case 'sidebar':
-   if(innerWidth<=1240)return act('checks');
-   u.sidebar=page.querySelector('.studio')?.classList.contains('side-closed');break;
+   if(u.palette&&u.panel==='check')u.panel='signs';else{u.palette=true;u.panel='check'}break;
+ case 'panel':
+   if(v==='frame')return act('frames:'+at);
+   u.panel=v==='notes'?'signs':v;u.palette=true;u.folded=false;u.mode='select';u.freshFamily=true;
+   if(v==='notes')u.family=0;if(v==='signs'&&!u.family)u.family=4;break;
  case 'foldPane':u.folded=!u.folded;break;
  case 'soloVoice':u.soloVoice=!u.soloVoice;break;
  case 'tint':u.tint=u.tint===false;break;

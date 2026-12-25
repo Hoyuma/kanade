@@ -12,7 +12,7 @@ import {takesOf} from '../engine/perform.mjs';
 import {setupState,register} from './ai-setup.mjs';
 import {pieceStore,pieceFrom} from './pieces.mjs';
 import {drop,keep,loadMine,myFile,myGroups} from './my-sounds.mjs';
-import {reportOf,soundFile} from './compose-sound.mjs';
+import {reportOf,soundFile,splitFile,splitReady} from './compose-sound.mjs';
 import {ensembles} from './compose-guide.mjs';
 import {renderPiece,soundsReady,wavFile} from './compose.mjs';
 import {plan,soundHome} from './sounds.mjs';
@@ -24,11 +24,11 @@ const here=dirname(fileURLToPath(import.meta.url)),store=pieceStore(),jobs=new M
 const server={name:'kanade-compose',command:process.execPath,args:[join(here,'compose-mcp.mjs')]};
 const list=x=>{if(!Array.isArray(x)||x.length>64||x.some(p=>!/^\w{1,24}$/.test(p)))throw Error('パートを確認してください');return x};
 let running=0;const waiting=[];
-function render(id,version,mute){
- const key=[id,version,...mute].join();let j=jobs.get(key);if(j&&j.state!=='error')return j;
+function render(id,version,mute,how=''){
+ const key=[id,version,how,...mute].join();let j=jobs.get(key);if(j&&j.state!=='error')return j;
  // Only the newest wish of a piece is worth the wait.
- for(const [k,o] of jobs)if(o.id===id&&o.state==='waiting'){o.state='dropped';jobs.delete(k)}
- jobs.set(key,j={id,state:'waiting',start(){running++;j.state='working';const c=spawn(process.execPath,[join(here,'compose-sound.mjs'),id,String(version),mute.join()],{stdio:['ignore','ignore','pipe'],windowsHide:true});let e='';c.stderr.on('data',d=>e+=d);
+ for(const [k,o] of jobs)if(o.id===id&&o.how===how&&o.state==='waiting'){o.state='dropped';jobs.delete(k)}
+ jobs.set(key,j={id,how,state:'waiting',start(){running++;j.state='working';const c=spawn(process.execPath,[join(here,'compose-sound.mjs'),id,String(version),mute.join(),how],{stdio:['ignore','ignore','pipe'],windowsHide:true});let e='';c.stderr.on('data',d=>e+=d);
    c.on('error',x=>e+=x.message);c.on('close',n=>{running--;j.state=n?'error':'ready';j.error=e.slice(0,400);if(!n)jobs.delete(key);while(waiting.length&&running<1){const w=waiting.shift();if(w.state==='waiting')w.start()}})}});
  if(running<1)j.start();else waiting.push(j);return j;
 }
@@ -76,6 +76,7 @@ async function answer({action,piece:id,...x}){
  if(action.startsWith('phone'))return phone(store,action,id,x);
  if(action==='trash'){await store.trash(id);return {ok:true}}
  if(action==='render'){const mute=list(x.mute??[]),f=soundFile(store,id,x.version,mute);await store.load(id,x.version);if(existsSync(f.wav))return {state:'ready'};const j=render(id,x.version,mute);return {state:j.state,error:j.error}}
+ if(action==='split'){const parts=list(x.parts??[]);await store.load(id,x.version);if(splitReady(store,id,x.version,parts))return {state:'ready'};const j=render(id,x.version,parts,'split');return {state:j.state,error:j.error}}
  if(action==='paper'){const {piece:p}=await store.load(id,x.version),[d]=await sheets(p,{...x.options,away:true}),{pages,...info}=d;return {...info,mm:[pages[0].w,pages[0].h].map(v=>Math.round(v*254/72)/10),pdf:pdfOf([d],p.title,x.options).toString('base64')}}
  if(action==='paperOut'){const {meta,piece:p}=await store.load(id),dir=join(process.env.KANADE_EXPORT||join(homedir(),'Music'),'奏'),base=p.title+' v'+meta.version;await mkdir(dir,{recursive:true});return x.kind==='xml'?writeXml(p,dir,base,{marks:x.options?.marks,slurs:x.options?.slurs}):writePaper(p,dir,base,{...x.options,away:true})}
  if(action==='tasteState')return {...await taste.state(),line:x.bars?await taste.line(x.bars):null};
@@ -115,7 +116,7 @@ export async function composeApi(url,bytes,res){
  try{
    const x=JSON.parse(bytes.toString());
    if(url==='/vault/compose-sound'&&x.taste){const b=await taste.clip(x.taste,x.which);return res.writeHead(200,{'content-type':'audio/wav','content-length':b.length}).end(b)}
-   if(url==='/vault/compose-sound'){const b=await readFile(soundFile(store,x.piece,x.version,list(x.mute??[])).wav);return res.writeHead(200,{'content-type':'audio/wav','content-length':b.length}).end(b)}
+   if(url==='/vault/compose-sound'){const b=await readFile(x.split!=null?splitFile(store,x.piece,x.version,list(x.parts??[]),x.split):soundFile(store,x.piece,x.version,list(x.mute??[])).wav);return res.writeHead(200,{'content-type':'audio/wav','content-length':b.length}).end(b)}
    if(url==='/vault/compose-kit'){const b=await kit(x.inst,!!x.fine);return res.writeHead(200,{'content-type':'application/octet-stream','content-length':b.length}).end(b)}
    res.setHeader('content-type','application/json');res.end(JSON.stringify(await answer(x)));
  }catch(e){res.writeHead(400,{'content-type':'application/json'}).end(JSON.stringify({error:e.message||'処理できませんでした'}))}

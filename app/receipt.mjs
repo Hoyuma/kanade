@@ -79,6 +79,8 @@ export function receipts({db,items,dialog,render,notice,activate,eraseCloud,open
    }
    return sync.label(m);
  };
+ /** Where the score is, step by step, for the page 同期と保存. */
+ const stages=x=>{const m=list(x).find(m=>m.allowed&&!m.saved)||list(x).find(m=>!isMusic(m.kind))||list(x)[0],d=drafts.get(primary(x)?.version);return {text:status(x),allowed:!!m?.allowed,cloud:!!m?.accepted&&!d?.dirty&&!d?.pending,pc:!!(m?.pc||m?.saved)&&(!d?.grant||!!d.saved)}};
  async function update(m,patch){
    let next;
    await io(db(),(s,f,t)=>{
@@ -641,7 +643,7 @@ export function receipts({db,items,dialog,render,notice,activate,eraseCloud,open
    if(!db()||document.querySelector('.record-bar'))throw Error('録音を終了し、端末への保存を確認してください。');
    await edits.beforeUpgrade();
  }
- return {beforeUpgrade,overview,access,suspend,republish,
+ return {beforeUpgrade,overview,access,suspend,republish,stages,
    async enableJob(x){
      const m=primary(x);
      if(!sync.signedIn()||!m)throw Error('「設定」→「保存と同期」でログインしてください。');

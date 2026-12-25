@@ -51,6 +51,12 @@ def main():
                 for i in range(steps): page.mouse.move(x(now + (share - now) * (i + 1) / steps), b['y'] + b['height'] / 2); page.wait_for_timeout(20)
                 page.wait_for_timeout(150); page.mouse.up()
             seconds = BARS * 2
+            # 0　練習の軽い音。速さを変えて鳴らし、動かし、止める
+            page.locator('#compose .modes [data-c="mode:practice"]').click(); wrong = []; play(); until(lambda r: r['kind'] == 'light', 20)
+            for share in (.55, .15, .8):
+                drag(share); page.wait_for_timeout(350); r = at(); wrong.append(round((r['position'] or -99) - share * BARS * 2, 1))
+            page.locator('#compose [data-c=speed]').click(); page.locator('#compose [data-c=speed]').click(); a = at()['position']; page.wait_for_timeout(2000); out['practice_speed'] = round((at()['position'] - a) / 2, 2)
+            play(); assert not at()['kind']; page.locator('#compose [data-c="way:final"]').click(); play(); until(lambda r: r['kind'] == 'final', 20); play(); out['practice'] = wrong; page.locator('#compose .modes [data-c="mode:compose"]').click()
             # 1　鳴らしたまま、つまみを動かして離す
             wrong = []
             play(); until(lambda r: r['kind'])
@@ -84,7 +90,7 @@ def main():
             out['errors'] = errors; print(json.dumps(out, ensure_ascii=False)); edge.close()
             if not measure:
                 near = lambda l, a, b: all(x is not None and a <= x <= b for x in l)
-                assert near(out['drag_playing'], -.8, 1.6) and near(out['drag_stopped'], -.8, 1.6) and near(out['drag_opening'], -.8, 4) and not out['storm'] and not errors, out
+                assert near(out['drag_playing'], -.8, 1.6) and near(out['drag_stopped'], -.8, 1.6) and near(out['drag_opening'], -.8, 4) and near(out['practice'], -.8, 1.6) and .72 < out['practice_speed'] < .88 and not out['storm'] and not errors, out
                 print('OK')
     finally:
         server.kill(); server.wait(); shutil.rmtree(home, ignore_errors=True)

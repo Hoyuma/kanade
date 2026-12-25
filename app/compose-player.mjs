@@ -3,6 +3,7 @@
 // recordings here, so an edit can be heard at once.
 import {clock,Q} from './engine-notation.mjs';
 import {voices} from './sound-voices.mjs';
+import {lightLimit,lightPlayer} from './light-player.mjs';
 // Every order (play, stop, move) takes a number. Whatever was still on its way
 // for an older number is dropped when it arrives, so the last order wins.
 export function player({fetchSound,fetchKit,askRender,onstate}){
@@ -11,12 +12,12 @@ export function player({fetchSound,fetchKit,askRender,onstate}){
  const nameOf=o=>[o.id,o.version,...o.mute].join('|');
  function click(at,strong,nodes){const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=strong?1500:1000;g.gain.setValueAtTime(.16,at);g.gain.exponentialRampToValueAtTime(.001,at+.05);o.connect(g).connect(ac.destination);o.start(at);o.stop(at+.06);nodes.add(o)}
  function halt(){
-   const old=run;run=null;seq++;held?.audio.pause();if(!old)return seq;clearInterval(old.timer);
+   const old=run;run=null;seq++;held?.audio.pause();held?.light?.pause();if(!old)return seq;clearInterval(old.timer);
    // A few milliseconds down to silence, so that stopping does not click. Nothing scheduled later can sound.
    const now=ac?.currentTime??0,buses=[...old.buses?.values()??[]];for(const b of buses){b.gain.cancelScheduledValues(now);b.gain.setTargetAtTime(0,now,.004)}
    for(const n of old.nodes??[])try{n.stop(now+.03)}catch{}setTimeout(()=>{for(const b of buses)b.disconnect()},120);return seq;
  }
- function drop(){if(!held)return;held.audio.pause();held.audio.removeAttribute('src');held.audio.load();URL.revokeObjectURL(held.url);held=null}
+ function drop(){if(!held)return;held.light?.close();held.audio.pause();held.audio.removeAttribute('src');held.audio.load();URL.revokeObjectURL(held.url);held=null}
  // Who plays what and when is worked out once per state of the music. A piece is
  // never changed in place, so stopping, moving and playing again reuse it.
  const worked=new WeakMap();
@@ -45,16 +46,25 @@ export function player({fetchSound,fetchKit,askRender,onstate}){
    const audio=new Audio(),url=URL.createObjectURL(b);
    try{await new Promise((ok,no)=>{audio.onloadedmetadata=ok;audio.onerror=()=>no(Error('仕上げの音を再生できません'));audio.src=url})}catch(e){URL.revokeObjectURL(url);throw e}
    if(id!==seq){audio.removeAttribute('src');URL.revokeObjectURL(url);return false}
-   drop();held={name,audio,url};audio.onended=()=>{if(run?.audio===audio)stop()};return true;
+   drop();held={name,audio,url,blob:b};audio.onended=()=>{if(run?.audio===audio)stop()};return true;
  }
  async function start(o,from){
+   // 軽い音: the same finished sound, unpacked, so that its speed can be changed.
+   if(o.way==='light'&&held.audio.duration<=lightLimit){
+     const id=halt(),mine=held;if(!mine.light){mine.light=lightPlayer({rate:held.audio.duration>300?24000:48000,onchange:what=>{if(run?.light===mine.light&&(what==='ended'||what==='pause'&&!run.leaving))stop()}});mine.light.set([mine.blob])}
+     const l=mine.light;l.speed(o.speed??1);l.time=from;run={kind:'light',o,light:l,position:()=>l.time};onstate();
+     try{await l.play()}catch(e){if(id!==seq)return;halt();onstate();throw e}
+     if(id!==seq&&run?.light!==l)l.pause();return;
+   }
    const id=halt(),{audio}=held;audio.currentTime=from;run={kind:'final',o,audio,position:()=>audio.currentTime};onstate();
    try{await audio.play()}catch(e){if(id!==seq)return;halt();onstate();throw e}
    if(id!==seq&&run?.audio!==audio)audio.pause();
  }
  function stop(){halt();onstate()}
+ /** A new speed takes effect at once, from the place that sounds. */
+ const speed=v=>{if(run?.light){run.o={...run.o,speed:v};run.light.speed(v)}};
  return {
-   playing:()=>!!run,kind:()=>run?.kind??null,position:()=>run?run.position():null,piece:()=>run?.o.piece??null,stop,
+   playing:()=>!!run,kind:()=>run?.kind??null,position:()=>run?run.position():null,piece:()=>run?.o.piece??null,stop,speed,
    /** o: id and piece, version (null while unsaved), mute, click, count. */
    async play(o,from=0){
      const id=halt();onstate();const late=()=>id!==seq;
