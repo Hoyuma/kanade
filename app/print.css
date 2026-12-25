@@ -15,3 +15,8 @@
 #compose.printing .csub .tools{display:none}
 @media(max-width:860px){#compose.printing .cturn{display:none}}
 @media(max-width:560px){#compose .ctop:has(.face){flex-wrap:wrap}#compose .ctop .face{order:1;flex:1 1 100%}#compose .ctop .face button{flex:1}#compose .ctop:has(.face) .csong{flex:1 1 60%}}
+/* 枠の見直し */
+#compose .pfix{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;border:1px solid #ecd5a4;background:#fdf0d8;border-radius:12px;padding:11px 12px}#compose .pfix p{font-size:15px}#compose .pfix input{width:84px;flex:none;font-size:16px}#compose .pfix button{min-height:44px}
+#compose .psys{position:absolute;right:calc(100% - 26px);width:34px;padding:0;min-height:0;border-radius:8px 0 0 8px;border:1px solid #e0b566;background:#fdf0d8f2;color:#8a5300;font:600 12px/1.2 var(--sans);z-index:1}#compose .psys.mine{border-color:#8fc4ac;background:#e2f0eaf2;color:#1f6a50}#compose .psys.on{background:var(--accent);border-color:var(--accent);color:#fff}
+@media(max-width:860px){#compose.fixing :is(.cparts,.csub,.ctabs,.cmodes){display:none}#compose.fixing .cside{max-height:52dvh}#compose.fixing .cside>:not(.pfix){display:none}#compose.fixing .cside{padding:10px}#compose.fixing .cbody{grid-template-rows:minmax(0,1fr) auto}}
+@media(max-width:560px){#compose.fixing .ctop>:is(button:not(:first-child),.face){display:none}}

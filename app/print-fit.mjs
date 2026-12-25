@@ -115,7 +115,9 @@ export function fit(piece,pages,pins=[]){
    }
    return observe(sy,p,edges);
  }),n=X.length;if(!n)return empty;off.push(n);
- const emission=()=>{const em=new Float64Array(n*(B+2));sys.forEach((sy,s)=>{const o=obs[s],a=who[s],f=Math.min(1,14/a.length);for(let e=0;e<o.n;e++)for(let b=1;b<=B;b++){let v=0;for(let i=0;i<a.length;i++)v+=agree(o,i*o.n+e,units[a[i]],b)*w[a[i]];const q=off[s]+e;em[q*(B+2)+b]=(v*f+together(o,e,all,b))*TEMP-X[q].cost}});for(const [b,{s,x}] of held)for(let q=0;q<n;q++)if(X[q].s!==s||X[q].head>50||x!=null&&Math.abs(X[q].x0-x)>1.2*sys[s].p)em[q*(B+2)+b]=-1e7;return em};
+ const emission=()=>{const em=new Float64Array(n*(B+2));sys.forEach((sy,s)=>{const o=obs[s],a=who[s],f=Math.min(1,14/a.length);for(let e=0;e<o.n;e++)for(let b=1;b<=B;b++){let v=0;for(let i=0;i<a.length;i++)v+=agree(o,i*o.n+e,units[a[i]],b)*w[a[i]];const q=off[s]+e;em[q*(B+2)+b]=(v*f+together(o,e,all,b))*TEMP-X[q].cost}});for(const [b,{s,x}] of held)for(let q=0;q<n;q++)if(X[q].s!==s||X[q].head>50||x!=null&&Math.abs(X[q].x0-x)>1.2*sys[s].p)em[q*(B+2)+b]=-1e7;
+   // First means first: the bar before it may not stand in front of it on the same system.
+   for(const [b,{s}] of held)if(b>1)for(let q=0;q<n;q++)if(X[q].s===s&&!X[q].i&&X[q].j===1)em[q*(B+2)+b-1]=-1e7;return em};
  function relearn(path){
    const by=new Map();for(const [b,q] of path)if(q>=0){const s=X[q].s;if(!by.has(s))by.set(s,[]);by.get(s).push([b,q-off[s]])}
    const acc=new Map();for(const [s,l] of by){const o=obs[s],a=new Float64Array(o.N*U);for(let i=0;i<o.N;i++)for(let u=0;u<U;u++)for(const [b,e] of l)a[i*U+u]+=score(o,i*o.n+e,u,b);acc.set(s,a)}

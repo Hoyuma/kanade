@@ -90,9 +90,16 @@ async function openPiece(id){
 // The same piece on its original print. Only where that PDF is, on this PC.
 const faceNow=()=>S.print?S.face:'typed',barNow=()=>barOf(S.piece,S.at);
 async function withPrint(){
- const s=S,p=await openPrint({api,id:s.id,file:()=>post('/vault/compose-pdf',{piece:s.id},true),piece:()=>s.piece,told:()=>{if(s===S&&!root.hidden)backKey()},
-   seek:(b,bars)=>{on.seek(S.piece.starts[b]);if(S.face==='both'){page(S.at);drawView()}if(bars.length>1)toast('第'+b+'小節　'+bars.length+'回弾くうちの '+(bars.indexOf(b)+1)+'回目。もう一度押すと次の回')}});
+ const s=S,p=await openPrint({api,id:s.id,file:()=>post('/vault/compose-pdf',{piece:s.id},true),piece:()=>s.piece,say:toast,told:()=>{if(s!==S||root.hidden)return;const now=S.face!=='typed'&&!!S.print?.reviewing();if(root.classList.contains('fixing')!==now&&innerWidth<=860)drawView();else root.classList.toggle('fixing',now);backKey();if(S.mode==='compose')sides()},
+   seek:(b,bars,quiet)=>{if(quiet&&active())halted();on.seek(S.piece.starts[b]);if(S.face==='both'){page(S.at);drawView()}if(bars.length>1)toast('第'+b+'小節　'+bars.length+'回弾くうちの '+(bars.indexOf(b)+1)+'回目。もう一度押すと次の回')}});
  if(!p)return;if(s!==S||s.print)return p.close();s.print=p;s.face=localStorage.getItem('kanade-face')??'typed';if(!root.hidden)draw();
+}
+/** 点線の段を決める. In 作曲, where things may be changed, and beside the entered music when there is room. */
+async function fixAct(op,v){
+ const f=S.print.fix;
+ if(op==='fixOpen'){if(S.mode!=='compose')setMode('compose');S.writing=null;S.input=S.fine=false;S.low=false;S.view='score';S.layout='full';if(innerWidth>1100&&S.face!=='both')setFace('both');else draw();return f.open()}
+ if(op==='fixFirst')return f.first(v?+v:+$('#fixNumber').value);
+ return f[{fixYes:'yes',fixAt:'at',fixLater:'later',fixClose:'close',fixDrop:'drop',fixUndo:'undo'}[op]](v==null?undefined:+v);
 }
 function setFace(to){S.face=to;localStorage.setItem('kanade-face',to);S.free=false;if(to==='print'){S.writing=null;S.input=S.fine=false;S.sel=new Set()}page(S.at);drawn=null;draw()}
 const soundCard=s=>'<div class="ask" id="soundCard">'+(s.more?'<h2>追加の録音があります</h2><p>この版で増えた楽器（サックスなど）の録音です。取得するまで、その楽器だけ鳴りません。</p><small>通信 '+(s.more.mb==null?'約2.2GB（全体）':'約'+s.more.mb+'MB')+'。取得元　':'<h2>音源の準備</h2><p>奏者の録音（弦・木管・金管・打楽器など、CC0）を GitHub から取得します。1回だけで、曲ごとの取得はありません。</p><small>通信 約2.2GB、空き 約4GB が必要です。取得元　')+'sgossner/VSCO-2-CE、sgossner/VCSL　保存先　'+esc(s.place)+'</small><div class="row">'+(s.state==='working'?'<span role="status">'+esc(s.line??'')+'</span>':'<button class="prime" data-c="sounds">'+(s.state==='error'?'続きから取得する':s.more?'追加の録音を取得する':'音源を準備する')+'</button><small>'+(s.state==='error'?esc(s.error):'準備の前でも、譜面は作れます。')+'</small>')+'</div></div>';
@@ -123,6 +130,7 @@ function inkNow(){const el=$('.cwrite');if(!el)return;el.hidden=!S.writing;root.
 // Marks from another device, or word that ours have arrived. What is being typed is left alone.
 onInk(async seen=>{const own=S;if(!own?.ink)return;if(seen.has(own.id))await own.ink.reload();if(S!==own)return;if(!own.writing?.text)return inkNow();if(own.map&&own.mode==='practice')drawInk($('.cpaper'),own.map,own.ink.marks)});
 function setMode(m){
+ if(m!=='compose'&&S.print?.reviewing())S.print.fix.close();
  if(m==='ink'&&faceNow()==='print'){S.face='typed';toast('書き込みは「打ち込み」の譜面に付きます')}
  if(m==='ink'){if(S.mode!=='practice')setMode('practice');S.writing={tool:'pen',color:0};S.full=false;return draw()}
  if(S.writing){S.writing=null;if(m===S.mode)return draw()}
@@ -136,7 +144,7 @@ function draw(){
 /** Only the page. A turn while the music plays touches nothing else. */
 function drawView(){
  if(!$('.cview').dataset.turns){$('.cview').dataset.turns=1;pageTurns($('.cview'),{turn:d=>{if(S?.mode==='practice'&&!S.writing?.tool)turnPage(d)},full:()=>S?.full&&S.mode==='practice',middle:()=>root.classList.toggle('hud')});pageTurns($('.cprint'),{turn:d=>turnPage(d),full:()=>S?.full&&S.mode==='practice',middle:()=>root.classList.toggle('hud')})}
- backKey();const face=faceNow();$('.cprint').hidden=face==='typed';$('.cview').hidden=face==='print';root.classList.toggle('printing',face==='print');
+ backKey();const face=faceNow();$('.cprint').hidden=face==='typed';$('.cview').hidden=face==='print';root.classList.toggle('printing',face==='print');root.classList.toggle('fixing',face!=='typed'&&S.print.reviewing());
  if(face==='typed')S.print?.rest();else{S.print.mount($('.cprint'));S.print.show(barNow(),face==='both'&&S.free?{near:S.bar}:{stay:S.free})}
  if(face==='print'){S.follow=()=>{};S.map=null;drawn=null;return inkNow()}
  const v=$('.cview'),y=drawn===S.view&&S.view!=='roll'?v.scrollTop:0;v.textContent='';v.style.overflow=S.view==='roll'?'hidden':'auto';
@@ -191,6 +199,7 @@ function sides(){
    const d=instruments[p.inst],m=S.piece.mix[p.id]??{},l=isLocked(p.id);
    el.innerHTML=head+'<div><h2>'+esc(p.name)+'</h2><small>'+(d.synth||d.patch||d.strokes&&!d.strokes.bd?'奏のエンジンが合成する音':d.shift?'近い楽器の録音を、管の長さに合わせて作り変えた音':'奏者の録音をもとに演奏')+(l?'　固定中':'')+'</small></div><fieldset style="border:0;padding:0;margin:0;display:grid;gap:10px"'+(l?' disabled':'')+'><h3>演奏</h3>'+(d.synth||d.patch||Object.values(d.strokes??{}).some(s=>s.patch)?'':slider('人数','mix.players',m.players??d.players,1,8,1,' 人'))+slider('人らしさ','mix.human',m.human??1,0,3,.1)+slider('立ち上がり','mix.attack',m.attack??1,.2,4,.1)+(d.keys||d.ring?slider('ペダル','mix.pedal',m.pedal??0,0,1,1):'')+'<h3>席と響き</h3>'+slider('音量','mix.gain',m.gain??0,-24,12,.5,' dB')+slider('左右','mix.pan',m.pan??d.seat[0],-1,1,.02)+slider('奥行き','mix.depth',m.depth??d.seat[1],0,1,.02)+slider('残響','mix.wet',m.wet??d.wet??1,0,3,.05)+slider('広がり','mix.width',m.width??(d.patch||d.strokes?.95:d.own?.75:.45),0,2,.05)+'<h3>音作り</h3>'+slider('低域','mix.low',m.low??0,-12,12,.5,' dB')+slider('中域','mix.mid',m.mid??0,-12,12,.5,' dB')+slider('高域','mix.high',m.high??0,-12,12,.5,' dB')+slider('高域を切る','mix.lp',m.lp??20000,80,20000,20,' Hz')+slider('キックで沈む','mix.duck',m.duck??0,0,1,.05)+slider('コーラス','mix.chorus',m.chorus??0,0,1,.05)+slider('粗さ','mix.crush',m.crush??0,0,1,.05)+slider('まとまり','mix.comp',m.comp??0,-40,0,1,' dB')+slider('ひずみ','mix.drive',m.drive??0,0,6,.1)+slider('こだま','mix.echo',m.echo??0,0,1,.05)+'<div class="row"><button data-c="mixPlain">初めの設定に戻す</button><button data-c="rename">名前</button><button data-c="dropPart">楽器を外す</button></div></fieldset><h3>全体</h3>'+slider('残響の長さ','master.hall',S.piece.master.hall??2.3,.4,6,.1,' 秒')+slider('残響の量','master.wet',S.piece.master.wet??1,0,2.5,.05)+slider('仕上げ音量','master.target',S.piece.master.target??-16,-24,-6,.5,' LUFS')+slider('全体のひずみ','master.drive',S.piece.master.drive??0,0,6,.1);
  }
+ if(faceNow()!=='typed'&&S.print.reviewing()){el.querySelector('.seg')?.insertAdjacentHTML('beforebegin',S.print.card());el.scrollTop=0;return}
  el.scrollTop=y;
 }
 async function setup(){const s=await api('setup'),label={none:'未設定',ready:'使えます',other:'別の場所の奏を指しています',off:'止められています',absent:'見つかりません'};const b=root.querySelector('.setupBody');if(b)b.innerHTML='<p class="dim">使うアプリの「追加」を押し、そのアプリを開き直します。元の設定は同じ場所に控えを残します。</p>'+[['claude','Claude Code'],['codex','Codex']].map(([k,t])=>'<div class="row"><span class="grow"><b>'+t+'</b>　<small>'+label[s[k]]+'</small></span>'+(s[k]==='ready'||s[k]==='absent'?'':'<button data-c="register:'+k+'">'+(s[k]==='none'?'追加':'この奏に直す')+'</button>')+'</div>').join('')}
@@ -314,7 +323,7 @@ async function act(key,b){
  if(op==='sounds'){const s=await api('sounds',{start:true}),el=root.querySelector('#soundCard');if(el)el.outerHTML=soundCard(s);return watchSounds()}
  if(op==='shut')return $('dialog').close();if(!S)return;
  if(op==='keepMine'||op==='keepTheirs')return settleClash(op==='keepMine');
- if(op==='mode')return setMode(v);if(op.startsWith('ink')&&S.writing)return inkAct(op,v,S.writing,S.ink,root).finally(inkNow);if(op==='full'){S.writing=null;return setFull(!S.full)}if(op==='turnPage')return turnPage(+v);if(op==='face')return setFace(v);if(op==='printTurn'){S.free=S.print.turn(+v);return backKey()}if(op==='printFit')return S.print.fit();if(op==='printFind')return S.print.find(v==='new');if(op==='return'){S.free=false;page(S.at);return drawView()}if(op==='view')return on.view(v);if(op==='part'){on.part(v);return}
+ if(op==='mode')return setMode(v);if(op.startsWith('ink')&&S.writing)return inkAct(op,v,S.writing,S.ink,root).finally(inkNow);if(op==='full'){S.writing=null;return setFull(!S.full)}if(op==='turnPage')return turnPage(+v);if(op==='face')return setFace(v);if(op==='printTurn'){S.free=S.print.turn(+v);return backKey()}if(op==='printFit')return S.print.fit();if(op.startsWith('fix'))return fixAct(op,v);if(op==='printFind')return S.print.find(v==='new');if(op==='return'){S.free=false;page(S.at);return drawView()}if(op==='view')return on.view(v);if(op==='part'){on.part(v);return}
  if(op==='fine'){S.fine=!S.fine;return toolbar()}
  if(op==='unit'){S.unit=pick(S.unit,v,+x);S.step=stepOf(S.unit);return draw()}
  if(op==='set'){S[v]=v==='step'||v==='span'?+x:x;if(v==='step')S.unit=unitOf(S.step);if(v==='span'){S.free=false;keepBars(S.id,S.span);page(S.at)}if(v==='layout')drawn=null;return draw()}

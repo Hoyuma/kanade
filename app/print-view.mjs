@@ -2,7 +2,7 @@
 // The original is never changed and never leaves this PC. Places come from
 // print.json; the first time they are worked out here, in the background, while
 // the pages can already be read.
-import {checkMap,formOf,nextOf,placeOf,placesOn} from './print-map.mjs';
+import {checkMap,formOf,marksOf,movedPins,nextOf,pinOn,placeOf,placesOn,samePlace} from './print-map.mjs';
 import {openDocument} from './paper.mjs';
 const LOOK=3300,esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
 /** One helper beside the page. Orders are answered in turn. */
@@ -13,12 +13,17 @@ function helper(){
  return {ask:(x,give=[])=>new Promise((ok,no)=>{wait.set(++n,[ok,no]);w.postMessage({id:n,...x},give)}),end(){w.terminate();fail('中断')}};
 }
 /** api: the calls of 作曲モード. piece(): the music now. seek(bar), told(): news for the screen. */
-export async function openPrint({api,file,id,piece,seek,told}){
+export async function openPrint({api,file,id,piece,seek,told,say=()=>{}}){
  const first=await api('print',{piece:id});if(!first.pdf)return null;
  let map=null,form=null,job=null,trouble='',doc=null,opening=null,closed=false,el=null,page=0,bar=1,fitWidth=localStorage.getItem('kanade-print-fit')==='width',order=0;
  try{if(first.print){map=checkMap(first.print.map);form=first.print.form}}catch{}
+ // What has been settled, and the system that is being looked at now.
+ let user=first.user,review=null,past=[],stale=false;if(first.lost)trouble=first.lost;
+ const pins=()=>movedPins(user,marksOf(piece()));
  const open=()=>opening??=(async()=>{const d=await openDocument(new File([await file()],'原譜.pdf',{type:'application/pdf'}));if(closed){d.close();throw Error('中断')}return doc=d})().catch(e=>{opening=null;throw e});
  const free=c=>{c.width=c.height=1};
+ // On a small screen the system in question is shown alone, as wide as it can be.
+ const near=()=>!!review&&innerWidth<=860,wideNow=()=>fitWidth||near();
  const me={}; // whose page the box holds: never that of the piece before
  // ---- Finding the bars ----------------------------------------------------------------
  async function look(){
@@ -33,16 +38,43 @@ export async function openPrint({api,file,id,piece,seek,told}){
  }
  /** again: true to look at the pages anew. Otherwise what was seen before is used. */
  function find(again=false){
-   if(job||closed)return job?.work;job={done:0,all:0};trouble='';state();
+   // Settled meanwhile: once more when this is done.
+   if(job)stale=true;if(job||closed)return job?.work;stale=false;job={done:0,all:0};trouble='';state();
    return job.work=(async()=>{
      let pages=again?null:(await api('printSeen',{piece:id})).pages,fresh=false;if(!pages){pages=await look();fresh=true}
      job.fitting=true;state();const h=helper();job.stop=()=>h.end();
-     try{const now=piece(),f=formOf(now),m=checkMap(await h.ask({fit:{piece:now,pages}}));if(closed)return;await api('printKeep',{piece:id,form:f,map:m,...(fresh?{pages}:{}),source:first.source});map=m;form=f}finally{h.end()}
-   })().catch(e=>{if(!closed)trouble=e.message}).finally(()=>{job=null;if(!closed){told();if(el)show(bar)}});
+     try{const now=piece(),f=formOf(now),m=checkMap(await h.ask({fit:{piece:now,pages,pins:pins()}}));if(closed)return;await api('printKeep',{piece:id,form:f,map:m,...(fresh?{pages}:{}),source:first.source});map=m;form=f}finally{h.end()}
+   })().catch(e=>{if(!closed)trouble=e.message}).finally(()=>{job=null;if(closed)return;if(stale&&!trouble)return void find();settle();told();if(el)show(bar,{stay:!!review})});
+ }
+ // ---- 点線の段を決める ---------------------------------------------------------------
+ const own=s=>pinOn(user?.pins??[],s),runs=i=>{const l=[];map.bars.forEach((b,k)=>{if(b?.at!==i)return;const last=l.at(-1);if(last&&last[1]===k&&map.bars[k-1]?.at===i)last[1]=k+1;else l.push([k+1,k+1])});return l};
+ const doubts=()=>map?map.systems.flatMap((s,i)=>!own(s)?.last&&map.bars.some(b=>b?.at===i&&b.doubt)?[i]:[]):[],span=l=>l.map(([a,z])=>a===z?a:a+'〜'+z).join('、');
+ /** After the places were worked out again the same system may have another number. */
+ function settle(){if(!review||!map)return;const k=map.systems.findIndex(s=>samePlace(s,review));if(k<0)review=null;else if(review.wait&&!map.bars.some(b=>b?.at===k&&b.doubt)){next(1)}else review={...map.systems[k],i:k}}
+ function goTo(i){const s=map.systems[i];if(!s){review=null;return}review={...s,i};const r=runs(i)[0];if(r)seek(r[0],[],true);paint(s.page);told()}
+ function next(from=0){const l=doubts(),i=l.find(k=>k>(from?review?.i??-1:-1))??l[0];if(i==null){review=null;paint(page);told();if(from)say('点線の段は、もうありません');return false}goTo(i);return true}
+ async function decide(change,back){
+   const was=own(review)??null,at={page:review.page,top:review.top};user=(await api('printPin',{piece:id,source:first.source,marks:marksOf(piece()),...change})).user;if(!back)past.push({at,was});find();
+ }
+ const fix={
+   open(i){past=[];if(i!=null)goTo(i);else if(!next())goTo(map.systems.findIndex(s=>s.page===page))},
+   at:i=>goTo(i),later:()=>next(1),close(){review=null;paint(page);told()},
+   async yes(){const [a,z]=runs(review.i)[0],b=map.bars[a-1];await decide({set:{page:review.page,top:review.top,bar:a,last:z,a:b.a}});for(const x of map.bars)if(x?.at===review.i)delete x.doubt;next(1)},
+   async first(n){if(!(Number.isInteger(n)&&n>=1&&n<=piece().bars))throw Error('1〜'+piece().bars+' の小節番号を入れてください');review.wait=true;await decide({set:{page:review.page,top:review.top,bar:n}});told()},
+   async drop(){await decide({drop:{page:review.page,top:review.top}});told()},
+   async undo(){const p=past.pop();if(!p)return;review=map.systems.map((s,i)=>({...s,i})).find(s=>samePlace(s,p.at))??review;await decide(p.was?.by==='user'?{set:p.was}:{drop:p.at},true);goTo(review.i)},
+ };
+ /** The card beside the page: one question at a time. */
+ function card(){
+   if(!review||!map)return '';const i=review.i,r=runs(i),mine=own(review),left=doubts().length,k=map.systems.slice(0,i+1).filter(s=>s.page===review.page).length,more=(review.near??[]).filter(n=>n!==r[0]?.[0]).slice(0,3),b=(op,t,cls='')=>'<button type="button" data-c="'+op+'" class="'+cls+'"'+(job&&(!job.fitting||review.wait)&&op!=='fixClose'?' disabled':'')+'>'+t+'</button>';
+   return '<section class="pfix" aria-label="枠の見直し"><h3>枠の見直し　<small>'+(review.page+1)+'ページの'+k+'段目'+(left?'　あと '+left+' 段':'')+'</small></h3>'+
+     (job&&(!job.fitting||review.wait)?'<p role="status">'+(job.fitting?'合わせ直しています…':'準備しています…')+'</p>':r.length?'<p>この段は、打ち込みの <b>'+span(r)+' 小節</b>ですか。</p>'+(r.length>1?'<small>くり返して弾く段です。</small>':''):'<p>この段に当てはまる小節が見つかっていません。</p>')+
+     '<div class="row">'+(r.length?b('fixYes',(mine?.last?'✓ ':'')+span(r.slice(0,1))+' で合っている','prime'):'')+'</div><small>違うときは、この段の最初の小節を選びます。</small><div class="row">'+more.map(n=>b('fixFirst:'+n,n)).join('')+'<input id="fixNumber" type="number" min="1" max="'+piece().bars+'" inputmode="numeric" aria-label="この段の最初の小節" placeholder="番号">'+b('fixFirst','決める')+'</div>'+
+     '<div class="row">'+(mine?b('fixDrop','決めたのを取り消す'):'')+(past.length?b('fixUndo','↶ 1つ前に戻す'):'')+'<span class="grow"></span>'+(left?b('fixLater','あとで'):'')+b('fixClose','閉じる')+'</div><small>'+(mine?'手で決めた段です。計算し直しても変わりません。':'決めた段は、計算し直しても変わりません。')+'</small></section>';
  }
  // ---- The page --------------------------------------------------------------------------
  const kept=new Map();
- const sizeOf=n=>{const s=el.querySelector('.psheets'),dpr=Math.min(devicePixelRatio||1,2);return Math.min(LOOK,Math.max(900,Math.ceil((fitWidth?s.clientWidth*1.5:Math.max(s.clientHeight,s.clientWidth))*dpr/300)*300))};
+ const sizeOf=n=>{const s=el.querySelector('.psheets'),dpr=Math.min(devicePixelRatio||1,2);return Math.min(LOOK,Math.max(900,Math.ceil((wideNow()?s.clientWidth*1.5:Math.max(s.clientHeight,s.clientWidth))*dpr/300)*300))};
  function sheet(n){
    const long=sizeOf(n),{turn=0,lean=0}=map?.pages[n]??{},key=[n,long,turn,lean].join();if(kept.has(key)){const v=kept.get(key);kept.delete(key);kept.set(key,v);return v}
    const work=(async()=>{const d=await open(),c=await d.render(n+1,long,turn);if(!lean)return c;const o=document.createElement('canvas');o.width=c.width;o.height=c.height;const g=o.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,o.width,o.height);g.translate(o.width/2,o.height/2);g.rotate(lean);g.drawImage(c,-o.width/2,-o.height/2);free(c);return o})();
@@ -56,27 +88,30 @@ export async function openPrint({api,file,id,piece,seek,told}){
    s.innerHTML=job?'<span role="status">'+(job.fitting?'小節を合わせています…':job.all?'小節の場所を探しています　'+job.done+' / '+job.all+' ページ':'準備しています…')+'</span>'
      :trouble?'<span class="bad">'+esc(trouble)+'</span><button data-c="printFind">もう一度</button>'
      :none?'<span>小節の場所を見つけられませんでした。原譜は見られます</span><button data-c="printFind:new">探し直す</button>'
-     :spot&&!spot.exact?'<span>この小節は、原譜に見つかっていません</span>'
-     :doubt?'<span title="点線の段は、休みが続くなどで場所を決めきれませんでした">点線の '+doubt+' 段は、場所が確かではありません</span>':'';
+     :spot&&!spot.exact?'<span>この小節は、原譜に見つかっていません</span>'+(doubt&&!review?'<button data-c="fixOpen">見直す</button>':'')
+     :review?''
+     :doubt?'<span title="点線の段は、休みが続くなどで場所を決めきれませんでした">点線の '+doubt+' 段は、場所が確かではありません</span><button data-c="fixOpen">見直す</button>'
+     :map?'<button data-c="fixOpen" title="原譜の段と小節の対応を、自分で決める">枠を直す</button>':'';
  }
  function mark(){
    if(!el)return;for(const b of el.querySelectorAll('.pbar1')){const on=b.dataset.bars.split(',').includes(String(bar));b.classList.toggle('on',on);if(on)b.setAttribute('aria-current','true');else b.removeAttribute('aria-current')}
  }
  async function paint(n){
-   const mine=++order,box=el.querySelector('.psheets');page=n;state();let c;
+   if(!el)return;const mine=++order,box=el.querySelector('.psheets');page=n;state();let c;
    try{c=await sheet(n)}catch(e){if(mine===order&&el){trouble=e.message;state()}return}
    if(mine!==order||!el||closed)return;
    const f=document.createElement('div');f.className='pfolio';f.dataset.page=n;c.setAttribute('role','img');c.setAttribute('aria-label','原譜 '+(n+1)+'ページ');f.append(c);
-   const w=box.clientWidth-16,h=box.clientHeight-16,k=fitWidth?w/c.width:Math.min(w/c.width,h/c.height);f.style.width=Math.floor(c.width*k)+'px';f.style.height=Math.floor(c.height*k)+'px';
+   const w=box.clientWidth-16,h=box.clientHeight-16,k=wideNow()?w/c.width:Math.min(w/c.width,h/c.height);f.style.width=Math.floor(c.width*k)+'px';f.style.height=Math.floor(c.height*k)+'px';
    if(map)for(const p of placesOn(map,n)){
      const b=document.createElement('button');b.className='pbar1'+(p.doubt?' doubt':'');b.dataset.bars=p.bars.join();b.setAttribute('aria-label','第'+p.bars.join('・')+'小節'+(p.doubt?'　場所は確かではありません':''));b.innerHTML='<i>'+p.bars.join('・')+(p.doubt?'?':'')+'</i>';
      Object.assign(b.style,{left:p.a*100+'%',width:(p.b-p.a)*100+'%',top:p.top*100+'%',height:(p.bottom-p.top)*100+'%'});b.onclick=()=>seek(nextOf(p.bars,bar),p.bars);f.append(b)}
-   box.replaceChildren(f);if(fitWidth||f.offsetHeight>box.clientHeight)bring();mark();state();
+   if(map&&review)map.systems.forEach((s,i)=>{if(s.page!==n)return;const b=document.createElement('button'),r=runs(i),mine=own(s);b.className='psys'+(i===review.i?' on':'')+(mine?' mine':'');b.dataset.c='fixAt:'+i;b.textContent=(mine?'✓':'')+(r[0]?.[0]??'−');b.setAttribute('aria-label',(r.length?'第'+span(r)+'小節の段':'小節のない段')+(mine?'　手で決めた':'')+'を見直す');Object.assign(b.style,{top:s.top*100+'%',height:(s.bottom-s.top)*100+'%'});f.append(b)});
+   box.replaceChildren(f);if(wideNow()||f.offsetHeight>box.clientHeight)bring();mark();state();
    // The next page is made ready, so that turning while it plays does not wait.
    if(doc&&n+1<doc.pages)setTimeout(()=>{if(mine===order&&el&&!closed)sheet(n+1).catch(()=>{})},400);
  }
  /** With a page wider than the screen, the system that sounds comes into view. */
- function bring(smooth){const p=map&&placeOf(map,bar),box=el.querySelector('.psheets'),f=box.firstElementChild;if(!p||p.page!==page||!f)return;const top=p.top*f.offsetHeight+f.offsetTop,z=p.bottom*f.offsetHeight+f.offsetTop;if(top<box.scrollTop||z>box.scrollTop+box.clientHeight)box.scrollTo({top:Math.max(0,top-12),behavior:smooth?'smooth':'auto'})}
+ function bring(smooth){const p=review??(map&&placeOf(map,bar)),box=el.querySelector('.psheets'),f=box.firstElementChild;if(!p||p.page!==page||!f)return;const top=p.top*f.offsetHeight+f.offsetTop,z=p.bottom*f.offsetHeight+f.offsetTop;if(top<box.scrollTop||z>box.scrollTop+box.clientHeight)box.scrollTo({top:Math.max(0,top-12),behavior:smooth?'smooth':'auto'})}
  /** near: the bar whose page is wanted when it is not the one that sounds. stay: leave the page. */
  function show(b,{near=b,stay=false}={}){
    if(!el)return;bar=b;const p=map&&placeOf(map,near),n=p&&!stay?p.page:page;
@@ -85,13 +120,13 @@ export async function openPrint({api,file,id,piece,seek,told}){
  }
  return {
    mount(to){el=to;if(to.owner!==me)el.innerHTML='<div class="psheets" tabindex="0" aria-label="原譜"></div><div class="pline"><button data-c="printTurn:-1" aria-label="原譜の前のページ">‹</button><span class="pno"></span><button data-c="printTurn:1" aria-label="原譜の次のページ">›</button><span class="pstate grow"></span><button data-c="printFit">幅に合わせる</button></div>';to.owner=me},
-   show,find,
+   show,find,fix,card,reviewing:()=>!!review,
    /** The music has moved on to this bar. free: the reader has turned to another page. True when the bar is on the page shown. */
    follow(b,free){if(!el||b===bar)return false;const was=bar;bar=b;const p=map&&placeOf(map,b);if(!p){state();return false}if(!free&&p.page!==page){paint(p.page);return true}mark();if(!free&&map.bars[was-1]?.at!==map.bars[b-1]?.at)bring(true);state();return p.page===page},
    turn(d){const all=doc?.pages??map?.pages.length??1,n=Math.max(0,Math.min(all-1,page+d));if(n===page)return false;paint(n);const p=map&&placeOf(map,bar);return !p||p.page!==n},
    fit(){fitWidth=!fitWidth;localStorage.setItem('kanade-print-fit',fitWidth?'width':'page');paint(page)},
    rest(){order++;el=null},busy:()=>!!job,
    close(){closed=true;order++;job?.stop?.();for(const v of kept.values())v.then(free,()=>{});kept.clear();doc?.close();el=null},
-   inspect:()=>({map,form,job,page,bar,trouble}),
+   inspect:()=>({map,form,job,page,bar,trouble,user,review}),
  };
 }
