@@ -38,5 +38,13 @@ export function diagnostics(env=process.env){
  const muse=env.KANADE_MUSESCORE||join(env.ProgramFiles||'C:\\Program Files','MuseScore 4','bin','MuseScore4.exe');
  const qwen=env.KANADE_QWEN==='off'?'停止中':!env.KANADE_RUNTIME||!existsSync(env.KANADE_RUNTIME)?'設定未検出':
    (env.KANADE_QWEN||'auto')==='auto'&&existsSync(env.KANADE_QWEN_POLICY||join(env.KANADE_RUNTIME,'..','policy.toml'))?'自動起動設定あり':'手動起動';
- return {origin,qwen,windows:env.KANADE_DESKTOP==='1',python:!!env.KANADE_PYTHON&&existsSync(env.KANADE_PYTHON),muse:existsSync(muse),packaged:env.KANADE_PACKAGED==='1'};
+ return {origin,qwen,windows:env.KANADE_DESKTOP==='1',python:!!env.KANADE_PYTHON&&existsSync(env.KANADE_PYTHON),muse:existsSync(muse),packaged:env.KANADE_PACKAGED==='1',certificates:env.NODE_USE_SYSTEM_CA==='1'};
+}
+/** Why the cloud was not reached, as a word the page has a sentence for. */
+export function unreached(e){
+ const code=String(e?.cause?.code??e?.code??'');
+ if(/CERT|SELF_SIGNED|UNABLE_TO_(?:GET|VERIFY)|^ERR_TLS/.test(code))return 'NET_CERT';
+ if(/^(?:ENOTFOUND|EAI_AGAIN)$/.test(code))return 'NET_NAME';
+ if(e?.name==='TimeoutError'||/TIMEOUT|ETIMEDOUT/.test(code))return 'NET_SLOW';
+ return 'NET_DOWN';
 }

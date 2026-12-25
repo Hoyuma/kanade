@@ -32,6 +32,13 @@ export function label(m){
  const local=pc?'原本 PC 保存済み':desktop()?'PC 保存待ち':'端末に保存';
  return local+(m.allowed?'・送信待ち':'・限定');
 }
+const unreached={
+ NO_CLOUD:'PC の接続先が未設定です。KANADE_CLOUD に奏の HTTPS URL を設定して再起動してください。',
+ NET_CERT:'接続先の証明書を確かめられないため、つなぎませんでした。会社などの回線では、別の回線で試すか、管理者に確かめてください。',
+ NET_NAME:'接続先が見つかりません。アドレスの打ち間違いと、ネットワークの接続を確かめてください。',
+ NET_SLOW:'接続先から返事がありません。時間をおくか、別の回線で試してください。',
+ NET_DOWN:'接続先につながりません。ネットワークの接続を確かめてください。会社などの回線では、止められていることがあります。'
+};
 export async function post(path,body,headers={},signal){
  const res=await fetch(path,{method:'POST',signal,body,headers:{'X-Kanade':'1',...headers},redirect:'error',credentials:'omit',cache:'no-store'});
  if(!res.ok){
@@ -40,8 +47,8 @@ export async function post(path,body,headers={},signal){
      throw Object.assign(Error('MuseScore の演奏順が譜面と一致しません。移動標識を確認してください。'),{status:422});
    if(res.status===500&&path.startsWith('/vault/')&&await res.text()==='EDITION_DAMAGED')
      throw Object.assign(Error('PC の編集版が破損しているか、読み取れません。外部アプリを閉じて複製先を接続し、再試行してください。直らない場合は世代別バックアップを確認してください。'),{status:500});
-   if(res.status===503&&path.startsWith('/api/')&&await res.text()==='NO_CLOUD')
-     throw Object.assign(Error('PC の接続先が未設定です。KANADE_CLOUD に奏の HTTPS URL を設定して再起動してください。'),{status:503});
+   const net=res.status===503&&path.startsWith('/api/')&&(word=>Object.hasOwn(unreached,word)&&unreached[word])(await res.text());
+   if(net)throw Object.assign(Error(net),{status:503});
    const messages={
      401:'本人確認が必要です。ログインを確認してください。',
      403:revoked?'この端末の登録は失効しました。':'この操作に必要な端末の許可を確認してください。',
@@ -51,7 +58,7 @@ export async function post(path,body,headers={},signal){
      507:'PC のバックアップ先の接続・空き容量を確認し、保存を再試行してください。'
    };
    const why=res.status===409?await res.json().catch(()=>null):null;
-   throw Object.assign(Error(messages[res.status]||'接続先・容量を確認し、再試行してください。'),{status:res.status,revoked,...(why?.code?{code:why.code,host:why.host}:{})});
+   throw Object.assign(Error(messages[res.status]||(path.startsWith('/api/')&&res.status>=500?'クラウドが応答できません。時間をおいて再試行してください。':'接続先・容量を確認し、再試行してください。（'+res.status+'）')),{status:res.status,revoked,...(why?.code?{code:why.code,host:why.host}:{})});
  }
  return res;
 }
