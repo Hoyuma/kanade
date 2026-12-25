@@ -14,7 +14,8 @@ export const settings={
  lead:{range:[-60,60],value:7,name:'主役の先行（ミリ秒）'},spread:{range:[0,80],value:14,name:'奏者どうしのずれ（標準偏差、ミリ秒）'},follow:{range:[.02,.9],value:.25,name:'ずれを直す速さ'},
  legato:{range:[0,3],value:1,name:'つなぎの重なり'},glide:{range:[0,3],value:0,name:'つなぎの音程の滑り'},gap:{range:[0,3],value:1,name:'つながない音の間'},
  swing:{range:[1,3.5],value:1,name:'スウィングの長短の比'},grid:{range:[8,16],value:8,name:'スウィングの単位（8 か 16）'},push:{range:[-80,80],value:0,name:'拍に対する前後（ミリ秒）'},
- tune:{range:[0,2],value:1,name:'旋律と和音の音程'},vibrato:{range:[0,2],value:1,name:'ビブラート'},vary:{range:[0,3],value:1,name:'強さの揺れ'}
+ tune:{range:[0,2],value:1,name:'旋律と和音の音程'},vibrato:{range:[0,2],value:1,name:'ビブラート'},vary:{range:[0,3],value:1,name:'強さの揺れ'},
+ even:{range:[0,3],value:1,name:'前後の音と録音をそろえる強さ（0 は1音ごと）'},bright:{range:[-50,50],value:0,name:'音量を変えずに、弱く（−）強く（+）弾いた録音へ寄せる'},dots:{range:[0,2],value:0,name:'点の音の録音（0 前後から決める、1 伸ばす音を短く、2 短く弾いた録音）'}
 };
 const flexible=new Set(['弦','木管','金管','自作の音']);
 const electronic=d=>d.family==='シンセ'||d.family==='ドラムセット・電子ドラム'&&!d.mics;
@@ -29,12 +30,15 @@ export function valueAt(piece,key,part,at){
  return v;
 }
 // ---- Phrases ------------------------------------------------------------------------
-/** Where phrases begin: what was marked, or where rests, long notes and leaps say so. */
+/** Where phrases begin: what was marked, or where rests, long notes and leaps say so.
+ *  `sure` and `close`, 0 to 1, tell how plainly the music says that one begins and
+ *  ends there. A line that never rests has to be cut somewhere to be read, but a
+ *  guess must not be heard as a breath. */
 export function phrasesOf(piece,part){
  const by=new Map();for(const n of part.notes)if((n.layer??1)===1){const o=by.get(n.at);if(!o||n.midi>o.midi)by.set(n.at,n)}
  const line=[...by.values()].sort((a,b)=>a.at-b.at);if(!line.length)return [];
- const marked=piece.phrases?.[part.id],cuts=new Set([line[0].at]),bar=at=>barOf(piece,at);
- if(marked)for(const at of marked)cuts.add(at);
+ const marked=piece.phrases?.[part.id],cuts=new Map([[line[0].at,1]]),bar=at=>barOf(piece,at);
+ if(marked)for(const at of marked)cuts.set(at,1);
  else{
    const s=line.map((n,i)=>{const p=line[i-1];if(!p)return 0;
      const ioi=n.at-p.at,before=i>1?p.at-line[i-2].at:ioi,after=i<line.length-1?line[i+1].at-n.at:ioi,rest=Math.max(0,n.at-p.at-p.dur),jump=Math.abs(n.midi-p.midi);
@@ -42,15 +46,15 @@ export function phrasesOf(piece,part){
    let last=line[0].at;
    for(const [i,n] of line.entries()){const bars=(n.at-last)/(4*Q);if(!i||bars<.9)continue;
      // Rests end a phrase; otherwise it takes a strong sign, less of one as it grows long.
-     const local=s[i]>=Math.max(...s.slice(Math.max(1,i-3),i+4));if(n.at-line[i-1].at-line[i-1].dur>=Q&&local||local&&s[i]>1.75-bars*.24||bars>=8&&bar(n.at)!==bar(line[i-1].at)){cuts.add(n.at);last=n.at}}
+     const local=s[i]>=Math.max(...s.slice(Math.max(1,i-3),i+4));if(n.at-line[i-1].at-line[i-1].dur>=Q&&local||local&&s[i]>1.75-bars*.24||bars>=8&&bar(n.at)!==bar(line[i-1].at)){cuts.set(n.at,n.at-line[i-1].at-line[i-1].dur>=Q/2?1:clamp((s[i]-.35)/1.4,0,1));last=n.at}}
  }
- const at=[...cuts].sort((a,b)=>a-b);
+ const at=[...cuts.keys()].sort((a,b)=>a-b);
  return at.map((from,i)=>{
    const own=line.filter(n=>n.at>=from&&n.at<(at[i+1]??Infinity));if(!own.length)return null;
    const end=own.at(-1).at+own.at(-1).dur,span=Math.max(1,end-from);
    // The turn: near the highest and longest note, pulled toward the later middle.
    const top=Math.max(...own.map(n=>n.midi)),peak=own.reduce((b,n)=>{const x=(n.at-from)/span,w=(n.midi-top)*.12+Math.min(2,n.dur/Q)*.15-Math.abs(x-.62)*1.3;return w>b.w?{w,x}:b},{w:-1e9,x:.6}).x;
-   return {from,end,turn:clamp(peak,.25,.8),last:own.at(-1).at,notes:own.length};
+   return {from,end,turn:clamp(peak,.25,.8),last:own.at(-1).at,notes:own.length,sure:cuts.get(from),close:cuts.get(at[i+1])??1};
  }).filter(Boolean);
 }
 // ---- Who leads --------------------------------------------------------------------------
@@ -101,9 +105,9 @@ export function warp(piece,base){
    for(const p of phrases(l.part)){
      if(p.from>=z||p.end<=a||p.notes<3)continue;const r=steady&&!told('rubato')?0:valueAt(piece,'rubato',l.part,Math.max(p.from,a)),f=steady&&!told('final')?0:valueAt(piece,'final',l.part,p.last),span=p.end-p.from;
      // Quicker toward the turn and slower after it: a parabola each way.
-     if(r)add(Math.max(p.from,a),Math.min(p.end,z),t=>{const x=(t-p.from)/span,u=x<p.turn?1-x/p.turn:(x-p.turn)/(1-p.turn);return r*(.055*u*u-.018)});
+     if(r)add(Math.max(p.from,a),Math.min(p.end,z),t=>{const x=(t-p.from)/span,u=x<p.turn?1-x/p.turn:(x-p.turn)/(1-p.turn);return r*(.055*u*u*(x<p.turn?p.sure:p.close)-.018)});
      // The last note is 40 ms longer (Friberg, GMA 1), spread over its length.
-     if(f&&p.last>=a&&p.last<z){const sec=Math.max(.15,base(p.end)-base(p.last)),d=.04*f/sec;add(p.last,p.end,()=>d)}
+     if(f&&p.last>=a&&p.last<z){const sec=Math.max(.15,base(p.end)-base(p.last)),d=.04*f*p.close/sec;add(p.last,p.end,()=>d)}
    }
    if(def)void 0;
  }
@@ -157,7 +161,7 @@ export function interpret(piece,clockOf){
      while(k<phrases.length-1&&phrases[k+1].from<=n.at)k++;const p=phrases[k],lane=n.layer??1,prev=list.findLast((m,j)=>j<i&&(m.layer??1)===lane&&m.at<n.at),next=list.find((m,j)=>j>i&&(m.layer??1)===lane&&m.at>n.at);
      const t0=sec(n.at),t1=sec(n.at+n.dur),dur=t1-t0,why={},lead=chief(barOf(piece,n.at))===part.id,h=harmony.at(n.at),above=((n.midi-h.root)%12+12)%12,free=flexible.has(def.family)&&!def.strokes&&!def.keys;
      // -- loudness, in dB, each rule with its own name
-     const shape=t=>{if(!p||p.notes<3||def.strokes)return 0;const x=(t-p.from)/Math.max(1,p.end-p.from);if(x<0||x>1.001)return 0;const u=x<p.turn?1-x/p.turn:(x-p.turn)/(1-p.turn);return get.phrase(n)*(1.6-4.4*u*u)*(lead?1:.7)};
+     const shape=t=>{if(!p||p.notes<3||def.strokes)return 0;const x=(t-p.from)/Math.max(1,p.end-p.from);if(x<0||x>1.001)return 0;const u=x<p.turn?1-x/p.turn:(x-p.turn)/(1-p.turn);return get.phrase(n)*(1.6-4.4*u*u*(x<p.turn?p.sure:p.close))*(lead?1:.7)};
      const pos=(n.at-piece.starts[barOf(piece,n.at)])/Q,size=(piece.starts[barOf(piece,n.at)+1]-piece.starts[barOf(piece,n.at)])/Q;
      why.meter=get.meter(n)*(pos===0?1.1:Number.isInteger(pos)?size===4&&pos===2?.5:0:-.7);
      why.high=def.strokes?0:clamp((n.midi-mean)/12,-1.5,1.5)*1.2;
@@ -178,12 +182,12 @@ export function interpret(piece,clockOf){
      why.hand=n.play?.push??0;
      // -- how the note ends
      const joined=next&&next.at-(n.at+n.dur)<10,tied=joined&&(n.slur||n.art==='leg'&&next.art==='leg');
-     if(!tied){const close=p&&n.at===p.last&&joined;gap=(close?80*get.final(n):0)+(joined&&next.midi===n.midi?35:0)*get.gap(n)+(joined&&!close&&!n.tenuto&&n.art!=='leg'?clamp(dur*1000*.05,6,40):0)*get.gap(n);gap=Math.min(gap,dur*1000*.35)}
+     if(!tied){const close=p&&n.at===p.last&&joined;gap=Math.max(close?80*get.final(n)*p.close:0,(joined&&!n.tenuto&&n.art!=='leg'?clamp(dur*1000*.05,6,40):0)*get.gap(n))+(joined&&next.midi===n.midi?35:0)*get.gap(n);gap=Math.min(gap,dur*1000*.35)}
      // -- pitch, in cents: the melody's own steps, then the chord's
      const semitone=prev&&next&&n.midi-prev.midi!==1&&next.midi-n.midi===1,m=[1,3,8].includes(above)&&semitone?-melodic[above]:melodic[above],tune=free?get.tune(n):0;
      const cents=clamp(m*tune*.6,-12,12)+(def.family==='自作の音'?0:clamp((n.midi-60)/12*1,-2,4)*tune*.5),settled=dur>.4?clamp(pure[above],-16,16)*tune*.7:cents;
      out.push({n,part:part.id,at:t0+(why.swing+why.push+why.lead+why.ensemble+why.rule+why.hand)/1000,off:t1+(why.push+(tied?offsets.get(next.at)??why.ensemble:why.ensemble)*.8)/1000-gap/1000,written:[t0,t1],curve,gap,tied:!!tied,lead,cents,settled,why,
-       legato:get.legato(n),glide:get.glide(n),vibrato:get.vibrato(n),alone:free,phrase:k,edge:p?.from===n.at});
+       legato:get.legato(n),glide:get.glide(n),vibrato:get.vibrato(n),alone:free,even:get.even(n),bright:get.bright(n)/100,dots:Math.round(get.dots(n)),varied:get.vary(n),phrase:k,edge:p?.from===n.at&&p.sure>.5});
    }
    notes.set(part.id,out);
  }

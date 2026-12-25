@@ -5,12 +5,12 @@ import {artsOf,instruments} from './library.mjs';
 import {hash,interpret,phrasesOf,valueAt} from './express.mjs';
 import {Q,barOf,clock,dynamicsOf,nameOf,placeOf} from './notation.mjs';
 import {check,midi} from './piece.mjs';
-import {fretted} from './play.mjs';
-export const looks={timing:'発音のずれと主役の先行',dynamics:'強弱の平坦・張り付き・段差・山の位置',articulation:'奏法とつながり',harmony:'低域の密集・並行・交差・解決しない音',phrase:'フレーズ・息・山場',balance:'帯域の重なりと埋もれ（音が要る）',space:'左右と奥行き・モノラルで消える音（音が要る）',integrity:'音域・音割れ・運指・MIDI'};
+import {chosenFor,fretted} from './play.mjs';
+export const looks={timing:'発音のずれと主役の先行',dynamics:'強弱の平坦・張り付き・段差・山の位置',articulation:'奏法とつながり',takes:'使われた録音',harmony:'低域の密集・並行・交差・解決しない音',phrase:'フレーズ・息・山場',balance:'帯域の重なりと埋もれ（音が要る）',space:'左右と奥行き・モノラルで消える音（音が要る）',integrity:'音域・音割れ・運指・MIDI'};
 const spans=a=>{const s=[...new Set(a)].sort((x,y)=>x-y),out=[];for(const b of s){const l=out.at(-1);if(l&&l[1]===b-1)l[1]=b;else out.push([b,b])}return out.map(([x,y])=>x===y?''+x:x+'-'+y).join(',')},round=(x,d=1)=>Math.round(x*10**d)/10**d,sd=a=>{const m=a.reduce((x,y)=>x+y,0)/a.length;return Math.sqrt(a.reduce((x,y)=>x+(y-m)**2,0)/a.length)};
 const wind=d=>['木管','金管'].includes(d.family),sung=d=>['弦','木管','金管'].includes(d.family);
 /** sound: {out:{meta},stems} of the same version, when it has been made. */
-export function inspect(piece,{look,parts,from=1,to=piece.bars,sound}={}){
+export function inspect(piece,{look,parts,from=1,to=piece.bars,sound,index}={}){
  const names=look?.length?look:Object.keys(looks),read=interpret(piece,clock),found=[],a=piece.starts[from],z=piece.starts[to+1],bar=n=>barOf(piece,n.at),mine=piece.parts.filter(p=>!parts||parts.includes(p.id)),within=n=>n.at>=a&&n.at<z,whole=from+(to>from?'-'+to:'');
  for(const n of names)if(!looks[n])throw Error('look は '+Object.keys(looks).join(' ')+' から選んでください');
  const add=(look,weight,kind,part,bars,what,fix,note)=>found.push({look,weight,kind,...(part?{part}:{}),bars:typeof bars==='string'?bars:spans(bars),what,...(fix?{fix}:{}),...(note?{note}:{})});
@@ -38,6 +38,16 @@ export function inspect(piece,{look,parts,from=1,to=piece.bars,sound}={}){
       const fast=own.filter((n,i)=>{const o=own[i-1];return o&&o.midi===n.midi&&n.art==='sus'&&!n.short&&read.sec(n.at)-read.sec(o.at)<.22});const short=arts.includes('spic')?'spic':arts.includes('stac')?'stac':null;if(fast.length>6)add('articulation',2.2,'重い連打',p.id,fast.map(bar),fast.length+'音を、伸ばす録音で連打している',short&&{op:'art',args:{art:short},select:{parts:[p.id],from:Math.min(...fast.map(bar)),to:Math.max(...fast.map(bar))}});
       const none=own.filter(n=>!arts.includes(n.art)&&n.art!=='leg');if(none.length)add('articulation',2,'ない奏法',p.id,none.map(bar),[...new Set(none.map(n=>n.art))].join('・')+' の録音はなく、ふつうの音で鳴る',{op:'art',args:{art:'sus'},select:{parts:[p.id],from,to,art:none[0].art}});
     }
+  },
+  // What the player reached for. These are places to read the score at, not faults:
+  // whether a run of dots is tongued or merely let go is a musical decision.
+  takes(){
+    if(!index||piece.sound!==2)return look?.includes('takes')&&add('takes',0,'録音が分からない',null,whole,'録音素材の準備ができた sound 2 の曲で見られます');
+    for(const p of mine){if(!sung(instruments[p.inst]))continue;const l=chosenFor(piece,p,index).filter(x=>within(x.n));if(l.length<4)continue;
+      const step=l.filter((x,i)=>{const o=l[i-1];return o&&o.file===x.file&&x.sets>1&&x.n.at>o.n.at&&x.n.at-o.n.at-o.n.dur<10&&Math.abs(x.tone-o.tone)>.5&&Math.abs(x.loud-o.loud)<.12});if(step.length)add('takes',1.7,'続く線で音色が変わる',p.id,step.map(x=>bar(x.n)),step.length+'か所、強さはほぼ同じまま別の組の録音へ移る',{text:'play '+whole+' '+p.id+' even=2'},'場面の変わり目なら、そのままで');
+      const dots=l.filter(x=>x.dot),bars=[...Map.groupBy(dots,x=>bar(x.n))].filter(([,g])=>new Set(g.map(x=>x.dot)).size>1).map(([b])=>b);if(bars.length)add('takes',1.2,'点の音の弾き方が2通り',p.id,bars,'短く弾いた録音 '+dots.filter(x=>x.dot==='stroke').length+'音、伸ばす音を短く '+dots.filter(x=>x.dot==='held').length+'音',null,'歯切れよくなら dots=2、歌う線の軽い切りなら dots=1 を play で');
+      const held=l.filter(x=>!x.dot&&x.sets>1),v=held.map(x=>x.loud).sort((a,b)=>a-b),t=held.map(x=>x.tone).sort((a,b)=>a-b),q=(a,k)=>a[Math.floor((a.length-1)*k)];if(held.length>12&&q(v,.9)-q(v,.1)>.25&&q(t,.9)-q(t,.1)<.1)add('takes',1.6,'音色が強弱についてこない',p.id,whole,'強弱は '+Math.round(q(v,.1)*100)+'〜'+Math.round(q(v,.9)*100)+' と動くが、録音はほぼ同じ組',null,'山を明るくするなら、その小節だけ bright=15 を play で');
+      const far=l.filter(x=>x.far>5);if(far.length>l.length*.3)add('takes',1.1,'遠い録音',p.id,far.map(x=>bar(x.n)),far.length+'音は、5半音より離れた録音から作る',null,'音域か楽器を替えると自然になることがある')}
   },
   harmony(){
     const tones=piece.parts.filter(p=>!instruments[p.inst].strokes).flatMap(p=>p.notes.filter(n=>within(n)&&n.dur>=Q/2).map(n=>({p,n}))),low=new Map();

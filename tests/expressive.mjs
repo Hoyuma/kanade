@@ -15,7 +15,7 @@ import {inspect,midiErrors} from '../engine/inspect.mjs';
 import {plain,shape,smoothCurve} from '../engine/shape.mjs';
 import {learn,nextPair,scaled} from '../engine/prefer.mjs';
 import {mixJob,stemJob} from '../engine/job.mjs';
-import {voicesOf} from '../engine/play.mjs';
+import {chosenFor,voicesOf} from '../engine/play.mjs';
 import {perform as performed} from '../engine/perform.mjs';
 import {instruments} from '../engine/library.mjs';
 import {random} from '../engine/dsp.mjs';
@@ -160,4 +160,31 @@ test('one phrase keeps to one set of recordings, dots included; a real crescendo
  const mixed=play("@tp 1 {ff} f4:4 g4:8' a4' bb4:4 c5:8' d5'");assert.equal(sets(mixed),'sus1');assert.ok(mixed[1].hold<mixed[0].hold*.4&&mixed[1].hold>.05);
  assert.match(sets(play("@tp 1 {ff} f4:8' g4' a4' bb4' c5' d5' e5' f5'")),/^stac/);assert.match(sets(play('@tp 1 {ff stac} f4:8 g4 {sus} a4:4 bb4 c5')),/stac/);
  assert.ok(play('@tp 1 {p <} f4:4 g4 a4 bb4 | c5 d5 e5 {ff} f5').some(v=>v.fade));
+});
+test('a line that never rests keeps its living choices: no phrase decides the recordings, and a guessed break is not heard',()=>{
+ const index={groups:{}},A=instruments.tp.arts;for(const [name,id] of Object.entries(A))index.groups[id]={id,file:id,layers:2,takes:[60,64,67,70,74,77].flatMap(root=>[0,1].flatMap(layer=>[1,2].map(take=>({root,layer,take,level:.1,frames:RATE*4,rate:RATE,onset:.09,attack:{from:0,e:Array.from({length:60},(_,i)=>i<6?0:Math.min(1,(i-5)/12))},loop:name==='stac'?null:[RATE,RATE*3],offset:layer*10+take}))))};
+ const make=(body,more='')=>parse('title t\nsound 2\ntempo 1 120\npart tp\nmix tp players=1\n'+more+'\n'+body),play=(b,m)=>{const p=make(b,m);return voicesOf(p,p.parts[0],index)},file=v=>v.file.split('/').at(-1);
+ // Sixteen bars without a rest, tongued runs between held notes: the runs are strokes, a pair among held notes is not.
+ const run=Array.from({length:16},()=>"f4:8' g4' a4' bb4' c5:2").join(' | '),v=play('@tp 1 {ff} '+run);assert.equal(v.filter(x=>/^stac/.test(file(x))).length,64);
+ assert.ok(play("@tp 1 {ff} f4:4 g4:8' a4' bb4:2").every(x=>/^sus/.test(file(x))));
+ assert.ok(play("@tp 1 {ff} f4:4 g4:8' a4' bb4:2",'play 1 tp dots=2').filter(x=>/^stac/.test(file(x))).length===2);
+ assert.ok(play('@tp 1 {ff} '+run,'play 1-16 tp dots=1').every(x=>/^sus/.test(file(x))));
+ // The set follows the music through one long line, and small changes do not make it jump.
+ const tone=(b,m)=>{const p=make(b,m);return chosenFor(p,p.parts[0],index).map(x=>x.tone)},grow=tone('@tp 1 {p <} '+Array.from({length:7},()=>'f4:4 g4 a4 g4').join(' | ')+' | f4:4 g4 a4 {ff} g4');
+ assert.ok(grow[0]<.1&&grow.at(-1)>.9);assert.ok(Math.max(...grow.slice(1).map((t,i)=>Math.abs(t-grow[i])))<.5);
+ const calm=tone('@tp 1 {mf} '+Array.from({length:12},()=>'f4:8 g4 a4 g4 f4 g4 a4 g4').join(' | '));assert.ok(Math.max(...calm.slice(1).map((t,i)=>Math.abs(t-calm[i])))<.35);
+ assert.ok(tone('@tp 1 {mf} f4:4 g4 a4 g4','play 1 tp bright=40').every((t,i)=>t>calm[i]));
+ // A subito is followed at once.
+ const sub=tone('@tp 1 {p} f4:4 g4 a4 g4 | {ff} f4 g4 a4 g4');assert.ok(sub[3]<.1&&sub[4]>.8);
+ // The recorded tongue is kept: reading begins where the sound does, without a long fade over it.
+ for(const x of v.filter(x=>!x.joined&&x.start>.2)){assert.ok(x.skip<=.045,x.skip);assert.ok(x.fadeIn<.02)}
+ // An endless even line has to be cut to be read, but its cuts are doubtful and open no gap.
+ const p=make('@tp 1 '+Array.from({length:24},()=>'f4:8 g4 a4 g4 f4 g4 a4 g4').join(' | ')),cuts=phrasesOf(p,p.parts[0]);assert.ok(cuts.length>1&&cuts.slice(1).every(c=>c.sure<.1));
+ const gaps=interpret(p,clock).notes.get('tp').map(x=>x.gap);assert.ok(Math.max(...gaps.slice(0,-1))<=40);
+ const told=make('@tp 1 '+Array.from({length:8},()=>'f4:4 g4 a4 g4').join(' | '),'phrase tp 1 5');assert.ok(interpret(told,clock).notes.get('tp')[15].gap>=79);
+});
+test('the audit names the recordings that were used, only where they are known',()=>{
+ const p=parse("title t\nsound 2\npart tp\n@tp 1 f4:4 g4:8' a4' f4:4 g4 | f4:8' g4' a4' bb4' f4:2");assert.equal(inspect(p).filter(f=>f.look==='takes').length,0);assert.equal(inspect(p,{look:['takes']})[0].kind,'録音が分からない');
+ const index={groups:{}};for(const [name,id] of Object.entries(instruments.tp.arts))index.groups[id]={id,layers:1,takes:[60,65,70].map(root=>({root,layer:0,take:1,level:.1,frames:RATE*4,rate:RATE,onset:.03,loop:name==='stac'?null:[RATE,RATE*3],offset:0}))};
+ assert.ok(chosenFor(p,p.parts[0],index).some(x=>x.dot==='held')&&chosenFor(p,p.parts[0],index).some(x=>x.dot==='stroke'));assert.doesNotThrow(()=>inspect(p,{look:['takes'],index}));
 });
