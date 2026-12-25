@@ -9,22 +9,33 @@ const clamp=(x,a,b)=>Math.min(b,Math.max(a,x)),smooth=(a,b,x)=>{const t=clamp((x
 const hash=s=>{let h=2166136261;for(const c of s)h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0};
 export const family={'弦':{range:20,top:3,release:.2},'木管':{range:17,top:0,release:.09},'金管':{range:25,top:1.5,release:.13},'撥弦・鍵盤':{range:22,top:1,release:.2},'打楽器':{range:28,top:3,release:.5},'自作の音':{range:22,top:0,release:.3},'シンセ':{range:15,top:0,release:.2},'鍵盤・オルガン':{range:18,top:0,release:.2},'エレキ・ギター':{range:14,top:0,release:.1},'ドラムセット・電子ドラム':{range:20,top:2,release:.1},'送られた音':{range:18,top:0,release:.2}};
 export const oneShot=new Set(['spic','stac','pizz']);
+const seen=new WeakSet();
+/** Each take gets the note it was played on. The measured pitch of two takes of
+ *  one note differs by a hair; read as two notes, the soft and the loud take
+ *  would trade places from one note to the next, whatever the loudness. */
+export function named(takes){
+ if(seen.has(takes))return takes;seen.add(takes);let group=[];
+ const close=()=>{const mid=group[group.length>>1]?.root;for(const t of group)t.note=mid;group=[]};
+ for(const t of takes.filter(t=>t.root!=null).sort((a,b)=>a.root-b.root)){if(group.length&&t.root-group[0].root>.55)close();group.push(t)}
+ close();for(const t of takes)t.note??=t.root;return takes;
+}
 export function takesOf(group,light){
+ named(group.takes);
  if(!light)return group.takes;
  // The practice kit: every layer, roots at least a minor third apart. Small
  // enough to load at once, with the loudness of the note still in its tone.
  if(light==='fine'){
    const list=[];let last=-99,kept=-99;
-   for(const t of [...group.takes].sort((a,b)=>(a.root??0)-(b.root??0)||a.layer-b.layer||a.take-b.take)){
-     const root=t.root??0;if(root!==last){if(root-kept>=2.5)kept=root;last=root}
-     if(root!==kept||list.filter(x=>x.root===t.root&&x.layer===t.layer).length>=(t.loop?1:2))continue;
+   for(const t of [...group.takes].sort((a,b)=>(a.note??0)-(b.note??0)||a.layer-b.layer||a.take-b.take)){
+     const root=t.note??0;if(root!==last){if(root-kept>=2.5)kept=root;last=root}
+     if(root!==kept||list.filter(x=>x.note===t.note&&x.layer===t.layer).length>=(t.loop?1:2))continue;
      list.push(t);
    }
    return list;
  }
  // The phone kit: one layer, one take, roots about a fourth apart.
  const layer=Math.floor((group.layers-1)*.6),list=[];let last=-99;
- for(const t of [...group.takes].sort((a,b)=>(a.root??0)-(b.root??0)||Math.abs(a.layer-layer)-Math.abs(b.layer-layer)||a.take-b.take)){
+ for(const t of [...group.takes].sort((a,b)=>(a.note??0)-(b.note??0)||Math.abs(a.layer-layer)-Math.abs(b.layer-layer)||a.take-b.take)){
    if(t.root==null){if(!list.length)list.push(t);continue}
    if(t.root-last<4.5)continue;
    list.push(t);last=t.root;
@@ -69,13 +80,13 @@ export function perform(piece,part,index,{light=false}={}){
    const lane=n.layer??1,before=ends.get(lane),joined=!chordTop&&art==='leg'&&looped&&before&&Math.abs(before.off-t)<.03&&before.midi!==n.midi;
    const want=n.midi-(def.shift??0),players=light?1:Math.max(1,Math.round(mix.players??def.players));
    for(let p=0;p<players;p++){
-     const roots=[...new Set(takes.map(x=>x.root))].sort((a,b)=>Math.abs(a-want)-Math.abs(b-want)||a-b);
+     const roots=[...new Set(takes.map(x=>x.note))].sort((a,b)=>Math.abs(a-want)-Math.abs(b-want)||a-b);
      let rank=p+(def.borrow??0);
      const near=roots.filter(r=>Math.abs(r-want)<=Math.max(4,Math.abs(roots[0]-want)+.5));
      const key=art+n.midi+(n.stroke??''),used=counts.get(key)??0;if(p===0)counts.set(key,used+1);
      // Repeated notes borrow the neighbouring recording so no two are the same.
-     if(short&&!def.strokes&&takes.filter(x=>x.root===near[rank%near.length]).length/g.layers<2)rank+=used%Math.min(2,near.filter(r=>Math.abs(r-want)<=3).length||1);
-     const root=near[rank%near.length],pool=takes.filter(x=>x.root===root),layers=[...new Set(pool.map(x=>x.layer))].sort((a,b)=>a-b);
+     if(short&&!def.strokes&&takes.filter(x=>x.note===near[rank%near.length]).length/g.layers<2)rank+=used%Math.min(2,near.filter(r=>Math.abs(r-want)<=3).length||1);
+     const root=near[rank%near.length],pool=takes.filter(x=>x.note===root),layers=[...new Set(pool.map(x=>x.layer))].sort((a,b)=>a-b);
      const pos=loud**.9*(layers.length-1),at=clamp(Math.round(pos),0,layers.length-1);
      const chosen=short||layers.length===1||light===true?[[layers[at],null]]:layers.length===2?[[layers[0],[1,.42,.78]],[layers[1],[0,.42,.78]]]:
        (()=>{const lo=clamp(Math.floor(pos),0,layers.length-2),edge=(lo+.5)/(layers.length-1);return [[layers[lo],[1,edge-.13,edge+.13]],[layers[lo+1],[0,edge-.13,edge+.13]]]})();
