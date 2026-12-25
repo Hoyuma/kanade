@@ -35,6 +35,9 @@ export function checkPin(v){
 }
 export const samePlace=(a,b)=>a.page===b.page&&Math.abs(a.top-b.top)<.03;
 export const pinOn=(pins,system)=>pins.find(v=>samePlace(v,system));
+/** The bars of a system as they stand now, for `runs`. A new run begins where the bars do
+ *  not follow each other on the paper: the second time leaves out a first ending. */
+export function runsOn(map,i){const l=[];let last=null;map.bars.forEach((b,k)=>{if(b?.at!==i)return;if(last&&last.k===k-1&&last.b===b.a)l.at(-1)[1].push(b.b);else l.push([k+1,[b.a,b.b]]);last={k,b:b.b}});return l}
 /** pins with `v` in the place of what was there. Another's word does not move the user's. */
 export function withPin(pins,v){v=checkPin(v);const old=pinOn(pins,v);if(old?.by==='user'&&v.by!=='user')return pins;return [...pins.filter(p=>p!==old),v]}
 /** A short word for the content of each bar, to know a bar again after others were added. */

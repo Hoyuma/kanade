@@ -8,7 +8,7 @@ import {cpSync,mkdtempSync,readdirSync,readFileSync,writeFileSync} from 'node:fs
 import {pathToFileURL} from 'node:url';
 import {Q,settle,emptyPiece} from '../engine/notation.mjs';
 import {detect,wrongWay} from '../app/print-detect.mjs';
-import {checkMap,checkPin,formOf,mapOf,marksOf,movedBars,movedPins,nextOf,pinOn,placeOf,placesOn,withPin} from '../app/print-map.mjs';
+import {checkMap,checkPin,formOf,mapOf,marksOf,movedBars,movedPins,nextOf,pinOn,placeOf,placesOn,runsOn,withPin} from '../app/print-map.mjs';
 import {keepPrint,pinPrint,printOf,seenOf} from '../tools/piece-print.mjs';
 // The app folder is served flat with the engine beside it, as the build does.
 const flat=mkdtempSync(join(tmpdir(),'kanade-fit-'));cpSync('app/print-fit.mjs',join(flat,'print-fit.mjs'));for(const f of readdirSync('engine').filter(f=>f.endsWith('.mjs')))writeFileSync(join(flat,'engine-'+f),readFileSync('engine/'+f,'utf8').replace(/from '\.\//g,"from './engine-"));
@@ -23,9 +23,9 @@ function pieceOf(bars,order){
 function paper(bars,{per=4,signs={},lose=[]}={}){
  const p=10,w=200,pages=[];
  for(let s=0;s*per<bars.length;s++){
-   if(s%2===0)pages.push({w:1000,h:1600,W:1000,H:1600,p,rot:0,skew:0,up:1,systems:[]});const own=bars.slice(s*per,s*per+per),x0=100,first=135,y=insts.map((_,k)=>Array(3).fill(100+(s%2)*750+k*110)),edge=[first,...own.map((_,i)=>first+w*(i+1))];
+   if(s%2===0)pages.push({w:200*per+200,h:1600,W:200*per+200,H:1600,p,rot:0,skew:0,up:1,systems:[]});const own=bars.slice(s*per,s*per+per),x0=100,first=135,y=insts.map((_,k)=>Array(3).fill(100+(s%2)*750+k*110)),edge=[first,...own.map((_,i)=>first+w*(i+1))];
    const cand=own.flatMap((_,i)=>{const b=s*per+i;return lose.includes(b)?[]:[{x:edge[i+1],s:1,g:1,side:0,thick:signs[b]?.end||signs[b+1]?.start?1.2:.4,dl:signs[b]?.end?1:0,dr:signs[b+1]?.start?1:0}]});
-   const heads=insts.map((_,k)=>own.flatMap((b,i)=>b[k].map(([j,m],_,a)=>[edge[i]+w*(.12+.8*j/a.length),(m-66)*7/12]))),ink=insts.map((_,k)=>{const l=new Array(125).fill(0);own.forEach((b,i)=>{for(let x=edge[i]+10;x<edge[i]+w-10;x+=8)l[x>>3]+=b[k].length?20+b[k].length*4:1});return l});
+   const heads=insts.map((_,k)=>own.flatMap((b,i)=>b[k].map(([j,m],_,a)=>[edge[i]+w*(.12+.8*j/a.length),(m-66)*7/12]))),ink=insts.map((_,k)=>{const l=new Array(25*per+25).fill(0);own.forEach((b,i)=>{for(let x=edge[i]+10;x<edge[i]+w-10;x+=8)l[x>>3]+=b[k].length?20+b[k].length*4:1});return l});
    pages.at(-1).systems.push({x0,x1:edge.at(-1),slant:0,y0:y[0][0]+275,y,cand,heads,ink});
  }
  return pages;
@@ -97,4 +97,10 @@ test('小節を足す・消す・直すと、決めた番号も付いていく',
 test('2回弾く段は、両方の回を一度に確かめられる',()=>{
  const b=printed(24),o=seq([0,11],[4,23]),pages=paper(b,{signs:{4:{start:1},11:{end:1}}}),p=pieceOf(b,o),r=fit(p,pages),cut=a=>[a,[...[0,1,2,3].map(i=>r.bars[a-1+i].x0/1000),r.bars[a+2].x1/1000]],pin={page:0,top:topOf(r,pages,1),bar:5,runs:[cut(5),cut(13)]};
  const q=fit(p,pages,[checkPin(pin)]);assert.deepEqual(spots(q),o);assert.ok(q.bars.filter(x=>x.sys===1).length===8&&q.bars.every(x=>x.sys!==1||x.sure));
+});
+test('2回目に飛ばす1番かっこがあっても、確かめた枠は広がらない',()=>{
+ // 4〜7 を反復し、2回目は 7（1番かっこ）を飛ばして 8 へ
+ const b=printed(24),o=seq([0,7],[4,6],[8,23]),pages=paper(b,{per:8,signs:{4:{start:1},7:{end:1}}}),p=pieceOf(b,o),r=fit(p,pages),m=mapOf(r,pages);assert.deepEqual(spots(r,8),o);
+ const l=runsOn(m,0);assert.deepEqual(l.map(v=>[v[0],v[1].length-1]),[[1,8],[9,3]]);const gap=mapOf({...r,bars:r.bars.map(x=>x.bar===10?{...x,x1:x.x1-50}:x)},pages);assert.deepEqual(runsOn(gap,0).map(v=>v[0]),[1,9,11]);
+ const q=fit(p,pages,[checkPin({page:0,top:m.systems[0].top,bar:1,runs:l})]);assert.deepEqual(q.bars.map(x=>[x.x0,x.x1]),r.bars.map(x=>[x.x0,x.x1]));
 });

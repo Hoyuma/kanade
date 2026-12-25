@@ -2,7 +2,7 @@
 // The original is never changed and never leaves this PC. Places come from
 // print.json; the first time they are worked out here, in the background, while
 // the pages can already be read.
-import {checkMap,formOf,marksOf,movedPins,nextOf,pinOn,placeOf,placesOn,samePlace} from './print-map.mjs';
+import {checkMap,formOf,marksOf,movedPins,nextOf,pinOn,placeOf,placesOn,runsOn,samePlace} from './print-map.mjs';
 import {openDocument} from './paper.mjs';
 const LOOK=3300,esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
 /** One helper beside the page. Orders are answered in turn. */
@@ -59,7 +59,7 @@ export async function openPrint({api,file,id,piece,seek,told,say=()=>{}}){
  const fix={
    open(i){past=[];if(i!=null)goTo(i);else if(!next())goTo(map.systems.findIndex(s=>s.page===page))},
    at:i=>goTo(i),later:()=>next(1),close(){review=null;paint(page);told()},
-   async yes(){const i=review.i,l=runs(i).map(([a,z])=>{const b=map.bars.slice(a-1,z);return [a,[...b.map(x=>x.a),b.at(-1).b]]});await decide({set:{page:review.page,top:review.top,bar:l[0][0],runs:l}});for(const x of map.bars)if(x?.at===i)delete x.doubt;next(1)},
+   async yes(){const i=review.i,l=runsOn(map,i);await decide({set:{page:review.page,top:review.top,bar:l[0][0],runs:l}});for(const x of map.bars)if(x?.at===i)delete x.doubt;next(1)},
    async even(){const c=map.systems[review.i].even,a=runs(review.i)[0]?.[0]??review.near[0];review.wait=true;await decide({set:{page:review.page,top:review.top,bar:a,runs:[[a,c]]}});told()},
    async first(n){if(!(Number.isInteger(n)&&n>=1&&n<=piece().bars))throw Error('1〜'+piece().bars+' の小節番号を入れてください');review.wait=true;await decide({set:{page:review.page,top:review.top,bar:n}});told()},
    async drop(){await decide({drop:{page:review.page,top:review.top}});told()},
