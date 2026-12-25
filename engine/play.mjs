@@ -40,6 +40,15 @@ export function handOf(list){
    out.set(x,x.n.accent?even+(own[i]-even)*.6:even)}
  return out;
 }
+/** The pitches a line covers around each note. When the recordings of a set end
+ *  below or above them, the line as a whole moves to another set, and not one
+ *  note of it at a time. */
+export function registerOf(list){
+ const out=new Map();for(const [i,x] of list.entries()){const far=2.4*x.even,near=[x.n.midi];
+   for(const step of [-1,1])for(let j=i+step;j>=0&&j<list.length;j+=step){const y=list[j],[a,b]=step>0?[list[j-1],y]:[y,list[j+1]];if(Math.abs(y.written[0]-x.written[0])>far||b.written[0]-a.written[1]>.5)break;near.push(y.n.midi)}
+   out.set(x,[...new Set(near)])}
+ return out;
+}
 /** Which dots are played as recorded short strokes. Several in a row, or one that
  *  stands alone, are a stroke of their own; one or two among held notes are the
  *  same sound let go early. Only the notes beside them are asked. */
@@ -60,8 +69,8 @@ export function voicesOf(piece,part,index,{light=false}={}){
  const chords=Map.groupBy(list,x=>x.n.at+'/'+(x.n.layer??1));
  // One player, one hand: neighbours share their recordings because they are
  // played by it, not because a rule found where a phrase begins.
- const sung=def.arts&&!def.pluck&&!def.keys&&!def.hit&&!def.strokes,hand=new Map(),stroke=new Map(),kept=new Map();
- if(sung)for(const l of Map.groupBy(list,x=>x.n.layer??1).values()){for(const [k,v] of handOf(l))hand.set(k,v);for(const [k,v] of dotsOf(l))stroke.set(k,v)}
+ const sung=def.arts&&!def.pluck&&!def.keys&&!def.hit&&!def.strokes,hand=new Map(),stroke=new Map(),kept=new Map(),lies=new Map();
+ if(sung)for(const l of Map.groupBy(list,x=>x.n.layer??1).values()){for(const [k,v] of handOf(l))hand.set(k,v);for(const [k,v] of dotsOf(l))stroke.set(k,v);for(const [k,v] of registerOf(l))lies.set(k,v)}
  for(const [i,x] of list.entries()){
    const {n}=x,chord=chords.get(n.at+'/'+(n.layer??1)),place=chord.indexOf(x),lane=n.layer??1,prev=place?null:list.findLast((m,j)=>j<i&&(m.n.layer??1)===lane&&m.n.at<n.at),next=list.find((m,j)=>j>i&&(m.n.layer??1)===lane&&m.n.at>n.at),sec=read.sec;
    let art=n.art,when=Math.max(0,x.written[0]+(x.at-x.written[0])*(human?1:0)),off=Math.max(when+.02,x.off),dur=off-when;const loud=x.curve[0];
@@ -88,9 +97,10 @@ export function voicesOf(piece,part,index,{light=false}={}){
      const key=art+n.midi+(n.stroke??''),used=counts.get(key)??0;if(p===0)counts.set(key,used+1);let chosen;
      if(sets){
        const v=clamp(hand.get(x)+x.bright,0,1),pos=v**.9*(sets.length-1),mean=x.curve.reduce((s,l)=>s+l,0)/x.curve.length;
-       // The nearest recording of a set; from the next set when this one has none near.
-       const from=(l,want2=l)=>{const own=takes.filter(t=>t.layer===sets[l]),dist=Math.min(...own.map(t=>Math.abs(t.note-want)));
-         if(dist>4.5&&want2===l){const other=sets.map((_,k)=>k).filter(k=>k!==l).sort((a,b)=>Math.abs(a-l)-Math.abs(b-l)).find(k=>Math.min(...takes.filter(t=>t.layer===sets[k]).map(t=>Math.abs(t.note-want)))<dist-2.5);if(other!=null)return from(other,l)}
+       // The nearest recording of a set; from the next set when this one has none near where the line lies.
+       const line=lies.get(x),gap=(k,m)=>Math.min(...takes.filter(t=>t.layer===sets[k]).map(t=>Math.abs(t.note-m))),reach=k=>Math.max(...line.map(m=>gap(k,m-(def.shift??0))));
+       const from=(l,moved)=>{const own=takes.filter(t=>t.layer===sets[l]),dist=gap(l,want);
+         if(!moved&&reach(l)>7.5){const other=sets.map((_,k)=>k).filter(k=>k!==l).sort((a,b)=>Math.abs(a-l)-Math.abs(b-l)).find(k=>reach(k)<reach(l)-1.5);if(other!=null)return from(other,true)}
          const near=[...new Set(own.map(t=>t.note))].sort((a,b)=>Math.abs(a-want)-Math.abs(b-want)||a-b).filter(r=>Math.abs(r-want)<=Math.max(4,dist+.5));let rank=p+(def.borrow??0);
          if(short&&own.filter(t=>t.note===near[rank%near.length]).length<2)rank+=used%Math.min(2,near.filter(r=>Math.abs(r-want)<=3).length||1);const same=own.filter(t=>t.note===near[rank%near.length]);return same[(used+p)%same.length]};
        if(short||sets.length===1){
