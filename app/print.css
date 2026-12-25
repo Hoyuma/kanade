@@ -1,0 +1,17 @@
+/* 原譜の欄。作曲モードの中だけに効かせる。 */
+#compose .cprint{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--desk)}
+#compose .cprint~.cview:not([hidden]){border-left:1px solid var(--line)}
+#compose .psheets{flex:1;min-height:0;overflow:auto;padding:8px;display:grid;justify-content:center;align-content:safe center;outline-offset:-3px}
+#compose .pfolio{position:relative;background:#fff;box-shadow:0 1px 6px #0003}#compose .pfolio canvas{display:block;width:100%;height:100%}
+#compose .pbar1{position:absolute;padding:0;min-height:0;border:0;border-radius:4px;background:none;touch-action:manipulation}
+#compose .pbar1:hover{background:#4a3cc012}#compose .pbar1.on{background:#4a3cc024;box-shadow:inset 0 0 0 2px var(--accent)}
+#compose .pbar1.doubt{outline:1.5px dashed #c27a10;outline-offset:-2px}#compose .pbar1.doubt.on{background:#c27a1026;box-shadow:none;outline-width:2.5px}
+#compose .pbar1 i{position:absolute;right:3px;bottom:100%;font:600 11px/1.3 var(--sans);color:var(--accent);background:#ffffffd9;border-radius:4px;padding:0 3px;white-space:nowrap;opacity:0}#compose .pbar1.doubt i{color:#8a5300}
+#compose :is(.pbar1:hover,.pbar1:focus-visible,.pbar1.on,.pbar1.doubt) i{opacity:1}
+#compose .pline{flex:none;display:flex;align-items:center;gap:8px;padding:4px 10px;background:var(--panel);border-top:1px solid var(--line);font-size:13px;color:var(--dim)}#compose .pline .pno{white-space:nowrap}#compose .pline button{min-height:36px;padding:3px 11px;white-space:nowrap}
+#compose .pstate{display:flex;gap:8px;align-items:center;justify-content:center;line-height:1.35}
+#compose .cprint~.cturn{bottom:auto}#compose.full.hud .pline,#compose.full .pline{display:none}
+@media(max-width:860px){#compose .face [data-c="face:both"]{display:none}#compose .face button{padding:4px 10px}#compose .pline{flex-wrap:wrap;gap:4px 6px}#compose .pstate{order:3;flex-basis:100%}#compose .pstate:empty{display:none}#compose .pline [data-c="printFit"]{margin-left:auto}}
+#compose.printing .csub .tools{display:none}
+@media(max-width:860px){#compose.printing .cturn{display:none}}
+@media(max-width:560px){#compose .ctop:has(.face){flex-wrap:wrap}#compose .ctop .face{order:1;flex:1 1 100%}#compose .ctop .face button{flex:1}#compose .ctop:has(.face) .csong{flex:1 1 60%}}

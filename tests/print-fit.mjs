@@ -1,0 +1,66 @@
+// 原譜と小節の突き合わせ。紙面も曲も乱数で作った合成。
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtemp,mkdir,readFile,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {cpSync,mkdtempSync,readdirSync,readFileSync,writeFileSync} from 'node:fs';
+import {pathToFileURL} from 'node:url';
+import {Q,settle,emptyPiece} from '../engine/notation.mjs';
+import {detect,wrongWay} from '../app/print-detect.mjs';
+import {checkMap,formOf,mapOf,nextOf,placeOf,placesOn} from '../app/print-map.mjs';
+import {keepPrint,printOf,seenOf} from '../tools/piece-print.mjs';
+// The app folder is served flat with the engine beside it, as the build does.
+const flat=mkdtempSync(join(tmpdir(),'kanade-fit-'));cpSync('app/print-fit.mjs',join(flat,'print-fit.mjs'));for(const f of readdirSync('engine').filter(f=>f.endsWith('.mjs')))writeFileSync(join(flat,'engine-'+f),readFileSync('engine/'+f,'utf8').replace(/from '\.\//g,"from './engine-"));
+const {fit}=await import(pathToFileURL(join(flat,'print-fit.mjs')));test.after(()=>rm(flat,{recursive:true,force:true}));
+const random=seed=>()=>(seed=(seed*48271)%2147483647)/2147483647,insts=['fl','ob','cl','bn','hn','tp'];
+/** Printed bars, each with an onset pattern for every part. */
+function printed(n,seed=5,parts=6){const r=random(seed);for(let i=0;i<9;i++)r();return Array.from({length:n},()=>Array.from({length:parts},()=>r()<.15?[]:Array.from({length:[1,2,4,8][Math.floor(r()*4)]},(_,i,a)=>[i,60+Math.floor(r()*14)])))}
+function pieceOf(bars,order){
+ const p={...emptyPiece(),bars:order.length,parts:insts.map((inst,k)=>({id:inst,inst,name:inst,dynamics:[],notes:order.flatMap((b,i)=>bars[b][k].map(([j,midi],_,a)=>({at:i*4*Q+j*4*Q/a.length,dur:4*Q/a.length,midi,art:'sus'})))}))};return settle(p);
+}
+/** What detect() would find on clean pages: `per` bars in a system, two systems on a page. */
+function paper(bars,{per=4,signs={},lose=[]}={}){
+ const p=10,w=200,pages=[];
+ for(let s=0;s*per<bars.length;s++){
+   if(s%2===0)pages.push({w:1000,h:1600,W:1000,H:1600,p,rot:0,skew:0,up:1,systems:[]});const own=bars.slice(s*per,s*per+per),x0=100,first=135,y=insts.map((_,k)=>Array(3).fill(100+(s%2)*750+k*110)),edge=[first,...own.map((_,i)=>first+w*(i+1))];
+   const cand=own.flatMap((_,i)=>{const b=s*per+i;return lose.includes(b)?[]:[{x:edge[i+1],s:1,g:1,side:0,thick:signs[b]?.end||signs[b+1]?.start?1.2:.4,dl:signs[b]?.end?1:0,dr:signs[b+1]?.start?1:0}]});
+   const heads=insts.map((_,k)=>own.flatMap((b,i)=>b[k].map(([j,m],_,a)=>[edge[i]+w*(.12+.8*j/a.length),(m-66)*7/12]))),ink=insts.map((_,k)=>{const l=new Array(125).fill(0);own.forEach((b,i)=>{for(let x=edge[i]+10;x<edge[i]+w-10;x+=8)l[x>>3]+=b[k].length?20+b[k].length*4:1});return l});
+   pages.at(-1).systems.push({x0,x1:edge.at(-1),slant:0,y0:y[0][0]+275,y,cand,heads,ink});
+ }
+ return pages;
+}
+const seq=(...l)=>l.flatMap(([a,z])=>Array.from({length:z-a+1},(_,i)=>a+i)),spots=(r,per=4)=>r.bars.map(b=>b.sys==null?null:b.sys*per+Math.round((b.x0-135)/200));
+test('順に読む曲は、全部の小節が自分の場所に乗り、確かになる',()=>{const b=printed(24),o=seq([0,23]),r=fit(pieceOf(b,o),paper(b));assert.deepEqual(spots(r),o);assert.ok(r.bars.every(b=>b.sure))});
+test('反復は同じ場所へ戻り、2回目と分かる',()=>{const b=printed(24),o=seq([0,11],[4,23]),r=fit(pieceOf(b,o),paper(b,{signs:{4:{start:1},11:{end:1}}}));assert.deepEqual(spots(r),o);assert.equal(r.bars[14].pass,2);assert.equal(r.bars.map(b=>b.pass).join(''),'1'.repeat(12)+'2'.repeat(8)+'1'.repeat(12))});
+test('D.S. で戻り、コーダへ飛ぶ曲をたどれる',()=>{const b=printed(32,11),o=seq([0,25],[6,15],[26,31]),r=fit(pieceOf(b,o),paper(b));assert.deepEqual(spots(r),o)});
+test('見落とした小節線の所は、確かと言わない',()=>{const b=printed(24),o=seq([0,23]),r=fit(pieceOf(b,o),paper(b,{lose:[9]}));r.bars.forEach((x,i)=>{if(x.sure)assert.equal(spots(r)[i],i)});assert.ok(r.bars.some(x=>!x.sure));assert.ok(r.bars.filter((x,i)=>spots(r)[i]===i).length>=20)});
+test('打ち込みにだけある小節は、原譜にないとし、周りを確かにしない',()=>{const b=printed(24),o=seq([0,23]),p=pieceOf(b,o);for(const q of p.parts)for(const n of q.notes)if(n.at>=9*4*Q)n.at+=4*Q;p.bars++;const r=fit(settle(p),paper(b)),s=spots(r);assert.equal(s[9],null);assert.deepEqual(s.filter(v=>v!=null),o);assert.ok(!r.bars[8].sure&&!r.bars[10].sure)});
+test('総譜の後ろのパート譜には迷い込まない',()=>{const b=printed(24),o=seq([0,23]),pages=paper(b),alone=pages.map(g=>({...g,systems:g.systems.map(s=>({...s,y:s.y.slice(0,1),heads:s.heads.slice(0,1),ink:s.ink.slice(0,1)}))})),r=fit(pieceOf(b,o),[...pages,...alone]);assert.deepEqual(spots(r),o);assert.ok(r.systems.every(s=>s.page<pages.length))});
+test('五線のない PDF や音のない曲でも止まらない',()=>{const b=printed(8),none=[{w:9,h:9,p:0,rot:0,skew:0,systems:[]}],r=fit(pieceOf(b,seq([0,7])),none);assert.equal(r.bars.length,8);assert.ok(r.bars.every(x=>x.sys==null&&!x.sure));const quiet=pieceOf(b,seq([0,7]));for(const p of quiet.parts)p.notes=[];assert.equal(fit(quiet,paper(b)).systems.length,0);assert.deepEqual(mapOf(r,none).systems,[])});
+/** A page of plain staves with bar lines and heads, as grey dots. */
+function draw({turn=0,lean=0}={}){
+ const W=900,H=1200,p=12,g=new Uint8Array(W*H).fill(245),dot=(x,y)=>{const c=Math.cos(lean),s=Math.sin(lean),X=Math.round(W/2+(x-W/2)*c-(y-H/2)*s),Y=Math.round(H/2+(x-W/2)*s+(y-H/2)*c);if(X>=0&&Y>=0&&X<W&&Y<H)g[Y*W+X]=20},fill=(x,y,w,h)=>{for(let j=0;j<h;j++)for(let i=0;i<w;i++)dot(x+i,y+j)},r=random(77),lines=[300,480,660,820];
+ for(const top of [150,680]){for(let s=0;s<4;s++){const y=top+s*100;for(let k=0;k<5;k++)fill(100,y+k*p,720,2);for(let i=0;i<14;i++)fill(105+(i%3)*5,y-6+i*5,14,5);for(const [i,x] of [150,...lines.slice(0,3)].entries())for(let n=0;n<3;n++){const X=x+22+n*(lines[i]-x-30)/3,Y=y+Math.floor(r()*9)*6-5;fill(Math.round(X),Y,15,11)}}for(const x of [98,...lines])fill(x,top,3,300+4*p+2)}
+ if(!turn)return [g,W,H];const o=new Uint8Array(W*H);if(turn===180){g.forEach((v,i)=>{o[W*H-1-i]=v});return [o,W,H]}for(let y=0;y<H;y++)for(let x=0;x<W;x++)o[x*H+H-1-y]=g[y*W+x];return [o,H,W];
+}
+test('段と小節線を画素から見つける。横向き・逆さ・傾きも直す',()=>{
+ for(const [o,rot] of [[{},0],[{turn:90},90],[{turn:180},180],[{lean:.008},0]]){const d=detect(...draw(o));assert.equal(d.rot,rot,JSON.stringify(o));assert.ok(Math.abs(d.p-12)<.6);assert.deepEqual(d.systems.map(s=>s.y.length),[4,4],JSON.stringify(o));for(const s of d.systems){const x=s.cand.filter(c=>c.s>.8&&c.x>140).map(c=>c.x);assert.equal(x.length,4,JSON.stringify([o,x]));x.forEach((v,i)=>assert.ok(Math.abs(v-[300,480,660,820][i])<9,JSON.stringify([o,x])))}if(o.lean)assert.ok(Math.abs(d.skew-.008)<.003)}
+ assert.deepEqual(detect(new Uint8Array(400*400).fill(255),400,400).systems,[]);
+ assert.deepEqual(wrongWay([{up:1,rot:0},{up:1.2,rot:0},{up:.1,rot:180}]),{want:0,again:[2]});
+});
+test('表は割合で持ち、同じ場所の小節をまとめ、押すたびに次の回へ進む',()=>{
+ const b=printed(16),o=seq([0,7],[4,15]),pages=paper(b,{signs:{4:{start:1},7:{end:1}}}),piece=pieceOf(b,o),m=checkMap(JSON.parse(JSON.stringify(mapOf(fit(piece,pages),pages))));
+ assert.deepEqual(placesOn(m,0).map(p=>p.bars),[[1],[2],[3],[4],[5,9],[6,10],[7,11],[8,12]]);assert.equal(nextOf([5,9],1),5);assert.equal(nextOf([5,9],5),9);assert.equal(nextOf([5,9],9),5);assert.equal(placeOf(m,13).page,1);
+ m.bars[2]=null;assert.equal(placeOf(m,3).exact,false);assert.equal(placeOf(m,3).a,placeOf(m,2).a);assert.notEqual(formOf(piece),formOf({...piece,bars:3}));
+ for(const bad of [null,{},{...m,bars:[{at:99,a:0,b:1}]},{...m,systems:[{page:0,top:-1,bottom:1,left:0,right:1}]}])assert.throws(()=>checkMap(bad));
+});
+test('控えは元の PDF と結び付き、替わった PDF・壊れたファイルは使わない',async()=>{
+ const home=await mkdtemp(join(tmpdir(),'kanade-print-'));try{
+   const dir=join(home,'x');await mkdir(dir);let hash='a'.repeat(64);const store={dir:()=>dir,meta:async()=>({about:{pdf:[{hash}]}}),inner:{replace:writeFile}},b=printed(8),pages=paper(b),piece=pieceOf(b,seq([0,7])),map=mapOf(fit(piece,pages),pages),form=formOf(piece);
+   assert.deepEqual(await printOf(store,'x'),{pdf:false});await writeFile(join(dir,'source-'+hash.slice(0,32)+'.pdf'),'%PDF-');assert.equal((await printOf(store,'x')).print,null);
+   await keepPrint(store,'x',{form,map,pages,source:hash});assert.deepEqual((await printOf(store,'x')).print,{form,map:JSON.parse(JSON.stringify(map))});assert.equal((await seenOf(store,'x')).pages.length,pages.length);
+   await assert.rejects(keepPrint(store,'x',{form,map,source:'b'.repeat(64)}),/替わりました/);await assert.rejects(keepPrint(store,'x',{form,map:{},source:hash}));assert.ok(!/title|曲名/.test(await readFile(join(dir,'print.json'),'utf8')));
+   await writeFile(join(dir,'print-seen.json.gz'),'broken');assert.equal((await seenOf(store,'x')).pages,null);hash='c'.repeat(64);await writeFile(join(dir,'source-'+hash.slice(0,32)+'.pdf'),'%PDF-');assert.equal((await printOf(store,'x')).print,null);
+ }finally{await rm(home,{recursive:true,force:true})}
+});
