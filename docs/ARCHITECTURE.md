@@ -47,6 +47,7 @@ python tools/screens.py
 |`test_k01` `test_k04` `test_k07` `test_k09` `test_scoreflow` `test_practice_pass` `test_route_position`|保存、譜読み、練習、録音、取り込みから再生まで|
 |`test_library` `test_mobile` `test_p14`|棚、スマホ版とオフライン、縦置きの見本|
 |`test_ensemble` `test_cue_counts` `test_inline_voices` `test_member_slurs` `test_octaves` `test_slides` `test_instrument_range` `test_notation_touch`|合奏、声部、記号ごとの入力と再生|
+|`test_print_phone`|原譜の画像を音と一緒にスマホへ。見る、止める、消す|
 |`test_print`|作曲の曲と元の原譜の切り替え。小節の場所、再生の追従、めくり、控えの作り直し|
 |`test_exchange`|MusicXML と MXL、MuseScore との往復。MuseScore Studio が要る|
 |`test_travel`|ホストと持ち出し用の PC を2台分動かし、合成のクラウドで承認・同期・圏外・切り離しを確かめる|

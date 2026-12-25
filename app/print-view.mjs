@@ -7,12 +7,14 @@ import {doubtful,headsToRead,proven} from './print-numbers.mjs';
 import {openDocument} from './paper.mjs';
 const LOOK=3300,esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
 /** One helper beside the page. Orders are answered in turn. */
-function helper(){
+export function helper(){
  const w=new Worker(new URL('./print-worker.mjs',import.meta.url),{type:'module'}),wait=new Map();let n=0;
  const fail=e=>{for(const [,no] of wait.values())no(Error(e));wait.clear()};
  w.onmessage=({data})=>{const [ok,no]=wait.get(data.id)??[];wait.delete(data.id);if(data.error)no?.(Error(data.error));else ok?.(data.value)};w.onerror=e=>fail(e.message||'計算を始められませんでした');
  return {ask:(x,give=[])=>new Promise((ok,no)=>{wait.set(++n,[ok,no]);w.postMessage({id:n,...x},give)}),end(){w.terminate();fail('中断')}};
 }
+/** A page as it is read: turned upright and level. */
+export async function level(d,how,n,long){const {turn=0,lean=0}=how??{},c=await d.render(n+1,long,turn);if(!lean)return c;const o=document.createElement('canvas');o.width=c.width;o.height=c.height;const g=o.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,o.width,o.height);g.translate(o.width/2,o.height/2);g.rotate(lean);g.drawImage(c,-o.width/2,-o.height/2);c.width=c.height=1;return o}
 /** api: the calls of 作曲モード. piece(): the music now. seek(bar), told(): news for the screen. */
 export async function openPrint({api,file,id,piece,seek,told,say=()=>{}}){
  const first=await api('print',{piece:id});if(!first.pdf)return null;
@@ -44,7 +46,7 @@ export async function openPrint({api,file,id,piece,seek,told,say=()=>{}}){
    return job.work=(async()=>{
      let pages=again?null:(await api('printSeen',{piece:id})).pages,fresh=false;if(!pages){pages=await look();fresh=true}
      job.fitting=true;state();const h=helper();job.stop=()=>h.end();
-     try{const now=piece(),f=formOf(now),m=checkMap(await h.ask({fit:{piece:now,pages,pins:pins()}}));if(closed)return;await api('printKeep',{piece:id,form:f,map:m,...(fresh?{pages}:{}),source:first.source});map=m;form=f}finally{h.end()}
+     try{const now=piece(),f=formOf(now),got=await h.ask({fit:{piece:now,pages,pins:pins()}}),m=checkMap(got.map);clues=got.clues;if(closed)return;await api('printKeep',{piece:id,form:f,map:m,...(fresh?{pages}:{}),source:first.source});map=m;form=f}finally{h.end()}
    })().catch(e=>{if(!closed)trouble=e.message}).finally(()=>{job=null;if(closed)return;if(stale&&!trouble)return void find();settle();told();if(el)show(bar,{stay:!!review})});
  }
  // ---- 点線の段を決める ---------------------------------------------------------------
@@ -67,7 +69,7 @@ export async function openPrint({api,file,id,piece,seek,told,say=()=>{}}){
    async undo(){const p=past.pop();if(!p)return;review=map.systems.map((s,i)=>({...s,i})).find(s=>samePlace(s,p.at))??review;await decide(p.was?.by==='user'?{set:p.was}:{drop:p.at},true);goTo(review.i)},
  };
  // ---- 結に番号を読んでもらう -----------------------------------------------------------
- let asking=null;
+ let asking=null,clues=null;
  /** The head of a system, where its number is printed, large and in full contrast. */
  async function heads(){
    const d=await open(),l=headsToRead(map),out=[];
@@ -91,19 +93,33 @@ export async function openPrint({api,file,id,piece,seek,told,say=()=>{}}){
      if(job)await job.work;await api('printAsk',{piece:id,taken:true});asking=null;settle();told();if(el)paint(page);return say(n?'結が '+n+' 段を確かめました。点線は '+had+' 段から '+doubtful(map).length+' 段になりました':numbers.size?'結が番号を読みましたが、決め手になりませんでした':'印刷の番号が見つかりませんでした');
    }
  }
+ // ---- Claude Code・Codex に頼む --------------------------------------------------------
+ /** What an AI needs to answer the same question as the card: a few staves of each
+  *  doubtful system, the bars as they stand now, and what should be there. */
+ async function sheets(){
+   if(!clues||job)await find();while(job)await job.work;const d=await open(),l=doubtful(map).filter(i=>clues[i]?.rows.length).slice(0,12),out=[];
+   for(const n of new Set(l.map(i=>map.systems[i].page))){const c=await levelled(d,n,LOOK);try{for(const i of l){const s=map.systems[i],clue=clues[i];if(s.page!==n)continue;
+     // As large as an AI sees it without its being made smaller; a long system in two halves.
+     const p=s.p*c.height,x=s.left*c.width-2*p,all=(s.right-s.left)*c.width+4*p,parts=all>130*p?2:1,wide=all/parts+(parts>1?4*p:0),k=Math.min(1540/wide,14/p),high=10.4*p*k,o=document.createElement('canvas'),band=clue.rows.length*high+26;o.width=Math.ceil(wide*k);o.height=Math.ceil(band*parts);const g=o.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,o.width,o.height);
+     for(let h=0;h<parts;h++){const x0=x+h*(all-wide),top=h*band;clue.rows.forEach((r,j)=>g.drawImage(c,x0,r.y*c.height-5.2*p,wide,10.4*p,0,top+26+j*high,wide*k,high));g.font='600 18px sans-serif';g.textBaseline='top';
+       const seen=new Set();map.bars.forEach((b,q)=>{if(b?.at!==i||seen.has(b.a))return;seen.add(b.a);const u=(b.a*c.width-x0)*k,v=(b.b*c.width-x0)*k;g.strokeStyle='#c27a10';g.beginPath();for(const w of [u,v]){g.moveTo(w,top+22);g.lineTo(w,top+band)}g.stroke();g.fillStyle='#4a3cc0';if(u>=-9&&u<o.width-20)g.fillText(String(q+1),u+4,top+3)})}
+     const r=runsOn(map,i);out.push({page:s.page,top:s.top,row:map.systems.slice(0,i+1).filter(y=>y.page===n).length,now:span(runs(i)),runs:r,near:(s.near??[]).filter(b=>b!==r[0]?.[0]).slice(0,3),even:s.even,from:clue.from,rows:clue.rows.map(({part,words})=>({part,words})),image:o.toDataURL('image/png')});free(o)}}finally{free(c)}}
+   if(!out.length)throw Error('AI に見てもらう点線の段はありません');await api('printSheet',{piece:id,source:first.source,marks:marksOf(piece()),items:out});return out.length;
+ }
+ /** Somebody else has settled a system, through the store. */
+ async function reload(){const p=await api('print',{piece:id});if(closed||JSON.stringify(p.user)===JSON.stringify(user))return;user=p.user;await find();if(!closed)say('点線の段が、ほかで決められました。点線は '+doubtful(map).length+' 段です')}
  /** The card beside the page: one question at a time. */
  function card(){
    if(!review||!map)return '';const i=review.i,r=runs(i),mine=own(review),yui=mine?.by==='結',left=doubts().length,k=map.systems.slice(0,i+1).filter(s=>s.page===review.page).length,at=r[0]?.[0]??review.near?.[0],lines=(map.systems[i].even??[]).length-1,evenly=at&&lines>0&&at+lines-1<=piece().bars&&!(r.length===1&&r[0][1]-at+1===lines)?span([[at,at+lines-1]]):'',more=(review.near??[]).filter(n=>n!==r[0]?.[0]).slice(0,3),b=(op,t,cls='')=>'<button type="button" data-c="'+op+'" class="'+cls+'"'+(job&&(!job.fitting||review.wait)&&op!=='fixClose'?' disabled':'')+'>'+t+'</button>';
-   return '<section class="pfix" aria-label="枠の見直し"><h3>枠の見直し　<small>'+(review.page+1)+'ページの'+k+'段目'+(left?'　あと '+left+' 段':'')+'</small></h3>'+(asking?'<p role="status">'+esc(asking.text)+'</p><div class="row">'+b('fixQuiet','結を止める')+'</div>':left?'<div class="row">'+b('fixAsk','結に番号を読んでもらう')+'</div>':'')+
+   return '<section class="pfix" aria-label="枠の見直し"><h3>枠の見直し　<small>'+(review.page+1)+'ページの'+k+'段目'+(left?'　あと '+left+' 段':'')+'</small></h3>'+(asking?'<p role="status">'+esc(asking.text)+'</p><div class="row">'+b('fixQuiet','結を止める')+'</div>':left?'<div class="row">'+b('fixAsk','結に番号を読んでもらう')+b('fixAi','AI に頼む')+'</div>':'')+
      (job&&(!job.fitting||review.wait)?'<p role="status">'+(job.fitting?'合わせ直しています…':'準備しています…')+'</p>':r.length?'<p>この段は、打ち込みの <b>'+span(r)+' 小節</b>ですか。</p>'+(r.length>1?'<small>くり返して弾く段です。</small>':''):'<p>この段に当てはまる小節が見つかっていません。</p>')+
      '<div class="row">'+(r.length?b('fixYes',(mine?.runs?'✓ ':'')+span(r)+' で合っている','prime'):'')+(evenly?b('fixEven',evenly+' と、線ごとに順に並べる'):'')+'</div><small>違うときは、この段の最初の小節を選びます。</small><div class="row">'+more.map(n=>b('fixFirst:'+n,n)).join('')+'<input id="fixNumber" type="number" min="1" max="'+piece().bars+'" inputmode="numeric" aria-label="この段の最初の小節" placeholder="番号">'+b('fixFirst','決める')+'</div>'+
-     '<div class="row">'+(mine?b('fixDrop','決めたのを取り消す'):'')+(past.length?b('fixUndo','↶ 1つ前に戻す'):'')+'<span class="grow"></span>'+(left?b('fixLater','あとで'):'')+b('fixClose','閉じる')+'</div><small>'+(yui?'結が、印刷の番号で確かめた段です。違っていれば直せます。':mine?'手で決めた段です。計算し直しても変わりません。':'決めた段は、計算し直しても変わりません。')+'</small></section>';
+     '<div class="row">'+(mine?b('fixDrop','決めたのを取り消す'):'')+(past.length?b('fixUndo','↶ 1つ前に戻す'):'')+'<span class="grow"></span>'+(left?b('fixLater','あとで'):'')+b('fixClose','閉じる')+'</div><small>'+(yui?'結が、印刷の番号で確かめた段です。違っていれば直せます。':mine&&mine.by!=='user'?esc(mine.by)+' が確かめた段です。違っていれば直せます。':mine?'手で決めた段です。計算し直しても変わりません。':'決めた段は、計算し直しても変わりません。')+'</small></section>';
  }
  // ---- The page --------------------------------------------------------------------------
  const kept=new Map();
  const sizeOf=n=>{const s=el.querySelector('.psheets'),dpr=Math.min(devicePixelRatio||1,2);return Math.min(LOOK,Math.max(900,Math.ceil((wideNow()?s.clientWidth*1.5:Math.max(s.clientHeight,s.clientWidth))*dpr/300)*300))};
- /** A page as it is read: turned upright and level. */
- async function levelled(d,n,long){const {turn=0,lean=0}=map?.pages[n]??{},c=await d.render(n+1,long,turn);if(!lean)return c;const o=document.createElement('canvas');o.width=c.width;o.height=c.height;const g=o.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,o.width,o.height);g.translate(o.width/2,o.height/2);g.rotate(lean);g.drawImage(c,-o.width/2,-o.height/2);free(c);return o}
+ const levelled=(d,n,long)=>level(d,map?.pages[n],n,long);
  function sheet(n){
    const long=sizeOf(n),{turn=0,lean=0}=map?.pages[n]??{},key=[n,long,turn,lean].join();if(kept.has(key)){const v=kept.get(key);kept.delete(key);kept.set(key,v);return v}
    const work=(async()=>levelled(await open(),n,long))();
@@ -119,6 +135,7 @@ export async function openPrint({api,file,id,piece,seek,told,say=()=>{}}){
      :none?'<span>小節の場所を見つけられませんでした。原譜は見られます</span><button data-c="printFind:new">探し直す</button>'
      :spot&&!spot.exact?'<span>この小節は、原譜に見つかっていません</span>'+(doubt&&!review?'<button data-c="fixOpen">見直す</button>':'')
      :review?''
+     :doubt>3&&doubt>=map.systems.length*.9?'<span class="bad">ほとんどの段が合いません。この原譜は、この曲のものではないかもしれません</span><button data-c="fixOpen">見直す</button>'
      :doubt?'<span title="点線の段は、休みが続くなどで場所を決めきれませんでした">点線の '+doubt+' 段は、場所が確かではありません</span><button data-c="fixOpen">見直す</button>'
      :map?'<button data-c="fixOpen" title="原譜の段と小節の対応を、自分で決める">枠を直す</button>':'';
  }
@@ -151,7 +168,7 @@ export async function openPrint({api,file,id,piece,seek,told,say=()=>{}}){
  if(map)api('printAsk',{piece:id}).then(s=>{if(!closed&&!asking&&s.state!=='none'&&s.source===first.source&&(s.state==='working'||doubtful(map).length&&s.state==='done'))return hear()}).catch(()=>{});
  return {
    mount(to){el=to;if(to.owner!==me)el.innerHTML='<div class="psheets" tabindex="0" aria-label="原譜"></div><div class="pline"><button data-c="printTurn:-1" aria-label="原譜の前のページ">‹</button><span class="pno"></span><button data-c="printTurn:1" aria-label="原譜の次のページ">›</button><span class="pstate grow"></span><button data-c="printFit">幅に合わせる</button></div>';to.owner=me},
-   show,find,fix,card,reviewing:()=>!!review,ask,quiet:()=>api('printAsk',{piece:id,stop:true}),
+   show,find,fix,card,reviewing:()=>!!review,ask,sheets,reload,quiet:()=>api('printAsk',{piece:id,stop:true}),
    /** The music has moved on to this bar. free: the reader has turned to another page. True when the bar is on the page shown. */
    follow(b,free){if(!el||b===bar)return false;const was=bar;bar=b;const p=map&&placeOf(map,b);if(!p){state();return false}if(!free&&p.page!==page){paint(p.page);return true}mark();if(!free&&map.bars[was-1]?.at!==map.bars[b-1]?.at)bring(true);state();return p.page===page},
    turn(d){const all=doc?.pages??map?.pages.length??1,n=Math.max(0,Math.min(all-1,page+d));if(n===page)return false;paint(n);const p=map&&placeOf(map,bar);return !p||p.page!==n},

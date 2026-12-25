@@ -13,6 +13,7 @@ import {chosenFor} from '../engine/play.mjs';
 import {index,soundsReady} from './sound-files.mjs';
 import {shape,shapes,spec} from '../engine/shape.mjs';
 import {pieceFrom,pieceStore,restorePart} from './pieces.mjs';
+import {lookAtPrint,settlePrint} from './piece-print.mjs';
 import {addPatch,addSamples,describe,drop,loadMine,mineOf} from './my-sounds.mjs';
 import {renderPiece,wavFile} from './compose.mjs';
 import {reportOf,sound} from './compose-sound.mjs';
@@ -43,7 +44,7 @@ const tools=[
  tool('inspect','演奏の監査。重い順に5件、場所・値・直し方の id を返す。look で絞る（takes は使われた録音）。why に音の場所（小節）とパートを渡すと、その音の時刻と強さが何で決まったかを返す。',{piece,look:{type:'array',items:{type:'string',enum:Object.keys(looks)}},parts,from,to,more:{type:'boolean',description:'5件より多く'},why:{type:'object',properties:{part:{type:'string'},bar:{type:'number'}},required:['part','bar'],additionalProperties:false}},['piece']),
  tool('render','仕上げの音を裏で作る。start 開始（from・to で一部だけ）／status 進み具合（wait 秒まで待つ）／stop 中断。できた WAV の場所を返す。',{action:{type:'string',enum:['start','status','stop']},piece,version:int('過去の版'),from,to,job:str('start が返す job'),wait:{type:'integer',minimum:0,maximum:45}},['action']),
  tool('listen','音にして、区間とパートの音量・帯域・指摘を短く返す。変えた所だけ作り直す。長い曲は job を返すので render の status で待つ。',{piece,from,to,version:int('過去の版')},['piece']),
- tool('see','曲の画像。overview 全体、roll 音の重なり（8小節まで）、spectrum 帯域の流れ、page 印刷する楽譜（layout と page。area で拡大）。',{piece,kind:{type:'string',enum:['overview','roll','spectrum','page']},parts,from,to,layout,page:int('ページ'),area:{type:'array',items:{type:'number',minimum:0,maximum:1},minItems:4,maxItems:4,description:'[左,上,幅,高さ] 0〜1'}},['piece','kind']),
+ tool('see','曲の画像。overview 全体、roll 音の重なり（8小節まで）、spectrum 帯域の流れ、page 印刷する楽譜（layout と page。area で拡大）。',{piece,kind:{type:'string',enum:['overview','roll','spectrum','page','print']},parts,from,to,layout,answers:{type:'array'},page:int('ページ'),area:{type:'array',items:{type:'number',minimum:0,maximum:1},minItems:4,maxItems:4,description:'[左,上,幅,高さ] 0〜1'}},['piece','kind']),
  tool('compare','2つの版の違い。clip:true で、from〜to を同じ音量にそろえた聴き比べの WAV を作る（表情なし・a・b の3つ）。',{piece,a:int('古い版'),b:int('新しい版'),clip:{type:'boolean'},from,to},['piece','a','b']),
  tool('sounds','音を足す・調べる。make 設計図 patch で音色を作る（書き方は guide の topic=sounds）／add WAV を楽器にする（使ってよい録音だけ）／list／get／remove。返る inst を part に使う。',{action:{type:'string',enum:['make','add','list','get','remove']},name:str('楽器の名前'),patch:{type:'object'},styles:{type:'object',description:'奏法。名前 → patch に重ねる変更'},range:{type:'array',items:{type:'integer'},minItems:2,maxItems:2,description:'[最低,最高] MIDI 番号'},amp:{type:'string',enum:['clean','drive','lead','bass','none']},sound:str('音の id'),files:{type:'array',items:{type:'object',properties:{path:str('WAV の絶対パス'),note:str('c4 など'),layer:{type:'integer',description:'小さいほど弱い'}},required:['path']},maxItems:64},sustain:{type:'boolean',description:'伸ばせる音'}},['action']),
  tool('versions','list 一覧／name 名前を付ける（節目ごとに）／restore 過去の版に戻す（parts・from・to で一部だけも可）／lock 頼まれたパートを固定する。外せるのは利用者だけ。',{piece,action:{type:'string',enum:['list','name','restore','lock']},version:int('対象の版'),name:str('名前'),part:str('固定するパート'),parts,from,to},['piece','action']),
@@ -143,6 +144,7 @@ const call={
  },
  async see(x){
    const {piece:p}=await store.load(x.piece);known(p,x.parts);
+   if(x.kind==='print'){if(x.answers)return say((await settlePrint(store,x.piece,x.answers,client)).join('\n'));const r=await lookAtPrint(store,x.piece,x.page);return {content:[text(r.text),...r.images.map(data=>({type:'image',data,mimeType:'image/png'}))]}}
    if(x.kind==='spectrum'){const s=await sound(store,x.piece);return {content:[picture(spectrum(s.piece,s.r.out,clock(s.piece)))]}}
    if(x.kind==='page'){
      const o={what:'score',...x.layout};if(!['score','part'].includes(o.what))throw Error('page は what を score か part にしてください');if(o.what==='part')known(p,[o.part]);known(p,o.parts);const [d]=await sheets(p,o),n=x.page??1,q=d.pages[n-1];if(!q)throw Error('全 '+d.pages.length+' ページです');const area=x.area??[0,0,1,1];if(area[2]-area[0]<.05||area[3]-area[1]<.05)throw Error('area を確認してください');

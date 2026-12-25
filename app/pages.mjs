@@ -1,7 +1,7 @@
 // ページ送り。作曲の曲を PC とスマホで見るときに共通で使う。
 // ページを送っても音の位置は変えない。鳴っている所へは「再生中の小節へ戻る」で戻る。
 export function pageTurns(view,{turn,full,middle}){
- let from=null,turned=0;
+ let from=null,turned=-1e9;
  view.addEventListener('touchstart',e=>{from=e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY}:null},{passive:true});
  view.addEventListener('touchend',e=>{
    if(!from)return;const t=e.changedTouches[0],dx=t.clientX-from.x,dy=t.clientY-from.y;from=null;

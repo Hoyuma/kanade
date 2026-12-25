@@ -21,10 +21,10 @@ import {phone} from './compose-phone.mjs';
 import {pairing} from './piece-pair.mjs';
 import {index as sounds} from './sound-files.mjs';
 import {taste} from './taste.mjs';
-import {aboutView,decideTags,opening,putPicture,settleIdea,settleTags,sharePdf,useCover,userWrites} from '../app/about.mjs';
+import {aboutView,decideTags,opening,putPicture,settleIdea,settleTags,paperToPhone,sharePdf,useCover,userWrites} from '../app/about.mjs';
 import {attachPdf,readPdf} from './piece-pdf.mjs';
 import {numbersState,readingNow,startNumbers,stopNumbers,takenNumbers} from './piece-numbers.mjs';
-import {keepPrint,pinPrint,printOf,seenOf} from './piece-print.mjs';
+import {keepPrint,keepSheet,pinPrint,pinsStamp,printOf,seenOf} from './piece-print.mjs';
 import {startTags,stopTags,taggingNow,tagState} from './piece-tags.mjs';
 import {keepTagNames} from './tag-names.mjs';
 const here=dirname(fileURLToPath(import.meta.url)),store=pieceStore(),pair=pairing(store),jobs=new Map(),me='あなた';
@@ -72,7 +72,7 @@ async function answer({action,piece:id,...x}){
  if(action==='sounds'){if(x.start)await prepareSounds();return {ready:soundsReady(),more:await newSounds(),place:soundHome,...setup}}
  if(action==='create'){const made=await store.create(x.next?accept(x.next):await fresh((ensembles[x.ensemble]??[]).map(p=>'part '+p).join('\n')),{by:me,summary:String(x.summary??'曲を作る').slice(0,200)});return {piece:made.id,version:made.version}}
  if(action==='load'){const {meta,piece}=await store.load(id,x.version);return {meta,piece,sounds:soundsReady(),mine:catalogue()}}
- if(action==='head'){const m=await store.meta(id),v=m.versions.find(v=>v.version===m.version)??m.versions.at(-1);return {version:m.version,by:v.by,summary:v.summary,locks:m.locks,requests:m.requests??[],phone:m.phone??null,...(store.away()&&(!isOwn(m.version)||v.by==='奏')?{pair:true}:{})}}
+ if(action==='head'){const m=await store.meta(id),v=m.versions.find(v=>v.version===m.version)??m.versions.at(-1);return {version:m.version,settled:await pinsStamp(store,id),by:v.by,summary:v.summary,locks:m.locks,requests:m.requests??[],phone:m.phone??null,...(store.away()&&(!isOwn(m.version)||v.by==='奏')?{pair:true}:{})}}
  if(action==='save')return store.save(id,x.base,accept(x.next),{by:me,summary:String(x.summary??'').slice(0,200)});
  if(action==='lock')return {locks:await store.lock(id,{part:x.part})};
  if(action==='unlock')return {locks:await store.unlock(id,x.part)};
@@ -90,13 +90,14 @@ async function answer({action,piece:id,...x}){
  if(action==='pairClash')return pair.clash(id);
  if(action==='pairChoose')return pair.choose(id,x.picks);
  // Beside the music: who wrote it, the cover, tags that were suggested. No new version comes of it.
- if(action==='about'){const a=await store.about(id,a=>x.fields?userWrites(a,x.fields):x.idea?settleIdea(a,x.idea,!!x.take):x.tags?settleTags(a,x.tags):x.decide?decideTags(a,x.decide):x.use?useCover(a,x.use):x.picture?putPicture(a,x.kind,x.picture):typeof x.share==='boolean'?sharePdf(a,x.share):a);return {about:aboutView(a)}}
+ if(action==='about'){const a=await store.about(id,a=>x.fields?userWrites(a,x.fields):x.idea?settleIdea(a,x.idea,!!x.take):x.tags?settleTags(a,x.tags):x.decide?decideTags(a,x.decide):x.use?useCover(a,x.use):x.picture?putPicture(a,x.kind,x.picture):typeof x.share==='boolean'?sharePdf(a,x.share):typeof x.paper==='boolean'?paperToPhone(a,x.paper):a);return {about:aboutView(a)}}
  if(action==='cover'){const a=(await store.meta(id)).about;return {svg:a?.cover?.[0]??null,own:a?.own?.[0]??null,page:a?.pdf&&a.page?.[1]>=a.pdf[1]?a.page[0]:null}}
  // Where on the original print each bar is.
  if(action==='print')return printOf(store,id);
  if(action==='printSeen')return seenOf(store,id);
  if(action==='printKeep')return keepPrint(store,id,x);
  if(action==='printPin')return pinPrint(store,id,x,x.yui?'結':'user');
+ if(action==='printSheet')return keepSheet(store,id,x);
  if(action==='printAsk')return x.heads?startNumbers(id,x.source,x.heads):x.stop?stopNumbers():x.taken?takenNumbers(id):numbersState(id);
  if(action==='opening'){const {piece:p}=await store.load(id);return {opening:opening(p),mine:catalogue().filter(d=>p.parts.some(q=>q.inst===d.id))}}
  if(action==='tagJob')return x.start?startTags(store,x.start,x.images,x.ask):x.stop?stopTags():tagState();

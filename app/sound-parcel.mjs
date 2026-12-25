@@ -26,7 +26,8 @@ export function noteBody(x){
  const {piece,rev,cancel,kind='note'}=x??{};
  if(!pieceKey(piece)||!whole(rev,1,1e6)||!['note','send'].includes(kind))throw Error('指示を確認してください');
  // parts: which players the phone wants to have on their own.
- if(cancel===true||kind==='send'){const {apart}=x;if(apart!=null&&!partList(apart))throw Error('パートを確認してください');return {piece,rev,kind,...(cancel===true?{cancel:true}:{}),...(apart?{apart}:{})}}
+ // paper: the pictures of the original print are wanted, or no longer.
+ if(cancel===true||kind==='send'){const {apart,paper}=x;if(paper!=null&&typeof paper!=='boolean')throw Error('指示を確認してください');if(apart!=null&&!partList(apart))throw Error('パートを確認してください');return {piece,rev,kind,...(cancel===true?{cancel:true}:{}),...(apart?{apart}:{}),...(typeof paper==='boolean'?{paper}:{})}}
  const {text,from,to,section,parts,heard,at}=x;
  if(!words(text,soundLimits.text)||!text.trim()||!whole(heard,1,1e6)||(from!=null||to!=null)&&!(whole(from,1,2000)&&whole(to,from,2000))||section!=null&&!words(section,40)||
    parts!=null&&!(Array.isArray(parts)&&parts.length<=64&&parts.every(p=>/^\w{1,24}$/.test(p)))||at!=null&&!words(at,40))throw Error('指示を確認してください');
