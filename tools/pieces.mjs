@@ -9,7 +9,7 @@ import {homedir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {gunzipSync,gzipSync} from 'node:zlib';
-import {barOf,dynamicsOf,emptyPiece,parse,settle,writingOf} from '../engine/notation.mjs';
+import {barOf,dynamicsOf,emptyPiece,format,parse,settle,writingOf} from '../engine/notation.mjs';
 import {merge} from '../engine/piece.mjs';
 import {loadMine} from './my-sounds.mjs';
 // Not under AppData: apps in the Windows store sandbox see a private copy of it.
@@ -45,6 +45,7 @@ export function pieceStore(home=pieceHome()){
    for(const v of loose.slice(0,Math.max(0,loose.length-300))){m.versions=m.versions.filter(x=>x!==v);await rm(join(dir(id),'versions',file(v.version)),{force:true})}
  }
  async function put(id,m,piece,{by,summary,name,from}){
+   format(piece,{head:false}); // Refused here, whoever writes: a stored piece must always open.
    const version=Math.max(0,...m.versions.map(v=>v.version),m.version??0)+1;delete piece.written;
    await replace(join(dir(id),'versions',file(version)),gzipSync(JSON.stringify(piece)));
    m.versions.push({version,by,summary:String(summary??'').slice(0,300),at:new Date().toISOString(),...(name?{name}:{}),...(from?{from}:{})});

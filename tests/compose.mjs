@@ -119,6 +119,13 @@ test('written values for the staff fill each bar exactly',()=>{
  for(const b of [1,2,3]){const s=segments(p,get(p,'vln1').notes,b);if(b<3)assert.equal(s.reduce((n,x)=>n+x.ticks,0),p.starts[b+1]-p.starts[b]);else assert.equal(s.length,0)}
  const one=segments(p,get(p,'vln1').notes,1);assert.deepEqual(one.map(s=>[s.value,s.dots,s.tuplet]),[[8,0,3],[8,0,3],[8,0,3],[4,1,0],[8,0,0],[4,0,0]]);assert.ok(one.at(-1).tied);assert.equal(segments(p,get(p,'vln1').notes,2)[0].first,false);
 });
+test('one note without a written length neither closes the score nor gets stored',async()=>{
+ const p=start('@vln1 1 d5:1 | e5:1'),q=structuredClone(p);Object.assign(q.parts[0].notes[0],{at:Q*4-Q/24,dur:Q/24});
+ const s=segments(q,q.parts[0].notes,1);assert.equal(s.reduce((n,x)=>n+x.ticks,0),q.starts[2]-q.starts[1]);assert.ok(s.every(x=>x.value>0));
+ const home=await mkdtemp(join(tmpdir(),'kanade-odd-')),store=pieceStore(home);
+ try{const {id}=await store.create(p,{by:'試験'});await assert.rejects(store.edit(id,1,()=>q,{by:'試験'}),/書けない長さ/);assert.equal((await store.load(id)).meta.version,1)}
+ finally{await rm(home,{recursive:true,force:true})}
+});
 test('the compose server registers beside the correction server',()=>{
  const a={command:'node',args:['mcp.mjs']},b={name:'kanade-compose',command:'node',args:['compose-mcp.mjs']},toml=editCodex(editCodex('',a),b);
  assert.deepEqual(readCodex(toml).args,['mcp.mjs']);assert.deepEqual(readCodex(toml,'kanade-compose').args,['compose-mcp.mjs']);assert.equal(editCodex(editCodex(toml,a),b).match(/mcp_servers/g).length,2);
