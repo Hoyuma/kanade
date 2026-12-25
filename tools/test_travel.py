@@ -112,6 +112,9 @@ def composing(home, away):
     swap(home, away, 1); compose_shelf(away)
     card = away.locator(f'[data-piece="{piece}"]'); card.wait_for(); until('届いた曲の状態', lambda: 'ホストに保存済み' in card.inner_text()); assert '第1版' in card.inner_text()
     print('OK 作曲した曲が届く')
+    TAG = "async([song,name])=>{const m=await import('./tags.mjs');if(name){m.book.make(name);m.book.add(song,name);await m.changed()}await m.syncTags();return m.book.of(song)}"
+    home.evaluate(TAG, [piece, '本番']); until('タグが届く', lambda: away.evaluate(TAG, [piece, '']) == ['本番']); away.evaluate(TAG, [piece, '外で']); until('外で付けたタグも届く', lambda: sorted(home.evaluate(TAG, [piece, ''])) == sorted(['本番', '外で']))
+    until('棚にも出る', lambda: '本番' in card.inner_text()); print('OK タグが両方の PC でそろう')
     ask('/test/down', b'1'); away.evaluate(EDIT, [piece, 'vc', 50]); home.evaluate(EDIT, [piece, 'vln1', 74]); away.evaluate(PASS)
     until('圏外で直した印', lambda: '未送信' in card.inner_text()); assert '手元の1' in card.inner_text(); shot(away, 'piece-off')
     ask('/test/down', b'0'); swap(home, away)
