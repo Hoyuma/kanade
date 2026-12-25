@@ -56,9 +56,14 @@ function agree(o,i,E,b){
  return v<-CAP?-CAP:v;
 }
 const together=(o,e,all,b)=>{const m=Math.max(o.tot[e],all.c[b]),d=(o.tot[e]-all.c[b])/(1+.2*m);return Math.max(-.5*d*d,-4)};
+/** A file often goes on with the players' own sheets. Those are not the score. */
+function scoreOnly(pages){
+ const tall=pages.map(g=>Math.max(0,...g.systems.map(s=>s.y.length))),most=Math.max(0,...tall);if(most<6)return pages;
+ const last=tall.findLastIndex(n=>n>3),first=tall.findIndex(n=>n>3);return pages.map((g,i)=>i>last&&tall.length-1-last>1||i<first&&first>3?{...g,systems:[]}:g);
+}
 /** The systems of all pages in reading order, with their bar lines made plain. */
 function systemsOf(pages){
- const most=Math.max(0,...pages.flatMap(g=>g.systems.map(s=>s.y.length))),out=[];
+ pages=scoreOnly(pages);const most=Math.max(0,...pages.flatMap(g=>g.systems.map(s=>s.y.length))),out=[];
  pages.forEach((pg,page)=>{
    if(pg.systems.length>8||!pg.systems.length)return;const p=pg.p,T=.8*p,big=Math.max(...pg.systems.map(s=>s.y.length)),L=pg.systems.map(s=>({...s,cand:s.cand.map(c=>({...c}))}));
    const bx=s=>s.cand.filter(c=>c.s>.8&&c.side<.2&&c.x>s.x0+11*p).map(c=>c.x),near=(a,b)=>a.filter(x=>b.some(y=>Math.abs(x-y)<T)).length/a.length;
@@ -131,43 +136,52 @@ export function fit(piece,pages){
  const kEnd=X.map((_,q)=>count2(byEnd,pos[q],pe)),kStart=X.map((_,q)=>below(byStart,pe[q],pos));
  // Back to the nearest beginning of a repeat; the second time a first ending may be left out.
  const back=Re.map(r=>{const d=Rs.map(q=>pos[q]-pe[r]),m=Math.max(no,...d.filter(v=>v<-.4));return Rs.flatMap((q,i)=>Math.abs(d[i]-m)<1.1?[[q,1.5]]:[])}),over=Ra.map(q=>all_.filter(r=>pos[q]-pe[r]>.4&&pos[q]-pe[r]<9));
- const start=X.map((x,q)=>x.s===0&&x.head<50?x.head:8+MISS*pos[q]),fin=pe.map(v=>-MISS*(cum.at(-1)-v)),Y=2*n;
- // Leaps without a sign: allowed, dear, and dearer the more bars they pass over.
- function leap(A){
-   const up=new Int32Array(n),down=new Int32Array(n);let k=0;for(let i=0;i<n;i++){if(A[byEnd[i]]+MISS*pe[byEnd[i]]>=A[byEnd[k]]+MISS*pe[byEnd[k]])k=i;up[i]=byEnd[k]}k=n-1;for(let i=n-1;i>=0;i--){if(A[byEnd[i]]>=A[byEnd[k]])k=i;down[i]=byEnd[k]}
-   return q=>{const i=kEnd[q],r=i>0?up[i-1]:-1,t=i<n?down[i]:-1,f=r<0?no:A[r]+MISS*pe[r]-MISS*pos[q],g=t<0?no:A[t];return f>=g?[f,r]:[g,t]};
+ // Three ways to be somewhere: the first time, the second time of a repeat, and
+ // going over it again after a D.C. or D.S. That one is only tried from one place
+ // `P` at a time, and leads on only to what follows `P`: freer, it would become a
+ // cheap way around any trouble.
+ const start=X.map((x,q)=>x.s===0&&x.head<50?x.head:8+MISS*pos[q]),fin=pe.map(v=>-MISS*(cum.at(-1)-v)),Y=3*n,done=q=>q<2*n?fin[q%n]:Math.max(fin[q%n],-JUMP/2);
+ // The best so far along the lines: [value,state] of those that end before a place, or after it.
+ const ahead=(A,m)=>{const o=new Int32Array(n);let k=0;for(let i=0;i<n;i++){if(A[byEnd[i]]+m*pe[byEnd[i]]>=A[byEnd[k]]+m*pe[byEnd[k]])k=i;o[i]=byEnd[k]}return q=>{const r=kEnd[q]>0?o[kEnd[q]-1]:-1;return r<0?[no,-1]:[A[r]-m*(pos[q]-pe[r]),r]}};
+ const behind=A=>{const o=new Int32Array(n);let k=n-1;for(let i=n-1;i>=0;i--){if(A[byEnd[i]]>=A[byEnd[k]])k=i;o[i]=byEnd[k]}return q=>kEnd[q]<n?[A[o[kEnd[q]]],o[kEnd[q]]]:[no,-1]};
+ function forward(A,P){
+   const A1=A.subarray(n,2*n),A2=A.subarray(2*n),v=new Float64Array(Y).fill(no),g=new Int32Array(Y).fill(-1),to=(q,x,h)=>{if(x>v[q]){v[q]=x;g[q]=h}};
+   for(let q=0;q<n;q++)for(const [r,c] of pred[q]){
+     // A second time ends at the repeat sign and goes on as a first.
+     if(isRe[r]){to(q,A[r]-6-c,r);to(q,A1[r]-c,r+n)}else{to(q,A[r]-c,r);to(q+n,A1[r]-c,r+n)}to(q+2*n,A2[r]-c,r+2*n)}
+   Ra.forEach((q,i)=>{for(const r of over[i]){to(q,A1[r]-2,r+n);to(q+2*n,A2[r]-2,r+2*n)}});Re.forEach((r,i)=>{for(const [q,c] of back[i])to(q+n,A[r]-c,r)});
+   const best=A.slice(0,n);for(let q=0;q<n;q++)if(A1[q]>best[q])best[q]=A1[q];const far=ahead(best,MISS),again=behind(best),of=r=>A1[r]>A[r]?r+n:r;let leave=[no,-1],coda=-1;if(P!=null)for(let r=0;r<n;r++){if(Math.abs(pe[r]-P)<.3&&best[r]>leave[0])leave=[best[r],r];if(coda<0||A2[r]>A2[coda])coda=r}
+   for(let q=0;q<n;q++){let [x,r]=far(q);if(r>=0)to(q,x-JUMP,of(r));if(P==null){[x,r]=again(q);if(r>=0)to(q,x-JUMP,of(r));continue}if(pos[q]>P-.3)to(q,A2[coda]-JUMP-MISS*Math.max(0,pos[q]-P),coda+2*n);if(leave[1]>=0&&pos[q]<P-3)to(q+2*n,leave[0]-JUMP,of(leave[1]))}return [v,g];
  }
- function leapBack(A){
-   const up=new Float64Array(n+1).fill(no),low=new Float64Array(n+1).fill(no);for(let i=n-1;i>=0;i--)up[i]=Math.max(up[i+1],A[byStart[i]]-MISS*pos[byStart[i]]);for(let i=0;i<n;i++)low[i+1]=Math.max(low[i],A[byStart[i]]);
-   return q=>Math.max(up[kStart[q]]+MISS*pe[q],low[kStart[q]]);
+ function backward(A,P){
+   const v=new Float64Array(Y).fill(no),up=(q,x)=>{if(x>v[q])v[q]=x},far=new Float64Array(n+1).fill(no),again=new Float64Array(n+1).fill(no);let coda=no,leave=no;if(P!=null)for(let t=0;t<n;t++){if(pos[t]>P-.3)coda=Math.max(coda,A[t]-MISS*Math.max(0,pos[t]-P));if(pos[t]<P-3)leave=Math.max(leave,A[t+2*n])}
+   for(let i=n-1;i>=0;i--){const t=byStart[i];far[i]=Math.max(far[i+1],A[t]-MISS*pos[t])}for(let i=0;i<n;i++)again[i+1]=Math.max(again[i],A[byStart[i]]);
+   for(let q=0;q<n;q++){for(const [t,c] of succ[q]){up(q,A[t]-c-(isRe[q]?6:0));up(q+n,(isRe[q]?A[t]:A[t+n])-c);up(q+2*n,A[t+2*n]-c)}
+     const k=kStart[q],f=Math.max(far[k]+MISS*pe[q],P==null?again[k]:Math.abs(pe[q]-P)<.3?leave:no)-JUMP;up(q,f);up(q+n,f);up(q+2*n,coda-JUMP)}
+   Ra.forEach((q,i)=>{for(const r of over[i]){up(r+n,A[q]-2);up(r+2*n,A[q+2*n]-2)}});Re.forEach((r,i)=>{for(const [q,c] of back[i])up(r,A[q+n]-c)});return v;
  }
- function forward(A){
-   const A1=A.subarray(n),v=new Float64Array(Y).fill(no),g=new Int32Array(Y).fill(-1);
-   for(let q=0;q<n;q++){for(const [r,c] of pred[q]){
-       // A second time ends at the repeat sign and goes on as a first.
-       let a=isRe[r]?A[r]-6:A[r],h=r;if(isRe[r]&&A1[r]>a){a=A1[r];h=r+n}if(a-c>v[q]){v[q]=a-c;g[q]=h}
-       if(!isRe[r]&&A1[r]-c>v[q+n]){v[q+n]=A1[r]-c;g[q+n]=r+n}}}
-   Ra.forEach((q,i)=>{for(const r of over[i])if(A1[r]-2>v[q]){v[q]=A1[r]-2;g[q]=r+n}});Re.forEach((r,i)=>{for(const [q,c] of back[i])if(A[r]-c>v[q+n]){v[q+n]=A[r]-c;g[q+n]=r}});
-   const best=A.slice(0,n);for(let q=0;q<n;q++)if(A1[q]>best[q])best[q]=A1[q];const far=leap(best);for(let q=0;q<n;q++){const [f,r]=far(q);if(f-JUMP>v[q]){v[q]=f-JUMP;g[q]=A1[r]>A[r]?r+n:r}}return [v,g];
- }
- function backward(A){
-   const v=new Float64Array(Y),far=leapBack(A.subarray(0,n));for(let q=0;q<n;q++){let a=no,b=no;for(const [t,c] of succ[q]){a=Math.max(a,A[t]-c);b=Math.max(b,A[t+n]-c)}v[q]=isRe[q]?a-6:a;v[q+n]=isRe[q]?a:b}
-   Ra.forEach((q,i)=>{for(const r of over[i])v[r+n]=Math.max(v[r+n],A[q]-2)});Re.forEach((r,i)=>{for(const [q,c] of back[i])v[r]=Math.max(v[r],A[q+n]-c)});for(let q=0;q<n;q++){const f=far(q)-JUMP;v[q]=Math.max(v[q],f);v[q+n]=Math.max(v[q+n],f)}return v;
- }
- function solve(em){
+ function solve(em,P){
    const blank=()=>new Float64Array(Y).fill(no),F=[null,blank()],G=[null,blank()],bk=[null,null],at=(q,b)=>em[(q%n)*(B+2)+b];for(let q=0;q<n;q++)F[1][q]=at(q,1)-start[q];
-   for(let b=2;b<=B;b++){const A=F[b-1].map((v,q)=>Math.max(v,G[b-1][q])),[v,g]=forward(A);for(let q=0;q<Y;q++){if(q<n&&-NOPRINT*(b-1)-start[q]>v[q]){v[q]=-NOPRINT*(b-1)-start[q];g[q]=-1}v[q]+=at(q,b)}F.push(v);G.push(A.map(x=>x-NOPRINT));bk.push(g)}
-   const R=[];R[B]=new Float64Array(Y);for(let q=0;q<Y;q++)R[B][q]=fin[q%n];for(let b=B-1;b>0;b--)R[b]=backward(R[b+1].map((v,q)=>v+at(q,b+1))).map((v,q)=>Math.max(v,R[b+1][q]-NOPRINT));
-   let total=no,q=0;for(let i=0;i<Y;i++){const v=Math.max(F[B][i],G[B][i])+fin[i%n];if(v>total){total=v;q=i}}
+   for(let b=2;b<=B;b++){const A=F[b-1].map((v,q)=>Math.max(v,G[b-1][q])),[v,g]=forward(A,P);for(let q=0;q<Y;q++){if(q<n&&-NOPRINT*(b-1)-start[q]>v[q]){v[q]=-NOPRINT*(b-1)-start[q];g[q]=-1}v[q]+=at(q,b)}F.push(v);G.push(A.map(x=>x-NOPRINT));bk.push(g)}
+   const R=[];R[B]=new Float64Array(Y);for(let q=0;q<Y;q++)R[B][q]=done(q);for(let b=B-1;b>0;b--)R[b]=backward(R[b+1].map((v,q)=>v+at(q,b+1)),P).map((v,q)=>Math.max(v,R[b+1][q]-NOPRINT));
+   let total=no,q=0;for(let i=0;i<Y;i++){const v=Math.max(F[B][i],G[B][i])+done(i);if(v>total){total=v;q=i}}
    const path=[];for(let b=B;b>=1;b--){if(q<0||G[b][q]>F[b][q]){path.push([b,-1]);continue}path.push([b,q]);q=b>1?bk[b][q]:-1}return {total,path:path.reverse(),F,R,em};
  }
- let r;for(let it=0;it<3;it++){r=solve(emission());if(it<2){const next=relearn(r.path.map(([b,q])=>[b,q<0?-1:q%n]));if(next.every((a,s)=>a.every((u,i)=>u===who[s][i])))break;who=next}}
+ const learn=(P,most)=>{let r;for(let it=0;it<most;it++){r=solve(emission(),P);if(it<most-1){const next=relearn(r.path.map(([b,q])=>[b,q<0?-1:q%n]));if(next.every((a,s)=>a.every((u,i)=>u===who[s][i])))break;who=next}}return r};
+ let r=learn(null,3);
+ // Back without a repeat sign: perhaps a D.C. or D.S. Try every line near there.
+ const stuck=r.path.findIndex(([,q],i)=>{const a=r.path[i-1]?.[1];return i&&q>=0&&a>=0&&pos[q%n]<pe[a%n]-3&&!(q>=n&&isRe[a%n])});
+ if(stuck>0){
+   const s0=X[r.path[stuck-1][1]%n].s,places=[...new Set(X.flatMap((x,q)=>Math.abs(x.s-s0)<=1?[pe[q]]:[]))],em=emission(),was=who;let best=null;
+   for(const P of places){const t=solve(em,P).total;if(!best||t>best[0])best=[t,P]}
+   if(best[0]>r.total+SURE){const t=learn(best[1],3);if(t.total>r.total+SURE)r=t;else who=was}
+ }
  const odd=new Set(),used=sys.map(()=>new Set());
  for(const [,q0] of r.path){if(q0<0)continue;const x=X[q0%n];for(let z=x.i;z<x.j;z++)used[x.s].add(z);for(let z=x.i+1;z<x.j;z++){const c=sys[x.s].cand[z-1];if(c.s>.8&&c.thick<.9)odd.add(x.s)}}
  sys.forEach((sy,s)=>{const xx=lines(s);sy.cand.forEach((c,z)=>{if(!used[s].has(z)&&xx[z+1]-xx[z]>(z?9:11)*sy.p&&c.s>.8)odd.add(s)})});
  const bars=r.path.map(([b,q0])=>{
    if(q0<0)return {bar:b};const q=q0%n,x=X[q],p=sys[x.s].p,at=(q,b)=>b<1||b>B?-99:r.em[q*(B+2)+b];let other=no;
-   for(let t=0;t<n;t++){if(X[t].s===x.s&&Math.abs(X[t].x0-x.x0)<1.2*p&&Math.abs(X[t].x1-x.x1)<1.2*p)continue;other=Math.max(other,r.F[b][t]+r.R[b][t],r.F[b][t+n]+r.R[b][t+n])}
+   for(let t=0;t<n;t++){if(X[t].s===x.s&&Math.abs(X[t].x0-x.x0)<1.2*p&&Math.abs(X[t].x1-x.x1)<1.2*p)continue;for(let l=t;l<Y;l+=n)other=Math.max(other,r.F[b][l]+r.R[b][l])}
    return {bar:b,sys:x.s,x0:x.x0,x1:x.x1,margin:r.total-other,pin:at(q,b)-Math.max(at(q,b-1),at(q,b+1)),pass:q0>=n?2:1};
  });
  return {systems:sys,bars:settled(bars,sys.length,odd)};
