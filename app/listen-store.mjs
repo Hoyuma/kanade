@@ -41,6 +41,7 @@ export async function cancelNote(db,id){
  changed();sync(db);
 }
 /** Ask the PC for the newest version; apart: the players wanted on their own. */
+export const askPaper=(db,p,paper)=>writeNote(db,{piece:p.piece,kind:'send',title:p.title,text:'',paper});
 export const askAgain=(db,p,apart)=>writeNote(db,{piece:p.piece,kind:'send',title:p.title,text:'',...(apart?{apart}:{})});
 // Only this field set of the row is changed: a rewriting made meanwhile stays.
 const patch=(db,id,change)=>io(db,(s,f,t)=>{const k=['listen-note',id],r=t.get(k);r.onsuccess=()=>{if(!r.result)return;const x=change(r.result);if(x)t.put(x,k);else if(x===null)t.delete(k)};return r});
@@ -48,8 +49,8 @@ const settle=(db,r)=>patch(db,r.id,n=>r.state==='done'?{...n,state:'done',reply:
 async function syncNotes(db){
  const mine=await notes(db);
  for(const n of mine)if(n.rev>n.sent&&n.state!=='done'){
-   const {piece,rev,kind,text,from,to,section,parts,heard,at,cancel,apart}=n;await patch(db,n.id,x=>({...x,trying:true}));
-   try{const r=await post('note/'+n.id,{piece,rev,kind,cancel,text,from,to,section,parts,heard,at,apart});await patch(db,n.id,x=>({...x,sent:Math.max(x.sent,rev)}));await settle(db,r)}
+   const {piece,rev,kind,text,from,to,section,parts,heard,at,cancel,apart,paper}=n;await patch(db,n.id,x=>({...x,trying:true}));
+   try{const r=await post('note/'+n.id,{piece,rev,kind,cancel,text,from,to,section,parts,heard,at,apart,paper});await patch(db,n.id,x=>({...x,sent:Math.max(x.sent,rev)}));await settle(db,r)}
    catch(e){if([400,409,413,429].includes(e.status)){await patch(db,n.id,x=>x.rev===rev?{...x,error:e.status===429?'未対応の指示が多すぎます。済んでから送ってください':'この指示は送れません。書き直してください'}:undefined);continue}throw e}
  }
  const rows=await post('notes'),seen=new Set(rows.map(r=>r.id));
@@ -77,7 +78,7 @@ async function fetchSound(db,label){
  const same=kept&&old.version===version;
  const put=(keep,paper)=>io(db,(s,f,t)=>{if(about)t.put(about,['piece-about',piece]);putPrint(f,t,piece,paper);
    for(let i=0;i<parts.length;i++)f.delete(partKey(id,i));if(same);else if(keep)f.put(kept,before(piece));else f.delete(before(piece));f.put(own,here(piece));
-   t.put({piece,id,version,title:label.title,seconds:label.seconds,size:own.size+(paper?.row.size??0),at:new Date().toISOString(),words:music.words??'',about:aboutOf(about),art:artOf(about),hasPdf:!!music.pdf?.data,fresh:true,older:same?old.older??null:keep?{version:old.version,size:old.size}:null},here(piece))});
+   t.put({piece,id,version,title:label.title,seconds:label.seconds,size:own.size+(paper?.row.size??0),at:new Date().toISOString(),words:music.words??'',about:aboutOf(about),art:artOf(about),hasPdf:!!music.pdf?.data,hasPaper:!!paper,noPaper:!paper&&typeof music.noPrint==='string'?music.noPrint.slice(0,80):'',fresh:true,older:same?old.older??null:keep?{version:old.version,size:old.size}:null},here(piece))});
  // One version back is kept for comparison, unless the device is full.
  try{await put(!!kept&&!same,paper)}catch{try{await put(false,paper)}catch{await put(false,null)}}
  navigator.storage?.persist?.().catch(()=>{});

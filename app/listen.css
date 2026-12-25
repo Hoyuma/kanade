@@ -23,8 +23,8 @@
 
 /* 2つの音 */
 #listen .lkeys{justify-content:center}#listen .lkeys button{flex:1;max-width:120px;white-space:nowrap}#listen .lkeys .big{flex:1.2}#listen .lextra{display:flex;gap:6px;align-items:center;overflow-x:auto;scrollbar-width:none}#listen .lextra>*{flex:none}#listen .lextra button{min-height:42px;padding:4px 12px;font-size:14px}#listen .lextra [aria-pressed=true]{color:var(--a);border-color:var(--a)}#listen .lseg{display:flex;background:var(--b);border-radius:10px;padding:3px;gap:2px}#listen .lseg button{border:0;background:none;color:var(--d);min-height:38px}#listen .lseg [aria-pressed=true]{background:var(--k);box-shadow:0 1px 3px #0003}
-#listen .lpick{flex:none;background:var(--p);border-top:2px solid var(--a);padding:9px 11px;display:grid;gap:8px;max-height:52dvh;overflow:auto}#listen .chips.wrap{flex-wrap:wrap}#listen .lpick .chips [aria-pressed=true]{background:var(--a);border-color:var(--a);color:var(--p)}
-#listen.calm :is(.ltop,.lsec,.lkeys,.lextra,.lmodes){display:none}#listen.calm .lplay{padding-bottom:max(6px,env(safe-area-inset-bottom))}#listen.full .lpick{display:none}
+#listen :is(.lpick,.lpaper){flex:none;background:var(--p);border-top:2px solid var(--a);padding:9px 11px;display:grid;gap:8px;max-height:52dvh;overflow:auto}#listen .chips.wrap{flex-wrap:wrap}#listen .lpick .chips [aria-pressed=true]{background:var(--a);border-color:var(--a);color:var(--p)}
+#listen.calm :is(.ltop,.lsec,.lkeys,.lextra,.lmodes){display:none}#listen.calm .lplay{padding-bottom:max(6px,env(safe-area-inset-bottom))}#listen.full :is(.lpick,.lpaper){display:none}
 
 @media(max-width:380px){#listen .ltop{gap:4px;padding:6px}#listen .ltop button{padding:4px 7px;font-size:13px}}#listen .lwrite{flex:none;background:var(--p);border-top:2px solid var(--a);padding:6px 9px}.ink-row{display:flex;gap:6px;align-items:center;overflow-x:auto;scrollbar-width:none}.ink-row>*{flex:none}.ink-row input{flex:1!important;min-width:0;font-size:16px!important;min-height:44px}.ink-lost{max-height:30dvh;overflow:auto;padding-top:6px}#listen.inking :is(.lsec,.lextra){display:none}#listen.drawing .lleaf{touch-action:none;cursor:crosshair}#listen.dark .pink{filter:invert(1) hue-rotate(180deg)}
 /* 操作が隠れて紙面が広がっても、見ている行の位置が変わらないように、下に余白を持つ */
@@ -35,3 +35,4 @@
 /* 原譜 */
 #listen .lview.paper{background:#e9e6df;touch-action:pan-x pan-y}#listen .paper .pfolio{position:relative;margin:0 auto;background:#fff}#listen .paper img{display:block;width:100%;height:100%;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #listen .pbar1{position:absolute;padding:0;min-height:0;min-width:0;border:0;border-radius:3px;background:none;touch-action:manipulation}#listen .pbar1.on{background:#4a3cc024;box-shadow:inset 0 0 0 2px #4a3cc0}#listen .pbar1.doubt.on{background:#c27a1026;box-shadow:inset 0 0 0 2px #c27a10}
+#listen .lpaper p{margin:0}#listen .lpaper button{min-height:44px}

@@ -31,7 +31,7 @@ async function send(piece,version,parts=[]){
      // The PDF itself only if this piece may, and never at the cost of the sound.
      if(share?.[0]&&pdf&&pdf[0].size<=8*1048576)try{say(piece,{text:'元の PDF を添えています'});const {sourcePdf}=await import('./piece-about.mjs'),b=new Uint8Array(await (await sourcePdf(piece)).arrayBuffer());let s='';for(let i=0;i<b.length;i+=32768)s+=String.fromCharCode(...b.subarray(i,i+32768));music.pdf={name:pdf[0].name,data:btoa(s)}}catch{}}
    // Pictures of the original print. If they cannot be made the sound goes without them.
-   if(paper)try{const [{picturesFor,picturesMost},{sourcePdf}]=await Promise.all([import('./print-send.mjs'),import('./piece-about.mjs')]);const p=await picturesFor({api:compose,piece,music,newest:version===meta.version,file:async()=>(await sourcePdf(piece)).arrayBuffer(),room:picturesMost-(music.pdf?.data.length??0)*.75,say:text=>say(piece,{text})});if(p)music.print=p}catch(e){console.warn('原譜の画像',e.message)}
+   if(paper)try{const [{picturesFor,picturesMost},{sourcePdf}]=await Promise.all([import('./print-send.mjs'),import('./piece-about.mjs')]);const p=await picturesFor({api:compose,piece,music,newest:version===meta.version,file:async()=>(await sourcePdf(piece)).arrayBuffer(),room:picturesMost-(music.pdf?.data.length??0)*.75,say:text=>say(piece,{text})});if(p)music.print=p;else music.noPrint='大きすぎて、音と一緒に送れませんでした'}catch(e){console.warn('原譜の画像',e.message);music.noPrint='PC で画像を作れませんでした'}
    // Sounds that were added on this PC: the phone only needs their names and staves.
    music.mine=mine.filter(d=>music.parts.some(p=>p.inst===d.id)).map(({patch,styles,samples,...d})=>({...d,patch:{},styles:Object.fromEntries(Object.keys(styles??{}).map(k=>[k,{}]))}));
    // A part that has left the piece since it was chosen is passed over.
@@ -42,7 +42,7 @@ async function send(piece,version,parts=[]){
      const tracks=[];for(let k=0;k<=own.length;k++)tracks.push((await encode(await compose('',{piece,version,parts:own,split:k},'/vault/compose-sound'),part=>say(piece,{text:'選んだパートを圧縮しています',part:(k+part)/(own.length+1)}),apartRate)).file);
      apart={parts:own,tracks};
    }
-   const whole=()=>pack({piece,version,title:music.title,seconds,music,audio:file,apart});let blob=await whole();if(blob.size>soundLimits.piece&&music.print){delete music.print;blob=await whole()}
+   const whole=()=>pack({piece,version,title:music.title,seconds,music,audio:file,apart});let blob=await whole();if(blob.size>soundLimits.piece&&music.print){delete music.print;music.noPrint='大きすぎて、音と一緒に送れませんでした';blob=await whole()}
    if(blob.size>soundLimits.piece)throw Error('この曲は圧縮しても '+sizeText(blob.size)+' あり、1曲の上限 '+sizeText(soundLimits.piece)+' を超えます'+(own.length?'。分けて送るパートを減らすと収まることがあります':''));
    const chunks=[];for(let i=0;i<blob.size;i+=chunkSize)chunks.push(await digest(blob.slice(i,i+chunkSize)));
    uploads.set(piece,up={version,parts:parts.join(),paper,pictures:!!music.print,blob,label:{id:'s-'+crypto.randomUUID(),piece,version,title:music.title,seconds,size:blob.size,hash:await digest(blob),chunks}});
@@ -79,7 +79,10 @@ export async function relay(force){
    for(const n of await post('notes')){
      if(n.kind==='send'){
        const known=(await compose('phones')).pieces.find(p=>p.piece===n.piece&&p.on);if(!known)continue;
-       if(!n.cancel)await compose('phoneSet',{piece:n.piece,want:true,...(n.apart?{apart:n.apart}:{})}).catch(e=>{if(!n.apart)throw e;return compose('phoneSet',{piece:n.piece,want:true})});
+       // Asked for on a phone: that is the user's own yes, or no, for this piece. It is on disk before the cloud forgets the wish.
+       if(!n.cancel&&typeof n.paper==='boolean'){await compose('about',{piece:n.piece,paper:n.paper});(await import('./about-share.mjs')).pokeAbout()}
+       if(!n.cancel&&n.paper===false)await compose('phoneSet',{piece:n.piece,purge:true});
+       else if(!n.cancel)await compose('phoneSet',{piece:n.piece,want:true,...(n.apart?{apart:n.apart}:{})}).catch(e=>{if(!n.apart)throw e;return compose('phoneSet',{piece:n.piece,want:true})});
        await post('noted/'+n.id,{rev:n.rev});continue;
      }
      const {state}=await compose('phoneNote',{piece:n.piece,note:n});if(state==='elsewhere')continue;

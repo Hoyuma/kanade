@@ -75,9 +75,16 @@ try:
         api(action='phoneSet', piece=one, want=True); sent(1, True); l = there(); assert len(l) == 1 and api(action='phones')['pieces'][0]['sent']['pictures'] is True, l
         assert (home / 'p' / one / 'print.json').exists(); big = l[0]['size']; fetch(); k = kept(); assert k['version'] == 1 and k['notes'] == 4 and k['seconds'] > 30 and not k['inside'] and k['print']['bars'] == BARS and k['pictures'] == 2 * len(k['print']['pages']) >= 4, k
         assert not any(b'%PDF' in f.read_bytes() for f in home.rglob('*') if f.is_file() and 'p' not in f.relative_to(home).parts[:1]); assert ph.evaluate("async i=>{const {openLibrary}=await import('./storage.mjs');return (await import('./listen-store.mjs')).pdfOf(await openLibrary(),i).then(()=>true,()=>false)}", one) is False
+        # スマホから頼む。いったん PC の許しを外し、圏外で押しても残り、つながると届く。頼んでいない間は送らない
+        api(action='about', piece=one, paper=False); api(action='phoneSet', piece=one, again=1); sent(1, False); pc.evaluate("async()=>(await import('./about-share.mjs')).syncAbout(undefined,true)"); fetch(); assert kept()['pictures'] == 0
+        opened = lambda: (ph.locator(f'[data-do^="piece:{one}"]:visible').first.click(), ph.wait_for_selector('#listen .lview canvas')); paper = lambda: ph.locator('.lpaper').inner_text(); mark = lambda: api(action='load', piece=one)['meta']['about'].get('paper', [None])[0]
+        ph.reload(); ph.wait_for_selector('.piece'); login(ph); opened(); ph.locator('[data-l=paper]').click(); assert '頼んだ曲だけ' in paper(); shot(ph, 'wish'); down(True); ph.locator('[data-l=paperYes]').click(); expect(ph.locator('.lpaper')).to_contain_text('頼みました'); expect(ph.locator('.lpaper')).to_contain_text('圏外'); down(False)
+        # 取り消せて、PC には何も残らない。頼み直す
+        ph.locator('[data-l^=paperBack]').click(); expect(ph.locator('.lpaper')).to_contain_text('この曲の原譜を頼む'); fetch(); relay(); pc.wait_for_timeout(300); assert mark() is False; ph.locator('[data-l=paperYes]').click(); fetch(); expect(ph.locator('.lpaper')).to_contain_text('ホストの PC で奏が開くと')
+        sent(1, True); assert mark() is True; pc.evaluate("async()=>(await import('./about-share.mjs')).syncAbout(undefined,true)"); fetch(); expect(ph.locator('.lnew')).to_contain_text('原譜が届きました'); ph.locator('[data-l=swap]').click(); ph.wait_for_selector('.paper .pfolio img'); assert kept()['pictures'] >= 4; ph.locator('[data-l=face]').click(); ph.wait_for_selector('#listen .lview canvas'); ph.locator('[data-l=close]').click()
         # スマホで開く。原譜に替え、押した所から鳴り、ページも追う
         ph.reload(); ph.wait_for_selector('.piece'); login(ph); ph.locator(f'[data-do^="piece:{one}"]:visible').first.click(); ph.wait_for_selector('#listen .lview canvas'); ph.locator('[data-l=face]').click(); ph.wait_for_selector('.paper .pfolio img'); shot(ph, 'phone'); on = lambda: ph.locator('.pbar1.on').get_attribute('data-bars'); assert on() == '1'
-        S = "async()=>{const {inspect}=await import('./listen.mjs'),{S,out}=inspect();return {at:S.at,starts:S.piece.starts,free:S.free,time:out.time}}"; ph.locator('.pbar1').nth(3).click(); assert on() == '4'; s = ph.evaluate(S); assert s['starts'][4] <= s['at'] < s['starts'][5], s
+        S = "async()=>{const {inspect}=await import('./listen.mjs'),{S,out}=inspect();return {at:S.at,starts:S.piece.starts,free:S.free,time:out.time}}"; ph.locator('.pbar1').nth(3).click(); s = ph.evaluate(S); assert on() == '4', (on(), s['at'] / 40320, s['time'], ph.locator('.lsheet').is_visible()); assert s['starts'][4] <= s['at'] < s['starts'][5], s
         first = ph.evaluate("async()=>{const m=(await import('./listen.mjs')).inspect().S.paper;return m.pages}"); assert first[1] >= 2; last = int(ph.locator('.pbar1').last.get_attribute('data-bars')); ph.evaluate("async b=>{const {inspect}=await import('./listen.mjs'),{S,out}=inspect();out.time=S.sec(S.piece.starts[b])}", last); ph.wait_for_timeout(200)
         ph.locator('[data-l=play]').click(); ph.wait_for_function("b=>document.querySelector('.pfolio')?.dataset.page==='1'&&+document.querySelector('.pbar1.on')?.dataset.bars>b", arg=last, timeout=20000)
         # 送っても音は続き、戻るボタンで追い直す
@@ -98,7 +105,14 @@ try:
         ph.reload(); ph.wait_for_selector('.piece'); login(ph); ph.locator(f'[data-do^="piece:{one}"]:visible').first.click(); ph.wait_for_selector('#listen .lview canvas'); assert ph.locator('[data-l=face]').count() == 0; ph.locator('[data-l=close]').click()
         # もう一度送るようにして、同じ版を受け直しても、前の版は残る。連携をやめれば何も送らない
         api(action='about', piece=one, paper=True); api(action='phoneSet', piece=one, again=3); sent(3, True); fetch(); k = kept(); assert k['version'] == 3 and k['older'] == 2 and k['print'] and k['pictures'], k
-        api(action='about', piece=one, paper=False); pc.evaluate("async()=>(await import('./about-share.mjs')).syncAbout(undefined,true)"); fetch(); k = kept(); assert k['version'] == 3 and not k['print'] and k['pictures'] == 0, '画像だけが消える'
+        # スマホからやめる。この端末の画像はその場で消え、PC の許しも外れる。音と前の版は残る
+        ph.locator(f'[data-do^="piece:{one}"]:visible').first.click(); ph.wait_for_selector('.paper .pfolio img'); shot(ph, 'again'); ph.locator('[data-l=paper]').click(); assert '受け取っています' in paper(); ph.locator('[data-l=paperNo]').click(); ph.wait_for_selector('#listen .lview canvas'); k = kept(); assert k['version'] == 3 and k['older'] == 2 and not k['print'] and k['pictures'] == 0 and k['seconds'] > 30, k
+        ph.locator('[data-l=close]').click(); fetch()
+        for _ in range(20):
+            relay()
+            if mark() is False and not api(action='phones')['pieces'][0]['purge']: break
+            pc.wait_for_timeout(300)
+        assert mark() is False and not any(s['size'] >= big for s in there()); fetch(); assert kept()['pictures'] == 0
         # スマホで曲を消すと、画像も残らない
         api(action='about', piece=one, paper=True); api(action='phoneSet', piece=one, again=3); sent(3, True); fetch(); assert kept()['pictures']; ph.evaluate("async i=>{const {openLibrary}=await import('./storage.mjs');await (await import('./listen-store.mjs')).forget(await openLibrary(),i)}", one); k = kept(); assert k['gone'] and k['pictures'] == 0 and not k['print'], k
         api(action='phoneSet', piece=one, on=False, want=False); n = len(there()); relay(); assert len(there()) == n

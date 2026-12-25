@@ -28,3 +28,7 @@ test('壊れた画像は受け取らず、音だけにする',()=>{
  const good={v:1,form:'x',map:null,pages:[{n:0,w:10,h:20,small:'AAAA',full:'AAAAAAAA'}]},g=takePrint(good);assert.equal(g.row.size,9);assert.deepEqual(g.row.pages,[{n:0,w:10,h:20,full:true}]);
  for(const bad of [null,{},{...good,v:2},{...good,pages:[]},{...good,pages:[{...good.pages[0],small:'<svg>'}]},{...good,pages:[{...good.pages[0],w:'9'}]},{...good,map:{pages:[]}}])assert.equal(takePrint(bad),null);
 });
+const {noteBody}=await import('../app/sound-parcel.mjs');
+test('スマホからの頼みは、許す・やめるのどちらかだけを運ぶ',()=>{
+ const n={piece:'p-00000001',rev:1,kind:'send'};assert.equal(noteBody({...n,paper:true}).paper,true);assert.equal(noteBody({...n,paper:false}).paper,false);assert.ok(!('paper' in noteBody(n)));assert.throws(()=>noteBody({...n,paper:'yes'}));assert.equal(noteBody({...n,paper:true,cancel:true}).cancel,true);
+});
