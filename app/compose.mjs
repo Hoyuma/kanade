@@ -67,7 +67,8 @@ async function watch(){
  const s=S,h=await api('head',{piece:s.id}).catch(()=>null);if(!h||s!==S||s.dirty||s.saving)return;
  const news=JSON.stringify([h.locks,h.requests])!==JSON.stringify([s.meta.locks,s.meta.requests??[]]);
  if(h.version!==s.version){await reload();toast(h.pair?h.summary==='ホストの変更と合わせた'?'ホストの変更と合わせました':'ホストの'+versionText(h.version)+'になりました　'+h.by+'　'+h.summary:h.by+' が第'+h.version+'版を書きました　'+h.summary)}
- else if(news){s.meta.locks=h.locks;s.meta.requests=h.requests;sides();partsList()}
+ if(S?.print&&h.settled!==S.settled){const had=S.settled!==undefined;S.settled=h.settled;if(had)S.print.reload().catch(()=>{})}
+ if(h.version===s.version&&news){s.meta.locks=h.locks;s.meta.requests=h.requests;sides();partsList()}
 }
 async function reload(){const {meta,piece,mine}=await api('load',{piece:S.id});register(mine);S.meta=meta;S.piece=settle(piece);S.version=meta.version;S.sel=new Set([...S.sel].filter(id=>part()?.notes.some(n=>n.id===id)));if(!part())S.part=S.piece.parts[0]?.id;if(['final','light'].includes(sound.kind()))sound.stop();S.bar=Math.min(S.bar,S.piece.bars);S.report=null;draw();report()}
 async function report(){const s=S,{report:r}=await api('report',{piece:s.id,version:s.version}).catch(()=>({}));if(s===S&&r){s.report={...r,version:s.version};sides()}}
@@ -98,7 +99,9 @@ async function withPrint(){
 async function fixAct(op,v){
  const f=S.print.fix;
  if(op==='fixOpen'){if(S.mode!=='compose')setMode('compose');S.writing=null;S.input=S.fine=false;S.low=false;S.view='score';S.layout='full';if(innerWidth>1100&&S.face!=='both')setFace('both');else draw();return f.open()}
- if(op==='fixAsk')return S.print.ask();if(op==='fixQuiet')return S.print.quiet();
+ if(op==='fixAsk')return S.print.ask();
+ if(op==='fixAi'){toast('AI に渡す切り抜きを用意しています');const n=await S.print.sheets();await save();const text='原譜の点線の段（'+n+' 段）を確かめる。see の kind=print から始める';if(!(S.meta.requests??[]).some(r=>!r.done&&/^原譜の点線の段/.test(r.text)))S.meta.requests=(await api('ask',{piece:S.id,text})).requests;sides();return toast('依頼に入れました。Claude Code か Codex で「奏の依頼を進めて」と頼んでください',6000)}
+if(op==='fixQuiet')return S.print.quiet();
  if(op==='fixFirst')return f.first(v?+v:+$('#fixNumber').value);
  return f[{fixYes:'yes',fixEven:'even',fixAt:'at',fixLater:'later',fixClose:'close',fixDrop:'drop',fixUndo:'undo'}[op]](v==null?undefined:+v);
 }

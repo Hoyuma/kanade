@@ -124,6 +124,23 @@ try:
         press('fixOpen') if not page.locator('.pfix').count() else None; page.locator('.psys.mine').first.click(); expect(page.locator('.pfix')).to_contain_text('結が、印刷の番号で確かめた')
         while page.locator('.psys.mine').count(): page.locator('.psys.mine').first.click(); page.wait_for_selector('[data-c="fixDrop"]'); press('fixDrop'); page.wait_for_timeout(200); idle()
         assert kept() == [] and dots() == had
+        # Claude Code・Codex に頼む。切り抜きと短い文を作り、AI の答えは同じ保存を通る
+        def mcp(*calls, name='claude-code'):
+            lines = [dict(jsonrpc='2.0', id=0, method='initialize', params=dict(clientInfo=dict(name=name)))] + [dict(jsonrpc='2.0', id=i + 1, method='tools/call', params=dict(name='see', arguments=dict(piece=one, kind='print', **a))) for i, a in enumerate(calls)]
+            return [json.loads(o)['result'] for o in subprocess.run(['node', 'tools/compose-mcp.mjs'], cwd=ROOT, env=env, input='\n'.join(map(json.dumps, lines)).encode() + b'\n', capture_output=True).stdout.splitlines()[1:]]
+        r = mcp(dict())[0]; assert r['isError'] and 'AI に頼む' in r['content'][0]['text']
+        press('fixOpen') if not page.locator('.pfix').count() else None; press('fixAi'); expect(page.locator('.toast')).to_contain_text('奏の依頼を進めて', timeout=20000); expect(page.locator('.cside')).to_contain_text('原譜の点線の段')
+        r = mcp(dict())[0]['content']; words = r[0]['text']; pics = [Image.open(io.BytesIO(base64.b64decode(c['data']))) for c in r[1:]]; assert len(pics) == had and all(p.width <= 1568 and p.height <= 1568 for p in pics) and len(words) < 1500, (len(words), [p.size for p in pics])
+        if SHOTS: [p.save(f'{SHOTS}/ai-{i}.png') for i, p in enumerate(pics)]; pathlib.Path(f'{SHOTS}/ai.txt').write_text(words, encoding='utf8')
+        # 期待する音の数は、曲の中身と合っている
+        P = api('load', piece=one)['piece']; block = words.split('\nn=1')[1].split('\nn=2')[0].splitlines(); bars = [int(x) for x in block[1].split()[1:]]; row = block[2].split(); q = next(p for p in P['parts'] if p['id'] == row[0]); want = [len({n['at'] for n in q['notes'] if P['starts'][b] <= n['at'] < P['starts'][b + 1]}) for b in bars]; assert [0 if w in ('休', '伸') else int(w.replace('長', '')) for w in row[1:]] == want, (row, want)
+        # 利用者が決めた段は動かない。名乗りを user にしても、利用者の決定にはならない
+        page.locator('.psys').nth(1).click(); expect(page.locator('.pfix')).to_contain_text('2段目'); press('fixYes'); page.wait_for_timeout(200); idle(); mine = kept(); assert len(mine) == 1 and mine[0]['by'] == 'user'
+        r = mcp(dict(answers=['1 first=3', '2 ok', '9 ok', '全部OK']), name='user')[0]['content'][0]['text']; assert '利用者が決めた段' in r and 'n=9 はありません' in r and '第12小節から' in r and '読めません' in r, r
+        assert mine[0] in kept() and [p['by'] for p in kept() if p['by'] != 'user'] == ['AI']; page.wait_for_function("()=>/ほかで決められました/.test(document.querySelector('.toast').textContent)", timeout=20000); idle(); assert dots() == 0
+        press('fixOpen') if not page.locator('.pfix').count() else None; page.locator('.psys.mine').last.click(); expect(page.locator('.pfix')).to_contain_text('AI が確かめた段'); r = mcp(dict(answers=['2 undo']))[0]['content'][0]['text']; assert '取り消し' in r; page.wait_for_timeout(3500); idle(); assert len(kept()) == 1
+        while page.locator('.psys.mine').count(): page.locator('.psys.mine').first.click(); page.wait_for_selector('[data-c="fixDrop"]'); press('fixDrop'); page.wait_for_timeout(200); idle()
+        assert kept() == [] and dots() == had
         # 全部「合っている」と答えると、点線がなくなり、開き直しても残る
         for _ in range(8):
             if not page.locator('.pfix').count() or not dots(): break

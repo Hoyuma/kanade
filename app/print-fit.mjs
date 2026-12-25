@@ -203,9 +203,19 @@ export function fit(piece,pages,pins=[]){
  const seen=new Set(bars.filter(b=>{const h=held.get(b.bar);return h?.x0!=null&&b.sys!=null&&inPlace({s:b.sys,x0:b.x0,x1:b.x1},h)}).map(b=>b.bar));
  // A leap that no sign asks for may be right, but it is not certain.
  r.path.forEach(([,q],i)=>{const a=r.path[i-1]?.[1];if(!i||q<0||a<0)return;const x=X[q%n],y=X[a%n];if(q>=2*n||a>=2*n||pred[q%n].some(v=>v[0]===a%n)||isRe[a%n]||over[Ra.indexOf(q%n)]?.includes(a%n))return;odd.add(x.s).add(y.s)});
- return {systems:sys,bars:settled(bars,sys.length,odd,new Set(firsts.map(v=>v[1])),seen),near:begin.map(m=>[...m].sort((a,b)=>b[1]-a[1]).slice(0,4).map(v=>v[0])),
-   // One bar to every line that stands out, from where the first bar begins.
-   even:sys.map((sy,s)=>{const at=bars.find(b=>b.sys===s)?.x0??lead(sy);return [at,...sy.cand.filter((c,i)=>c.x>at+2*sy.p&&(c.s>.8||i===sy.cand.length-1)).map(c=>c.x)]})};
+ /** For somebody who is to look at a doubtful system: the few staves that tell the bars
+  *  apart best, and what should stand there, bar by bar. */
+ const clue=(s,list)=>{
+   const l=list.filter(b=>b.sys===s),at=l[0]?.bar;if(!at)return null;let z=at;for(const b of l)if(b.bar-z<=3)z=Math.max(z,b.bar);const from=Math.max(1,at-1),to=Math.min(B,z+1,from+15),bs=Array.from({length:to-from+1},(_,i)=>from+i),word=(ns,b)=>{const a=piece.starts[b],e=piece.starts[b+1],on=new Set(ns.filter(x=>x.at>=a&&x.at<e).map(x=>x.at));return on.size?on.size+(ns.some(x=>x.at>=a&&x.at<e&&x.dur>=2*Q)?'長':''):ns.some(x=>x.at<a&&x.at+x.dur>a)?'伸':'休'};
+   const rows=who[s].flatMap((u,i)=>{if(units[u].perc)return [];const ns=units[u].ix.flatMap(k=>piece.parts[k].notes),words=bs.map(b=>word(ns,b));return [{y:sys[s].y[i][1],part:units[u].ix.map(k=>piece.parts[k].id).join('+'),words,tells:words.filter((v,k)=>k&&v!==words[k-1]).length+new Set(words).size}]});
+   // Two staves that play alike tell no more than one.
+   const other=new Set();return {from,rows:rows.sort((a,b)=>b.tells-a.tells).filter(r=>!other.has(r.words.join())&&other.add(r.words.join())).slice(0,3).sort((a,b)=>a.y-b.y).map(({tells,...r})=>r)};
+ };
+ const told=settled(bars,sys.length,odd,new Set(firsts.map(v=>v[1])),seen);
+ return {systems:sys,clues:sys.map((_,s)=>told.some(b=>b.sys===s&&!b.sure)?clue(s,told):null),bars:told,near:begin.map(m=>[...m].sort((a,b)=>b[1]-a[1]).slice(0,4).map(v=>v[0])),
+   // One bar to every line that stands out, from the very beginning of the system: a
+   // place there that no bar was given to is the likeliest thing to be overlooked.
+   even:sys.map(sy=>{const at=lead(sy);return [at,...sy.cand.filter((c,i)=>c.x>at+2*sy.p&&(c.s>.8||i===sy.cand.length-1)).map(c=>c.x)]})};
 }
 /** Sure or doubtful, system by system. Anything odd casts doubt on its neighbours,
  *  up to the next system whose own notes say where it stands. */
