@@ -8,6 +8,8 @@ export const onSift=f=>redraw=f;
 const linked=(x,k=V.link)=>!k||(k==='on'?x.state!=='off':k==='off'?x.state==='off':['wait','bad'].includes(x.state));
 /** x: {id,state}. state: on, off, wait or bad. Two tags chosen: the songs that have both. */
 export const sifted=x=>linked(x)&&V.on.every(t=>book.has(x.id,t))&&!V.not.some(t=>book.has(x.id,t));
+/** What the shelf is narrowed to, in words. */
+export const siftWords=()=>[V.on.join('＋'),V.not.length?V.not.join('・')+' を除く':'',V.link?links[V.link]:''].filter(Boolean).join('　');
 export const tagWords=id=>book.of(id).flatMap(t=>[t,book.yomi(t)]).join(' ').toLowerCase();
 const sorted=l=>[...l].sort((a,b)=>book.yomi(a).localeCompare(book.yomi(b),'ja'));
 export const tagLine=id=>{const l=sorted(book.of(id));return '<div class="tagline" data-words="'+esc(tagWords(id))+'"><span class="tags">'+l.slice(0,8).map(t=>'<span>'+esc(t)+'</span>').join('')+(l.length?'<small class="rest" data-all="'+l.length+'" hidden></small>':'<small>タグなし</small>')+'</span><button type="button" data-tag="song" data-id="'+esc(id)+'">タグ</button></div>'};

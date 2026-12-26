@@ -32,7 +32,7 @@ const server={name:'kanade-compose',command:process.execPath,args:[join(here,'co
 const list=x=>{if(!Array.isArray(x)||x.length>64||x.some(p=>!/^\w{1,24}$/.test(p)))throw Error('パートを確認してください');return x};
 let running=0;const waiting=[];
 function render(id,version,mute,how=''){
- const key=[id,version,how,...mute].join();let j=jobs.get(key);if(j&&j.state!=='error')return j;
+ const key=[id,version,how,...mute].join();let j=jobs.get(key);if(j){if(j.state==='error')jobs.delete(key);return j} // a failure is told once; asked again, it is tried again
  // Only the newest wish of a piece is worth the wait.
  for(const [k,o] of jobs)if(o.id===id&&o.how===how&&o.state==='waiting'){o.state='dropped';jobs.delete(k)}
  jobs.set(key,j={id,how,state:'waiting',start(){running++;j.state='working';const c=spawn(process.execPath,[join(here,'compose-sound.mjs'),id,String(version),mute.join(),how],{stdio:['ignore','ignore','pipe'],windowsHide:true});let e='';c.stderr.on('data',d=>e+=d);

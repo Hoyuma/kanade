@@ -60,7 +60,7 @@ import {studyDialog} from './study-ui.mjs';
 import {recordTake} from './recording.mjs';
 import {manualReview} from './manual-review.mjs';
 import {board,palette,transport} from './ui.mjs';
-import {composeShelf,linkOf,pieceAct,quiet,readiness,readyTag,shelfNav} from './music-shelf.mjs';
+import {composeShelf,gather,linkOf,pieceAct,quiet,readiness,readyTag,shelfNav} from './music-shelf.mjs';
 import {scoreStages,syncPage} from './sync-page.mjs';
 import {sidePanel} from './workspace.mjs';
 import {families,familyList,durations,signButton,noteSign,loadSigns} from './palettes.mjs';
@@ -625,9 +625,22 @@ function slur(){
  u.mode='select';u.from=[at,j];notice('スラーの終点を選んでください');render()
 }
 const slim=matchMedia('(max-width:740px),(max-height:510px)');slim.addEventListener('change',()=>{if(tab==='shelf'&&shelfKind==='score')render()});
+// The player keeps its own list and place. Its files are brought in once the shelf is there,
+// so that the first press can already sound.
+let player=null,onShelf={rows:[],ids:[],label:'すべての曲'},bringing;
+const thePlayer=()=>bringing??=import('./player-view.mjs').then(m=>{m.init({db,notice,rows:async()=>(await gather(db)).rows,shown:()=>tab,open:()=>{stop();if(dlg.open)dlg.close();tab='player';render()},
+ visit:(piece,go)=>openPiece(piece,{...go,home:'player'})});m.setShelfRows(onShelf.rows);m.showing(onShelf);return player=m},e=>{bringing=null;throw e});
+function playerTab(){
+ if(player&&page.querySelector(':scope>.kp')){for(const n of [...page.childNodes])if(!n.matches?.('.kp'))n.remove();return}
+ page.innerHTML='<p role="status">開いています…</p>';thePlayer().then(m=>{if(tab==='player'){const nav=page.querySelector('.shelf-nav');m.page(page);if(nav)page.append(nav)}}).catch(fail);
+}
+async function openPiece(id,go){
+ if(dlg.open)dlg.close();stop();player?.pause();const back=()=>{tab=go?.home??'shelf';shelfKind='compose';render()};if(desktop())return compose(id,go,back);
+ const {openListen}=await import('./listen.mjs');return openListen(db,back,id,go);
+}
 let shelfKind=sessionStorage.getItem('kanade-kind')==='score'?'score':'compose',findPiece='',freshPieces;
 function shelf(){
- if(shelfKind==='compose'){freshPieces=composeShelf({page,db,shown:()=>tab==='shelf'&&shelfKind==='compose',find:findPiece,onfind:v=>findPiece=v});return}
+ if(shelfKind==='compose'){freshPieces=composeShelf({page,db,shown:()=>tab==='shelf'&&shelfKind==='compose',find:findPiece,onfind:v=>findPiece=v,onlist:l=>{onShelf=l;player?.setShelfRows(l.rows);player?.showing(l)}});return}
  const all=items.map(x=>({id:x.id,state:linkOf(status(x)),x})),rows=all.filter(sifted).map(r=>r.x).filter(x=>filters.every((f,i)=>!f||x[keys[i]]===f));
  // Only the songs move. On a phone the tools that are seldom needed come after them.
  const rare=head('音楽棚',rows.length+' 件の楽譜',btn('recent','最近開いた')+btn('marks','書き込み一覧')+btn('trash','ごみ箱 '+library.trash.size)+btn('syncList','同期の一覧')+btn('jobs','結への依頼')+btn('cloud','クラウドから取得')+(signedIn()?btn('checkRemoved','削除を確認'):'')+btn('receive','持ち出しを読込')+btn('import','＋ 取り込む')+btn('new','＋ 新しい楽譜',false,'prime'))+
@@ -705,7 +718,8 @@ function render(fresh=false){
  document.body.classList.toggle('on-shelf',tab!=='desk');
  const marker=$('top').querySelector('.state');
  if(marker&&c)marker.dataset.song=c.id;
- ({desk,shelf,book,storage,sync:syncTab})[tab](fresh);
+ ({desk,shelf,book,storage,sync:syncTab,player:playerTab})[tab](fresh);
+ if(tab==='desk')player?.pause();else if(tab==='shelf'&&!player)setTimeout(()=>thePlayer().catch(()=>{}),600);player?.refreshMini();
  if(tab!=='desk'){page.insertAdjacentHTML('beforeend',shelfNav(tab));page.style.setProperty('--shelf-top',$('top').offsetHeight+'px')}
  // What is brought into view must not end up under the part that stays.
  document.documentElement.style.scrollPaddingTop=tab==='shelf'?$('top').offsetHeight+(page.querySelector('.shelf-head')?.offsetHeight??0)+8+'px':'';
@@ -1251,18 +1265,22 @@ function usePlan(plan){
  render(true);
 }
 // 作曲 is a screen of its own over the desk. It needs the PC, so only there.
-async function compose(id){
+async function compose(id,go,back=()=>{tab='shelf';shelfKind='compose';render()}){
  if(!desktop())return notice('作曲モードは PC の奏で使えます。');
  stop();const {openCompose}=await import('./compose.mjs');
- await openCompose($('compose'),to=>{void to;tab='shelf';shelfKind='compose';render()},id,db);
+ player?.pause();await openCompose($('compose'),back,id,db,go);
 }
 async function act(key){
  const [op,v,i]=key.split(':'),x=items.find(t=>t.id===v);
  if(op==='shelf'){stop();shelfKind=v==='score'?'score':'compose';if(tab!=='sync')tab='shelf';if(dlg.open)dlg.close();return render()}
  if(op==='newPiece')return compose('new');
- if(op==='piece'){
-   if(dlg.open)dlg.close();stop();if(desktop())return compose(v);
-   const {openListen}=await import('./listen.mjs');return openListen(db,()=>{tab='shelf';shelfKind='compose';render()},v);
+ if(op==='piece')return openPiece(v);
+ if(op==='player'){stop();if(dlg.open)dlg.close();tab='player';return render()}
+ if(/^stream(All|Mix|From|Next|Last)$/.test(op)){
+   // Called without a wait when it can be: a phone lets sound begin only from the press itself.
+   const m=player??await thePlayer(),{ids,label}=onShelf;stop();
+   if(op==='streamNext'||op==='streamLast'){m.add(v,op==='streamNext');return notice(op==='streamNext'?'次に流します':'最後に足しました')}
+   if(dlg.open)dlg.close();return m.flow(ids,{label,shuffle:op==='streamMix',...(op==='streamFrom'?{first:v}:{})});
  }
  if(op==='syncAll'){stop();if(tab==='desk')shelfKind='score';tab='sync';if(dlg.open)dlg.close();return render()}
  if(op.startsWith('piece')||/^yui(Tags|Go|Stop|Close)$/.test(op)){const again=()=>tab==='sync'?freshSync?.():freshPieces?.();await pieceAct({op,piece:v,rest:key.split(':').slice(2),db,dialog,dlg,notice,again});return tab==='sync'?freshSync?.():freshPieces?.()}
@@ -2268,12 +2286,13 @@ page.oninput=e=>{
 page.onchange=e=>{
  const {id,value}=e.target;
  // The shelf of pieces draws itself. Drawn anew here, it would swallow the press that ended the typing.
- if(id==='filterText'||id==='findPiece'||e.target.closest('.shelf-look,.draft-editor,.visit,.route-seek'))return;
+ if(id==='filterText'||id==='findPiece'||e.target.closest('.kp,.shelf-look,.draft-editor,.visit,.route-seek'))return;
  if(id==='speed'){tempo(+value)?.catch(fail);return}
 
  stop();
  if(id.startsWith('filter'))filters[+id.at(-1)]=value;
 
+ if(id==='mark')return act('jumpTo:'+value);
  if(id==='jump'){reset(fit(+value-1,c.bars.length-1));goto(at,0)}
 
 

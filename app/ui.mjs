@@ -215,6 +215,11 @@ export function steppers(u){
  const counter=(key,label,val)=>'<span class="counter">'+b('size:'+key+':-1','−',false,label+'を減らす')+'<strong>'+val+label+'</strong>'+b('size:'+key+':1','＋',false,label+'を増やす')+'</span>';
  return '<div class="row dimensions">'+counter('cols','小節',u.cols)+' × '+counter('rows','行',u.rows)+'</div>'
 }
+/** 練習番号へ. Only where the score has some. */
+function signs(c,at){
+ const l=c.measures.flatMap((m,i)=>m.rehearsal?[[i,m.rehearsal]]:[]);if(!l.length)return '';if(l[0][0])l.unshift([0,'冒頭']);const now=l.findLast(([i])=>i<=at)?.[0]??0;
+ return '<select id="mark" aria-label="練習番号へ移る">'+l.map(([i,t])=>'<option value="'+i+'"'+(i===now?' selected':'')+'>'+(i||t==='冒頭'?esc(t):'冒頭　'+esc(t))+'　'+(i+1)+'小節</option>').join('')+'</select>';
+}
 export function transport(c,u,start,count,bpm,loop,tick){
  const end=Math.min(start+count,c.bars.length);
  const range=u.workspace==='practice'?b('pick',u.pick==null?u.rehearse?.label||'範囲選択':u.pick<0?'始点を押す':'終点を押す',u.pick!=null,'譜面で反復範囲を選ぶ','pick-range'):'';
@@ -225,5 +230,5 @@ export function transport(c,u,start,count,bpm,loop,tick){
    (range?b('study:0','研究',false,'音と奏法・苦手マップ・録音比較','study-mobile'):'')+tempo+
    b('loop','反復',loop)+(u.rehearse?b('unpin',range?'固定を解除':u.rehearse.label+' ×',true,'再生範囲の固定を解除'):b('hear','前後を聴く'))+
    b('practicePlan','範囲・テンポ'+(u.rehearse?.id?' '+u.rehearse.completed+' 回':''))+b('tick','拍音',tick)+
-   '<input id="speed" type="range" min="36" max="192" aria-label="テンポ" value="'+bpm+'"><span class="push"></span><div class="row unit">送り'+tabs('unit',[['bar','小節'],['row','行'],['page','ページ']],u.unit)+'</div><div class="row jump">'+b('prev','前へ')+'<input id="jump" aria-label="開始小節" type="number" value="'+(start+1)+'" min="1" max="'+c.bars.length+'"> 〜 '+end+' / '+c.bars.length+b('next','次へ')+'</div></div>'
+   '<input id="speed" type="range" min="36" max="192" aria-label="テンポ" value="'+bpm+'"><span class="push"></span>'+signs(c,start)+'<div class="row unit">送り'+tabs('unit',[['bar','小節'],['row','行'],['page','ページ']],u.unit)+'</div><div class="row jump">'+b('prev','前へ')+'<input id="jump" aria-label="開始小節" type="number" value="'+(start+1)+'" min="1" max="'+c.bars.length+'"> 〜 '+end+' / '+c.bars.length+b('next','次へ')+'</div></div>'
 }
