@@ -19,7 +19,9 @@
 
 #listen .lsheets{position:relative;flex:1;min-height:0;display:flex}#listen .lsheets .lview{flex:1}#listen .lback{position:absolute;left:50%;transform:translateX(-50%);bottom:12px;border-radius:99px;z-index:3;box-shadow:0 3px 12px #0004}
 /* 全画面　譜面だけ。中央を押すと操作が出る */
-#listen.full{padding-top:0}#listen.full :is(.ltop,.lsec,.lplay,.lmodes,.lnew,.lnotes,.lsheet){display:none}#listen.full.hud .ltop{display:flex;position:absolute;inset:0 0 auto;z-index:4;padding-top:max(6px,env(safe-area-inset-top))}#listen.full.hud .lplay{display:grid;position:absolute;inset:auto 0 0;z-index:4}#listen.full .lview{padding-top:env(safe-area-inset-top)}
+#listen.full{padding-top:0}#listen .lsec [data-l=mark]{position:sticky;left:-10px;z-index:1;width:7.6em;color:var(--a);font-weight:600;box-shadow:8px 0 8px -6px var(--p)}
+#listen .lfrom{flex:none;display:flex;gap:6px;align-items:center;padding:4px 6px 4px 14px;background:var(--p);border-bottom:1px solid var(--l)}#listen .lfrom button{border:0;color:var(--a);background:none}#listen.calm .lfrom{display:none}
+#listen.full :is(.ltop,.lsec,.lplay,.lmodes,.lnew,.lfrom,.lnotes,.lsheet){display:none}#listen.full.hud .ltop{display:flex;position:absolute;inset:0 0 auto;z-index:4;padding-top:max(6px,env(safe-area-inset-top))}#listen.full.hud .lplay{display:grid;position:absolute;inset:auto 0 0;z-index:4}#listen.full .lview{padding-top:env(safe-area-inset-top)}
 
 /* 2つの音 */
 #listen .lkeys{justify-content:center}#listen .lkeys button{flex:1;max-width:120px;white-space:nowrap}#listen .lkeys .big{flex:1.2}#listen .lextra{display:flex;gap:6px;align-items:center;overflow-x:auto;scrollbar-width:none}#listen .lextra>*{flex:none}#listen .lextra button{min-height:42px;padding:4px 12px;font-size:14px}#listen .lextra [aria-pressed=true]{color:var(--a);border-color:var(--a)}#listen .lseg{display:flex;background:var(--b);border-radius:10px;padding:3px;gap:2px}#listen .lseg button{border:0;background:none;color:var(--d);min-height:38px}#listen .lseg [aria-pressed=true]{background:var(--k);box-shadow:0 1px 3px #0003}

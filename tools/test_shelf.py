@@ -97,7 +97,7 @@ def phone(pw):
         ready = lambda p: (p.set_default_timeout(8000), p.on('pageerror', lambda e: errors.append(str(e))), p.on('dialog', lambda d: d.accept()), p.add_init_script(WAV + 'window.score=' + json.dumps(SCORE)))
         ready(page); page.goto(origin); page.wait_for_selector('.studio'); page.evaluate(SEED); page.close(); page = ctx.new_page(); ready(page)
         shot = lambda n: SHOTS and page.screenshot(path=f'{SHOTS}/shelf-{w}-{n}.png'); do = lambda op: page.locator(f'[data-do="{op}"]:visible').first.click(); l = lambda op: page.locator(f'#listen [data-l="{op}"]:visible').first.click()
-        page.goto(origin); page.wait_for_selector('.piece'); assert on(page) == '作曲' and page.locator('.shelf-nav button').all_inner_texts() == ['音楽棚', '同期と保存', '設定']; assert fits(page); shot('compose')
+        page.goto(origin); page.wait_for_selector('.piece'); assert on(page) == '作曲' and page.locator('.shelf-nav button').all_inner_texts() == ['音楽棚', 'プレイヤー', '同期と保存', '設定']; assert fits(page); shot('compose')
         do('piece:p-0000000b'); page.wait_for_selector('#listen .lview canvas'); expect(page.locator('#listen .lname b')).to_have_text('合成の夜'); shot('practice')
         assert page.locator('#listen .lmodes button').all_inner_texts() == ['練習', '作曲', '書き込み']; l('play'); assert not page.locator('[data-l=write]:visible').count(), '練習に指示のボタンがある'; page.wait_for_timeout(500); l('list'); assert page.locator('[data-l=write]:visible').count() == 1; expect(page.locator('#listen .lnotes')).to_be_visible(); shot('notes')
         l('practice'); expect(page.locator('#listen .lnotes')).to_be_hidden()
