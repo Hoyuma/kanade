@@ -20,6 +20,9 @@ NAMES = ['い　夜の港', 'ろ　朝の丘', 'は　雨の庭', 'に　星の�
 SMALL = "()=>[...document.querySelectorAll('.kp button,.kp-mini button,.kp-sheet button,.shelf-flow button,.piece-play')].filter(e=>e.offsetWidth&&(e.offsetHeight<42||e.offsetWidth<42)).map(e=>e.outerHTML.slice(0,80))"
 LOST = "()=>[...document.querySelectorAll('.kp button,.kp-mini button,.kp-sheet button,.shelf-flow button')].filter(e=>{const r=e.getBoundingClientRect();return r.width&&!e.closest('.kjump')&&(r.left<-1||r.right>innerWidth+1)}).map(e=>e.outerHTML.slice(0,80))"
 
+# ボタンの文字が、ボタンの外へ出ていないか。小節の数は3桁でも見る
+SPILL = "()=>{const l=[...document.querySelectorAll('[data-live=from]')],t=l.map(e=>e.textContent);l.forEach(e=>e.textContent='165 小節');try{return [...document.querySelectorAll('.kgo .prime,.kmore button,.kjump button')].filter(e=>{const r=document.createRange();r.selectNodeContents(e);const a=r.getBoundingClientRect(),b=e.getBoundingClientRect();return b.width&&(a.left<b.left-1||a.right>b.right+1)}).map(e=>e.innerText)}finally{l.forEach((e,i)=>e.textContent=t[i])}}"
+
 
 def checks(page, name, phone):
     ev = page.evaluate; page.set_default_timeout(15000); p = lambda op: page.locator(f'[data-p="{op}"]:visible').first.click(); d = lambda op: page.locator(f'[data-do="{op}"]:visible').first.click()
@@ -30,6 +33,7 @@ def checks(page, name, phone):
     def shot(n):
         for what in (SMALL, LOST): assert not ev(what), (name, n, ev(what))
         assert ev('document.documentElement.scrollWidth<=innerWidth'), (name, n)
+        assert not ev(SPILL), (name, n, ev(SPILL))
         if SHOTS: page.wait_for_timeout(500); page.screenshot(path=f'{SHOTS}/player-{name}-{n}.png')
     # 棚の並びのまま流す。開いた曲ではなく、棚に残ったまま鳴る
     page.wait_for_selector('[data-do=streamAll]:visible'); order = ev("()=>[...document.querySelectorAll('.piece')].map(e=>e.dataset.piece)"); d('streamAll'); until('S.want&&S.song&&!audio.paused&&audio.currentTime>.3')
@@ -39,6 +43,15 @@ def checks(page, name, phone):
     p('open'); page.wait_for_selector('.kp .kroll canvas'); page.wait_for_function("()=>document.querySelector('.kjump')"); shot('player')
     # 練習番号と冒頭
     words = page.locator('.kjump button').all_inner_texts(); assert words == ['冒頭', 'A', 'B'], words; p('bar:9'); until('K.barNow()===9'); expect(page.locator('.kjump .on')).to_have_text('B'); p('bar:1'); until('K.barNow()===1')
+    # 下へ送った位置は、段が替わっても、描き直しても動かない。譜面の欄の中でもスクロールは使わない（iPhone で画面ごと上へ戻った）
+    assert page.locator('.kgo .prime').inner_text().split() == ['開く', '1', '小節'], page.locator('.kgo .prime').inner_text()
+    ev("()=>{document.querySelector('.kstage').style.maxHeight='420px';document.querySelector('.kstage').scrollTop=90;window.moved=[];for(const n of ['scrollTo','scrollIntoView','scrollBy']){const o=Element.prototype[n];Element.prototype[n]=function(...a){if(!this.matches('.kjump'))moved.push(n+' '+this.className);return o.apply(this,a)}}}")
+    seen = set()
+    for bar in (3, 5, 7, 9, 12):
+        ev(f'()=>{{const {{S}}=K.inspect();K.acts.seek(S.song.sec(S.song.P.starts[{bar}])+.05)}}'); page.wait_for_timeout(450); seen.add(ev("()=>document.querySelector('.kleaf').style.transform")); assert ev("()=>[document.querySelector('.kstage').scrollTop,document.querySelector('.kroll').scrollTop,moved.length]") == [90, 0, 0], (name, bar)
+        assert ev("()=>{const a=document.querySelector('.kroll').getBoundingClientRect(),c=document.querySelector('.kroll .cur').getBoundingClientRect();return c.bottom>a.top&&c.top<a.bottom&&c.left>=a.left&&c.right<=a.right}"), (name, bar, '線が見えない')
+    assert len(seen) > 1, seen
+    ev("()=>{const s=document.createElement('style');s.id='low';s.textContent='.kstage{max-height:420px}';document.head.append(s)}"); ev("()=>K.acts.repeat()"); assert ev("()=>document.querySelector('.kstage').scrollTop") == 90; ev("()=>{K.acts.repeat();K.acts.repeat();document.querySelector('#low').remove()}"); p('bar:1'); until('K.barNow()===1')
     # 停止と再生の連打。最後の操作だけが残る
     for k in range(9): p('play'); page.wait_for_timeout(40 + k * 7)
     page.wait_for_timeout(350); assert st('[S.want,audio.paused]') == [False, True]; at = st('S.pos'); page.wait_for_timeout(300); assert abs(st('S.pos') - at) < .05

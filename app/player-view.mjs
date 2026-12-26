@@ -9,7 +9,7 @@ import {book} from './tags.mjs';
 import {desktop} from './sync.mjs';
 const time=t=>(t/60|0)+':'+String(Math.floor(t%60)).padStart(2,'0'),b=(op,t,{cls='',label='',on,off}={})=>'<button type="button" data-p="'+op+'"'+(cls?' class="'+cls+'"':'')+(label?' aria-label="'+esc(label)+'" title="'+esc(label)+'"':'')+(on==null?'':' aria-pressed="'+on+'"')+(off?' disabled':'')+'>'+t+'</button>';
 const root=document.createElement('section'),roll=document.createElement('div'),box=document.createElement('dialog'),mini=document.createElement('aside');root.className='kp';roll.className='kroll';box.className='kp-sheet';mini.className='kp-mini';mini.hidden=true;mini.setAttribute('aria-label','再生中');document.body.append(mini,box);
-let env={},sheet=null,rollKey='',follow=null,shelf={ids:[],label:'すべての曲'};
+let env={},sheet=null,drawn=null,rollKey='',follow=null,shelf={ids:[],label:'すべての曲'};
 const pick={from:'shelf',tags:[],how:'all',sort:'changed',mix:false,only:'all'};
 const hue=id=>{let h=7;for(const c of id)h=(h*31+c.charCodeAt(0))%360;return h};
 /** env: db, rows() for the shelf's songs, notice, visit(piece,{bar,loop}), shown(): which tab is on. */
@@ -33,7 +33,7 @@ const loopWord=()=>S.loop?S.loop.join('–')+' 小節'+(S.speed<1?'　'+Math.rou
 function draw(){
  const id=now(S.q),s=S.song;document.body.classList.toggle('has-mini',!!id&&S.used);drawMini();
  if(sheet&&!box.contains(document.activeElement?.matches?.('input')?document.activeElement:null))sheets[sheet]?.();
- if(!root.isConnected)return;const top=root.querySelector('.kqueue ol')?.scrollTop??0,side=root.querySelector('.kjump')?.scrollLeft??0,focus=root.contains(document.activeElement)&&document.activeElement.dataset.p;
+ if(!root.isConnected)return;const top=root.querySelector('.kqueue ol')?.scrollTop??0,down=root.querySelector('.kstage')?.scrollTop??0,side=root.querySelector('.kjump')?.scrollLeft??0,focus=root.contains(document.activeElement)&&document.activeElement.dataset.p;
  root.style.setProperty('--h',hue(id??'kanade'));
  if(!id){root.innerHTML='<div class="kidle"><h1>何を流しますか</h1><p>曲を開かずに、棚の曲を続けて聴けます。</p><div class="row">'+b('sheet:range','流す曲を選ぶ',{cls:'prime'})+b('all',ic.shuffle+'すべてシャッフル')+'</div></div>';return}
  const l=S.q.list,after=l.slice(S.q.at+1).find(can),wait=S.note;
@@ -41,9 +41,9 @@ function draw(){
   (s?map(s)+'<div class="ktime"><span data-live="time"></span><b data-live="bar"></b><span>'+time(s.end)+'</span></div><div class="kjump" role="group" aria-label="練習番号へ移る">'+s.marks.map(m=>b('bar:'+m.bar,esc(markWord(m)),{label:markText(m)})).join('')+'</div>':'<div class="kwait"></div>')+
   '<div class="kkeys">'+b('shuffle',ic.shuffle,{label:S.q.shuffle?'シャッフル中。並び順に戻す':'シャッフルする',on:S.q.shuffle})+b('back',ic.back,{label:'曲の頭・前の曲'})+b('play',S.want?ic.pause:ic.play,{cls:'kplay',label:S.want?'一時停止':'再生'})+b('next',ic.next,{label:'次の曲'})+b('repeat',ic.repeat+(S.q.repeat==='one'?'<sub>1</sub>':''),{label:words[S.q.repeat],on:S.q.repeat!=='off'})+'</div>'+
   '<div class="kmore">'+b('sheet:loop',ic.loop+'<span>'+loopWord()+'</span>',{on:!!S.loop,off:!s})+b('sheet:part',ic.part+'<span>'+(s?.own?esc(s.ownName)+(S.level==='normal'?'':'　'+levels[S.level]):'自分のパート')+'</span>',{on:S.level!=='normal'&&!!s?.own,off:!s})+b('spot',ic.spot+'<span>ここに印</span>',{off:!s})+b('sheet:set',ic.more+'<span>'+(S.sleep?S.sleep==='song'?'この曲まで':'タイマー中':'再生の設定')+'</span>',{on:!!S.sleep})+'</div>'+
-  '<div class="kgo">'+b('visit','この楽譜を開く　<small data-live="from"></small>',{cls:'prime',off:!s})+b('sheet:queue',ic.list+'<span><small>'+(S.q.at+1)+' / '+l.length+'</small>'+(after&&S.q.repeat!=='one'?'次　'+esc(titleOf(after)):'流す曲')+'</span>',{cls:'knext'})+'</div>'+(S.spots.length?b('sheet:spots','印を付けた所　'+S.spots.length,{cls:'kquiet'}):'')+'</div>'+
+  '<div class="kgo">'+b('visit','開く　<small data-live="from"></small>',{cls:'prime',off:!s})+b('sheet:queue',ic.list+'<span><small>'+(S.q.at+1)+' / '+l.length+'</small>'+(after&&S.q.repeat!=='one'?'次　'+esc(titleOf(after)):'流す曲')+'</span>',{cls:'knext'})+'</div>'+(S.spots.length?b('sheet:spots','印を付けた所　'+S.spots.length,{cls:'kquiet'}):'')+'</div>'+
   '<aside class="kqueue" aria-label="流す曲">'+queueHead()+'<ol>'+queue()+'</ol></aside>';
- const slot=root.querySelector('.kslot');if(slot)slot.replaceWith(roll);const ol=root.querySelector('.kqueue ol');ol.scrollTop=top;const j=root.querySelector('.kjump');if(j)j.scrollLeft=side;
+ const slot=root.querySelector('.kslot');if(slot)slot.replaceWith(roll);const ol=root.querySelector('.kqueue ol');ol.scrollTop=top;const j=root.querySelector('.kjump');if(j)j.scrollLeft=side;root.querySelector('.kstage').scrollTop=drawn===id?down:0;drawn=id;
  if(focus)root.querySelector('[data-p="'+CSS.escape(focus)+'"]')?.focus({preventScroll:true});covers(root);marked=0;live();
 }
 const covers=el=>fillCovers(el,[...S.rows.values()],env.db),waysRow=()=>'<div class="kseg" role="group" aria-label="流し方">'+Object.entries(ways).map(([k,t])=>b('only:'+k,t,{on:S.only===k})).join('')+'</div>';
@@ -52,18 +52,20 @@ const queue=()=>S.q.list.map((id,k)=>{const why=whyNot(id),on=k===S.q.at,t=title
 // ---- 流れる譜面. The sheet of the own part (or the one that leads), following the sound.
 function drawRoll(){
  const s=S.song;if(!roll.isConnected||!roll.clientWidth)return;if(!s){if(rollKey){roll.textContent='';rollKey=''}return}
- const part=s.own??s.P.parts.find(p=>p.notes.length)?.id,key=[s.id,s.version,part,roll.clientWidth].join();if(key===rollKey)return;rollKey=key;for(const c of roll.querySelectorAll('canvas'))c.width=c.height=0;roll.textContent='';
- const r=score(roll,{piece:s.P,layout:'part',part,pitch:'written',bar:1,span:4,sel:new Set()},{heard:()=>true,part(){},seek:t=>acts.seek(s.sec(s.P.starts[barAt(t)])),pick:(id,n)=>acts.seek(s.sec(s.P.starts[barAt(n.at)]))});
- const barAt=t=>s.P.starts.findLastIndex((v,i)=>i>0&&i<=s.P.bars&&v<=t),c=roll.querySelector('canvas'),press=c.onpointerdown;c.onpointerdown=null;c.onclick=press;follow=r.x;follow(tickAt(S.pos),false);line=roll.querySelector('.cur')?.style.top;roll.scrollTop=middle();
+ const part=s.own??s.P.parts.find(p=>p.notes.length)?.id,key=[s.id,s.version,part,roll.clientWidth].join();if(key===rollKey)return;rollKey=key;for(const c of roll.querySelectorAll('canvas'))c.width=c.height=0;roll.textContent='';leaf=document.createElement('div');leaf.className='kleaf';roll.append(leaf);
+ const r=score(leaf,{piece:s.P,layout:'part',part,pitch:'written',bar:1,span:4,sel:new Set()},{heard:()=>true,part(){},seek:t=>acts.seek(s.sec(s.P.starts[barAt(t)])),pick:(id,n)=>acts.seek(s.sec(s.P.starts[barAt(n.at)]))});
+ const barAt=t=>s.P.starts.findLastIndex((v,i)=>i>0&&i<=s.P.bars&&v<=t),c=roll.querySelector('canvas'),press=c.onpointerdown;c.onpointerdown=null;c.onclick=press;follow=r.x;follow(tickAt(S.pos),false);line=roll.querySelector('.cur')?.style.top;place();
 }
-// The line that sounds is kept in the middle, however low the window is.
-const middle=()=>{const c=roll.querySelector('.cur');return c?Math.max(0,c.offsetTop+c.offsetHeight/2-roll.clientHeight/2+4):0};
+// The line that sounds is kept in the middle, however low the window is. The paper is moved,
+// not scrolled: on an iPhone a scroll in here took the page around it back to the top.
+let leaf=null;const place=()=>{leaf.style.transform='translateY('+-middle()+'px)'};
+const middle=()=>{const c=roll.querySelector('.cur');return c?Math.max(0,Math.min(leaf.offsetHeight-roll.clientHeight,c.offsetTop+c.offsetHeight/2-roll.clientHeight/2+4)):0};
 let marked=0,said='',line='';
 function live(){
  const s=S.song;if(!s)return drawMiniTime();const bar=barNow(),pct=S.pos/s.end;drawMiniTime();if(!root.isConnected||document.hidden)return;
- drawRoll();if(follow&&rollKey){follow(tickAt(S.pos),false);const y=roll.querySelector('.cur')?.style.top;if(y!==line){line=y;roll.scrollTo({top:middle(),behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})}}
+ drawRoll();if(follow&&rollKey){follow(tickAt(S.pos),false);const y=roll.querySelector('.cur')?.style.top;if(y!==line){line=y;place()}}
  const text=[time(S.pos),bar,S.turns,S.place.turn,S.place.k].join();root.querySelector('#kdoneRect')?.setAttribute('width',pct*1000);const k=root.querySelector('#kseek');if(k&&!k.matches(':active'))k.value=S.pos;if(text===said&&marked===bar)return;said=text;
- const put=(n,t)=>{for(const e of root.querySelectorAll('[data-live='+n+']'))e.textContent=t};put('time',time(S.pos));put('from',bar+' 小節から');put('bar',bar+' / '+s.P.bars+' 小節'+(S.loop?'　'+(S.turns+1)+'回目':S.only==='range'&&spansNow()?'　'+(S.place.turn+1)+' / '+S.times+'回':S.only==='mine'&&spansNow()?'　出番 '+Math.min(S.place.k+1,spansNow())+' / '+spansNow():''));
+ const put=(n,t)=>{for(const e of root.querySelectorAll('[data-live='+n+']'))e.textContent=t};put('time',time(S.pos));put('from',bar+' 小節');put('bar',bar+' / '+s.P.bars+' 小節'+(S.loop?'　'+(S.turns+1)+'回目':S.only==='range'&&spansNow()?'　'+(S.place.turn+1)+' / '+S.times+'回':S.only==='mine'&&spansNow()?'　出番 '+Math.min(S.place.k+1,spansNow())+' / '+spansNow():''));
  if(marked!==bar){marked=bar;const m=markAt(s.marks,bar);for(const e of root.querySelectorAll('.kjump button')){const on=e.dataset.p==='bar:'+m.bar;if(on!==e.classList.contains('on')){e.classList.toggle('on',on);if(on){const r=e.parentNode;r.scrollTo({left:e.offsetLeft-r.clientWidth/2+e.clientWidth/2,behavior:'smooth'})}}}}
 }
 // ---- 小さな再生
