@@ -21,7 +21,7 @@ SMALL = "()=>[...document.querySelectorAll('.kp button,.kp-mini button,.kp-sheet
 LOST = "()=>[...document.querySelectorAll('.kp button,.kp-mini button,.kp-sheet button,.shelf-flow button')].filter(e=>{const r=e.getBoundingClientRect();return r.width&&!e.closest('.kjump')&&(r.left<-1||r.right>innerWidth+1)}).map(e=>e.outerHTML.slice(0,80))"
 
 # ボタンの文字が、ボタンの外へ出ていないか。小節の数は3桁でも見る
-SPILL = "()=>{const l=[...document.querySelectorAll('[data-live=from]')],t=l.map(e=>e.textContent);l.forEach(e=>e.textContent='165 小節');try{return [...document.querySelectorAll('.kgo .prime,.kmore button,.kjump button')].filter(e=>{const r=document.createRange();r.selectNodeContents(e);const a=r.getBoundingClientRect(),b=e.getBoundingClientRect();return b.width&&(a.left<b.left-1||a.right>b.right+1)}).map(e=>e.innerText)}finally{l.forEach((e,i)=>e.textContent=t[i])}}"
+SPILL = "()=>{const l=[...document.querySelectorAll('[data-live=from]')],t=l.map(e=>e.textContent);l.forEach(e=>e.textContent='165 小節');try{return [...document.querySelectorAll('.kgo .prime,.kmore button,.kjump button')].filter(e=>{const r=document.createRange();r.selectNodeContents(e);const a=r.getBoundingClientRect(),b=e.getBoundingClientRect(),cut=e.querySelector('span');if(cut&&getComputedStyle(cut).whiteSpace==='nowrap')return cut.textContent==='範囲反復'&&cut.scrollWidth>cut.clientWidth;return b.width&&(a.left<b.left-1||a.right>b.right+1)}).map(e=>e.innerText)}finally{l.forEach((e,i)=>e.textContent=t[i])}}"
 
 
 def checks(page, name, phone):
@@ -52,6 +52,20 @@ def checks(page, name, phone):
         assert ev("()=>{const a=document.querySelector('.kroll').getBoundingClientRect(),c=document.querySelector('.kroll .cur').getBoundingClientRect();return c.bottom>a.top&&c.top<a.bottom&&c.left>=a.left&&c.right<=a.right}"), (name, bar, '線が見えない')
     assert len(seen) > 1, seen
     ev("()=>{const s=document.createElement('style');s.id='low';s.textContent='.kstage{max-height:420px}';document.head.append(s)}"); ev("()=>K.acts.repeat()"); assert ev("()=>document.querySelector('.kstage').scrollTop") == 90; ev("()=>{K.acts.repeat();K.acts.repeat();document.querySelector('#low').remove()}"); p('bar:1'); until('K.barNow()===1')
+    # Safari の自動の位置合わせを切ってある。iPhone の実際の高さ（題名も下の字も2行）で、送らずに全部が収まり、譜面と線が見える
+    assert ev("()=>[...document.querySelectorAll('.kstage,.kroll,.kleaf,.kroll canvas')].every(e=>getComputedStyle(e).overflowAnchor==='none')")
+    if name in ('sp', 'small'):
+        size = page.viewport_size; ev("()=>{K.acts.spot();window.long=()=>{document.querySelector('.kname h1').textContent='とても長い曲の題名（A Long Name of a Song）';document.querySelectorAll('.kmore span').forEach(e=>e.textContent='二行になる長い名前の字')};long()}")
+        for w, h in ((402, 778), (430, 850), (390, 690), (375, 667), (360, 640), (360, 600)):
+            page.set_viewport_size(dict(width=w, height=h)); page.wait_for_timeout(150); ev('long()')
+            for bar in (1, 7, 12):
+                ev(f'()=>{{const {{S}}=K.inspect();K.acts.seek(S.song.sec(S.song.P.starts[{bar}])+.05)}}'); page.wait_for_timeout(420)
+                fit = ev("()=>{const q=s=>document.querySelector(s),g=q('.kstage'),a=q('.kroll').getBoundingClientRect(),c=q('.kroll .cur').getBoundingClientRect(),z=q('.kgo').getBoundingClientRect();return {over:g.scrollHeight-g.clientHeight,stage:g.clientHeight,roll:a.height,cur:[c.top-a.top,a.bottom-c.bottom],go:g.getBoundingClientRect().bottom-z.bottom}}")
+                assert fit['over'] <= 0 and fit['roll'] >= 95 and fit['go'] >= 0 and min(fit['cur']) > -16, (w, h, bar, fit)
+            print(name, w, h, fit)
+            for what in (SMALL, LOST, SPILL): assert not ev(what), (w, h, ev(what))
+            if SHOTS: page.screenshot(path=f'{SHOTS}/player-fit-{w}x{h}.png')
+        page.set_viewport_size(size); p('sheet:set'); p('sheet:spots'); page.locator('.kp-sheet [data-p^="unspot:"]').first.click(); p('shut'); assert not st('S.spots.length'); p('bar:1'); until('K.barNow()===1')
     # 停止と再生の連打。最後の操作だけが残る
     for k in range(9): p('play'); page.wait_for_timeout(40 + k * 7)
     page.wait_for_timeout(350); assert st('[S.want,audio.paused]') == [False, True]; at = st('S.pos'); page.wait_for_timeout(300); assert abs(st('S.pos') - at) < .05

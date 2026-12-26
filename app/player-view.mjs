@@ -29,7 +29,7 @@ function map(s){
  let last=-99;const signs=s.marks.map(m=>{const at=x(m.bar)/W*100;if(m.start||!m.sign||at-last<4.2||at>97)return '';last=at;return '<i style="left:'+at.toFixed(2)+'%">'+esc(m.sign)+'</i>'}).join('');
  return '<div class="ksigns" aria-hidden="true">'+signs+'</div><div class="kmap"><svg viewBox="0 0 1000 74" preserveAspectRatio="none" aria-hidden="true"><defs><clipPath id="kdone"><rect id="kdoneRect" x="0" y="0" width="0" height="74"/></clipPath></defs>'+(S.loop?band([S.loop],0,62,'kloop'):'')+'<path class="kleft" d="'+d+'"/><path class="kdone" clip-path="url(#kdone)" d="'+d+'"/>'+band(rangesOf(s.id).filter(r=>r[0]<=s.P.bars),0,3,'krange')+band(s.runs,68,4,'kmine')+'</svg><input type="range" id="kseek" min="0" max="'+s.end+'" step=".1" aria-label="再生位置"></div>';
 }
-const loopWord=()=>S.loop?S.loop.join('–')+' 小節'+(S.speed<1?'　'+Math.round(S.speed*100)+'%':''):'範囲をくり返す';
+const loopWord=()=>S.loop?S.loop.join('–')+' 小節'+(S.speed<1?'　'+Math.round(S.speed*100)+'%':''):'範囲反復';
 function draw(){
  const id=now(S.q),s=S.song;document.body.classList.toggle('has-mini',!!id&&S.used);drawMini();
  if(sheet&&!box.contains(document.activeElement?.matches?.('input')?document.activeElement:null))sheets[sheet]?.();
@@ -100,7 +100,7 @@ const sheets={
  part(){
    const s=S.song;if(!s)return shut();const parts=s.P.parts.filter(p=>p.notes.length);
    show('part','自分のパート',sect('この曲のパート','<select id="kpart" aria-label="自分のパート">'+(s.own?'':'<option value="">選んでください</option>')+parts.map(p=>'<option value="'+esc(p.id)+'"'+(p.id===s.own?' selected':'')+'>'+esc(p.name)+'</option>').join('')+'</select><small>ほかの曲でも、同じ楽器のパートを自分のパートにします。</small>')+(s.own?sect('音',opts('level',Object.entries(levels),S.level)+(S.levelNote?'<p role="status"><b>'+esc(S.levelNote)+'</b></p>'+(!desktop()&&/分けて受け取って/.test(S.levelNote)?b('askPart','PC に頼む',{cls:'prime'}):''):'')+'<small>「大きく」で覚え、「消す」で一緒に吹けます。'+(desktop()?'初めての曲は、音を分けるのに時間がかかります。':'「軽い音」で鳴らすので、画面を消すと止まります。')+'</small>'):''))},
- set(){show('set','再生の設定',sect('自動で止める',opts('sleep',[['off','止めない'],[15,'15分後'],[30,'30分後'],[60,'60分後'],['song','この曲で']],S.sleep==null?'off':S.sleep==='song'?'song':S.sleepFor)+(typeof S.sleep==='number'?'<small>'+new Date(S.sleep).toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'})+' に止まります</small>':''))+sect('曲と曲の間',opts('gap',[[0,'空けない'],[2,'2秒'],[5,'5秒']],S.gap)+'<small>スマホの画面を消している間は、空けずに続けます。</small>'))},
+ set(){show('set','再生の設定',sect('自動で止める',opts('sleep',[['off','止めない'],[15,'15分後'],[30,'30分後'],[60,'60分後'],['song','この曲で']],S.sleep==null?'off':S.sleep==='song'?'song':S.sleepFor)+(typeof S.sleep==='number'?'<small>'+new Date(S.sleep).toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'})+' に止まります</small>':''))+sect('曲と曲の間',opts('gap',[[0,'空けない'],[2,'2秒'],[5,'5秒']],S.gap)+'<small>スマホの画面を消している間は、空けずに続けます。</small>')+(S.spots.length?sect('印を付けた所',b('sheet:spots',S.spots.length+' か所を見る',{cls:'kbig'})):''))},
  spots(){show('spots','印を付けた所',S.spots.length?'<ol class="klist">'+S.spots.map((x,k)=>'<li>'+b('see:'+k,cover(x.piece)+'<span><b>'+esc(S.rows.get(x.piece)?.title??x.title)+'</b><small>'+x.bar+' 小節　楽譜で開く</small></span>',{cls:'kopen'})+b('unspot:'+k,ic.x,{label:'印を消す'})+'</li>').join('')+'</ol>':'<p>まだありません。</p>')}
 };
 const shut=()=>{sheet=null;if(box.open)box.close()};box.addEventListener('close',()=>sheet=null);box.addEventListener('click',e=>{if(e.target===box)shut()});

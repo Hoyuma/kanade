@@ -19,7 +19,9 @@ def serve(folder):
             if self.path != '/bench': return super().do_GET()
             self.send_response(200); self.send_header('content-type', 'text/html'); self.send_header('content-length', str(len(PAGE))); self.end_headers(); self.wfile.write(PAGE)
     Quiet.extensions_map = {**Quiet.extensions_map, '.mjs': 'text/javascript'}
-    s = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Quiet, directory=str(root / folder)))
+    # 標準の待ち行列は5つ。ページは一度に多くのファイルを読むので、混むと断られて起動できない
+    class Server(http.server.ThreadingHTTPServer): request_queue_size = 256
+    s = Server(('127.0.0.1', 0), functools.partial(Quiet, directory=str(root / folder)))
     threading.Thread(target=s.serve_forever, daemon=True).start(); return f'http://127.0.0.1:{s.server_port}/bench'
 
 
