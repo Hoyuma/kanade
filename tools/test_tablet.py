@@ -1,5 +1,5 @@
 """タブレットの全画面。紙面の選び方、文字の書き込み、ペンのボタン。合成の曲だけを使う（Edge の模擬。実機の代わりにはならない）。
-npm run build と npm run build:mobile の後に python tools/test_tablet.py [land|port|phone|fill-land|fill-port|fill-phone|score]。KANADE_SHOTS に場所を入れると画面を残す。"""
+npm run build と npm run build:mobile の後に python tools/test_tablet.py [land|port|phone|fill-land|fill-port|fill-phone|space-land|space-port|space-phone|score]。KANADE_SHOTS に場所を入れると画面を残す。"""
 import json, os, pathlib, sys
 from playwright.sync_api import sync_playwright
 from test_playback import WAV, serve
@@ -61,8 +61,18 @@ def tablet(edge, name):
     pen(cdp, [(w * .3, y + 60), (w * .3 + 60, y + 60)]); p.wait_for_timeout(100); assert len(marks()) == 3; p.keyboard.press('PageUp'); p.wait_for_timeout(100); assert len(marks()) == 2, '取り消し'
     pen(cdp, [(w * .3 + 8 * k, y + 4) for k in range(9)], buttons=2, button='right'); p.wait_for_timeout(120); assert [m[0] for m in marks()] == ['text'], ('側面のボタンで消す', marks()); assert tool() == 'pen'
     l('practice'); assert full() and not p.locator('.lwrite').is_visible(); p.keyboard.press('PageDown'); assert tool() == 'pen', 'ペンが近くにあれば、書き込みが始まる'; l('inkPen'); p.keyboard.press('PageUp'); assert 'ボタン2' in p.inner_text('.pen-try'); shot('pen'); p.locator('.pen-box [data-x]').tap()
+    # 指示の一覧は、×・譜面・もう一度「作曲」の、どれでも閉じる
+    for how in ('x', 'score', 'tab'):
+        if how == 'x': p.locator('.fold').tap()
+        if not p.locator('#listen.hud').count(): p.touchscreen.tap(w * .5, h * .4)
+        l('list'); assert full() and p.locator('.lnotes').is_visible() and not p.locator('.lwrite').is_visible()
+        if how == 'x': l('unlist')
+        elif how == 'score': p.touchscreen.tap(w * .5, h * .2)
+        else: p.evaluate("()=>document.querySelector('[data-l=list]').click()")
+        p.wait_for_timeout(120); assert full() and not p.locator('.lnotes').is_visible() and p.evaluate('()=>!L.inspect().S.writing'), how
+    l('pen')
     # 作曲（指示）も全画面のまま。閉じると元に戻る
-    p.locator('.fold').tap(); p.touchscreen.tap(w * .5, h * .5); l('list'); assert full() and p.locator('.lnotes').is_visible(); shot('notes'); p.touchscreen.tap(w * .5, h * .2); l('practice'); p.touchscreen.tap(w * .5, h * .5) if not p.locator('#listen.hud').count() else None; l('full'); assert not full()
+    p.locator('.fold').tap(); p.touchscreen.tap(w * .5, h * .5); l('list'); assert full() and p.locator('.lnotes').is_visible(); shot('notes'); p.touchscreen.tap(w * .5, h * .2); p.wait_for_timeout(60); p.touchscreen.tap(w * .5, h * .5) if not p.locator('#listen.hud').count() else None; l('full'); assert not full()
     assert p.evaluate('()=>document.documentElement.scrollWidth<=innerWidth'); assert not errors, errors; ctx.close(); print(name, 'OK')
 
 
@@ -89,10 +99,50 @@ def fill(edge, name):
     assert not errors, errors; ctx.close(); print('fill', name, 'OK')
 
 
+def space(edge, name):
+    """行間。押すたびに見た目が変わり、自動ではページの行数も変わること。書き込みは同じ小節に残り、所属を選び直せること"""
+    w, h = SIZES[name]; ctx = edge.new_context(viewport=dict(width=w, height=h), device_scale_factor=1, has_touch=True, is_mobile=True); p = ctx.new_page(); p.set_default_timeout(5000); errors = []; p.on('pageerror', lambda e: errors.append(str(e)))
+    p.add_init_script(WAV + 'window.score=' + json.dumps(SCORE) + ";localStorage.setItem('kanade-flow:part','\"page\"');localStorage.setItem('kanade-listen:layout','\"part\"')"); p.goto(serve('mobile')); p.evaluate(SEED); p.wait_for_selector('.lview canvas'); cdp = ctx.new_cdp_session(p)
+    l = lambda op: p.locator(f'#listen [data-l="{op}"]:visible').first.tap(); ss = lambda op: (p.locator(f'[data-ss="{op}"]').tap(), p.wait_for_timeout(60)); info = lambda: p.evaluate('()=>L.inspect().sheet.info'); shot = lambda n: SHOTS and p.screenshot(path=f'{SHOTS}/space-{name}-{n}.png'); can = lambda op: p.locator(f'[data-ss="{op}"]').is_enabled()
+    mid = lambda: p.touchscreen.tap(w * .5, h * .5); marks = lambda: p.evaluate('()=>L.inspect().S.ink.marks'); kept = lambda: p.evaluate("()=>Object.entries(localStorage).filter(([k])=>k.startsWith('kanade-sheet:')).map(([,v])=>JSON.parse(v).space)")
+    end = lambda: p.evaluate("()=>document.querySelector('.lview canvas').getBoundingClientRect().bottom")
+    l('full')
+    if p.evaluate("()=>L.inspect().S.layout") != 'part': mid(); l('layout'); p.wait_for_timeout(100)
+    if not p.locator('#listen.hud').count(): mid()
+    l('layoutset'); first = info(); seen = [first['rows']]
+    for d in (-1, 1):
+        while can(f'space:{d}'):
+            was = info(); ss(f'space:{d}'); now = info(); assert (now['rows'] - was['rows']) * d <= 0 and (now['rows'] != was['rows'] or was['pages'] == 1 or now['pages'] == 1), (was, now); assert h - 24 <= end() <= h + 1 or now['rows'] < 3 and d > 0 or now['pages'] == 1, ('下端まで', end(), now); seen.append(now['rows'])
+        shot('tight' if d < 0 else 'wide')
+    assert min(seen) < first['rows'] < max(seen), seen; ss('space:0'); assert info()['sheetStarts'] == first['sheetStarts'] and not can('space:0'); assert kept()[-1] == 100
+    # 固定と全スクロールでは、行数はそのままで間だけが変わる
+    ss('rows:how:fixed'); a = info(); ss('space:-1'); b = info(); assert a['rows'] == b['rows'] and b['height'] < a['height'], (a, b); ss('space:1'); ss('space:1'); assert info()['height'] > a['height'] and info()['rows'] == a['rows']; ss('space:0'); ss('rows:how:auto')
+    ss('flow:scroll'); tall = p.evaluate("()=>document.querySelector('.lstack').offsetHeight"); ss('space:1'); assert p.evaluate("()=>document.querySelector('.lstack').offsetHeight") > tall; ss('space:0'); ss('flow:page')
+    # 端末の帯を残す選び方
+    if p.locator('[data-ss="bars-on:true"]').count(): ss('bars-on:true'); assert not p.evaluate('()=>!!document.fullscreenElement'); assert p.evaluate("()=>localStorage.getItem('kanade-keep-bars')") == '1'; ss('bars-on:false')
+    ss('close'); l('pen')
+    # 複数の小節にまたがる線は、小節の幅と折り返しが変わっても同じ小節をたどる
+    bar = lambda b: p.evaluate("b=>{const s=L.inspect().sheet,l=s.leaf,c=l.map.place({part:L.inspect().S.part,staff:0,bar:b}),r=l.box.getBoundingClientRect();return c&&{x:c.x+r.left,y:c.y+r.top,w:c.w,sp:c.sp}}", b)
+    starts = info()['starts']; head, last = next((s, t - 1) for s, t in zip(starts, starts[1:]) if t - s > 1); a, z = bar(head), bar(last); n = 30; x0, x1 = a['x'] + a['w'] * .5, z['x'] + z['w'] * .5
+    pen(cdp, [(x0 + (x1 - x0) * k / n, a['y'] - 12) for k in range(n + 1)]); p.wait_for_timeout(200); m = marks()[-1]; assert m['bar'] == head and m['span'] == last - head, m; shot('line')
+    boxes = lambda: p.evaluate("id=>{const e=document.querySelector('[data-mark=\"'+id+'\"]');return e?e.getAttribute('d').split('M').length-1:0}", m['id']); assert boxes() == 1
+    l('practice'); mid(); l('layoutset'); ss('bars:how:fixed')
+    while info()['starts'][1] > 2: ss('bars:n:-1')
+    assert boxes() == min(last, info()['rows']) - head + 1, (boxes(), last, info()); shot('line-split'); ss('bars:how:auto'); assert boxes() == 1
+    # 詰めても、書き込みは同じ小節に付く
+    while can('space:-1'): ss('space:-1')
+    ss('close'); l('pen'); row = info()['starts'][1]; c = bar(row); pen(cdp, [(c['x'] + 8 + 3 * k, c['y'] - c['sp'] * 1.6 + k % 3) for k in range(9)]); p.wait_for_timeout(200); assert marks()[-1]['bar'] == row and 'span' not in marks()[-1], marks()[-1]
+    # 所属を選び直す。囲んで選び、正しい小節を押す。1回で戻せる
+    l('inkTool:pick'); pen(cdp, [(c['x'] + 2 + 6 * k, c['y'] - c['sp'] * 2.6 + 4 * k) for k in range(7)]); p.wait_for_timeout(120); picked = p.evaluate('()=>L.inspect().S.writing.picked'); assert picked == [marks()[-1]['id']] and p.locator('.phome').count() == 1, picked; shot('pick')
+    t = bar(1); y = t['y'] + t['sp'] * 2; pen(cdp, [(t['x'] + t['w'] * .5, y), (t['x'] + t['w'] * .5 + 1, y)]); p.wait_for_timeout(200); assert marks()[-1]['bar'] == 1 or any(q['id'] == picked[0] and q['bar'] == 1 for q in marks()), marks(); shot('picked')
+    p.locator('[data-pk=undo]').tap(); p.wait_for_timeout(200); assert next(q for q in marks() if q['id'] == picked[0])['bar'] == row; p.locator('[data-pk=done]').tap(); assert not p.locator('.pick-band').count()
+    assert p.evaluate('()=>document.documentElement.scrollWidth<=innerWidth') and not errors, errors; ctx.close(); print('space', name, 'OK', seen)
+
+
 def score(edge):
     """譜面の曲。同じ操作で、同じように動くこと"""
     origin = serve('dist').rsplit('/', 1)[0] + '/'; w, h = SIZES['land']; ctx = edge.new_context(viewport=dict(width=w, height=h), device_scale_factor=1, has_touch=True, is_mobile=True); p = ctx.new_page(); p.set_default_timeout(5000); errors = []; p.on('pageerror', lambda e: errors.append(str(e)))
-    p.route(origin + 'main.mjs', lambda r: r.fulfill(content_type='text/javascript', body=(pathlib.Path('dist/main.mjs').read_text('utf8') + HOOK).replace('get:()=>({', 'get:()=>({cols:u.cols,rowsNow:u.rowsNow,tool:u.tool,hud:!!u.hud,cutting:u.cutting,texts:c.notes.map(n=>n.text??n.tool),own:u.own&&{bars:u.own.bars&&[...u.own.bars],pages:u.own.pages&&[...u.own.pages]},')))
+    p.route(origin + 'main.mjs', lambda r: r.fulfill(content_type='text/javascript', body=(pathlib.Path('dist/main.mjs').read_text('utf8') + HOOK).replace('get:()=>({', 'get:()=>({cols:u.cols,where:c.measures.findIndex(m=>m.id===c.notes.at(-1)?.measureId),rowsNow:u.rowsNow,tool:u.tool,hud:!!u.hud,cutting:u.cutting,texts:c.notes.map(n=>n.text??n.tool),own:u.own&&{bars:u.own.bars&&[...u.own.bars],pages:u.own.pages&&[...u.own.pages]},')))
     p.goto(origin + 'index.html'); p.wait_for_function('()=>window.K'); cdp = ctx.new_cdp_session(p); ev = p.evaluate; get = lambda: ev('()=>K.get()'); do = lambda op: (ev("op=>document.querySelector('[data-do=\"'+op+'\"]').click()", op), p.wait_for_timeout(120)); shot = lambda n: SHOTS and p.screenshot(path=f'{SHOTS}/tablet-score-{n}.png'); ss = lambda op: (p.locator(f'[data-ss="{op}"]').tap(), p.wait_for_timeout(120))
     tap = lambda x, y: (p.touchscreen.tap(w * x, h * y), p.wait_for_timeout(150)); ev('()=>K.load(48)'); do('workspace:practice'); do('stand'); g = get(); assert g['stand'] and not p.locator('.standbar').is_visible() and g['rowsNow'] and len(ev('()=>K.rows()')) == g['rowsNow'], g; shot('full')
     # 段は画面の下端まで広がり、帯の下の段も送れば見える
@@ -100,6 +150,13 @@ def score(edge):
     a = use(); assert a['end'] <= h + 1 and h - a['end'] < a['tall'] * .5, a; tap(.5, .5); ev("()=>{const f=document.querySelector('.folio');f.scrollTop=f.scrollHeight}"); b = use(); assert b['end'] <= b['foot'] + 1, b; shot('hud-end'); tap(.5, .4); assert abs(use()['end'] - a['end']) <= 1, (a, use())
     do('standInk'); b = use(); assert b['right'] <= b['tray'] + 1 and get()['rowsNow'] == g['rowsNow'], b; shot('pen'); do('standInk')
     tap(.95, .3); assert get()['start'] == g['rowsNow'] * g['cols'], (get(), g); tap(.05, .3); assert get()['start'] == 0; tap(.5, .5); assert p.locator('.standbar').is_visible(); shot('hud')
+    # 行間。自動では1ページの行数が変わり、段どうしは重ならない
+    apart = lambda: ev("()=>{const f=document.querySelector('.folio'),r=[...f.querySelectorAll('.pair')].map(q=>{let a=1e9,b=-1e9;for(const x of q.querySelectorAll('svg.system :is(path,text,ellipse,circle)'))if(!x.closest('.marks')){const t=x.getBoundingClientRect();if(t.height||t.width){a=Math.min(a,t.top);b=Math.max(b,t.bottom)}}return [a,b]});return {n:r.length,least:Math.min(...r.slice(1).map((x,i)=>x[0]-r[i][1])),end:r.at(-1)[1]}}")
+    do('sheetSet'); usual = apart()
+    for d in (-1, 1):
+        while p.locator(f'[data-ss="space:{d}"]').is_enabled(): had = apart(); ss(f'space:{d}'); now = apart(); assert (now['n'] - had['n']) * d < 0 and now['end'] <= h + 1 and (now['n'] == 1 or now['least'] >= 0), (had, now)
+        shot('space-tight' if d < 0 else 'space-wide'); assert (now['n'] - usual['n']) * d < 0, (usual, now)
+    ss('space:0'); assert apart()['n'] == usual['n']; ss('rows:how:fixed'); had = apart(); ss('space:-1'); assert apart()['n'] == had['n'] and apart()['least'] < had['least'], (had, apart()); ss('space:0'); ss('close')
     do('sheetSet'); ss('rows:how:fixed'); n = len(ev('()=>K.rows()')); ss('rows:n:-1' if n > 1 else 'rows:n:1'); assert abs(len(ev('()=>K.rows()')) - n) == 1; ss('flow:scroll'); assert len(ev('()=>K.rows()')) == -(-48 // get()['cols']); shot('scroll'); ss('flow:page')
     ss('rows:how:manual'); assert get()['cutting'] == 'rows'; do('cutBar:4'); assert 4 in get()['own']['pages']; shot('cut'); p.locator('[data-cb=bars]').tap(); do('cutBar:2'); assert 2 in get()['own']['bars']; p.locator('[data-cb=done]').tap(); p.wait_for_timeout(150); assert not get()['cutting'] and get()['start'] == 0
     tap(.95, .3); assert get()['start'] == 4, get(); tap(.05, .3); assert get()['start'] == 0
@@ -107,6 +164,14 @@ def score(edge):
     do('standInk'); assert get()['mode'] == 'pen'; do('mode:text'); r = p.locator('.stand rect.hit').nth(2).bounding_box(); x, y = r['x'] + r['width'] / 2, r['y'] + r['height'] / 2; p.touchscreen.tap(x, y); p.wait_for_selector('.text-box'); p.keyboard.type('待つ'); p.set_viewport_size(dict(width=w, height=h // 2)); p.wait_for_timeout(300); assert p.input_value('#memo') == '待つ'; shot('text'); p.set_viewport_size(dict(width=w, height=h)); p.locator('[data-t=put]').tap(); p.wait_for_timeout(200); assert get()['texts'] == ['待つ'], get()['texts']
     do('mode:stamp') if p.locator('[data-do="mode:stamp"]').count() else (do('stamps'), p.locator('#modal [data-do^="stamp:"]').first.tap()); p.wait_for_timeout(200); r = p.locator('.stand rect.hit').nth(5).bounding_box(); p.touchscreen.tap(r['x'] + r['width'] / 2, r['y'] + r['height'] / 2); p.wait_for_timeout(900); assert len(get()['texts']) == 2, ('記号は1つだけ', get()['texts'])
     do('tool:pen'); r = p.locator('.stand .system').first.bounding_box(); y = r['y'] + r['height'] * .75; line = [(r['x'] + r['width'] * .1 + 8 * k, y) for k in range(9)]; pen(cdp, line); p.wait_for_timeout(250); assert get()['notes'] >= 3, get()['texts']; had = get()['notes']
+    # 段の間に書いても、近いほうの段の小節に付く。広げても詰めても同じ
+    for d in (1, -1):
+        do('standInk'); tap(.5, .5) if not p.locator('.standbar').is_visible() else None; do('sheetSet'); ss('space:0') if p.locator('[data-ss="space:0"]').is_enabled() else None; ss(f'space:{d}'); ss('close'); do('standInk'); had = get()['notes']
+        rows = ev("()=>[...document.querySelectorAll('.stand .pair svg.system')].slice(0,2).map(s=>{const r=s.getBoundingClientRect(),k=r.height/s.viewBox.baseVal.height;return [r.top+59*k,r.top+99*k,r.left+r.width*.12]})"); lo, hi = rows[0][1], rows[1][0]
+        for part, want in ((.25, 0), (.75, 2)):
+            y1 = lo + (hi - lo) * part; pen(cdp, [(rows[0][2] + 3 * k, y1 + k % 2) for k in range(6)]); p.wait_for_timeout(250); assert get()['notes'] == had + 1 and get()['where'] == want, (d, part, get()); p.keyboard.press('PageUp'); p.wait_for_timeout(200); assert get()['notes'] == had
+    do('standInk'); do('sheetSet'); ss('space:0'); ss('close'); do('standInk'); had = get()['notes']; r = p.locator('.stand .system').first.bounding_box(); y = r['y'] + r['height'] * .75
+    pen(cdp, line := [(r['x'] + r['width'] * .1 + 8 * k, y) for k in range(9)]); p.wait_for_timeout(250); had = get()['notes']
     p.keyboard.press('PageDown'); p.wait_for_timeout(150); assert get()['mode'] == 'erase' and get()['start'] == 0; p.keyboard.press('PageDown'); p.wait_for_timeout(150); assert get()['mode'] == 'pen'
     pen(cdp, [(x, y + 1) for x, _ in line], buttons=2, button='right'); p.wait_for_timeout(250); assert get()['notes'] < had, ('側面のボタンで消す', get()['texts']); p.keyboard.press('PageUp'); p.wait_for_timeout(200); assert get()['notes'] == had, '1回で戻る'
     before = get()['start']; tap(.95, .1); assert get()['start'] != before, '書き込み中も、指で送れる'; tap(.05, .1); tap(.5, .05); do('standTab:practice'); assert get()['stand'] and not get()['ink']; tap(.5, .5); do('unlock'); do('leaveStand'); assert not get()['stand'] and not errors, errors; ctx.close(); print('score OK')
@@ -115,5 +180,5 @@ def score(edge):
 if __name__ == '__main__':
     with sync_playwright() as pw:
         edge = pw.chromium.launch(channel='msedge')
-        for k in sys.argv[1:] or [*SIZES, *('fill-' + k for k in SIZES), 'score']: score(edge) if k == 'score' else fill(edge, k[5:]) if k.startswith('fill-') else tablet(edge, k)
+        for k in sys.argv[1:] or [*SIZES, *(f + k for f in ('fill-', 'space-') for k in SIZES), 'score']: score(edge) if k == 'score' else space(edge, k[6:]) if k.startswith('space-') else fill(edge, k[5:]) if k.startswith('fill-') else tablet(edge, k)
         edge.close()

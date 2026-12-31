@@ -102,7 +102,7 @@ export function board(c,u,at,j,start,view,ready){
  function highlight(i,x,y,w,h){
    if(u.cutting){
      const rows=u.cutting==='rows',page=u.sheets?.get(i),on=rows?!!page:heads.has(i);
-     return '<button type="button" data-do="cutBar:'+i+'" class="range-pick cut-pick'+(on?' cut-on':'')+(rows?' cut-rows':'')+'" aria-pressed="'+on+'" style="left:'+x*100+'%;top:'+y*100+'%;width:'+w*100+'%;height:'+h*100+'%" aria-label="第 '+(i+1)+' 小節から新しい'+(rows?'ページ':'行')+'">'+(page&&(rows||page>1)?'<i class="pg">'+page+'ページ</i>':on?'<i>行</i>':'')+'</button>';
+     return '<button type="button" data-do="cutBar:'+i+'" class="range-pick cut-pick'+(on?' cut-on':'')+(rows?' cut-rows':'')+'" aria-pressed="'+on+'" style="left:'+x*100+'%;top:'+y*100+'%;width:'+w*100+'%;height:'+h*100+'%" aria-label="第 '+(i+1)+' 小節から新しい'+(rows?'ページ':'行')+'">'+(page&&(rows||page.k>1)?'<i class="pg'+(page.over?' over':'')+'">'+page.name+'</i>':on?'<i>行</i>':'')+'</button>';
    }
    const selected=Array.from({length:folds?.get(i)??1},(_,k)=>i+k).some(x=>u.highlight?.has(x)),pick=u.workspace==='practice'&&u.pick!=null;
    if(!selected&&!pick)return '';

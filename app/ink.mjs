@@ -84,6 +84,17 @@ export function rubber(svg,ui,done){
    svg.addEventListener('pointermove',move);svg.addEventListener('pointerup',end);svg.addEventListener('pointercancel',end);near(e);
  });
 }
+/** Rows may lie far apart or into each other. A press belongs to the staff it is nearest to,
+ *  also in the white between two of them. on(): whether something is being written. */
+export function nearestRow(folio,on){
+ const lineOf=svg=>+(/^M[\d.]+ ([\d.]+)h/.exec(svg.querySelector('path')?.getAttribute('d')??'')?.[1]??99),hand=e=>{
+   if(!e.isTrusted||!on()||folio.classList.contains('inking')||e.target.closest('button,a,input,.text-box'))return;
+   let best=null,far=Infinity;for(const svg of folio.querySelectorAll('svg.system:not(.overlay)')){const r=svg.getBoundingClientRect();if(!r.height||e.clientX<r.left||e.clientX>r.right)continue;const k=r.height/svg.viewBox.baseVal.height,b=r.top+lineOf(svg)*k,a=b-40*k,d=Math.max(a-e.clientY,e.clientY-b,0);if(d<far){far=d;best=svg}}
+   if(!best||best===e.target.closest('svg'))return;e.stopImmediatePropagation();e.preventDefault();
+   const {pointerId,pointerType,isPrimary,clientX,clientY,screenX,screenY,button,buttons,pressure,ctrlKey,shiftKey,altKey,metaKey}=e;best.dispatchEvent(new PointerEvent(e.type,{bubbles:true,cancelable:true,composed:true,view:window,pointerId,pointerType,isPrimary,clientX,clientY,screenX,screenY,button,buttons,pressure,ctrlKey,shiftKey,altKey,metaKey}));
+ };
+ folio.addEventListener('pointerdown',hand,true);folio.addEventListener('pointerup',hand,true);
+}
 const xy=(svg,e)=>{
  const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse());
  return {x:p.x,y:p.y}
@@ -118,7 +129,7 @@ export function drawMarks(c,g,layer,mode,ui){
  }else{
  const pt=pos(g,n);
  if(!pt)continue;
- let [x,y]=pt;x=Math.max(3,Math.min(g.w-35,x));y=Math.max(14,Math.min(g.h-4,y));
+ let [x,y]=pt;x=Math.max(3,Math.min(g.w-35,x));y=ui?.stand?Math.max(-40,Math.min(g.h+40,y)):Math.max(14,Math.min(g.h-4,y));
  const len=Math.max(2,Math.floor((g.w-x)/13)),txt=Array.from(n.text);
  s+='<text data-mark="'+i+'" x="'+x+'" y="'+y+'" font-size="13" font-family="system-ui,sans-serif" fill="'+colors[n.color||0]+'" text-anchor="start" stroke="#fff" stroke-width="3" paint-order="stroke">'+esc(txt.slice(0,len).join('')+(txt.length>len?'…':''))+'<title>'+esc(n.text)+'</title></text>'
  }
