@@ -15,6 +15,7 @@ import {keepStrips} from './strips.mjs';
 import {rowsFrom} from './engraving.mjs';
 import {cutAt,keepPlan,planKept,planOf} from './sheet-plan.mjs';
 import {closeSheetSettings,cutBand,openSheetSettings} from './sheet-settings.mjs';
+import {onNews,startPace} from './pace.mjs';
 import {fingerMoves,lastPointer,lastSpot,onPenKey,openPen} from './pen.mjs';
 import {openText,typing} from './text-box.mjs';
 import {previewDialog,thumbnail,scanThumbnail,untouched,infoFields,cleanInfo,credit} from './preview.mjs';
@@ -48,7 +49,7 @@ import {look as lookAsks,passDecides,serveAsks} from './tag-asks.mjs';
 import {afterDraw,drawBar,onSift,pickButton,sifted,tagLine} from './tag-ui.mjs';
 import {look,setLook,viewBar} from './piece-about.mjs';
 import './full-text.mjs';
-import {host,post,desktop,onLogin,mobileProfile,signedIn,travelling} from './sync.mjs';
+import {host,post,desktop,onLogin,mobileProfile,rest,signedIn,travelling} from './sync.mjs';
 import {shelfTools} from './shelf.mjs';
 import {selection,applyRange} from './selection.mjs';
 import {tempoMap} from './tempo.mjs';
@@ -449,7 +450,8 @@ function desk(fresh){
  // 自動: as many rows as this screen holds, measured on the rows that were just drawn.
  if(plan.rows.how==='auto'&&!scroll&&!u.fixing&&!u.whole&&u.layout!=='page'&&!u.refit){
    const all=[...folio.querySelectorAll('.pair')].map(el=>el.offsetHeight),tall=Math.max(...all),rest=folio.querySelector('.sheet').scrollHeight-all.reduce((a,b)=>a+b,0),n=Math.max(1,Math.min(12,Math.floor((folio.clientHeight-Math.max(0,all.length>1?rest:0)+2)/tall)));
-   if(tall>0&&n!==rowCount()){u.rowsNow=n;u.refit=true;try{return render(fresh)}finally{u.refit=false}}
+   const was=rowCount();if(tall>0)u.rowsNow=n;
+   if(tall>0&&n!==was){u.refit=true;try{return render(fresh)}finally{u.refit=false}}
  }
  if(!u.stand&&u.workspace==='correct')bindDrafts({root:page,c,u,index:at,db,notice}).catch(fail);
  if(!fresh){
@@ -1592,6 +1594,8 @@ async function act(key){
  case 'tablet':u.tablet=!u.tablet;readerPrefs();break;
  case 'stand':{
    leaveFix();
+   // Never chosen on this device: as many measures as its width suits.
+   try{if(!localStorage.getItem(innerWidth<=640?'kanade-phone':'kanade-layout'))u.auto=true}catch{}
    const inking=u.workspace==='ink';endCut();u.stand=true;u.hud=false;u.standInk=false;u.pick=null;u.mode='select';u.restoreView=view;u.restoreWorkspace=u.workspace;
    if(u.layout==='page')view='source';
    standPower(true).then(ok=>{if(!ok&&u.stand)notice('消灯抑制は利用できません。端末の設定を確認してください。')});
@@ -2192,7 +2196,7 @@ async function act(key){
        if(undo.at(-1)!==last)notice(count?count+' 小節の音符を原譜の位置に合わせました。「取消」で戻せます。':'音の長さで並べ直しました。「取消」で戻せます。');
      }});
  }
- case 'jobs':return jobList({items,dialog,dlg,refresh:()=>refreshJobLabels(items,originals),hasSource:x=>originals.list(x).some(m=>x.sourceId?m.version===x.sourceId:m.kind==='musicxml'||m.kind==='mxl')});
+ case 'jobs':return jobList({items,dialog,dlg,refresh:()=>refreshJobLabels(items,originals,true),hasSource:x=>originals.list(x).some(m=>x.sourceId?m.version===x.sourceId:m.kind==='musicxml'||m.kind==='mxl')});
  case 'copy':case 'copyRange':{
    const end=op==='copy'?at+1:prompt('最後の小節（'+(at+1)+'〜'+c.measures.length+'）',String(at+1));
    if(end===null)return;
@@ -2383,15 +2387,21 @@ async function init(){
    const reconnect=()=>{library.check();refreshJobLabels(items,originals)};
    onLogin(()=>{reconnect();if(tab==='shelf')render()});
    addEventListener('online',reconnect);
-   startInk(db);setInterval(()=>{if(!document.hidden&&document.body.classList.contains('composing'))syncInk()},20000);
-   {const pass=()=>{if(!document.hidden){syncTags();syncInk();syncAbout(db);lookAsks();passDecides()}};onLogin(()=>setTimeout(pass,2500));addEventListener('online',()=>setTimeout(pass,2500));document.addEventListener('visibilitychange',pass);setInterval(pass,60000);const again=()=>{if(tab!=='shelf')return;if(shelfKind==='score')render();else freshPieces?.draw()};onSift(again);onTags(again);onAbout(()=>tab==='sync'?freshSync?.():tab==='shelf'&&shelfKind==='compose'&&freshPieces?.());if(desktop()){setInterval(()=>{if(host())syncAbout(db)},20000);setInterval(serveAsks,20000);onLogin(()=>setTimeout(serveAsks,4000))}}
+   startInk(db);
+   // One question to the cloud decides which of these run (pace.mjs). What only waits
+   // on this device is looked for here, without asking the cloud.
+   const quiet=f=>()=>f().catch(()=>{}),every=(ms,f)=>setInterval(()=>{if(signedIn()&&Date.now()>rest.until)f()},ms),again=()=>{if(tab!=='shelf')return;if(shelfKind==='score')render();else freshPieces?.draw()};
+   onSift(again);onTags(again);onAbout(()=>tab==='sync'?freshSync?.():tab==='shelf'&&shelfKind==='compose'&&freshPieces?.());
+   onNews(['tags'],()=>syncTags());onNews(['ink'],()=>syncInk());onNews(['about'],()=>syncAbout(db,true));onNews(['asks'],()=>desktop()&&host()?serveAsks():lookAsks());
+   every(60000,()=>{syncTags(true);syncInk(true);passDecides()});if(desktop())every(20000,()=>{if(host())syncAbout(db)});
    document.addEventListener('visibilitychange',()=>{if(!document.hidden)reconnect()});
    setInterval(()=>{if(tab==='shelf'||dlg.open&&dlg.now?.op==='jobs')refreshJobLabels(items,originals)},20000);
    if(desktop()){setInterval(()=>shareJobs(db,items,originals),20000);onLogin(()=>setTimeout(()=>shareJobs(db,items,originals),4000));
-     const pass=()=>import('./sound-send.mjs').then(m=>m.relay()).catch(()=>{});setInterval(pass,20000);onLogin(()=>setTimeout(pass,3000));
+     onNews(['sound'],quiet(()=>import('./sound-send.mjs').then(m=>m.relay())));every(20000,quiet(()=>import('./sound-send.mjs').then(m=>m.relayDue())));
      // Composed pieces, between the host and the computers taken along.
-     const pieces=()=>import('./piece-sync.mjs').then(m=>m.passPieces()).catch(()=>{});setInterval(pieces,20000);onLogin(()=>setTimeout(pieces,2000));addEventListener('online',()=>setTimeout(pieces,1500));setTimeout(pieces,2500)}
-   if(!desktop()){const pass=()=>import('./listen-store.mjs').then(m=>m.sync(db)).catch(()=>{});onLogin(()=>setTimeout(pass,1500));addEventListener('online',()=>setTimeout(pass,1500));document.addEventListener('visibilitychange',()=>{if(!document.hidden)pass()});setInterval(()=>{if(!document.hidden)pass()},30000)}
+     onNews(['piece'],quiet(()=>import('./piece-sync.mjs').then(m=>m.passPieces())));every(20000,quiet(()=>import('./piece-sync.mjs').then(m=>m.piecesDue())))}
+   if(!desktop())onNews(['sound'],async()=>{const m=await import('./listen-store.mjs');await m.sync(db);return m.status.error?60000:undefined});
+   startPace();
    if(!desktop())mobileProfile(db).catch(()=>notice('ログインを復元できません。接続後に再試行するか、設定からログインしてください。'));
  }
  if(db)watchAI({items:()=>items});

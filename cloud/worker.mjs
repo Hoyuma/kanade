@@ -8,6 +8,7 @@ import {setupTags,tags} from './tags.mjs';
 import {ink,setupInk} from './ink.mjs';
 import {abouts,setupAbout} from './about.mjs';
 import {setupTagAsks,tagAsks} from './tag-asks.mjs';
+import {bump,counter,metered,news,nextDay,setupMeter,spent} from './meter.mjs';
 import {identity} from './auth.mjs';
 import {asset,chunkSize,hex,manifest} from '../app/asset.mjs';
 
@@ -46,7 +47,11 @@ async function route(request,env){
  req.headers.set('x-travels',travels.join());
  return env.LIBRARY.get(env.LIBRARY.idFromName(owner)).fetch(req);
 }
-export default {fetch(request,env){return route(request,env)}};
+// Every device is told the same when the day's allowance is gone, and until when to be quiet.
+export default {async fetch(request,env){
+ try{return await route(request,env)}
+ catch(e){if(!spent(e))throw e;return Response.json({code:'QUOTA',until:nextDay()},{status:429,headers})}
+}};
 
 export class Library {
  constructor(ctx,env){
@@ -54,7 +59,7 @@ export class Library {
    this.bucket=env.ORIGINALS;
    this.prefix=ctx.id.toString()+'/';
    this.storage=ctx.storage;
-   this.sql=ctx.storage.sql;
+   this.sql=metered(ctx.storage.sql);setupMeter(ctx.storage.sql);this.usage=counter(ctx.storage.sql);
    setup(this.sql);setupRemoval(this.sql);setupSounds(this.sql);setupPieces(this.sql);setupTags(this.sql);setupInk(this.sql);setupAbout(this.sql);setupTagAsks(this.sql);this.writers=0;
    this.sql.exec('CREATE TABLE IF NOT EXISTS revoked (device TEXT PRIMARY KEY)');
    this.sql.exec(`CREATE TABLE IF NOT EXISTS uploads (
@@ -68,7 +73,12 @@ export class Library {
    // Writes may yield to R2. Never erase while a writer still owns an object.
    const write=['begin','part','finish','ack','publish','confirm'].includes(op)||op?.startsWith('job')&&!['jobhealth','joblist','jobresult','jobsummary'].includes(op);
    if(write)this.writers++;
-   try{return await this.route(req)}finally{if(write)this.writers--}
+   try{return await this.route(req)}
+   finally{
+     if(write)this.writers--;
+     // Requests may overlap while one waits for R2. Their rows are then counted with the one that ends first.
+     const used=this.sql.take();try{if(used.changed.size)bump(this.sql,used.changed);this.usage.note(op??'authorize',used)}catch(e){if(!spent(e))throw e}this.sql.take();
+   }
  }
  // Only sounds that wait for a phone have an end. Scores never expire.
  async alarm(){await tidySounds(this)}
@@ -83,6 +93,8 @@ export class Library {
    const path=/^\/api\/([a-z]+)(?:\/([\w-]{1,128})(?:\/(\d{1,2}))?)?$/.exec(new URL(req.url).pathname);
    if(!path)return fail(404);
    const [,op,version,num]=path;
+   if(op==='news'&&!version)return news(this,{pc,receiving:req.headers.get('x-kanade-receiving')==='1'});
+   if(op==='usage'&&!version)return json({rows:this.usage.rows(),size:this.sql.databaseSize??null});
    if(op.startsWith('sound')){
      const reply=await sounds(this,{req,pc,device,denied,op:op.slice(5),id:version,num,mobiles:(req.headers.get('x-phones')||'').split(',').filter(Boolean)});
      return denied()?revoked():reply;

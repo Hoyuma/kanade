@@ -1,5 +1,5 @@
 import {onPage,pageStroke,region,notePoint,fragments} from './alignment.mjs';
-import {colors,shown,allowPen,captureInk,rubber,strokeStyle,penAttributes} from './ink.mjs';
+import {colors,shown,allowPen,captureInk,onPlace,answered,rubber,strokeStyle,penAttributes} from './ink.mjs';
 import {strokeAs} from './pen.mjs';
 import {sampleBox} from './paper.mjs';
 import {uid} from './document.mjs';
@@ -148,9 +148,9 @@ export function wirePage(svg,c,page,ui,bpm,commit,note){
      draft.push(point(e));id=null;commit(pageLine(c,page,draft,as?{...style,tool:as}:style));
    };
    svg.onlostpointercapture=svg.onpointercancel=e=>{if(e.pointerId===id){id=null;stroke.remove()}};
- }else svg.onclick=e=>{
+ }else{const press=e=>{
    const mark=e.target.closest('[data-mark]');
    if(mark)return note(null,'source',+mark.dataset.mark);
    if(mode==='text'||mode==='stamp')note({newMark:pageNote(c,page,point(e),style)},'source');
- };
+ };if(['text','stamp'].includes(mode))onPlace(svg,press);svg.onclick=e=>{if(answered()){e.stopPropagation();return}press(e)}}
 }

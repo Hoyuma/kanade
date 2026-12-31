@@ -48,7 +48,8 @@ def pc(pw):
         page.locator('#compose .cshow').select_option('sbass'); expect(page.locator('#compose .cview canvas')).to_have_attribute('aria-label', re.compile('低音のパート譜'))
         # ページを送っても、鳴っている所は変わらない。戻るボタンで戻れる
         page.locator('#compose .cshow').select_option(''); T = "async()=>{const S=(await import('./compose.mjs')).inspect();return [S.bar,S.at]}"; at = page.evaluate(T)
-        page.keyboard.press('ArrowRight'); now = page.evaluate(T); assert now[0] in (5, 9) and now[1] == at[1] and page.locator('.cback').is_visible()   # 小さい譜面は1ページに2行入る; c('return'); assert page.evaluate(T) == at and page.locator('.cback').is_hidden()
+        c('layoutset'); page.locator('[data-ss="rows:how:fixed"]').click(); page.locator('[data-ss="rows:n:-1"]').click(); page.locator('[data-ss=close]').click(); at = page.evaluate(T)   # 短い曲は自動だと1ページに収まる
+        page.keyboard.press('ArrowRight'); now = page.evaluate(T); assert now == [5 if at[0] == 1 else 1, at[1]] and page.locator('.cback').is_visible(), (at, now); c('return'); assert page.evaluate(T) == at and page.locator('.cback').is_hidden()
         # 行を固定。休みの楽器も同じ所に残る。鳴る楽器だけにも切り替えられ、選んだ方を覚える
         R = "async()=>(await import('./compose.mjs')).inspect().rows"; rows = page.evaluate(R); assert len(rows) == 3; page.keyboard.press('ArrowRight'); assert page.evaluate(R) == rows; c('return')
         page.locator('#compose .cshow').select_option(':sounding'); assert len(page.evaluate(R)) == 2; page.locator('#compose .cshow').select_option(''); assert page.evaluate(R) == rows

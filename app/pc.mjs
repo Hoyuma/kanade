@@ -2,6 +2,8 @@ import {windowsProfile,onLogin,localList,post,signedIn,fingerprint,host,travelli
 import {checkHost,firstRun,pairCode} from './travel.mjs';
 import {inbox,pollNow,lastPoll,useWindowsReceiver,listening,listen,receivingStatus,jobApi} from './job-client.mjs';
 import {esc} from './score.mjs';
+import {active,paceState,paceWords} from './pace.mjs';
+import {rest} from './sync.mjs';
 
 const autoKey='kanade-receive-after-login';
 let windows=false;
@@ -14,7 +16,7 @@ export async function startPC(db,notice){
    await checkHost(notice).catch(()=>{});
    if(host()&&localStorage.getItem(autoKey)!=='off'&&!listening())listen(true,notice,db);
  });
- const resume=()=>{if(listening()&&Date.now()-lastPoll>8000)pollNow()};
+ const resume=()=>{if(listening()&&Date.now()-paceState.last>8000)active()};
  addEventListener('online',resume);
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)resume()});
  if(info.origin)await windowsProfile(db,info.origin);
@@ -42,7 +44,7 @@ export async function pcPanel({db,dialog,notice,access,items}){
  <div id="access"></div><p role="status" id="receiptMsg"></p>
  <div class="row"><button type="button" id="pcRefresh">接続を診断</button>
  <button type="button" class="prime" id="pcListen" disabled ${away?'hidden':''}>${listening()?'受信を停止':'遠隔依頼を受信'}</button></div>
- <button id="pcNow" ${away?'hidden':''}>今すぐ確認</button><p role="status" id="pcStatus"></p><div id="pcInbox"></div></section>`);
+ <button id="pcNow" ${away?'hidden':''}>今すぐ確認</button><p role="status" id="pcStatus"></p><div id="pcInbox"></div><details id="pcUsage"><summary>クラウドの利用量</summary><div></div></details></section>`);
  const get=id=>document.getElementById(id);
  const vault=get('pcVault'),cloud=get('pcCloud'),button=get('pcListen'),status=get('pcStatus');
  const pending=get('pcInbox');
@@ -56,9 +58,10 @@ export async function pcPanel({db,dialog,notice,access,items}){
    }
  };
  showPending();
+ get('pcUsage').ontoggle=e=>{if(e.target.open)import('./usage.mjs').then(m=>m.showUsage(get('pcUsage').querySelector('div')))};
  get('pcNow').onclick=()=>{
    if(!signedIn())return notice('先にログインしてください。');
-   if(listening())pollNow();else listen(true,notice,db);
+   rest.until=0;if(listening())pollNow();else listen(true,notice,db);
    status.textContent='受信を確認中…';
  };
  if(get('pcAuto'))get('pcAuto').onchange=e=>localStorage.setItem(autoKey,e.target.checked?'on':'off');
@@ -75,7 +78,7 @@ export async function pcPanel({db,dialog,notice,access,items}){
  const indicator=setInterval(()=>{
    if(!status.isConnected||!status.closest('dialog')?.open){clearInterval(indicator);return}
    showPending();
-   status.textContent=(receivingStatus||(listening()?'受信中':'受信停止中'))+(lastPoll?' ・ 最終受信確認 '+new Date(lastPoll).toLocaleTimeString():'');
+   status.textContent=(receivingStatus||(listening()?'受信中':'受信停止中'))+(paceWords()?' ・ '+paceWords():'');
    button.textContent=listening()?'受信を停止':'遠隔依頼を受信';
    if(!signedIn())button.disabled=true;
  },1000);

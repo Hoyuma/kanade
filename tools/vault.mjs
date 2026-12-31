@@ -2,7 +2,8 @@ import {composeApi,working as composing} from './compose-api.mjs';
 import {history as generations} from './history.mjs';
 import {windowsUpdate} from './updates.mjs';
 import {diagnostics,unreached} from './desktop-settings.mjs';
-import {chooseRole,loadRole,shown,useOrigin} from './role.mjs';
+import {chooseRole,loadRole,shown,useOrigin,pieceHome} from './role.mjs';
+import {quietApi} from './quiet.mjs';
 import {openNotebook} from './notebook.mjs';
 import {aiApi} from './ai.mjs';
 import {muse} from './muse.mjs';
@@ -107,6 +108,10 @@ export async function localApi(req,res,origin){
      res.setHeader('content-type','application/json');
      return res.end(JSON.stringify(await windowsUpdate(step,data,working)));
    }
+   if(/^\/vault\/(quiet|quiet-state|show)$/.test(req.url)){
+     res.setHeader('content-type','application/json');
+     return res.end(JSON.stringify(quietApi(req.url,JSON.parse((await body(req,65536)).toString()||'{}'),pieceHome())));
+   }
    if(req.url==='/vault/desktop'){
      res.setHeader('content-type','application/json');
      return res.end(JSON.stringify(diagnostics()));
@@ -123,7 +128,7 @@ export async function localApi(req,res,origin){
      const target=new URL(process.env.KANADE_CLOUD);
      if(target.protocol!=='https:'&&!(target.protocol==='http:'&&target.hostname==='127.0.0.1'))throw Error();
      if(!/^\/api\/[a-z0-9_-]+(?:\/[a-zA-Z0-9_-]+){0,2}$/.test(req.url))throw Error();
-     const receiver=req.url==='/api/joblisten'&&process.env.KANADE_DESKTOP==='1';
+     const receiver=req.url==='/api/joblisten'&&process.env.KANADE_DESKTOP==='1',news=req.url==='/api/newslisten';
      const headers={authorization:req.headers.authorization||'','x-device':req.headers['x-device']||''};
      // Tells the cloud which computer this is. The page never sees it.
      try{headers['x-kanade-pc']=loadRole().mark}catch{}
@@ -139,8 +144,14 @@ export async function localApi(req,res,origin){
        if(res.destroyed)return;
        payload=Buffer.from('{}');
      }
+     // What has changed? The page says how long to wait before asking (app/pace.mjs).
+     if(news){
+       headers['x-kanade-receiving']='1';const ms=Math.min(86400000,Number(payload.toString())||0);
+       if(ms>0)await new Promise(resolve=>{const delay=setTimeout(resolve,ms);res.once('close',()=>{clearTimeout(delay);resolve()})});
+       if(res.destroyed)return;payload=Buffer.from('{}');
+     }
      if(transfer.test(req.url)){relaying++;res.once('close',()=>{relaying--;relayed=performance.now()})}
-     const reply=await fetch(target.origin+(receiver?'/api/joblist':req.url),{method:'POST',body:payload,headers,redirect:'error',signal:AbortSignal.timeout(90000)}).catch(e=>e);
+     const reply=await fetch(target.origin+(receiver?'/api/joblist':news?'/api/news':req.url),{method:'POST',body:payload,headers,redirect:'error',signal:AbortSignal.timeout(90000)}).catch(e=>e);
      if(reply instanceof Error)return res.writeHead(503).end(unreached(reply));
      return res.writeHead(reply.status,{'content-type':'application/octet-stream'}).end(Buffer.from(await reply.arrayBuffer()));
    }

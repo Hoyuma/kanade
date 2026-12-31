@@ -1,5 +1,6 @@
 // A PC taken along: what it receives and hands in by itself, how the host is
 // doing, and the first questions when 奏 is opened on a new computer.
+import {onNews,onPace,paceState} from './pace.mjs';
 import {cloud,desktop,fingerprint,host,login,loginWaits,onLogin,onLogout,readRole,renewDevice,retryLogin,roleOf,setRole,signedIn,travelling,windowsProfile} from './sync.mjs';
 import {esc} from './score.mjs';
 
@@ -27,11 +28,12 @@ export function hostWords({state,last}=hostState){
  return state==='ok'?['ホストとつながっています',last?clock(last)+' に確認':'']:state==='halt'?['ホストが止まっています',last?clock(last)+' から。クラウドまでは届きます':'クラウドまでは届きます']:
    state==='out'?['ログインしていません','この PC だけで続けられます']:['圏外','この PC だけで続けられます'];
 }
-/** The host asks for work every 8 seconds while it is open. */
-export const hostFrom=({last,now})=>last&&now-last<90000?'ok':'halt';
+/** The host says that it is there about once a minute, and every 75 seconds when nothing happens. */
+export const hostFrom=({last,now})=>last&&now-last<180000?'ok':'halt';
 async function look(){
  if(!signedIn()){retryLogin();return tell(navigator.onLine===false||loginWaits()?'off':'out')}
- try{const x=await call('jobhealth');tell(hostFrom(x),x.last)}catch(e){tell([401,403].includes(e.status)?'out':'off')}
+ // The regular question brings the host's last sign of life along.
+ try{const x=paceState.last&&!paceState.old&&Date.now()-paceState.last<130000?{last:paceState.life,now:Date.now()}:await call('jobhealth');tell(hostFrom(x),x.last)}catch(e){tell([401,403].includes(e.status)?'out':'off')}
 }
 export function hostChip(){
  if(!travelling())return '';
@@ -52,7 +54,7 @@ export function startTravel({originals,notice}){
  onLogin(()=>setTimeout(pass,1500));onLogout(()=>tell('out'));
  addEventListener('online',pass);addEventListener('offline',()=>tell('off'));
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)pass()});
- setInterval(pass,30000);pass();
+ onNews(['scores'],pass,{least:120000});onPace(()=>look().catch(()=>{}));pass();
  return pass;
 }
 /** The cloud has the last word on which computer is the host. */

@@ -36,7 +36,8 @@ export async function abouts(lib,{req,pc,device,denied,mobiles}){
  }
  if(!Number.isSafeInteger(x.since)||x.since<0)return fail(400);if(denied())return fail(403);
  const top=one('SELECT seq FROM about_sum WHERE one=1').seq,since=Math.min(x.since,top);
- if(mobiles.includes(device))sql.exec('INSERT OR REPLACE INTO about_seen VALUES (?,?)',device,since);
+ // Only when it is news: the PC is told of every change here.
+ if(mobiles.includes(device)&&one('SELECT seq FROM about_seen WHERE device=?',device)?.seq!==since)sql.exec('INSERT OR REPLACE INTO about_seen VALUES (?,?)',device,since);
  const rows=[];let size=0,seq=since,more=false;
  for(const {seq:n,size:s} of all('SELECT seq,length(body) AS size FROM about_rows WHERE seq>? ORDER BY seq',since)){if(size&&size+s>aboutLimits.page){more=true;break}const r=one('SELECT piece,body FROM about_rows WHERE seq=?',n);rows.push({piece:r.piece,about:JSON.parse(r.body)});size+=s;seq=n}
  return Response.json({rows,seq:more?seq:top,more},{headers});

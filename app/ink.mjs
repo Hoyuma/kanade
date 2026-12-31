@@ -59,6 +59,17 @@ export function allowPen(svg,ui,e){
  svg.addEventListener('lostpointercapture',end);
  return false;
 }
+/** Words and signs are placed when the pen or the finger is let go. A click alone would
+ *  not do: a pen that slips a little makes none. fn gets what a click would have given. */
+let placed=-1e9;
+export function onPlace(svg,fn){
+ let t=null;
+ svg.addEventListener('pointerdown',e=>{t=inkDown(e)&&strokeAs(e)!=='erase'?{id:e.pointerId,x:e.clientX,y:e.clientY,at:e.timeStamp}:null});
+ svg.addEventListener('pointercancel',()=>{t=null});
+ svg.addEventListener('pointerup',e=>{const d=t;t=null;if(d?.id!==e.pointerId||Math.hypot(e.clientX-d.x,e.clientY-d.y)>24||e.timeStamp-d.at>1500)return;placed=performance.now();e.stopPropagation();fn(e)});
+}
+/** The click that follows such a press has been answered already. */
+export const answered=()=>performance.now()-placed<700;
 /** Rubbing out: every mark under the pen goes when it is lifted, as one step. marks() are the drawn ones. */
 export function rubber(svg,ui,done){
  svg.addEventListener('pointerdown',e=>{
@@ -142,7 +153,7 @@ export function wire(svg,g,layer,c,ui,commit,note,input){
  svg.onlostpointercapture=svg.onpointercancel=e=>{if(id===e.pointerId){id=null;stroke?.remove()}};
  svg.onpointerup=e=>{if(e.pointerId!==id)return;const end=point(e);if(end)draft.push(end);id=null;commit({at:draft[0].at,j:draft[0].j,layer,points:draft,color:ui.color,thick:ui.thick,...as?{tool:as}:{}})};
  }
- svg.onclick=e=>{
+ const press=e=>{
  const m=e.target.closest('[data-mark]'),p=point(e);
  if(m&&mode!=='pen'){e.stopPropagation();note(p,layer,+m.dataset.mark);return}
  if(mode==='select'&&layer==='edit'&&e.target.closest('[data-do]'))return;
@@ -150,5 +161,7 @@ export function wire(svg,g,layer,c,ui,commit,note,input){
  if(!p||mode==='pen'||mode==='erase')return;
  if(mode==='text'||mode==='stamp')note(p,layer);
  else input(p,layer)
- }
+ };
+ const places=['text','stamp'].includes(mode)&&ui.layout!=='page';if(places)onPlace(svg,press);
+ svg.onclick=e=>{if(answered()){e.stopPropagation();return}press(e)};
 }

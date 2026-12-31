@@ -65,11 +65,11 @@ export function drawInk(box,map,marks,now=null){
 /** Listens to the pen, the finger or the mouse while a tool is chosen. on: {tool,color,add,
  *  remove,text,draft}. A pen may rub out with its other end or its button, whatever is chosen. */
 export function bindInk(box,map,on){
- let now=null,id=null,rub=null,pan=null;const at=e=>{const r=box.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]};
+ let now=null,id=null,rub=null,pan=null,tap=null;const at=e=>{const r=box.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]};
  const live=()=>drawInk(box,map,on.marks(),now??on.draft?.());
  const wipe=e=>{for(const q of trail(e)){const hit=nearest(box,map,on.marks().filter(m=>!rub.has(m.id)),...at(q));if(hit){rub.add(hit.id);on.remove(hit.id)}}};
  box.addEventListener('pointerdown',e=>{
-   const chosen=on.tool();if(!chosen||!inkDown(e))return;
+   const chosen=on.tool();if(!chosen||!inkDown(e))return;tap=chosen==='text'&&strokeAs(e)!=='erase'?{id:e.pointerId,x:e.clientX,y:e.clientY,at:e.timeStamp}:null;
    // The finger moves the page while a pen is in use. The browser must not do it: it would do so for the pen too.
    if(e.pointerType==='touch'&&fingerMoves()){if(id==null&&rub==null){const v=box.closest('[tabindex]');pan={id:e.pointerId,v,x:e.clientX,y:e.clientY,left:v.scrollLeft,top:v.scrollTop};box.setPointerCapture(e.pointerId)}return}
    const as=strokeAs(e),tool=as??chosen;if(tool==='text'||typing())return;const [x,y]=at(e),p=map.find(x,y);if(!p)return;e.preventDefault();e.stopPropagation();pan=null;
@@ -83,10 +83,14 @@ export function bindInk(box,map,on){
  });
  const end=keep=>e=>{if(pan?.id===e.pointerId){pan=null;return}if(e.pointerId!==id)return;id=null;if(rub){rub=null;return}const m=now;now=null;if(!m)return;if(keep&&m.points.length>1)on.add(m);else live()};
  box.addEventListener('pointerup',end(true));box.addEventListener('pointercancel',end(false));
- // Words are placed when the finger is let go: only then may a page open the keyboard.
- box.addEventListener('mousedown',e=>{if(typing())e.preventDefault()});
- box.addEventListener('click',e=>{
-   if(on.tool()!=='text')return;const [x,y]=at(e),p=map.find(x,y);if(!p)return;e.stopPropagation();const place={part:p.part,staff:p.staff,bar:p.bar,u:fine(p.u),v:fine(p.v)},draft=on.draft?.();
+ // Words are placed when the finger or the pen is let go: only then may a page open the
+ // keyboard. A click would not do, a pen that slips a little makes none.
+ box.addEventListener('mousedown',e=>{if(typing()||on.tool()==='text')e.preventDefault()});
+ box.addEventListener('click',e=>{if(on.tool()==='text')e.stopPropagation()});
+ box.addEventListener('pointercancel',e=>{if(tap?.id===e.pointerId)tap=null});
+ box.addEventListener('pointerup',e=>{
+   const t=tap;if(t?.id!==e.pointerId)return;tap=null;if(on.tool()!=='text'||Math.hypot(e.clientX-t.x,e.clientY-t.y)>24||e.timeStamp-t.at>1500)return;
+   const [x,y]=at(e),p=map.find(x,y);if(!p)return;const place={part:p.part,staff:p.staff,bar:p.bar,u:fine(p.u),v:fine(p.v)},draft=on.draft?.();
    if(draft)return on.text({...draft,...place});
    const old=nearest(box,map,on.marks().filter(m=>m.kind==='text'),x,y);on.text(old?{...old}:{kind:'text',...place,color:on.color(),text:'',...textKept()!==2?{size:textKept()}:{}});
  });

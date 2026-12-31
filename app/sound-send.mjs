@@ -1,6 +1,7 @@
 // The PC's end of the relay. While 奏 is open and signed in it brings in what
 // was written on a phone, carries answers back, and sends finished sounds.
-import {cloud,host,signedIn} from './sync.mjs';
+import {cloud,host,rest,signedIn} from './sync.mjs';
+import {onNews,paceState} from './pace.mjs';
 import {digest} from './document.mjs';
 import {paperGoes} from './about.mjs';
 import {apartRate,chunkSize,pack,sizeText,soundLimits} from './sound-parcel.mjs';
@@ -12,8 +13,13 @@ export const work=new Map();const watchers=new Set();
 export const onWork=f=>{watchers.add(f);return ()=>watchers.delete(f)};
 const say=(piece,state)=>{if(state)work.set(piece,state);else work.delete(piece);for(const f of watchers)f(piece)};
 const old=e=>e.status===404?Error('クラウド側がまだこの機能に対応していません。奏のクラウドの更新が必要です。'):e;
-export const cloudSounds=async()=>{try{return await post('list')}catch(e){throw old(e)}};
-export const dropSound=async id=>post('drop/'+id);
+// The screens look every few seconds. The cloud is only asked again after it said that something changed.
+let kept=null;const forget=()=>{kept=null};onNews(['sound'],forget);
+export async function cloudSounds({fresh=false}={}){
+ if(!fresh&&kept&&Date.now()-kept.at<(paceState.old||!paceState.last?20000:900000))return kept.value;
+ const mine=kept={at:Date.now(),value:post('list').catch(e=>{if(kept===mine)kept=null;throw old(e)})};return mine.value;
+}
+export const dropSound=async id=>{const l=await post('drop/'+id);forget();return l};
 const wait=ms=>new Promise(ok=>setTimeout(ok,ms)),uploads=new Map();
 /** Make, compress and hand over one version. A stopped transfer goes on from
  *  the parts that arrived, as long as the page is open; else it starts anew. */
@@ -50,7 +56,7 @@ async function send(piece,version,parts=[]){
  const {label,blob}=up,begun=await post('begin/'+label.id,label).catch(e=>{if([404,409].includes(e.status))uploads.delete(piece);throw old(e)});
  if(begun.full)throw Object.assign(Error('クラウドの置き場がいっぱいです。あと '+sizeText(begun.need)+' 空ける必要があります'),{full:begun});
  for(let i=0;i<label.chunks.length;i++){say(piece,{text:'送っています',part:i/label.chunks.length});if(begun.state==='open'&&!begun.received.includes(i))await post('part/'+label.id+'/'+i,blob.slice(i*chunkSize,(i+1)*chunkSize)).catch(e=>{if([404,409].includes(e.status))uploads.delete(piece);throw e})}
- await post('finish/'+label.id);await compose('phoneSent',{piece,version,parcel:label.id,pictures:up.pictures});uploads.delete(piece);
+ await post('finish/'+label.id);forget();await compose('phoneSent',{piece,version,parcel:label.id,pictures:up.pictures});uploads.delete(piece);
 }
 /** Which version goes to the phones by itself, or null. A version the user asked for
  *  comes first, then an answer to a request, then what an AI has marked as finished. */
@@ -62,18 +68,27 @@ export function choose(p,{force,auto=true,now=Date.now(),quiet=45000}={}){
  return auto&&p.finished?p.finished:null;
 }
 export const autoSend={get on(){return localStorage.getItem('kanade-auto-send')!=='off'},set on(v){localStorage.setItem('kanade-auto-send',v?'on':'off')}};
-let busy=false,again=false,failed=new Map();
+let busy=false,again=false,failed=new Map();const later=new Map();
+/** After the line failed: half a minute, then twice as long each time, at most half an hour. */
+const putOff=piece=>{const n=(later.get(piece)?.n??0)+1;later.set(piece,{n,at:Date.now()+Math.min(1800000,30000*2**(n-1))})};
+/** What is ready to go by itself now, looked up on this PC alone. */
+export async function due({calm=relay.quiet}={}){
+ const {pieces}=await compose('phones'),now=Date.now();
+ return pieces.filter(p=>p.purge||p.answers.length||(v=>v&&failed.get(p.piece)!==v)(choose(p,{auto:autoSend.on,quiet:calm}))).map(p=>({piece:p.piece,title:p.title,wait:Math.max(0,(later.get(p.piece)?.at??0)-now)}));
+}
+/** The regular look: costs nothing in the cloud as long as nothing is ready. */
+export async function relayDue(){if(busy||!host()||!signedIn()||rest.until>Date.now())return;if((await due()).some(p=>!p.wait))await relay()}
 /** The pictures of this piece are to go no more: what waits in the cloud with them is
  *  taken back first, and the same version is sent anew without. Tried until it is done. */
 export async function stopPictures(piece){uploads.delete(piece);const p=(await compose('phones')).pieces.find(p=>p.piece===piece);if(!p?.on||!p.sent&&!uploads.size&&!work.has(piece))return false;await compose('phoneSet',{piece,purge:true});relay().catch(()=>{});return true}
 async function purge(p){
- const {sounds}=await cloudSounds(),l=sounds.filter(s=>s.piece===p.piece&&['open','ready'].includes(s.state)&&!(p.sent?.id===s.id&&p.sent.pictures===false));
+ const {sounds}=await cloudSounds({fresh:true}),l=sounds.filter(s=>s.piece===p.piece&&['open','ready'].includes(s.state)&&!(p.sent?.id===s.id&&p.sent.pictures===false));
  for(const s of l){await dropSound(s.id).catch(e=>{if(e.status!==404)throw e});uploads.delete(p.piece);p.again=s.version;await compose('phoneSet',{piece:p.piece,again:s.version})}
  await compose('phoneSet',{piece:p.piece,purge:false});p.purge=false;failed.delete(p.piece);
 }
 /** One round. force: a piece the user has just asked to send. */
 export async function relay(force){
- if(force)failed.delete(force);if(busy){again=true;return}if(!host()||!signedIn())return;busy=true;
+ if(force){failed.delete(force);later.delete(force)}if(busy){again=true;return}if(!host()||!signedIn())return;busy=true;
  try{
    // ---- From the phone. The cloud forgets the words only after they are on disk here.
    for(const n of await post('notes')){
@@ -95,13 +110,14 @@ export async function relay(force){
    for(const p of pieces){
      const version=choose(p,{force,auto:autoSend.on,quiet:relay.quiet});
      if(!version||failed.get(p.piece)===version)continue;
-     try{if(!p.on)await compose('phoneSet',{piece:p.piece,on:true});await send(p.piece,version,p.apart);say(p.piece,null)}
+     try{if(!p.on)await compose('phoneSet',{piece:p.piece,on:true});await send(p.piece,version,p.apart);later.delete(p.piece);say(p.piece,null)}
      catch(e){
        if(!signedIn())throw e;
        say(p.piece,{error:e.message,full:e.full});
        // The line may be down: the next round tries again. Anything else waits for the user.
        // A full place is tried again too: it empties as the phones fetch.
-       if(!e.full&&(e.status==null&&!(e instanceof TypeError)||[400,403,404,413].includes(e.status)))failed.set(p.piece,version);
+       if(!e.full&&(e.status==null&&!(e instanceof TypeError)||[400,403,404,413].includes(e.status)))failed.set(p.piece,version);else putOff(p.piece);
+       if(e.quota)break;
      }
    }
  }catch(e){if(force&&!work.get(force))say(force,{error:old(e).message})}

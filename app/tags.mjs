@@ -68,8 +68,8 @@ export async function loadTags(library){
 }
 /** After anything was changed: keep it, and pass it on a moment later. */
 export async function changed(){await keep();clearTimeout(later);later=setTimeout(()=>syncTags(),1500)}
-export async function syncTags(){
- if(!db||!signedIn())return;if(busy){again=true;return}busy=true;let fresh=false;
+export async function syncTags(own=false){
+ if(!db||!signedIn()||own===true&&!book.pending(1).length)return;if(busy){again=true;return}busy=true;let fresh=false;
  try{
    for(let turn=0;turn<60;turn++){
      const sent=book.pending(),r=await (await cloud('tags',JSON.stringify({since:book.state.seq,facts:sent}))).json();

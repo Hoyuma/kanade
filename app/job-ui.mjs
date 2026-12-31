@@ -1,3 +1,4 @@
+import {onNews,paceState} from './pace.mjs';
 import * as paper from './paper.mjs';
 import {openRecognition} from './recognition-ui.mjs';
 import {showReview,confirmCoverage} from './result-review.mjs';
@@ -11,7 +12,7 @@ import {download} from './transfer.mjs';
 import {staff} from './staff.mjs';
 import {firstReadable,indexMusic} from './exchange.mjs';
 import {answer,ranges,topics,jobName,mergeRows,jobBase,ensure,requestSpec,resultData,checkHead,retarget} from './jobs.mjs';
-import {jobApi,listen,listening,retryRemote,receivingStatus} from './job-client.mjs';
+import {changedAt,jobApi,listen,listening,retryRemote,receivingStatus} from './job-client.mjs';
 import {confirmedOnly,resumeInfo,withoutReceipt,retainedReason} from './partial-review.mjs';
 import {prepareReview,recordReview,includeEarlierReview,openReview,pitchChoices,adoptedPitch} from './rehearsal.mjs';
 import {draftsFor,batchEditors} from './job-drafts.mjs';
@@ -39,13 +40,20 @@ const note=(x,row,count=1)=>{infos.set(x.id,{id:row.spec.id,op:row.spec.op,state
 // Restore just the latest state per song. Results and instructions are read only
 // when the player opens the request. A PC knows its own requests as well.
 let checking=false;
-export async function refreshJobLabels(items,originals){
+let cloudRows=null;onNews(['jobs'],()=>{cloudRows=null});
+/** fresh: someone has just opened the list, so the cloud is asked in any case. */
+let looking=null;
+export async function refreshJobLabels(items,originals,fresh=false){
+ if(fresh){await looking?.catch(()=>{});cloudRows=null}
+ return looking=labelJobs(items,originals);
+}
+async function labelJobs(items,originals){
  if(checking||!host()&&!signedIn()||document.hidden)return;
  checking=true;
  try{
    const latest=new Map(),put=row=>{const old=latest.get(row.version);if(!old||(row.at??0)>(old.at??0)||row.id===old.id&&!old.own)latest.set(row.version,row)};
    if(host())for(const row of (await jobApi(false,'summary')).toReversed())latest.set(row.spec.version,{version:row.spec.version,id:row.spec.id,op:row.spec.op,state:row.state,at:row.at,own:true});
-   if(signedIn())try{for(const row of await jobApi(true,'summary'))put(row)}catch(e){if(!host())throw e}
+   if(signedIn())try{if(!cloudRows||cloudRows.at<=changedAt||Date.now()-cloudRows.at>(paceState.old||!paceState.last?60000:1800000))cloudRows={at:Date.now(),rows:await jobApi(true,'summary')};for(const row of cloudRows.rows)put(row)}catch(e){if(!host())throw e}
    if(!host()&&!signedIn())return;
    for(const x of items){
      const version=originals.list(x).find(m=>x.sourceId?m.version===x.sourceId:isMusic(m.kind));

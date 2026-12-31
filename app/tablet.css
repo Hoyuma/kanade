@@ -65,3 +65,8 @@
 #screen .studio .sheet .cut-pick.cut-rows.cut-on{border-left-color:#c2570c;background:linear-gradient(90deg,#c2570c24,#c2570c00 34px)}
 .cut-pick i{position:absolute;left:0;top:-4px;font:600 12px/1.5 system-ui;font-style:normal;background:#4a3cc0;color:#fff;border-radius:0 6px 6px 0;padding:0 7px;white-space:nowrap}.cut-pick i.pg{background:#c2570c}
 .tb-ghost{position:fixed;z-index:65;transform:translateY(-1em);font:600 14px/1.3 system-ui;background:#fffc;border:1.5px dashed #4a3cc0;border-radius:6px;padding:1px 6px;pointer-events:none;white-space:pre;max-width:60vw;overflow:hidden}.tb-ghost.empty{opacity:.6}
+.usage{border-collapse:collapse;width:100%;font-size:13.5px}.usage :is(td,th){text-align:right;padding:3px 6px;border-bottom:1px solid var(--line,#ddd6c9)}.usage :is(td,th):first-child{text-align:left}
+#compose .ink-hint{display:none}
+/* 横に払う動きは奏が受け取る。渡すと、ブラウザーの「戻る」が働いて曲から離れてしまう */
+#listen .lview:not(.paper),#listen:not(.drawing) .lview:not(.paper) .lleaf,#compose.practising .cview{touch-action:pan-y pinch-zoom;overscroll-behavior:none}#listen .lview.paper{overscroll-behavior:none}
+#listen.drawing .lleaf,#compose.drawing .cpaper{touch-action:none}

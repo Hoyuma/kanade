@@ -136,8 +136,8 @@ const box=(title,small,button)=>'<div class="about-wait yui"><span><b>'+title+'<
 /** On a phone or a PC taken along: where the request is, and why it waits. */
 function farNote(){
  const a=asked.ask;if(!a)return asked.error&&asked.told?box('結に頼めませんでした',asked.error,b('yuiClose','閉じる')):'';
- if(a.state==='waiting')return box('結への頼みを預かっています　'+a.total+' 曲',asked.error||(asked.host==null||asked.host>90000?'ホストの PC の奏が閉じているようです。開くと始まります':a.ahead?'先の頼みが '+a.ahead+' 件あります':a.note||'ホストがまもなく始めます。結が別の仕事中なら、その後です'),b('yuiStop','取り消す'));
- if(a.state==='working')return box('ホストの結がタグを考えています　'+a.done+' / '+a.total+' 曲',asked.error||(asked.host>90000?'ホストの PC の奏が閉じたようです。開くと続けます':a.note),b('yuiStop','やめる'));
+ if(a.state==='waiting')return box('結への頼みを預かっています　'+a.total+' 曲',asked.error||(asked.host==null||asked.host>180000?'ホストの PC の奏が閉じているようです。開くと始まります':a.ahead?'先の頼みが '+a.ahead+' 件あります':a.note||'ホストがまもなく始めます。結が別の仕事中なら、その後です'),b('yuiStop','取り消す'));
+ if(a.state==='working')return box('ホストの結がタグを考えています　'+a.done+' / '+a.total+' 曲',asked.error||(asked.host>180000?'ホストの PC の奏が閉じたようです。開くと続けます':a.note),b('yuiStop','やめる'));
  if(a.state==='stopping')return box('やめています','ホストが結を片付けています','');
  if(a.state==='late')return box('時間切れです','3日のあいだ、ホストの PC の奏が開きませんでした。もう一度頼めます',b('yuiClose','閉じる'));
  if(a.state==='error')return box('結がタグを考えられませんでした',a.note,b('yuiClose','閉じる'));

@@ -19,8 +19,8 @@ export function aboutStage(piece){
 async function hand(force){
  const {compose}=await import('./sound-send.mjs');let {pieces}=await compose('abouts',{});aboutState.mine=new Map(pieces.map(p=>[p.piece,p.sum]));
  const behind=()=>[...aboutState.mine].filter(([p,s])=>aboutState.have.get(p)?.sum!==s).map(([p])=>p),gone=()=>pieces.length?[...aboutState.have.keys()].filter(p=>!aboutState.mine.has(p)):[],take=r=>{aboutState.phones=r.phones;aboutState.have=new Map(r.have.map(h=>[h.piece,h]));aboutState.at=Date.now()};
- // Asked when something may have changed there, or when a phone has not said yet that it has it.
- const waiting=[...aboutState.have.values()].some(h=>h.got<aboutState.phones),old=Date.now()-aboutState.at>(waiting?55000:600000);
+ // The cloud tells by itself when that changes (pace.mjs).
+ const old=Date.now()-aboutState.at>1800000;
  if(!aboutState.at||force||old||behind().length||gone().length)take(await say({list:true,drop:aboutState.at?gone():[]}));
  for(let turn=0;turn<200;turn++){
    const l=behind();if(!l.length)break;const put=[];let size=0;
