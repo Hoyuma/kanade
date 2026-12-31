@@ -12,6 +12,7 @@ import {markAt,markText,markWord,marksOf} from './marks.mjs';
 import {pageTurns} from './pages.mjs';
 import {dropText,inkAct,inkBar,mayTurn,openInk,penTool,writeText} from './piece-ink.mjs';
 import {createSheet} from './sheet.mjs';
+import {besideOf,clearOf} from './sheet-room.mjs';
 import {planChoice} from './sheet-choice.mjs';
 import {onPenKey} from './pen.mjs';
 import {typing} from './text-box.mjs';
@@ -146,9 +147,11 @@ function turnPage(d){
 // The staves of 練習 are the same sheet as on the phone and the tablet.
 const sheeting=()=>S.mode==='practice'&&S.view==='score'&&S.piece.parts.length>0;
 const choice=planChoice({id:()=>S.id+(S.layout==='part'?':'+S.part:''),kind:()=>S.layout==='part'?'part':'full',sheet:()=>sheetOf.now,old:()=>S.layout==='full'?barsKept(S.id):null,changed(plan){if(S.layout==='full'){if(plan.bars.how==='fixed')S.span=plan.bars.n;keepBars(S.id,plan.bars.how==='fixed'?plan.bars.n:null)}draw()},begin(){dropText(S.writing);S.writing=null}});
+const beside=()=>S?.full&&S.writing&&!choice.cutting?besideOf($('.cwrite')):0;
+let room=null;
 const sheetOf={now:null,clear(){this.now?.clear();this.now=null},get(){
  const failed=e=>{fail(e);inkNow()};
- return this.now??=createSheet($('.cview'),{name:'cpaper',state:()=>S,look:()=>[[...S.sel],[...S.mute],[...S.solo]],plan:choice.plan,flow:choice.flow,auto:()=>4,cutting:()=>choice.cutting,cut:choice.cut,on,
+ return this.now??=createSheet($('.cview'),{name:'cpaper',state:()=>S,look:()=>[[...S.sel],[...S.mute],[...S.solo]],plan:choice.plan,flow:choice.flow,auto:()=>4,cutting:()=>choice.cutting,cut:choice.cut,beside,on,
    ink:{rev:()=>S.ink.rev,marks:()=>S.ink.marks,draft:()=>S.writing?.text,tool:()=>S?.writing?.tool,color:()=>S.writing.color,add:m=>S.ink.add(m).then(inkNow,failed),remove:id=>S.ink.remove(id).then(inkNow,failed),text:m=>writeText(root,S.writing,m,{ink:S.ink,mark:'data-c="inkPut"',now:()=>{inkNow();if(resized.late&&!typing()){resized.late=false;setTimeout(()=>S&&draw(),200)}},fail:failed})}});
 }};
 let width=0;
@@ -159,7 +162,7 @@ const backKey=()=>{const k=$('.cback');if(k)k.hidden=!((S.mode==='practice'||fac
 function setFull(on){S.full=on;standPower(on);root.classList.toggle('full',on);root.classList.remove('hud');draw()}
 const modeNow=()=>S.writing?'ink':S.mode,modeKeys=()=>[['practice','練習'],['compose','作曲'],['ink','書き込み']].map(([k,t])=>'<button data-c="mode:'+k+'" class="'+(modeNow()===k?'on':'')+'" aria-pressed="'+(modeNow()===k)+'">'+t+'</button>').join('');
 /** 書き込み is 練習 with the tools out. */
-function inkNow(){const el=$('.cwrite');if(!el)return;el.hidden=!S.writing;root.classList.toggle('drawing',!!S.writing?.tool);root.classList.toggle('inking',!!S.writing);if(S.writing)el.innerHTML=(S.full?'<button class="fold" data-c="mode:practice" aria-label="書き込みを終える">›</button>':'')+inkBar('data-c',S.writing,S.ink,S.piece,inkStatus(S.id,S.ink.waiting));if(sheeting())sheetOf.now?.ink()}
+function inkNow(){const el=$('.cwrite');if(!el)return;el.hidden=!S.writing;root.classList.toggle('drawing',!!S.writing?.tool);root.classList.toggle('inking',!!S.writing);if(S.writing)el.innerHTML=(S.full?'<button class="fold" data-c="mode:practice" aria-label="書き込みを終える">›</button>':'')+inkBar('data-c',S.writing,S.ink,S.piece,inkStatus(S.id,S.ink.waiting));if(sheeting()&&sheetOf.now){if(sheetOf.now.info&&sheetOf.now.beside!==beside())return drawView();sheetOf.now.ink()}room?.now()}
 // Marks from another device, or word that ours have arrived. What is being typed is left alone.
 onInk(async seen=>{const own=S;if(!own?.ink)return;if(seen.has(own.id))await own.ink.reload();if(S===own)inkNow()});
 function setMode(m){
@@ -180,7 +183,7 @@ function jumps(){const el=$('.cjumps');if(!el)return;S.marks=marksOf(S.piece);ju
 function jumpNow(){const el=$('.cjumps');if(!el||!S.marks)return;const m=markAt(S.marks,barNow());if(m.bar===jumped)return;jumped=m.bar;for(const b of el.querySelectorAll('[data-c^=goBar]')){const on=b.dataset.c==='goBar:'+m.bar;b.classList.toggle('on',on);if(on&&el.clientWidth)el.scrollTo({left:b.offsetLeft-el.clientWidth/2+b.clientWidth/2,behavior:'smooth'})}}
 /** Only the page. A turn while the music plays touches nothing else. */
 function drawView(){
- if(!$('.cview').dataset.turns){$('.cview').dataset.turns=1;pageTurns($('.cview'),{turn:d=>{if(S?.mode==='practice')turnPage(d)},may:()=>S?.mode!=='practice'||!choice.cutting&&!typing()&&mayTurn(S.writing),full:()=>S?.full&&S.mode==='practice',middle:()=>root.classList.toggle('hud')});pageTurns($('.cprint'),{turn:d=>turnPage(d),full:()=>S?.full&&S.mode==='practice',middle:()=>root.classList.toggle('hud')})}
+ if(!$('.cview').dataset.turns){$('.cview').dataset.turns=1;room=clearOf($('.cview'),{top:[$('.ctop')],bottom:[$('.cplay')],on:()=>!!S?.full&&S.mode==='practice'});pageTurns($('.cview'),{turn:d=>{if(S?.mode==='practice')turnPage(d)},may:()=>S?.mode!=='practice'||!choice.cutting&&!typing()&&mayTurn(S.writing),full:()=>S?.full&&S.mode==='practice',middle:()=>root.classList.toggle('hud')});pageTurns($('.cprint'),{turn:d=>turnPage(d),full:()=>S?.full&&S.mode==='practice',middle:()=>root.classList.toggle('hud')})}
  backKey();const face=faceNow();$('.cprint').hidden=face==='typed';$('.cview').hidden=face==='print';root.classList.toggle('printing',face==='print');root.classList.toggle('fixing',face!=='typed'&&S.print.reviewing());
  if(face==='typed')S.print?.rest();else{S.print.mount($('.cprint'));S.print.show(barNow(),face==='both'&&S.free?{near:S.bar}:{stay:S.free})}
  if(face==='print'){S.follow=()=>{};S.map=null;drawn=null;return inkNow()}
