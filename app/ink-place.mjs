@@ -43,15 +43,52 @@ function runs(map,m,span){
  }
  return out.filter(l=>l.length>1);
 }
-/** Gives marks another bar. Those that lie in the row of that bar stay where they are to the
- *  eye; the others go to the same place in it. The first of them leads, the others keep their
- *  distance to it. */
-export function moveTo(map,marks,to,bars=Infinity){
- const t=map.place(to);if(!t||!marks.length)return [];
- const uOf=m=>m.kind==='text'?m.u:Math.min(...m.points.map(p=>p[0])),lead=[...marks].sort((a,b)=>a.bar-b.bar||uOf(a)-uOf(b))[0],home={part:to.part,staff:to.staff??0,bar:to.bar};
- return marks.map(m=>{
-   if(wide(m)){const bar=Math.min(bars,Math.max(1,to.bar+m.bar-lead.bar)),span=Math.min(m.span,bars-bar),next={...m,...home,bar};if(span>0)next.span=span;else delete next.span;return next}
-   const c=map.place(m),stay=c&&c.y===t.y,off=m.bar-lead.bar,near=Math.abs(off)<=2?off:0,x=u=>fine(stay?(c.x+u*c.w-t.x)/t.w:u+near);
-   return m.kind==='text'?{...m,...home,u:x(m.u)}:{...m,...home,points:m.points.map(([u,v])=>[x(u),v])};
+const points=m=>m.kind==='text'?[[m.u,m.v]]:m.points;
+const boxOf=l=>{const xs=l.map(p=>p[0]),ys=l.map(p=>p[1]);return {x0:Math.min(...xs),x1:Math.max(...xs),y0:Math.min(...ys),y1:Math.max(...ys)}};
+/** Where a mark lies on this page, when it is all in one row; else null. */
+function spots(map,m){const c=map.place(m);if(!c)return null;if(m.kind==='text')return [[c.x+m.u*c.w,c.y+m.v*c.sp]];const l=pathsOf(map,m);return l.length===1?l[0]:null}
+/** The mark with these points of the page, counted from the bar at t. */
+function at(m,px,t,home){
+ const l=px.map(([x,y])=>[fine((x-t.x)/t.w),fine((y-t.y)/t.sp)]),{span,...rest}=m;return m.kind==='text'?{...rest,...home,u:l[0][0],v:l[0][1]}:{...rest,...home,points:l};
+}
+const leadOf=marks=>[...marks].sort((a,b)=>a.bar-b.bar||Math.min(...points(a).map(p=>p[0]))-Math.min(...points(b).map(p=>p[0])))[0];
+/** Above or below the staff, but not so far off that it would lie in another row. */
+const height=v=>v>10?-2.5:v< -6?6.5:v;
+/** Gives marks to a bar and puts them where they belong in it. What lies there already stays.
+ *  A mark that was counted from a neighbour (bar 4 and a third more) goes back to its place in
+ *  the right bar; others go to the same place in the new one. All keep their distance to each other. */
+export function settle(map,marks,to,bars=Infinity){
+ const t=map.place(to);if(!t||!marks.length)return [];const home={part:to.part,staff:to.staff??0,bar:to.bar},lead=leadOf(marks),long=marks.filter(wide),short=marks.filter(m=>!wide(m)),out=new Map();
+ for(const m of long){
+   const bar=Math.min(bars,Math.max(1,to.bar+m.bar-lead.bar)),span=Math.min(m.span,bars-bar),b=boxOf(m.points),v=(b.y0+b.y1)/2,dv=height(v)-v,next={...m,...home,bar,points:m.points.map(([u,y])=>[u,fine(y+dv)])};if(span>0)next.span=span;else delete next.span;out.set(m,next);
+ }
+ if(short.length){
+   const first=leadOf(short),c=map.place(first),shown=short.map(m=>spots(map,m)),whole=c&&shown.every((l,i)=>l&&map.place(short[i]).y===c.y);
+   // Torn apart by a new row, or on another page: laid side by side again, in widths of the new bar.
+   const px=whole?shown:short.map(m=>{const off=m.bar-first.bar,k=Math.abs(off)<=2?off:0;return points(m).map(([u,v])=>[t.x+(k+u)*t.w,t.y+v*t.sp])}),from=whole?c:t,b=boxOf(px.flat()),mid=(b.x0+b.x1)/2,v=((b.y0+b.y1)/2-from.y)/from.sp;
+   let dx=0,dy=0;
+   if(!(whole&&c.y===t.y&&mid>=t.x-t.sp&&mid<=t.x+t.w+t.sp&&height(v)===v)){
+     const u=(b.x0-from.x)/from.w,back=u-(to.bar-first.bar),place=back>=0&&back<1?back:u-Math.floor(u),w=b.x1-b.x0;
+     dx=Math.max(t.x,Math.min(t.x+place*t.w,t.x+t.w-w))-b.x0;dy=t.y+height(v)*t.sp-(b.y0+b.y1)/2;
+   }
+   short.forEach((m,i)=>out.set(m,at(m,px[i].map(([x,y])=>[x+dx,y+dy]),t,home)));
+ }
+ return marks.map(m=>out.get(m));
+}
+/** The bar that marks get when they are let go this much further on, or null: they keep theirs.
+ *  Moving a little never changes it, not even over a bar line. */
+export function landing(map,marks,dx,dy){
+ const l=marks.filter(m=>!wide(m)),px=l.map(m=>spots(map,m));if(!l.length||px.some(q=>!q))return null;
+ const b=boxOf(px.flat()),x=(b.x0+b.x1)/2+dx,y=(b.y0+b.y1)/2+dy,f=map.find(x,y),own=l.map(m=>map.place(m));if(!f)return null;
+ const c=map.place(f),near=own.filter(o=>o.y===c.y);return near.length&&x>=Math.min(...near.map(o=>o.x-o.w/2))&&x<=Math.max(...near.map(o=>o.x+o.w*1.5))?null:{part:f.part,staff:f.staff,bar:f.bar};
+}
+/** Marks after they were drawn aside. Those of another page stay as they are. */
+export function moveBy(map,marks,dx,dy){
+ const to=landing(map,marks,dx,dy);
+ return marks.flatMap(m=>{
+   const px=spots(map,m)?.map(([x,y])=>[x+dx,y+dy]),c=map.place(m);
+   if(wide(m)){if(px){const {span,...rest}=m;return [{...rest,...anchor(map,px)}]}const k=c??map.place({...m,bar:m.bar+m.span});return k?[{...m,points:m.points.map(([u,v])=>[fine(u+dx/k.w),fine(v+dy/k.sp)])}]:[]}
+   if(px)return [to?at(m,px,map.place(to),to):at(m,px,c,{})];
+   return c?[{...m,points:m.points.map(([u,v])=>[fine(u+dx/c.w),fine(v+dy/c.sp)])}]:[];
  });
 }

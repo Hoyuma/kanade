@@ -5,7 +5,7 @@ import {esc} from './score.mjs';
 import {later,markOf} from './ink-facts.mjs';
 import {fingerMoves,inkDown,lastPointer,openPen,strokeAs,trail} from './pen.mjs';
 import {openText,typing} from './text-box.mjs';
-import {anchor,moveTo,pathsOf} from './ink-place.mjs';
+import {anchor,landing,moveBy,pathsOf,settle} from './ink-place.mjs';
 export const inkColors=['#c43d2b','#2456b8','#1f7a5c','#2a2722'],inkTools=[['pen','ペン'],['marker','蛍光'],['text','文字'],['erase','消す'],['pick','所属']];
 const fine=n=>Math.round(n*1000)/1000;
 // ---- 記録。marks は今ある書き込み、rows は1つごとの [時刻, 端末の印]（消したものも残る）、wait はまだ送っていないもの
@@ -77,11 +77,13 @@ function showPicked(svg,map,marks){
 /** Listens to the pen, the finger or the mouse while a tool is chosen. on: {tool,color,add,
  *  remove,text,draft}. A pen may rub out with its other end or its button, whatever is chosen. */
 export function bindInk(box,map,on){
- let now=null,id=null,rub=null,pan=null,tap=null,lasso=null,px=[],last=null;const at=e=>{const r=box.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]};
+ let now=null,id=null,rub=null,pan=null,tap=null,lasso=null,px=[],last=null,drag=null;const at=e=>{const r=box.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]};
  const live=()=>drawInk(box,map,on.marks(),now??on.draft?.(),on.picked?.());
  const wipe=e=>{for(const q of trail(e)){const hit=nearest(box,map,on.marks().filter(m=>!rub.has(m.id)),...at(q));if(hit){rub.add(hit.id);on.remove(hit.id)}}};
  box.addEventListener('pointerdown',e=>{
    const chosen=on.tool();if(!chosen||!inkDown(e))return;tap=chosen==='text'&&strokeAs(e)!=='erase'?{id:e.pointerId,x:e.clientX,y:e.clientY,at:e.timeStamp}:null;
+   // What is chosen can be taken and moved, with the finger too.
+   if(chosen==='pick'&&!strokeAs(e)&&id==null&&held(...at(e))){e.preventDefault();e.stopPropagation();id=e.pointerId;box.setPointerCapture(id);const [x,y]=at(e);drag={x,y,dx:0,dy:0,on:false};on.hold?.(true);return}
    // The finger moves the page while a pen is in use. The browser must not do it: it would do so for the pen too.
    if(e.pointerType==='touch'&&fingerMoves()){if(id==null&&rub==null){const v=box.closest('[tabindex]');pan={id:e.pointerId,v,x:e.clientX,y:e.clientY,left:v.scrollLeft,top:v.scrollTop};box.setPointerCapture(e.pointerId)}return}
    const as=strokeAs(e),tool=as??chosen;if(tool==='text'||typing())return;const [x,y]=at(e),p=map.find(x,y);if(!p)return;e.preventDefault();e.stopPropagation();pan=null;
@@ -89,12 +91,15 @@ export function bindInk(box,map,on){
    if(tool==='pick'){lasso=[x,y,x,y];return}px=[[x,y]];
    now={kind:tool,part:p.part,staff:p.staff,bar:p.bar,color:on.color(),points:[[fine(p.u),fine(p.v)]]};live();
  },true);
+ // Otherwise the browser takes a drag for a fling, and swallows the press that follows it.
+ box.addEventListener('touchstart',e=>{if(drag&&e.cancelable)e.preventDefault()},{passive:false});
  box.addEventListener('pointermove',e=>{
    if(pan?.id===e.pointerId){pan.v.scrollTo(pan.left+pan.x-e.clientX,pan.top+pan.y-e.clientY);return}
-   if(e.pointerId!==id)return;if(rub)return wipe(e);if(lasso){[lasso[2],lasso[3]]=at(e);return loop()}if(!now)return;
+   if(e.pointerId!==id)return;if(rub)return wipe(e);if(drag){const [x,y]=at(e);drag.dx=x-drag.x;drag.dy=y-drag.y;drag.on||=Math.hypot(drag.dx,drag.dy)>6;if(drag.on)carry();return}if(lasso){[lasso[2],lasso[3]]=at(e);return loop()}if(!now)return;
    const c=map.place(now);for(const q of trail(e)){const [x,y]=at(q),a=now.points.at(-1),u=(x-c.x)/c.w,v=(y-c.y)/c.sp;if(Math.hypot((u-a[0])*c.w,(v-a[1])*c.sp)>1.5&&now.points.length<3000){now.points.push([fine(u),fine(v)]);px.push([x,y])}}live();
  });
  const end=keep=>e=>{if(pan?.id===e.pointerId){pan=null;return}if(e.pointerId!==id)return;id=null;if(rub){rub=null;return}
+   if(drag){const d=drag;drag=null;on.hold?.(false);if(!keep)return live();if(d.on)return on.moved(moveBy(map,chosenMarks(),d.dx,d.dy));return choose([d.x,d.y,d.x,d.y])}
    if(lasso){const l=lasso;lasso=null;box.querySelector('.plasso')?.remove();if(keep)choose(l);return}
    const m=now;now=null;if(!m)return;if(!keep||m.points.length<2)return live();
    // Strokes that follow at once and lie close by are one word and stay together.
@@ -102,6 +107,16 @@ export function bindInk(box,map,on){
    const home=anchor(map,px,near?last:null);last=home&&!home.span?{...home,at:e.timeStamp,box:near?[Math.min(b[0],last.box[0]),Math.min(b[1],last.box[1]),Math.max(b[2],last.box[2]),Math.max(b[3],last.box[3])]:b}:null;
    on.add({...m,...home??{}});
  };
+ const chosenMarks=()=>on.marks().filter(m=>on.picked().includes(m.id)),frames=()=>[...box.querySelectorAll('.pbox')];
+ /** Whether this lies on what is chosen. The frame of it is the handle. */
+ const held=(x,y)=>frames().some(el=>{const r=el.getBBox(),by=Math.max(6,(44-r.height)/2),bx=Math.max(6,(44-r.width)/2);return x>r.x-bx&&x<r.x+r.width+bx&&y>r.y-by&&y<r.y+r.height+by});
+ function carry(){
+   const {dx,dy}=drag,l=chosenMarks(),shift='translate('+dx+' '+dy+')';for(const el of [...frames(),...l.map(m=>box.querySelector('[data-mark="'+m.id+'"]'))])el?.setAttribute('transform',shift);
+   // The bar it would get, where that is another one.
+   const to=landing(map,l,dx,dy),c=to&&map.place(to);let r=box.querySelector('.pnext');if(!c){r?.remove();return}
+   if(!r){box.querySelector('svg.pink').insertAdjacentHTML('afterbegin','<rect class="pnext" rx="4"/>');r=box.querySelector('.pnext')}
+   for(const [k,v] of [['x',c.x],['y',c.y-c.sp],['width',c.w],['height',c.sp*6]])r.setAttribute(k,v);
+ }
  const loop=()=>{const [a,b,c,d]=lasso;let r=box.querySelector('.plasso');if(!r){r=document.createElement('div');r.className='plasso';box.append(r)}r.style.cssText='left:'+Math.min(a,c)+'px;top:'+Math.min(b,d)+'px;width:'+Math.abs(c-a)+'px;height:'+Math.abs(d-b)+'px'};
  /** A frame chooses all that it touches, a press one mark or, with something chosen, its new bar. */
  function choose([a,b,c,d]){
@@ -146,24 +161,26 @@ export function penTool(act,w,ink){
  return true;
 }
 /** Whether a press may turn the page while a tool is out: only the finger beside a pen. */
-export const mayTurn=w=>!w?.tool||w.tool!=='text'&&fingerMoves()&&lastPointer()==='touch';
+export const mayTurn=w=>!w?.held&&(!w?.tool||w.tool!=='text'&&fingerMoves()&&lastPointer()==='touch');
 function nearest(box,map,marks,x,y){
  let best=null,near=18;for(const m of marks){if(m.kind==='text'){const r=box.querySelector('[data-mark="'+m.id+'"]')?.getBBox();if(r&&x>r.x-8&&x<r.x+r.width+8&&y>r.y-8&&y<r.y+r.height+8)return m;continue}
    for(const l of pathsOf(map,m))for(let i=1;i<l.length;i++){const [a,b]=[l[i-1],l[i]],dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1))),d=Math.hypot(a[0]+t*dx-x,a[1]+t*dy-y);if(d<near){near=d;best=m}}}
  return best;
 }
+/** Saving ends at any moment. A button that is being pressed then must not be replaced by its twin. */
+export function fresh(el,html){if(el.shows===html&&el.firstChild)return false;el.innerHTML=el.shows=html;return true}
 /** The band while marks get another bar. on: {writing, ink(), bars(), map-less: turn(d), now(), fail} */
 let pickBar=null;
 export function pickBand(w,on){
- if(w?.tool!=='pick'){if(w)w.picked=[];pickBar?.remove();pickBar=null;return}
+ if(w?.tool!=='pick'){if(w){w.picked=[];w.settled=w.held=false}pickBar?.remove();pickBar=null;return}
  const ink=on.ink(),marks=ink.marks.filter(m=>w.picked?.includes(m.id)),bars=[...new Set(marks.map(m=>m.bar))].sort((a,b)=>a-b),b=(op,t,off,cls)=>'<button type="button" data-pk="'+op+'"'+(off?' disabled':'')+(cls?' class="'+cls+'"':'')+'>'+t+'</button>';
  if(!pickBar){pickBar=document.createElement('section');pickBar.className='cut-band pick-band';pickBar.setAttribute('role','toolbar');pickBar.setAttribute('aria-label','書き込みの所属');document.body.append(pickBar)}
- pickBar.onclick=e=>{e.stopPropagation();const op=e.target.closest('[data-pk]')?.dataset.pk;if(!op)return;if(op==='move'){w.pickUp=!w.pickUp;return on.now()}if(op==='done'){w.tool=null;return on.now()}if(op==='none'){w.picked=[];return on.now()}if(op==='undo')return ink.undo().then(on.now,on.fail);if(op==='wipe'){const l=w.picked;w.picked=[];return ink.removeAll(l).then(on.now,on.fail)}on.turn(op==='next'?1:-1)};
+ pickBar.onclick=e=>{e.stopPropagation();const op=e.target.closest('[data-pk]')?.dataset.pk;if(!op)return;if(op==='move'){w.pickUp=!w.pickUp;return on.now()}if(op==='done'){w.tool=null;return on.now()}if(op==='none'){w.picked=[];w.settled=false;return on.now()}if(op==='undo'){w.settled=false;return ink.undo().then(on.now,on.fail)}if(op==='wipe'){const l=w.picked;w.picked=[];return ink.removeAll(l).then(on.now,on.fail)}on.turn(op==='next'?1:-1)};
  pickBar.classList.toggle('up',!!w.pickUp);
- pickBar.innerHTML='<span role="status">'+(marks.length?'<b>'+marks.length+'個</b>を選択中（いまは第'+bars.join('・')+'小節）。<b>正しい小節を押す</b>と、そこに付きます。':'直したい書き込みを、<b>囲む</b>か<b>押して</b>選びます。')+'</span>'+b('prev','‹ 前')+b('next','次 ›')+b('undo','↶ 取消',!ink.canUndo)+b('move',w.pickUp?'↓ 下へ':'↑ 上へ')+(marks.length?b('wipe','消す')+b('none','選び直す'):'')+b('done','終わる',false,'prime');
+ fresh(pickBar,'<span role="status">'+(marks.length?'<b>'+marks.length+'個</b>を選択中（第'+bars.join('・')+'小節）。'+(w.settled?'位置を整えました。<b>ドラッグ</b>で微調整できます。':'<b>正しい小節を押す</b>と、そこへ整えます。<b>ドラッグ</b>でも動かせます。'):'直したい書き込みを、<b>囲む</b>か<b>押して</b>選びます。')+'</span>'+b('prev','‹ 前')+b('next','次 ›')+b('undo','↶ 取消',!ink.canUndo)+b('move',w.pickUp?'↓ 下へ':'↑ 上へ')+(marks.length?b('wipe','消す')+b('none','選び直す'):'')+b('done','終わる',false,'prime'));
 }
 /** Gives what is chosen to the bar that was pressed. */
-export const giveHome=(w,ink,map,to,P)=>ink.putAll(moveTo(map,ink.marks.filter(m=>w.picked?.includes(m.id)),to,P.bars));
+export const giveHome=(w,ink,map,to,P)=>{w.settled=true;return ink.putAll(settle(map,ink.marks.filter(m=>w.picked?.includes(m.id)),to,P.bars))};
 /** The tools, for both screens. attr: the attribute their buttons carry. */
 export function inkBar(attr,w,ink,P,status=''){
  const b=(op,t,on,label)=>'<button '+attr+'="'+op+'"'+(label?' aria-label="'+label+'"':'')+(on==null?'':' aria-pressed="'+on+'" class="'+(on?'on':'')+'"')+'>'+t+'</button>',lost=ink.lost(P);

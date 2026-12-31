@@ -1,7 +1,7 @@
 // 書き込みがどの小節のものになるか。行の折り返しが変わっても、音のそばに残ること。
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {anchor,moveTo,pathsOf} from '../app/ink-place.mjs';
+import {anchor,landing,moveBy,pathsOf,settle} from '../app/ink-place.mjs';
 import {markOf} from '../app/ink-facts.mjs';
 /** rows of bar widths → the map that a score view gives. One staff; top: distance from row to row. */
 function page(rows,top=150,sp=10){
@@ -35,12 +35,24 @@ test('lines of older versions stay where they are, and go on in the next row whe
  const m={part:'v',staff:0,bar:1,points:line(0,1,2.5,1).map(p=>p)},a=page([[200,100,300]]);near(flat(pathsOf(a,m)),m.points.map(([u,v])=>[80+u*200,60+v*10]));
  assert.equal(pathsOf(page([[200,100],[300]]),m).length,2);
 });
-test('chosen marks get another bar: the same row keeps the place, another row takes the same place in it',()=>{
- const a=page([[200,200],[200,200]]),t={id:'k-1',kind:'text',part:'v',staff:0,bar:2,u:.1,v:-1,text:'息'},[same]=moveTo(a,[t],{part:'v',staff:0,bar:1},4);assert.deepEqual([same.bar,same.u,same.v],[1,1.1,-1]);
- const [down]=moveTo(a,[t],{part:'v',staff:0,bar:3},4);assert.deepEqual([down.bar,down.u],[3,.1]);
- const s={kind:'pen',part:'v',staff:0,bar:2,points:[[.2,0],[.4,1]]},two=moveTo(a,[t,s],{part:'v',staff:0,bar:4},4);assert.deepEqual(two.map(m=>m.bar),[4,4]);assert.deepEqual(two[1].points,s.points);
- const [long]=moveTo(a,[{...s,bar:1,span:3,points:[[0,0],[3.5,0]]}],{part:'v',staff:0,bar:3},4);assert.deepEqual([long.bar,long.span],[3,1]);
+const text=(bar,u,v=-1)=>({id:'k-1',kind:'text',part:'v',staff:0,bar,u,v,text:'息'}),to=bar=>({part:'v',staff:0,bar});
+test('chosen marks go to their place in the right bar',()=>{
+ const a=page([[200,200],[200,200]]),one=(m,b)=>{const [r]=settle(a,[m],to(b),4);return [r.bar,r.u,r.v]};
+ assert.deepEqual(one(text(1,1.3),2),[2,.3,-1],'隣の小節から数えていたものは、見えている所のまま');assert.deepEqual(one(text(2,1.4),3),[3,.4,-1],'前の行の続きに出ていたものは、次の行の元の場所へ');
+ assert.deepEqual(one(text(2,.4),3),[3,.4,-1]);assert.deepEqual(one(text(1,.5,16),3),[3,.5,-2.5],'下の段まで離れていたものは、五線のすぐ上へ');assert.deepEqual(one(text(3,.5),3),[3,.5,-1]);
+ const ring={kind:'pen',part:'v',staff:0,bar:2,points:[[.8,0],[1.05,1]]},[r]=settle(a,[ring],to(3),4);assert.ok(r.points.every(([u])=>u>=0&&u<=1)&&Math.abs(r.points[1][0]-r.points[0][0]-.25)<.002,'形は変えず、小節の中に収める');
+ const two=settle(a,[text(2,.1),{kind:'pen',part:'v',staff:0,bar:2,points:[[.2,0],[.4,1]]}],to(4),4);assert.deepEqual(two.map(m=>m.bar),[4,4]);assert.deepEqual([two[0].u,two[1].points],[.1,[[.2,0],[.4,1]]]);
+ // 行が変わって離れ離れになった言葉
+ const torn=settle(a,[text(2,.9),text(3,.05)],to(3),4);assert.ok(Math.abs(torn[1].u-torn[0].u-.15)<.002&&torn[0].u>=0,JSON.stringify(torn));
+ const [long]=settle(a,[{kind:'pen',part:'v',staff:0,bar:1,span:3,points:[[0,0],[3.5,0]]}],to(3),4);assert.deepEqual([long.bar,long.span],[3,1]);
 });
+test('drawing marks aside keeps their bar, until they are clearly in another one',()=>{
+ const a=page([[200,200],[200,200]]),t=text(1,.5),[near]=moveBy(a,[t],120,5);assert.deepEqual([near.bar,near.u,near.v],[1,1.1,-.5]);assert.equal(landing(a,[t],120,5),null);
+ assert.deepEqual(landing(a,[t],250,0),to(2));const [far]=moveBy(a,[t],250,0);assert.deepEqual([far.bar,far.u],[2,.75]);const [down]=moveBy(a,[t],0,150);assert.deepEqual([down.bar,down.u,down.v],[3,.5,-1]);
+ const l={kind:'pen',part:'v',staff:0,bar:1,span:1,points:[[.1,-1],[.5,-1],[1.5,-1]]},[m]=moveBy(a,[l],20,10);assert.deepEqual([m.bar,m.span],[1,1]);near2(pathsOf(a,m).flat(),pathsOf(a,l).flat().map(([x,y])=>[x+20,y+10]));
+ assert.deepEqual(moveBy(page([[200]]),[text(3,.5)],9,9),[],'ほかのページのものは動かさない');
+});
+function near2(a,b){const ends=l=>[l[0],l.at(-1)];near(ends(a),ends(b))}
 test('what is not known is left out, and the length of a line is checked',()=>{
  const m={part:'v',staff:0,bar:1,points:[[0,0],[1,1]]};assert.equal(full({...m,span:3}).span,3);for(const span of [0,-1,1.5,'2',null])assert.equal('span' in full({...m,span}),false);
 });
