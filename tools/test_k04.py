@@ -212,6 +212,9 @@ def exercise(browser, width, height, label):
     }""")
     tap("more")
     tap("stand")
+    middle=lambda:p.touchscreen.tap(p.viewport_size["width"]/2,p.viewport_size["height"]/2)
+    assert not p.locator(".standbar:visible").count()
+    middle()
     p.locator(".standbar").wait_for()
     marker="1–2 / 3" if width>height else "1 / 3"
     assert marker in p.inner_text(".standbar small")

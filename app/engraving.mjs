@@ -36,11 +36,14 @@ export function regroup(rows,measures){
 export function breaks(m,source=false){
  return !!m&&(!!m.format?.section||!!m.breakBefore&&(source||!!m.breakManual));
 }
-export function rowsFrom(ids,measures,from,cols,limit=Infinity,source=false){
+/** own: {bars,pages,stop}, places chosen by hand on this device: where rows begin instead of
+ *  every cols measures, where pages begin, and whether to stop at the next page. */
+export function rowsFrom(ids,measures,from,cols,limit=Infinity,source=false,own=null){
  const rows=[];
  for(let k=from;k<ids.length;k++){
    const m=measures?.[ids[k]],row=rows.at(-1);
-   if(!row||breaks(m,source)||row.length>=cols&&!m?.format?.join){
+   if(row&&own?.stop&&own.pages?.has(ids[k]))break;
+   if(!row||own?.pages?.has(ids[k])||(own?.bars?own.bars.has(ids[k]):breaks(m,source)||row.length>=cols&&!m?.format?.join)){
      if(rows.length>=limit)break;
      rows.push([]);
    }

@@ -149,8 +149,9 @@ def flows(origin, w, h):
             click('.stand-ink .fold')
             now = ev('[K.get().start,K.get().page]')
             box = page.locator('.folio').bounding_box()
-            page.mouse.click(box['x'] + box['width'] * .7, box['y'] + box['height'] * .5)
+            page.mouse.click(box['x'] + box['width'] * .95, box['y'] + box['height'] * .15)
             assert ev('[K.get().start,K.get().page]') != now
+            page.mouse.click(box['x'] + box['width'] * .5, box['y'] + box['height'] * .5)   # 中央を押すと操作が出る
             click('[data-do="unlock"]')
             click('[data-do="leaveStand"]')
         # Fourteen notes and a rest become one tuplet, undone in one step.

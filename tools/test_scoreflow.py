@@ -123,6 +123,8 @@ def exercise(browser, width, height, label):
     assert p.locator('.hit').count() == 24
     tap("stand")
     inside()
+    size = p.viewport_size
+    p.mouse.click(size["width"] / 2, size["height"] / 2)   # 中央を押すと操作が出る
     tap("unlock")
     tap("leaveStand")
     tap("pagination")

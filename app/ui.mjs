@@ -96,9 +96,14 @@ export function palette(c,u,at,j){
 import {rowsFrom,concertSheet} from './engraving.mjs';
 export function board(c,u,at,j,start,view,ready){
  const ids=u.printed?.ids??c.bars.map((_,i)=>i),folds=u.printed?.folds;
- const list=[],cuts=[],staves=rowsFrom(ids,c.measures,Math.max(0,ids.indexOf(start)),u.cols,u.rows,u.sourceBreaks);
+ const list=[],cuts=[],staves=rowsFrom(ids,c.measures,Math.max(0,ids.indexOf(start)),u.cols,u.rows,u.sourceBreaks,u.own);
  const display=u.concert&&view==='edit'?concertSheet(c):c;
+ const heads=new Set(staves.map(r=>r[0]));
  function highlight(i,x,y,w,h){
+   if(u.cutting){
+     const rows=u.cutting==='rows',page=u.sheets?.get(i),on=rows?!!page:heads.has(i);
+     return '<button type="button" data-do="cutBar:'+i+'" class="range-pick cut-pick'+(on?' cut-on':'')+(rows?' cut-rows':'')+'" aria-pressed="'+on+'" style="left:'+x*100+'%;top:'+y*100+'%;width:'+w*100+'%;height:'+h*100+'%" aria-label="第 '+(i+1)+' 小節から新しい'+(rows?'ページ':'行')+'">'+(page&&(rows||page>1)?'<i class="pg">'+page+'ページ</i>':on?'<i>行</i>':'')+'</button>';
+   }
    const selected=Array.from({length:folds?.get(i)??1},(_,k)=>i+k).some(x=>u.highlight?.has(x)),pick=u.workspace==='practice'&&u.pick!=null;
    if(!selected&&!pick)return '';
    const style='left:'+x*100+'%;top:'+y*100+'%;width:'+w*100+'%;height:'+h*100+'%';

@@ -25,7 +25,7 @@ export function top(c,u,at,tab,status,kind='score'){
    (c?b('back','‹ '+esc(c.title)+'に戻る'):'')+b('library','音楽棚',tab==='shelf')+b('player','プレイヤー',tab==='player')+b('syncAll','同期と保存',tab==='sync')+b('preferences','設定')+'</div>';
  return b('library','‹ <span>棚</span>',false,'音楽棚へ戻る','to-shelf')+brand+'<div class="song"><strong>'+esc(c.title)+'</strong><small>'+esc(c.part)+' · 第 '+(at+1)+' 小節</small></div>'+
    nav(u.workspace)+'<div class="actions">'+b('checks','要確認 '+reviews(c).length,false,'確認リスト','checks')+
-   '<small class="state">'+esc(status)+'</small>'+b('commands','⌕ <span>コマンド</span>',false,'コマンド Ctrl+Shift+K')+b('preferences','設定')+'</div>';
+   '<small class="state">'+esc(status)+'</small>'+b('stand','⛶ <span>全画面</span>',false,'全画面','to-full')+b('commands','⌕ <span>コマンド</span>',false,'コマンド Ctrl+Shift+K')+b('preferences','設定')+'</div>';
 }
 // Original pages need their page controls, so that layout opens them itself.
 export const viewOpen=u=>u.viewbar??u.layout==='page';
@@ -66,14 +66,14 @@ export function workspace(c,u,at,view,ready,pages,body,tools,transport,practiceP
      pen('mode:select','☝','譜めくりに戻す',u.mode==='select')+pen('tool:pen','ペン','ペン',brush==='pen')+pen('tool:pencil','鉛筆','鉛筆',brush==='pencil')+pen('tool:marker','蛍光','蛍光ペン',brush==='marker')+
      pen('mode:text','文字','文字を書く',u.mode==='text')+pen('stamps',esc(u.stamp),'記号を選んで押す',u.mode==='stamp')+pen('mode:erase','消す','消しゴム',u.mode==='erase')+
      '<div class="stand-colors">'+[0,1,2,3].map(i=>pen('color:'+i,'<span class="swatch" style="background:'+strokeStyle({color:i,tool:brush}).stroke+'"></span>',['赤','青','緑','黒'][i],i===u.color)).join('')+'</div>'+
-     pen('thick','太線','太線',u.thick)+pen('stylus','指送り','ペンで書き、指で譜面を動かす',u.stylus)+pen('undo','↶','元に戻す')+pen('redo','↷','やり直す')+'</div>':
+     pen('thick','太線','太線',u.thick)+pen('stylus','指送り','ペンで書き、指で譜面を動かす',u.stylus)+pen('undo','↶','元に戻す')+pen('redo','↷','やり直す')+pen('penSet','ペン設定','ペンのボタンの設定')+'</div>':
      pen('standInk','✎','書き込む',false,'stand-ink-open');
-   return '<div class="studio stand '+view+'-view '+(u.visible?'':'hide-ink')+(u.standInk?' inking-stand':'')+'" data-mode="'+u.mode+'">'+
-     '<div class="folio"><div class="sheet"'+(u.standInk&&u.mode!=='select'?'':' inert')+'>'+body+'</div></div>'+ink+
-     '<div class="standbar">'+b('prev','‹ 前へ')+'<small>'+marker+'</small>'+b('unlock','編集ロックを解除')+b('next','次へ ›')+'</div></div>';
+   return '<div class="studio stand '+view+'-view '+(u.visible?'':'hide-ink')+(u.standInk?' inking-stand':'')+(u.hud?' hud':'')+(u.cutting?' cutting':'')+'" data-mode="'+u.mode+'">'+
+     '<div class="folio"><div class="sheet"'+(u.standInk&&u.mode!=='select'||u.cutting?'':' inert')+'>'+body+'</div></div>'+ink+
+     '<div class="standbar">'+b('prev','‹ 前へ')+'<small>'+marker+'</small>'+'<div class="stand-tabs">'+b('standTab:practice','練習',!u.standInk)+b('standTab:correct','校訂')+b('standTab:ink','書き込み',u.standInk)+'</div>'+b('sheetSet','紙面')+b('unlock','編集ロックを解除')+b('next','次へ ›')+'</div></div>';
  }
  const page=u.layout==='page', layer=(key,t)=>b('view:'+key,t,key===view);
- const bar='<div class="command viewbar">'+(u.workspace==='correct'?'':b('more','この楽譜'))+'<small>配置</small><div class="segment">'+b('layout:page','原譜どおり',page)+b('layout:reflow','小節で組む',!page)+'</div>'+b('fit','全体表示',u.fit)+b('pagination','行・小節数')+
+ const bar='<div class="command viewbar">'+(u.workspace==='correct'?'':b('more','この楽譜'))+'<small>配置</small><div class="segment">'+b('layout:page','原譜どおり',page)+b('layout:reflow','小節で組む',!page)+'</div>'+b('fit','全体表示',u.fit)+b('pagination','行・小節数')+b('sheetSet','紙面')+
  (page?b('turn:-1','‹',false,'前の原譜ページ')+'<span class="page-now">'+u.page+'</span> / '+pages+b('turn:1','›',false,'次の原譜ページ'):
  '<div class="segment">'+[1,2,3,4,6].map(n=>b('cols:'+n,n,!u.auto&&n===u.cols)).join('')+b('cols:auto','自動',u.auto)+'</div><small>小節/行</small>'+(u.flow==='scroll'?'':'<span class="counter">'+b('size:rows:-1','−',false,'1ページの行数を減らす')+'<strong>'+u.rows+'行/頁</strong>'+b('size:rows:1','＋',false,'1ページの行数を増やす')+'</span>')+(c.measures?.some(m=>m.breakBefore&&!m.breakManual)?b('sourceBreaks','原譜の改段',u.sourceBreaks,'原譜と同じ位置で段を分ける'):''))+
  '<small>送り方</small><div class="segment">'+b('flow:page','ページ',u.flow!=='scroll')+b('flow:scroll','縦スクロール',u.flow==='scroll')+'</div>'+
@@ -83,7 +83,7 @@ export function workspace(c,u,at,view,ready,pages,body,tools,transport,practiceP
  b('visible','書き込み',u.visible)+(!page&&c.measures?.some(m=>m.restSpan)?b('fold',u.openRests?'長休符をまとめる':'長休符を展開',u.openRests):'')+(!page?b('prefix','行頭を補う',u.prefix)+(u.prefix?b('prefixTime','拍子も',u.prefixTime):''):'')+
  b('zoom:-1','−',false,'縮小')+b('zoom:0',Math.round(u.zoom*100)+'%',false,'等倍')+b('zoom:1','＋',false,'拡大')+
  b('navigator','ナビゲーター')+(page&&c.notes.some(a=>a.page===u.page)?b('bindInk','ページのメモを小節へ'):'')+
- '<span class="push"></span>'+b(u.canFrame?'frames:'+at:'map:'+at,ready?'枠を調整':'原譜を追加')+(ready&&c.file?b('scan','枠を検出')+b('align','音符を合わせる',false,'音符を原譜の位置に合わせる'):'')+b('palette','校訂欄',u.workspace==='correct'&&u.palette)+b('stand','譜面台')+'</div>';
+ '<span class="push"></span>'+b(u.canFrame?'frames:'+at:'map:'+at,ready?'枠を調整':'原譜を追加')+(ready&&c.file?b('scan','枠を検出')+b('align','音符を合わせる',false,'音符を原譜の位置に合わせる'):'')+b('palette','校訂欄',u.workspace==='correct'&&u.palette)+'</div>';
  const correct=u.workspace==='correct';
  return '<div class="studio '+view+'-view '+(u.visible?'':'hide-ink')+(correct?' correcting'+(u.tint===false?' plain-voices':'')+(u.soloVoice?' solo-'+(u.lane||1):''):'')+'" data-workspace="'+u.workspace+'" data-mode="'+u.mode+'" style="--opacity:'+u.opacity/100+'">'+(correct?keybar(c,u,at,view)+(viewOpen(u)?bar:''):bar)+
  (u.workspace==='ink'?inkTools(u):'')+'<div class="stage">'+practicePanel+

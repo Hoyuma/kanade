@@ -3,6 +3,8 @@
 import {io} from './storage.mjs';
 import {esc} from './score.mjs';
 import {later,markOf} from './ink-facts.mjs';
+import {fingerMoves,inkDown,lastPointer,openPen,strokeAs,trail} from './pen.mjs';
+import {openText,typing} from './text-box.mjs';
 export const inkColors=['#c43d2b','#2456b8','#1f7a5c','#2a2722'],inkTools=[['pen','ペン'],['marker','蛍光'],['text','文字'],['erase','消す']];
 const fine=n=>Math.round(n*1000)/1000;
 // ---- 記録。marks は今ある書き込み、rows は1つごとの [時刻, 端末の印]（消したものも残る）、wait はまだ送っていないもの
@@ -34,6 +36,8 @@ export async function openInk(db,piece){
  return {
    piece,get marks(){return rec.marks},get rev(){return rev},get canUndo(){return undo.length>0},get waiting(){return Object.keys(rec.wait).length},
    add(m){const id='k-'+crypto.randomUUID();step(id,null);return change(id,{...m,id,at:new Date().toISOString()})},
+   /** The same mark, changed: other words, another place. */
+   put(m){const was=find(m.id);if(!was)return Promise.resolve();step(m.id,was);return change(m.id,m)},
    remove(id){const was=find(id);if(!was)return Promise.resolve();step(id,was);return change(id,null)},
    /** Only what was done here is taken back. The marks of others stay. */
    undo(){const l=undo.pop();return l?change(...l):Promise.resolve()},
@@ -43,32 +47,73 @@ export async function openInk(db,piece){
    lost:P=>rec.marks.filter(m=>m.bar>P.bars||!P.parts.some(p=>p.id===m.part))
  };
 }
-/** Draws the marks that belong to what is on this page. map: from the score view. */
+const textSize=(m,c)=>Math.max(14,c.sp*2)*({1:.78,3:1.45}[m.size]??1);
+/** Draws the marks that belong to what is on this page. map: from the score view. now: what
+ *  is being written. Words show the place they will take while they are typed. */
 export function drawInk(box,map,marks,now=null){
- let svg=box.querySelector('svg.pink');if(!svg){box.style.position='relative';box.insertAdjacentHTML('beforeend','<svg class="pink" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible"></svg>');svg=box.querySelector('svg.pink')}
- svg.innerHTML=[...marks,...now?[now]:[]].map(m=>{
+ let svg=box.querySelector('svg.pink');if(!svg){if(getComputedStyle(box).position==='static')box.style.position='relative';box.insertAdjacentHTML('beforeend','<svg class="pink" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible"></svg>');svg=box.querySelector('svg.pink')}
+ svg.innerHTML=[...marks.filter(m=>m.id==null||m.id!==now?.id),...now?[now]:[]].map(m=>{
    const c=map.place(m);if(!c)return '';const X=u=>c.x+u*c.w,Y=v=>c.y+v*c.sp,color=inkColors[m.color]??inkColors[0];
-   if(m.kind==='text')return '<text data-mark="'+m.id+'" x="'+X(m.u)+'" y="'+Y(m.v)+'" fill="'+color+'" font-size="'+Math.max(14,c.sp*2)+'" font-weight="600" stroke="#fffefb" stroke-width="3" paint-order="stroke">'+esc(m.text)+'</text>';
+   if(m.kind==='text')return '<text data-mark="'+m.id+'"'+(m===now?' data-now':'')+' x="'+X(m.u)+'" y="'+Y(m.v)+'" fill="'+color+'" font-size="'+textSize(m,c)+'" font-weight="600" stroke="#fffefb" stroke-width="3" paint-order="stroke">'+esc(m.text||'ここに書く')+'</text>';
    return '<path data-mark="'+m.id+'" d="M'+m.points.map(([u,v])=>X(u).toFixed(1)+' '+Y(v).toFixed(1)).join('L')+'" fill="none" stroke="'+color+'" stroke-linecap="round" stroke-linejoin="round" stroke-width="'+(m.kind==='marker'?c.sp*1.7:Math.max(2,c.sp*.3))+'"'+(m.kind==='marker'?' stroke-opacity=".3"':'')+'/>';
  }).join('');
+ // Words that would run off the paper start further left. Their place stays as it was put.
+ const wide=box.clientWidth;for(const t of svg.querySelectorAll('text')){const over=+t.getAttribute('x')+t.getComputedTextLength()-wide+4;if(over>0)t.setAttribute('x',Math.max(2,+t.getAttribute('x')-over))}
+ const t=svg.querySelector('[data-now]');if(t){const r=t.getBBox();t.insertAdjacentHTML('beforebegin','<rect class="tnow" x="'+(r.x-5)+'" y="'+(r.y-3)+'" width="'+(r.width+10)+'" height="'+(r.height+6)+'" rx="5"/>');t.classList.toggle('empty',!now.text)}
  return svg;
 }
-/** Listens to the finger or the mouse while a tool is chosen. on: {tool,color,add,remove,text,fail} */
+/** Listens to the pen, the finger or the mouse while a tool is chosen. on: {tool,color,add,
+ *  remove,text,draft}. A pen may rub out with its other end or its button, whatever is chosen. */
 export function bindInk(box,map,on){
- let now=null,id=null;const at=e=>{const r=box.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]};
- const live=()=>drawInk(box,map,on.marks(),now);
+ let now=null,id=null,rub=null,pan=null;const at=e=>{const r=box.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]};
+ const live=()=>drawInk(box,map,on.marks(),now??on.draft?.());
+ const wipe=e=>{for(const q of trail(e)){const hit=nearest(box,map,on.marks().filter(m=>!rub.has(m.id)),...at(q));if(hit){rub.add(hit.id);on.remove(hit.id)}}};
  box.addEventListener('pointerdown',e=>{
-   const tool=on.tool();if(!tool||!e.isPrimary||e.button)return;const [x,y]=at(e),p=map.find(x,y);if(!p)return;e.preventDefault();e.stopPropagation();
-   if(tool==='erase'){const hit=nearest(box,map,on.marks(),x,y);if(hit)on.remove(hit.id);return}
-   if(tool==='text')return on.text({kind:'text',part:p.part,staff:p.staff,bar:p.bar,u:fine(p.u),v:fine(p.v),color:on.color()});
-   id=e.pointerId;box.setPointerCapture(id);now={kind:tool,part:p.part,staff:p.staff,bar:p.bar,color:on.color(),points:[[fine(p.u),fine(p.v)]]};live();
+   const chosen=on.tool();if(!chosen||!inkDown(e))return;
+   // The finger moves the page while a pen is in use. The browser must not do it: it would do so for the pen too.
+   if(e.pointerType==='touch'&&fingerMoves()){if(id==null&&rub==null){const v=box.closest('[tabindex]');pan={id:e.pointerId,v,x:e.clientX,y:e.clientY,left:v.scrollLeft,top:v.scrollTop};box.setPointerCapture(e.pointerId)}return}
+   const as=strokeAs(e),tool=as??chosen;if(tool==='text'||typing())return;const [x,y]=at(e),p=map.find(x,y);if(!p)return;e.preventDefault();e.stopPropagation();pan=null;
+   id=e.pointerId;box.setPointerCapture(id);if(tool==='erase'){rub=new Set();return wipe(e)}
+   now={kind:tool,part:p.part,staff:p.staff,bar:p.bar,color:on.color(),points:[[fine(p.u),fine(p.v)]]};live();
  },true);
  box.addEventListener('pointermove',e=>{
-   if(!now||e.pointerId!==id)return;const c=map.place(now);for(const q of e.getCoalescedEvents?.()??[e]){const [x,y]=at(q),a=now.points.at(-1),u=(x-c.x)/c.w,v=(y-c.y)/c.sp;if(Math.hypot((u-a[0])*c.w,(v-a[1])*c.sp)>1.5&&now.points.length<3000)now.points.push([fine(u),fine(v)])}live();
+   if(pan?.id===e.pointerId){pan.v.scrollTo(pan.left+pan.x-e.clientX,pan.top+pan.y-e.clientY);return}
+   if(e.pointerId!==id)return;if(rub)return wipe(e);if(!now)return;
+   const c=map.place(now);for(const q of trail(e)){const [x,y]=at(q),a=now.points.at(-1),u=(x-c.x)/c.w,v=(y-c.y)/c.sp;if(Math.hypot((u-a[0])*c.w,(v-a[1])*c.sp)>1.5&&now.points.length<3000)now.points.push([fine(u),fine(v)])}live();
  });
- const end=keep=>e=>{if(!now||e.pointerId!==id)return;const m=now;now=null;id=null;if(keep&&m.points.length>1)on.add(m);else live()};
+ const end=keep=>e=>{if(pan?.id===e.pointerId){pan=null;return}if(e.pointerId!==id)return;id=null;if(rub){rub=null;return}const m=now;now=null;if(!m)return;if(keep&&m.points.length>1)on.add(m);else live()};
  box.addEventListener('pointerup',end(true));box.addEventListener('pointercancel',end(false));
+ // Words are placed when the finger is let go: only then may a page open the keyboard.
+ box.addEventListener('mousedown',e=>{if(typing())e.preventDefault()});
+ box.addEventListener('click',e=>{
+   if(on.tool()!=='text')return;const [x,y]=at(e),p=map.find(x,y);if(!p)return;e.stopPropagation();const place={part:p.part,staff:p.staff,bar:p.bar,u:fine(p.u),v:fine(p.v)},draft=on.draft?.();
+   if(draft)return on.text({...draft,...place});
+   const old=nearest(box,map,on.marks().filter(m=>m.kind==='text'),x,y);on.text(old?{...old}:{kind:'text',...place,color:on.color(),text:'',...textKept()!==2?{size:textKept()}:{}});
+ });
+ box.addEventListener('contextmenu',e=>{if(on.tool())e.preventDefault()});
 }
+const textKept=()=>{try{const n=+localStorage.getItem('kanade-text-size');return [1,2,3].includes(n)?n:2}catch{return 2}};
+/** Opens the box for these words, or moves them when it is open. w.text is what is being written. */
+export function writeText(root,w,m,{ink,mark,now,fail}){
+ const label=m=>'第'+m.bar+'小節'+(m.id?'の言葉を直す':'に書く');w.text=m;const box=typing();
+ if(box?.for===w){box.label(label(m));now();return}
+ const old=!!m.id,done=()=>{w.text=null;now()};
+ const made=openText(root,{id:'inkText',label:label(m),value:m.text,size:m.size??2,old,mark,on:{
+   input(t){w.text={...w.text,text:t};now()},size(n){try{localStorage.setItem('kanade-text-size',n)}catch{}const {size,...rest}=w.text;w.text=n===2?rest:{...rest,size:n};now()},
+   put(t){const next={...w.text,text:t};w.text=null;(old?ink.put(next):ink.add(next)).then(now,fail)},drop:done,remove(){w.text=null;ink.remove(m.id).then(now,fail)}}});
+ made.for=w;now();
+}
+/** Closes the box without the words. */
+export const dropText=w=>{if(!w)return;const box=typing();if(box?.for===w)box.close();w.text=null};
+/** What a button of the pen does while the tools are out. True when the tools show something else now. */
+export function penTool(act,w,ink){
+ if(act==='erase')w.tool=w.tool==='erase'?w.before??'pen':(w.before=w.tool==='marker'?'marker':'pen','erase');
+ else if(act==='marker')w.tool=w.tool==='marker'?'pen':'marker';else if(act==='text')w.tool=w.tool==='text'?'pen':'text';
+ else if(act==='color'){w.color=(w.color+1)%inkColors.length;if(w.tool==='erase'||!w.tool)w.tool='pen'}else if(act==='undo')return ink.undo().then(()=>true);else return false;
+ return true;
+}
+/** Whether a press may turn the page while a tool is out: only the finger beside a pen. */
+export const mayTurn=w=>!w?.tool||w.tool!=='text'&&fingerMoves()&&lastPointer()==='touch';
 function nearest(box,map,marks,x,y){
  let best=null,near=18;for(const m of marks){const c=map.place(m);if(!c)continue;
    if(m.kind==='text'){const r=box.querySelector('[data-mark="'+m.id+'"]')?.getBBox();if(r&&x>r.x-8&&x<r.x+r.width+8&&y>r.y-8&&y<r.y+r.height+8)return m;continue}
@@ -78,16 +123,13 @@ function nearest(box,map,marks,x,y){
 /** The tools, for both screens. attr: the attribute their buttons carry. */
 export function inkBar(attr,w,ink,P,status=''){
  const b=(op,t,on,label)=>'<button '+attr+'="'+op+'"'+(label?' aria-label="'+label+'"':'')+(on==null?'':' aria-pressed="'+on+'" class="'+(on?'on':'')+'"')+'>'+t+'</button>',lost=ink.lost(P);
- if(w.text)return '<div class="ink-row"><input id="inkText" maxlength="80" aria-label="書き込む文字" placeholder="第'+w.text.bar+'小節に書く言葉">'+b('inkPut','置く')+b('inkDrop','やめる')+'</div>';
- return '<div class="ink-row">'+inkTools.map(([k,t])=>b('inkTool:'+k,t,w.tool===k)).join('')+inkColors.map((c,i)=>b('inkColor:'+i,'<span style="display:block;width:20px;height:20px;border-radius:50%;background:'+c+'"></span>',w.color===i,['赤','青','緑','黒'][i])).join('')+'<button '+attr+'="inkUndo"'+(ink.canUndo?'':' disabled')+'>↶ 取消</button>'+(lost.length?b('inkLost','行き先のない書き込み '+lost.length):'')+'</div>'+(status?'<small class="ink-state" role="status">'+esc(status)+'</small>':'')+
+ return '<div class="ink-row">'+inkTools.map(([k,t])=>b('inkTool:'+k,t,w.tool===k)).join('')+inkColors.map((c,i)=>b('inkColor:'+i,'<span style="display:block;width:20px;height:20px;border-radius:50%;background:'+c+'"></span>',w.color===i,['赤','青','緑','黒'][i])).join('')+'<button '+attr+'="inkUndo"'+(ink.canUndo?'':' disabled')+'>↶ 取消</button>'+b('inkPen','ペンの設定')+(lost.length?b('inkLost','行き先のない書き込み '+lost.length):'')+'</div>'+(w.tool==='text'?'<small class="ink-hint">書きたい所を押してください。書いてある言葉を押すと、直せます。</small>':'')+(status?'<small class="ink-state" role="status">'+esc(status)+'</small>':'')+
    (w.lost?'<div class="ink-lost"><p>曲が変わり、小節か楽器がなくなった書き込みです。</p>'+lost.map(m=>'<div class="ink-row"><span style="flex:1">'+(m.kind==='text'?esc(m.text):'手書き')+'　<small>第'+m.bar+'小節</small></span>'+b('inkGone:'+m.id,'消す')+'</div>').join('')+'</div>':'');
 }
 /** What the buttons of the bar do. w: {tool,color,text,lost}. True when it was one of them. */
 export async function inkAct(op,v,w,ink,root){
- if(op==='inkTool'){w.tool=w.tool===v?null:v;w.text=null;return true}
- if(op==='inkColor'){w.color=+v;if(!w.tool||w.tool==='erase')w.tool='pen';return true}
+ if(op==='inkTool'){w.tool=w.tool===v?null:v;dropText(w);return true}if(op==='inkPen'){openPen();return true}
+ if(op==='inkColor'){w.color=+v;if(w.text){w.text={...w.text,color:+v};return true}if(!w.tool||w.tool==='erase')w.tool='pen';return true}
  if(op==='inkUndo'){await ink.undo();return true}if(op==='inkLost'){w.lost=!w.lost;return true}if(op==='inkGone'){await ink.remove(v);return true}
- if(op==='inkDrop'){w.text=null;return true}
- if(op==='inkPut'){const text=root.querySelector('#inkText')?.value.trim();const m=w.text;w.text=null;if(text)await ink.add({...m,text});return true}
  return false;
 }

@@ -13,6 +13,10 @@ import {printedBars,restStart} from './multirest.mjs';
 import {zoomStep,swipe,nearby} from './turn.mjs';
 import {keepStrips} from './strips.mjs';
 import {rowsFrom} from './engraving.mjs';
+import {cutAt,keepPlan,planKept,planOf} from './sheet-plan.mjs';
+import {closeSheetSettings,cutBand,openSheetSettings} from './sheet-settings.mjs';
+import {fingerMoves,lastPointer,lastSpot,onPenKey,openPen} from './pen.mjs';
+import {openText,typing} from './text-box.mjs';
 import {previewDialog,thumbnail,scanThumbnail,untouched,infoFields,cleanInfo,credit} from './preview.mjs';
 import {inspect,rebuild,uprightDialog} from './upright.mjs';
 import {aiDialog,requestDialog,watchAI} from './ai-ui.mjs';
@@ -102,7 +106,7 @@ Object.assign(u,{group:'self',tool:'pen',solo:false,stylus:false,stamp:'Π',marg
 try{
  const prefs=JSON.parse(localStorage.getItem('kanade-reader'));
  if(prefs){
-   for(const key of ['tablet','auto','stylus','prefix','prefixTime','sourceBreaks'])if(typeof prefs[key]==='boolean')u[key]=prefs[key];
+   for(const key of ['tablet','auto','stylus','prefix','prefixTime','sourceBreaks','rowsAuto'])if(typeof prefs[key]==='boolean')u[key]=prefs[key];
    if([0,2,4].includes(prefs.margin))u.margin=prefs.margin;
    if(['page','scroll'].includes(prefs.flow))u.flow=prefs.flow;
    if(prefs.zoom>=.25&&prefs.zoom<=3)u.zoom=Number(prefs.zoom);
@@ -113,8 +117,8 @@ try{
 }catch{}
 function readerPrefs(){
  if(u.fixing)return;
- const {tablet,auto,stylus,prefix,prefixTime,margin,zoom,group,solo,flow,sourceBreaks}=u;
- try{localStorage.setItem('kanade-reader',JSON.stringify({tablet,auto,stylus,prefix,prefixTime,margin,zoom,group,solo,flow,sourceBreaks}))}catch{}
+ const {tablet,auto,stylus,prefix,prefixTime,margin,zoom,group,solo,flow,sourceBreaks,rowsAuto}=u;
+ try{localStorage.setItem('kanade-reader',JSON.stringify({tablet,auto,stylus,prefix,prefixTime,margin,zoom,group,solo,flow,sourceBreaks,rowsAuto}))}catch{}
 }
 function notice(s){clearTimeout(timer);$('notice').hidden=false;$('notice').textContent=s;const inside=dlg.querySelector('.check-note');if(inside)inside.textContent=s;timer=setTimeout(()=>$('notice').hidden=true,2400)}
 const io=action=>transact(db,action);
@@ -326,6 +330,39 @@ function edit(change,manual=true,markVoice=true,stepped=false){
  render()
 }
 function swap(a,b){if(!a.length)return;b.push(snap());restore(a.pop());save();render()}
+// ---- 紙面. How many measures and rows is one choice for this device; places cut by
+// hand belong to one song. Both are only about the screen, never about the music.
+function planNow(){
+ const own=planKept('score:'+c.id),hand=k=>own?.[k].how==='manual'?own[k]:null;
+ return {bars:hand('bars')??{how:u.auto?'auto':'fixed',n:u.cols,at:[]},rows:hand('rows')??{how:u.rowsAuto??u.stand?'auto':'fixed',n:u.rows,at:[]}};
+}
+function setPlan(p,quiet){
+ keepPlan('score:'+c.id,planOf(p));u.whole=false;u.fit=u.fit&&!u.stand;
+ if(p.bars.how!=='manual'){u.auto=p.bars.how==='auto';if(!u.auto)u.cols=p.bars.n}
+ if(p.rows.how!=='manual'){u.rowsAuto=p.rows.how==='auto';if(!u.rowsAuto)u.rows=p.rows.n;u.unit='page'}
+ persist();readerPrefs();if(!quiet)render(true);
+}
+/** Another count was chosen elsewhere: places cut by hand give way to it. */
+function dropCut(k){const p=planKept('score:'+c.id);if(p?.[k].how==='manual'){p[k]={...p[k],how:'fixed'};keepPlan('score:'+c.id,p)}if(k==='rows'){u.rowsAuto=false;readerPrefs()}}
+const ownCuts=p=>{const set=k=>p[k].how==='manual'?new Set(p[k].at.map(id=>c.measures.findIndex(m=>m.id===id)).filter(i=>i>=0)):null,bars=set('bars'),pages=set('rows');return bars||pages?{bars,pages}:null};
+const rowCount=()=>u.rowsNow??u.rows;
+/** Where the pages begin when all of the song is laid out as it is now. */
+function sheetStarts(){
+ const ids=u.printed.ids,rows=rowsFrom(ids,c.measures,0,u.cols,Infinity,u.sourceBreaks,u.own),out=[];
+ rows.forEach((r,k)=>{if(u.own?.pages?!k||u.own.pages.has(r[0]):k%rowCount()===0)out.push(r[0])});return {rows,pages:out};
+}
+const sheetHost={
+ plan:planNow,flow:()=>u.flow,setPlan,setFlow:v=>act('flow:'+v).catch(fail),cut:startCut,
+ other:()=>u.layout==='page'?'「原譜どおり」では、原譜の行と小節のまま表示します。':null,reflow:()=>act('layout:reflow').catch(fail),
+ note:()=>u.layout==='page'?'':u.flow==='scroll'?'':'全部で '+sheetStarts().pages.length+' ページ。'
+};
+function startCut(what){
+ const p=planNow();if(u.layout==='page')return;
+ if(p[what].how!=='manual'){const s=sheetStarts();p[what]={...p[what],how:'manual',at:(what==='bars'?s.rows.map(r=>r[0]):s.pages).map(i=>c.measures[i].id)};}
+ u.cutting=what;u.pick=null;if(u.mode!=='select')u.mode='select';u.hud=false;setPlan(p);
+ cutBand({what:()=>u.cutting,set:startCut,done(){u.cutting=null;cutBand(null);render(true)},again(){const q=planNow(),k=u.cutting;q[k]={...q[k],how:'auto',at:[]};u.cutting=null;setPlan(q);startCut(k)}});
+}
+function endCut(){closeSheetSettings();if(u.cutting){u.cutting=null;cutBand(null)}}
 function desk(fresh){
  // The focus view is for correcting. Any command that leads elsewhere ends it.
  if(u.fixing&&u.workspace!=='correct')leaveFix();
@@ -334,15 +371,18 @@ function desk(fresh){
  if(u.rehearse)u.rehearse.label=range?.label||'範囲を再指定';
  u.highlight=new Set(u.workspace!=='practice'||u.stand?[]:u.pick!=null?[u.pick]:
    range?u.rehearse.ids.map((_,i)=>i+range.first-1):[]);
- if(u.auto)u.cols=density(innerWidth);
+ const plan=planNow();if(u.auto)u.cols=density(innerWidth);
+ u.own=u.fixing||u.whole?null:ownCuts(plan);if(u.fixing||plan.rows.how!=='auto')u.rowsNow=null;
  if(u.whole){start=0;u.layout='reflow'}
  const printed=printedBars(c,u.openRests&&u.layout!=='page');
- const scroll=u.flow==='scroll'&&!u.whole;
+ const scroll=(u.flow==='scroll'||!!u.cutting)&&!u.whole;
  start=scroll?0:printed.heads[start]??0;
- const visible=()=>rowsFrom(printed.ids,c.measures,printed.ids.indexOf(start),u.cols,u.whole||scroll?Infinity:u.rows,u.sourceBreaks);
+ const sheetOfBar=i=>u.own?.pages&&!scroll?Math.max(0,...[...u.own.pages].filter(k=>k<=i)):i;start=sheetOfBar(start);
+ u.sheets=null;if(u.cutting){u.printed=printed;u.sheets=new Map(sheetStarts().pages.map((i,k)=>[i,k+1]))}
+ const visible=()=>rowsFrom(printed.ids,c.measures,printed.ids.indexOf(start),u.cols,u.whole||scroll||u.own?.pages?Infinity:rowCount(),u.sourceBreaks,u.own&&{...u.own,stop:!scroll});
  const following=rows=>printed.ids[printed.ids.indexOf(rows.at(-1).at(-1))+1]??c.measures.length;
  let shown=visible();
- if(at<start||at>=following(shown)){start=printed.heads[at];shown=visible()}
+ if(at<start||at>=following(shown)){start=sheetOfBar(printed.heads[at]);shown=visible()}
  count=following(shown)-start;
  u.printed=printed;
  readerPrefs();
@@ -387,7 +427,9 @@ function desk(fresh){
  folio.dataset.zoom=u.zoom;
  if(playing&&page.querySelector('.play'))page.querySelector('.play').textContent='■ 停止';
  folio.classList.toggle('scroll-flow',scroll);
- if(!scroll&&(u.fit||u.stand)&&!(u.stand&&u.layout==='page')){
+ // Pages cut by hand may be longer than the screen: those are read by scrolling in them.
+ const long=u.own?.pages&&u.layout!=='page'&&folio.scrollHeight>folio.clientHeight+2;
+ if(!scroll&&!long&&(u.fit||u.stand)&&!(u.stand&&u.layout==='page')){
    folio.classList.add('fit-page');
    const sheet=folio.querySelector('.sheet');
    const fitSheet=()=>{
@@ -404,14 +446,24 @@ function desk(fresh){
    observer.observe(folio);observer.observe(sheet);
    folio.fitObserver=observer;
  }
+ // 自動: as many rows as this screen holds, measured on the rows that were just drawn.
+ if(plan.rows.how==='auto'&&!scroll&&!u.fixing&&!u.whole&&u.layout!=='page'&&!u.refit){
+   const all=[...folio.querySelectorAll('.pair')].map(el=>el.offsetHeight),tall=Math.max(...all),rest=folio.querySelector('.sheet').scrollHeight-all.reduce((a,b)=>a+b,0),n=Math.max(1,Math.min(12,Math.floor((folio.clientHeight-Math.max(0,all.length>1?rest:0)+2)/tall)));
+   if(tall>0&&n!==rowCount()){u.rowsNow=n;u.refit=true;try{return render(fresh)}finally{u.refit=false}}
+ }
  if(!u.stand&&u.workspace==='correct')bindDrafts({root:page,c,u,index:at,db,notice}).catch(fail);
  if(!fresh){
    folio.scrollLeft=scrollX;folio.scrollTop=top;
    align?.(folio);
    if(panel)page.querySelector('.practice-panel').scrollTop=practiceY;
  }
- swipe(folio,{active:()=>!scroll&&!dlg.open&&(u.mode!=='pen'||u.stylus)&&!folio.classList.contains('inking'),turn:dir=>act('flip:'+dir).catch(fail)});
- if(u.stand)folio.onclick=e=>u.standInk&&u.mode!=='select'?null:act(e.clientX<innerWidth/2?'prev':'next').catch(fail);
+ swipe(folio,{active:()=>!scroll&&!u.cutting&&!typing()&&!dlg.open&&(u.mode!=='pen'||u.stylus)&&!folio.classList.contains('inking'),turn:dir=>act('flip:'+dir).catch(fail)});
+ // As on the screen of a composed piece: the edges turn, the middle shows the controls.
+ // While a pen writes, the finger still does this.
+ if(u.stand)folio.onclick=e=>{
+   if(u.cutting||typing()||u.standInk&&u.mode!=='select'&&!(['pen','erase'].includes(u.mode)&&(u.stylus||fingerMoves())&&lastPointer()==='touch'))return;
+   const x=e.clientX/innerWidth;if(x<.26||x>.74)act(x<.5?'prev':'next').catch(fail);else{u.hud=!u.hud;page.querySelector('.studio').classList.toggle('hud',u.hud)}
+ };
  page.querySelectorAll('details').forEach((d,i)=>{if(open[i]!=null)d.open=open[i]});
  if(tools&&!u.route&&page.querySelector('.palette'))page.querySelector('.palette').scrollTop=scrollY;
  const fixBody=page.querySelector('.fix-body');if(fixBody&&fixTab===u.fix)fixBody.scrollTop=fixY;fixTab=u.fix;
@@ -483,7 +535,7 @@ function desk(fresh){
      marker.setAttribute(key,value);
    svg.append(marker);
  }
- wire(svg,g,layer,c,u,m=>edit(()=>c.notes.push(...annotation(c,{...m,bpm,group:u.group,tool:u.tool}))),placeNote,(p,l)=>{
+ wire(svg,g,layer,c,u,m=>edit(()=>c.notes.push(...annotation(c,{...m,bpm,group:u.group,tool:m.tool??u.tool}))),placeNote,(p,l)=>{
  if(l==='edit'&&u.mode==='input'){if(u.concert)return notice('記譜音に戻して入力してください');at=p.at;j=p.j;enterPitch(p.p,false)}
  else act('select:'+p.at+':'+Math.min(p.j,c.bars[p.at].length-1)).catch(fail)
  })
@@ -554,12 +606,13 @@ function pageStart(dir,unit=u.unit){
  const {ids,heads}=u.printed,k=ids.indexOf(heads[start]);
  if(unit==='bar')return ids[k+dir]??null;
  if(dir>0){
-   const rows=rowsFrom(ids,c.measures,k,u.cols,unit==='row'?1:u.rows,u.sourceBreaks);
+   const paged=u.own?.pages&&unit==='page',rows=rowsFrom(ids,c.measures,k,u.cols,paged?Infinity:unit==='row'?1:rowCount(),u.sourceBreaks,u.own&&{...u.own,stop:paged});
    return ids[ids.indexOf(rows.at(-1).at(-1))+1]??null;
  }
  if(!k)return null;
- const rows=rowsFrom(ids,c.measures,0,u.cols,Infinity,u.sourceBreaks),row=rows.findIndex(r=>r.includes(ids[k]));
- return rows[Math.max(0,row-(unit==='row'?(rows[row][0]===ids[k]?1:0):u.rows))][0];
+ if(u.own?.pages&&unit==='page')return Math.max(0,...[...u.own.pages].filter(i=>i<ids[k]));
+ const rows=rowsFrom(ids,c.measures,0,u.cols,Infinity,u.sourceBreaks,u.own),row=rows.findIndex(r=>r.includes(ids[k]));
+ return rows[Math.max(0,row-(unit==='row'?(rows[row][0]===ids[k]?1:0):rowCount()))][0];
 }
 function placeNote(p,layer,index){
  const old=c.notes[index];
@@ -573,13 +626,18 @@ function placeNote(p,layer,index){
  });
  if(u.mode==='stamp'&&!old)return insert(u.stamp);
  const label=target?.page?target.page+' ページ':'第'+((target?resolveMark(c,target).at:p.at)+1)+'小節';
- pending={op:null,trail:[]};
- dialog(label+'に書き込む','<textarea id="memo" rows="3" maxlength="500" placeholder="ここで弓を返す">'+esc(old?.text||'')+'</textarea><div class="row">'+(old?btn('removeMark:'+index,'削除'):'')+btn('memo','譜面に保存',false,'prime')+'</div>');
- $('memo').focus();
- dlg.querySelector('[data-do="memo"]').onclick=e=>{
- e.stopPropagation();const value=$('memo').value.trim();if(!value)return;
- dlg.close();insert(value)
- }
+ // The box is open already: this press says where the words belong instead.
+ const box=typing();
+ if(box?.score&&!old){box.target=insert;box.label(label+'に書く');ghost(box.value);return}
+ const done=()=>document.querySelector('.tb-ghost')?.remove();
+ const made=openText(document.body,{id:'memo',label:label+(old?'の言葉を直す':'に書く'),value:old?.text??'',max:500,old:!!old,mark:'data-do="memo"',hint:old?'':'紙面を押すと、置く場所を変えられます。',on:{
+   input:ghost,put(text){done();made.target(text)},drop:done,remove(){done();edit(()=>c.notes.splice(index,1))}}});
+ made.score=true;made.target=insert;if(!old)ghost('');
+}
+/** Shows the words where they will stand while they are typed. */
+function ghost(text){
+ let el=document.querySelector('.tb-ghost');if(!el){el=document.createElement('div');el.className='tb-ghost';el.setAttribute('aria-hidden','true');document.body.append(el)}
+ const {x,y}=lastSpot();if(typing()?.moved!==x+','+y){el.style.left=Math.min(x,innerWidth-90)+'px';el.style.top=y+'px'}el.style.color=['#be3f37','#185ca1','#17694e','#303238'][u.color??0];el.textContent=text||'ここに書く';el.classList.toggle('empty',!text);
 }
 function goto(i,k){if(u.layout==='page')u.page=c.measures[i].regions[0]?.page||u.page;at=i;j=k;if(at<start||at>=start+count)start=at}
 // The position behind a measure, or behind the long rest that contains it.
@@ -1287,7 +1345,7 @@ async function act(key){
  if(op==='arrange'){if(!desktop())return notice('作曲モードは PC の奏で使えます。');const {arrangeDialog}=await import('./arrange-ui.mjs');return arrangeDialog({c,io,originals,dialog,dlg,bpm,open:compose})}
  if(opening&&!['open','recent','library','close','recall','request'].includes(op))return;
  if(u.stand&&!['unlock','leaveStand','keepStand','turn','prev','next','flip','standInk','close'].includes(op)&&
-   !(u.standInk&&['tool','mode','color','thick','stylus','stamps','stamp','inkGroup','group','solo','undo','redo','visible','removeMark'].includes(op)))return;
+   !['standTab','sheetSet','penSet','cutBar','flow','layout'].includes(op)&&!(u.standInk&&['tool','mode','color','thick','stylus','stamps','stamp','inkGroup','group','solo','undo','redo','visible','removeMark'].includes(op)))return;
  if(view==='source'&&['addNext','pitchBy','kind','semi','respell','dot','pitch','putName','dur','art','tie','slur','wedge','grace','dyn','finger','bow','meter','key','courtesy','tremolo','clef','alt','rest','triplet'].includes(op))view='both';
  if(op==='play'){
    const r=!playing&&tab==='desk'&&c&&untouched(c)&&readiness(c);
@@ -1389,7 +1447,7 @@ async function act(key){
  case 'pagination':{
    dialog('ページの表示','<form id="pagesForm"><div class="fields"><label class="field">横の小節数<input type="number" required min="1" max="16" value="'+u.cols+'" id="columns"></label><label class="field">1ページの行数<input type="number" required min="1" max="32" value="'+u.rows+'" id="lines"></label></div><p>「全曲を1ページ」は横の小節数を使い、行数を自動で決めます。</p><div class="row"><button value="whole">全曲を1ページ</button><button class="prime" value="paged">行数で改ページ</button></div></form>');
    $('pagesForm').onsubmit=e=>{
-     e.preventDefault();u.auto=false;u.zoom=1;u.fit=true;u.flow='page';u.whole=e.submitter?.value==='whole';
+     e.preventDefault();dropCut('bars');dropCut('rows');u.own=null;u.auto=false;u.zoom=1;u.fit=true;u.flow='page';u.whole=e.submitter?.value==='whole';
      u.cols=+$('columns').value;u.rows=+$('lines').value;u.unit='page';
      u.layout='reflow';if(!ready)view='edit';
      start=0;const rows=rowsFrom(u.printed.ids,c.measures,0,u.cols,Infinity,u.sourceBreaks),k=rows.findIndex(r=>r.includes(u.printed.heads[at]));start=rows[Math.floor(k/u.rows)*u.rows][0];
@@ -1534,22 +1592,29 @@ async function act(key){
  case 'tablet':u.tablet=!u.tablet;readerPrefs();break;
  case 'stand':{
    leaveFix();
-   u.stand=true;u.standInk=false;u.pick=null;u.mode='select';u.restoreView=view;u.restoreWorkspace=u.workspace;
+   const inking=u.workspace==='ink';endCut();u.stand=true;u.hud=false;u.standInk=false;u.pick=null;u.mode='select';u.restoreView=view;u.restoreWorkspace=u.workspace;
    if(u.layout==='page')view='source';
    standPower(true).then(ok=>{if(!ok&&u.stand)notice('消灯抑制は利用できません。端末の設定を確認してください。')});
-   return render(true);
+   try{if(!localStorage.getItem('kanade-full-told')){localStorage.setItem('kanade-full-told','1');notice('中央を押すと操作が出ます。端を押すか、横に払うと送れます')}}catch{}
+   if(inking){u.standInk=true;u.mode='pen'}return render(true);
  }
  case 'unlock':
    dlg.className='stand-confirm';
    dlg.innerHTML='<h2>編集ロックを解除しますか？</h2><div class="row">'+btn('keepStand','譜面台を続ける')+btn('leaveStand','編集に戻る',false,'prime')+'</div>';
    dlg.showModal();return;
  case 'keepStand':return;
+ case 'standTab':
+   u.hud=false;if(v==='correct'){await act('leaveStand');return act('fixView')}
+   if((v==='ink')!==u.standInk)return act('standInk');break;
+ case 'sheetSet':u.hud=false;page.querySelector('.studio')?.classList.remove('hud');return openSheetSettings(sheetHost);
+ case 'penSet':return openPen();
+ case 'cutBar':{if(!u.cutting)return;const p=planNow();return setPlan(cutAt(p,u.cutting,c.measures[+v].id,c.measures[0].id))}
  case 'standInk':
    u.standInk=!u.standInk;u.mode='select';
    if(u.standInk)return act('tool:'+(u.tool||'pen'));
    break;
  case 'leaveStand':
-   u.stand=u.standInk=false;u.mode='select';view=u.restoreView;u.workspace=u.restoreWorkspace??u.workspace;standPower(false);return render(true);
+   endCut();u.stand=u.standInk=u.hud=false;u.mode='select';view=u.restoreView;u.workspace=u.restoreWorkspace??u.workspace;standPower(false);return render(true);
  case 'replaceSource':
    if(confirm('別の原譜を新しい版として棚に追加します。現在の原譜、校訂、枠、書き込みは元の曲に残ります。'))return attach(0,true,true);
    return;
@@ -1695,7 +1760,7 @@ async function act(key){
    dialog('第 '+(at+1)+' 小節 ・ 原譜ルーペ','<canvas id="zoomBar" style="width:100%"></canvas>'+staff(m.events,m.clef,at,j,true)+btn('map:'+at,'枠を調整'));
    return paper.crop($('zoomBar'),r)
  }
- case 'workspace':leaveFix();u.route=false;u.lane=1;u.workspace=v;u.pick=null;u.mode='select';u.palette=true;break;
+ case 'workspace':endCut();leaveFix();u.route=false;u.lane=1;u.workspace=v;u.pick=null;u.mode='select';u.palette=true;break;
  case 'visible':u.visible=!u.visible;if(!u.visible&&u.workspace==='ink')u.mode='select';break;
  case 'prefix':case 'prefixTime':u[op]=!u[op];break;
  case 'layout':
@@ -1713,7 +1778,7 @@ async function act(key){
  return render(true)
  }
  case 'chooseCols':return dialog('1行の小節数','<div class="row">'+[1,2,3,4,6].map(k=>btn('cols:'+k,k+'小節',u.cols===k)).join('')+'</div>');
- case 'cols':u.whole=false;u.auto=v==='auto';u.cols=u.auto?density(innerWidth):+v;if(at>=start+u.cols*u.rows)start=at;persist();break;
+ case 'cols':dropCut('bars');u.whole=false;u.auto=v==='auto';u.cols=u.auto?density(innerWidth):+v;if(at>=start+u.cols*u.rows)start=at;persist();break;
  case 'palette':u.mode='select';u.palette=u.workspace!=='correct'||!u.palette;u.workspace='correct';break;
  case 'semi':case 'respell':return edit(()=>transpose(focusedEvent(),+v||0));
  case 'dot':{
@@ -1725,7 +1790,7 @@ async function act(key){
  case 'color':u.color=+v;break;
  case 'thick':u.thick=!u.thick;break;
  case 'removeMark':dlg.close();return edit(()=>c.notes.splice(+v,1));
- case 'size':u.whole=false;if(v==='cols')u.auto=false;u[v]=Math.max(1,Math.min(v==='cols'?16:32,u[v]+Number(i)));count=u.rows*u.cols;if(at>=start+count)start=at;persist();break;
+ case 'size':dropCut(v==='cols'?'bars':'rows');u.whole=false;if(v==='cols')u.auto=false;u[v]=Math.max(1,Math.min(v==='cols'?16:32,u[v]+Number(i)));count=u.rows*u.cols;if(at>=start+count)start=at;persist();break;
  case 'unit':u.unit=v;persist();break;
  case 'yui':return yuiDialog();
  case 'travel':return travel();
@@ -2344,6 +2409,7 @@ async function init(){
 let wide=roomy();
 addEventListener('resize',()=>{
  const now=roomy(),turned=now!==wide;wide=now;
+ if(typing())return;
  if(c&&tab==='desk'&&(u.stand||u.auto||u.fit||turned&&u.workspace==='correct'&&!u.fixing&&!document.activeElement?.matches('input,textarea')))render();
  if(dlg.open)placeMenu(dlg,dlg.now?.op);
 });
@@ -2351,6 +2417,12 @@ document.addEventListener('visibilitychange',async()=>{
  if(u.stand&&document.visibilityState==='visible'&&!await standPower(true,false)&&u.stand)
    notice('消灯抑制を再開できません。端末の設定を確認してください。');
 });
+u.rubOut=list=>edit(()=>{const gone=new Set(list);c.notes=c.notes.filter((_,i)=>!gone.has(i))});
+onPenKey({active:()=>tab==='desk'&&!!c&&!opening&&!dlg.open&&!u.cutting&&!u.fixing&&u.workspace!=='correct'&&!document.body.classList.contains('composing'),writing:()=>u.stand?!!u.standInk:u.workspace==='ink',act:a=>{
+ const go=op=>act(op).catch(fail);typing()?.close();document.querySelector('.tb-ghost')?.remove();
+ if(a==='next'||a==='prev'||a==='undo')return go(a);if(a==='ink')return u.stand?go('standInk'):go(u.workspace==='ink'?'workspace:practice':'tool:'+(u.tool||'pen'));
+ if(a==='erase')return go(u.mode==='erase'?'tool:'+(u.tool||'pen'):'mode:erase');if(a==='text')return go(u.mode==='text'?'tool:'+(u.tool||'pen'):'mode:text');
+ if(a==='marker')return go(u.tool==='marker'&&u.mode==='pen'?'tool:pen':u.tool==='marker'?'mode:pen':'tool:marker');if(a==='color')return go('color:'+((u.color+1)%4));}});
 init().catch(fail);
 // Signs are centred by their outline, which needs the font.
 loadSigns().then(ok=>{if(ok&&c&&tab==='desk'&&u.workspace==='correct'&&!playing)render()}).catch(()=>{});
