@@ -87,7 +87,8 @@ function measureCells(P,lines,cells,sp,one){
  }
  return cells;
 }
-/** Sizes, players and heights of a page. S.page: {lines:[cells of a line…],widest,tight}. */
+/** Sizes, players and heights of a page. S.page: {lines:[cells of a line…],widest,tight,gap}.
+ *  gap: what each row takes in addition, to fill the screen. A score gives most of it to its staves. */
 function frame(P,S,width){
  const set=S.page,one=S.layout==='part',small=phone(),w=Math.max(330,width-2),lw=one?10:small?46:118,full=small?6:6.8,
    // Many bars on a page: everything gets smaller, the same on every page.
@@ -98,7 +99,8 @@ function frame(P,S,width){
  let sum0=0;for(const l of lines){let hi=base[l.clef]+8,lo=base[l.clef];if(steady||one&&set)[hi,lo]=reach(P,l,S.pitch);else for(const n of l.notes){if(!one&&(n.at>=P.starts[last+1]||n.at+n.dur<=P.starts[first]))continue;const k=pageNote(P,n,l.shift,keyFor(P,first,l.shift.semi)).step;hi=Math.max(hi,k);lo=Math.min(lo,k)}
    l.above=sp*Math.max(3.4,(hi-base[l.clef]-8)/2+(one?3.4:2.8));l.below=sp*Math.max(one?5:3.6,(base[l.clef]-lo)/2+(one?5:4));l.low=sp*Math.max(3.1,(base[l.clef]-lo)/2+2.9);const tiny=l.notes.reduce((s,n)=>Math.min(s,n.dur),Q);if(tiny<Q/28){const more=sp*(1.9+.8*Math.max(0,Math.ceil(Math.log2(Q/64/tiny))));l.low+=more;l.below+=more} // five beams and more
    l.y=sum0+l.above;sum0+=l.above+sp*4+l.below}
- return {set,one,small,w,lw,sp,first,last,me,steady,title,lines,top0,sum0,sysH:sum0+(one?sp*3.4:30)};
+ const gap=set?.gap??0,wide=one||gap<=0?0:gap*.85/lines.length;if(wide){lines.forEach((l,i)=>{l.y+=wide*i;l.below+=wide});sum0+=wide*lines.length}
+ return {set,one,small,w,lw,sp,first,last,me,steady,title,lines,top0,sum0,sysH:gap-wide*lines.length+sum0+(one?sp*3.4:30)};
 }
 /** How tall such a page will be, without drawing it. */
 export function pageHeight(P,S,width){const f=frame(P,S,width);return {top:f.top0,row:f.sysH,height:Math.ceil(f.top0+(S.page?.lines.length??1)*f.sysH+20)}}

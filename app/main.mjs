@@ -13,6 +13,7 @@ import {printedBars,restStart} from './multirest.mjs';
 import {zoomStep,swipe,nearby} from './turn.mjs';
 import {keepStrips} from './strips.mjs';
 import {rowsFrom} from './engraving.mjs';
+import {besideOf,clearOf} from './sheet-room.mjs';
 import {cutAt,keepPlan,planKept,planOf} from './sheet-plan.mjs';
 import {closeSheetSettings,cutBand,openSheetSettings} from './sheet-settings.mjs';
 import {onNews,startPace} from './pace.mjs';
@@ -414,7 +415,7 @@ function desk(fresh){
  u.event=j;
  const detailY=page.querySelector('.palette .details')?.scrollTop||0;
  const tools=!u.stand&&u.route?routePanel(c,u):!u.stand&&u.workspace==='correct'&&u.palette?sidePanel(c,u,at,palette(c,u,at,j),{why:locked(c,u.picks?.[0]??at),ready:u.canFrame}):'';
- if(oldPane){oldPane.fitObserver?.disconnect();oldPane.cardObserver?.disconnect();oldPane.observers?.forEach(o=>o.disconnect());paper.unmount(oldPane)}
+ if(oldPane){oldPane.fitObserver?.disconnect();oldPane.room?.close();oldPane.cardObserver?.disconnect();oldPane.observers?.forEach(o=>o.disconnect());paper.unmount(oldPane)}
  const panel=!u.route&&!u.stand&&u.workspace==='practice'?practicePanel(c,practice,u,bpm,logs,at):'';
  // A score without notes has nothing to play. It offers to get them instead.
  const stage=u.workspace!=='correct'&&untouched(c)&&readiness(c),soundless=stage&&['none','make'].includes(stage.state)?stage:null;
@@ -435,12 +436,16 @@ function desk(fresh){
    const sheet=folio.querySelector('.sheet');
    const fitSheet=()=>{
      if(!folio.isConnected||!folio.clientHeight)return;
-     const width=folio.clientWidth-4,height=folio.clientHeight-4;
+     const width=folio.clientWidth-4-(u.stand?besideOf(page.querySelector('.stand-ink')):0),height=folio.clientHeight-4;
+     sheet.style.setProperty('--spread','0px');
      sheet.style.width=Math.max(width,...Array.from(sheet.querySelectorAll('.line'),el=>parseFloat(el.style.minWidth)*1.08))+'px';
      const scale=Math.min(1,width/sheet.scrollWidth,height/sheet.scrollHeight);
      sheet.style.transform='scale('+scale+')';
-     sheet.style.left=(folio.clientWidth-sheet.scrollWidth*scale)/2+'px';
-     sheet.style.top=(folio.clientHeight-sheet.scrollHeight*scale)/2+'px';
+     // The rows share what is left of the screen. A last page with fewer rows keeps their distance, and begins at the top.
+     const pairs=[...sheet.querySelectorAll('.pair')],most=u.stand&&plan.rows.how==='auto'?Math.max(pairs.length,rowCount()):pairs.length;
+     if(u.stand&&pairs.length){const tall=Math.max(...pairs.map(el=>el.offsetHeight)),left=height/scale-sheet.scrollHeight-(most-pairs.length)*tall;sheet.style.setProperty('--spread',Math.max(0,Math.min(tall*.6,Math.floor(left/most)))+'px')}
+     sheet.style.left=(width+4-sheet.scrollWidth*scale)/2+'px';
+     sheet.style.top=(most>pairs.length?2:Math.max(0,(folio.clientHeight-sheet.scrollHeight*scale)/2))+'px';
    };
    fitSheet();
    const observer=new ResizeObserver(fitSheet);
@@ -449,8 +454,9 @@ function desk(fresh){
  }
  // 自動: as many rows as this screen holds, measured on the rows that were just drawn.
  if(plan.rows.how==='auto'&&!scroll&&!u.fixing&&!u.whole&&u.layout!=='page'&&!u.refit){
+   const own=folio.querySelector('.sheet'),spread=own.style.getPropertyValue('--spread');own.style.setProperty('--spread','0px');
    const all=[...folio.querySelectorAll('.pair')].map(el=>el.offsetHeight),tall=Math.max(...all),rest=folio.querySelector('.sheet').scrollHeight-all.reduce((a,b)=>a+b,0),n=Math.max(1,Math.min(12,Math.floor((folio.clientHeight-Math.max(0,all.length>1?rest:0)+2)/tall)));
-   const was=rowCount();if(tall>0)u.rowsNow=n;
+   own.style.setProperty('--spread',spread||'0px');const was=rowCount();if(tall>0)u.rowsNow=n;
    if(tall>0&&n!==was){u.refit=true;try{return render(fresh)}finally{u.refit=false}}
  }
  if(!u.stand&&u.workspace==='correct')bindDrafts({root:page,c,u,index:at,db,notice}).catch(fail);
@@ -462,6 +468,7 @@ function desk(fresh){
  swipe(folio,{active:()=>!scroll&&!u.cutting&&!typing()&&!dlg.open&&(u.mode!=='pen'||u.stylus)&&!folio.classList.contains('inking'),turn:dir=>act('flip:'+dir).catch(fail)});
  // As on the screen of a composed piece: the edges turn, the middle shows the controls.
  // While a pen writes, the finger still does this.
+ if(u.stand){folio.room=clearOf(folio,{bottom:[page.querySelector('.standbar')].filter(Boolean),on:()=>u.stand&&u.hud});folio.room.now()}
  if(u.stand)folio.onclick=e=>{
    if(u.cutting||typing()||u.standInk&&u.mode!=='select'&&!(['pen','erase'].includes(u.mode)&&(u.stylus||fingerMoves())&&lastPointer()==='touch'))return;
    const x=e.clientX/innerWidth;if(x<.26||x>.74)act(x<.5?'prev':'next').catch(fail);else{u.hud=!u.hud;page.querySelector('.studio').classList.toggle('hud',u.hud)}

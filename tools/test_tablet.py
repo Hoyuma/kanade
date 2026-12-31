@@ -1,5 +1,5 @@
 """タブレットの全画面。紙面の選び方、文字の書き込み、ペンのボタン。合成の曲だけを使う（Edge の模擬。実機の代わりにはならない）。
-npm run build と npm run build:mobile の後に python tools/test_tablet.py [land|port|phone|score]。KANADE_SHOTS に場所を入れると画面を残す。"""
+npm run build と npm run build:mobile の後に python tools/test_tablet.py [land|port|phone|fill-land|fill-port|fill-phone|score]。KANADE_SHOTS に場所を入れると画面を残す。"""
 import json, os, pathlib, sys
 from playwright.sync_api import sync_playwright
 from test_playback import WAV, serve
@@ -66,12 +66,39 @@ def tablet(edge, name):
     assert p.evaluate('()=>document.documentElement.scrollWidth<=innerWidth'); assert not errors, errors; ctx.close(); print(name, 'OK')
 
 
+def fill(edge, name):
+    """全画面の下端まで使うこと。上に重なる帯に隠れた段は、送れば見えること。書き込みの道具は音符に重ならないこと"""
+    w, h = SIZES[name]; ctx = edge.new_context(viewport=dict(width=w, height=h - 90), device_scale_factor=1, has_touch=True, is_mobile=True); p = ctx.new_page(); p.set_default_timeout(5000); errors = []; p.on('pageerror', lambda e: errors.append(str(e)))
+    p.add_init_script(WAV + 'window.score=' + json.dumps(SCORE) + ";localStorage.setItem('kanade-flow:part','\"page\"')"); p.goto(serve('mobile')); p.evaluate(SEED); p.wait_for_selector('.lview canvas')
+    l = lambda op: p.locator(f'#listen [data-l="{op}"]:visible').first.tap(); info = lambda: p.evaluate('()=>L.inspect().sheet.info'); shot = lambda n: SHOTS and p.screenshot(path=f'{SHOTS}/fill-{name}-{n}.png')
+    see = lambda: p.evaluate("()=>{const v=document.querySelector('.lview'),c=v.querySelector('canvas').getBoundingClientRect(),t=s=>{const r=document.querySelector(s).getBoundingClientRect();return r.height?r:null};return {y:v.scrollTop,most:v.scrollHeight-v.clientHeight,top:c.top,bottom:c.bottom,right:c.right,head:t('.ltop')?.bottom??0,foot:t('.lplay')?.top??innerHeight,tray:t('.lwrite')?.left??innerWidth}}")
+    for kind in ('full', 'part'):
+        if kind == 'part': p.touchscreen.tap(w * .5, h * .5); l('layout'); p.touchscreen.tap(w * .5, h * .5) if p.locator('#listen.hud').count() else None
+        else:
+            small = info(); l('full'); p.set_viewport_size(dict(width=w, height=h))   # ブラウザーの帯が消えて、高さだけが増える
+        p.wait_for_function('h=>L.inspect().sheet.info.room===h', arg=h); p.wait_for_timeout(150); i = info(); g = see(); assert g['most'] <= 1 and h - 24 <= g['bottom'] <= h + 1 or i['pages'] == 1, (kind, g, i); shot(kind)
+        # 帯を出しても譜面は動かない。最初の段も最後の段も、送れば帯の外に出る
+        p.touchscreen.tap(w * .5, h * .5); p.wait_for_timeout(120); a = see(); assert abs(a['top'] - g['top']) <= 1 and info()['span'] == i['span'], (g, a); assert a['foot'] < h and a['head'] > 0; shot(kind + '-hud')
+        p.evaluate("()=>document.querySelector('.lview').scrollTop=0"); assert see()['top'] >= see()['head'] - 1, see(); p.evaluate("()=>{const v=document.querySelector('.lview');v.scrollTop=v.scrollHeight}"); b = see(); assert b['bottom'] <= b['foot'] + 1, b; shot(kind + '-hud-end')
+        p.touchscreen.tap(w * .5, h * .5); p.wait_for_timeout(120); assert abs(see()['top'] - g['top']) <= 1, (g, see())
+        # 道具を出しても、行とページの区切りは変わらない
+        l('pen'); p.wait_for_timeout(120); t = see(); assert info()['starts'] == i['starts'] and info()['sheetStarts'] == i['sheetStarts']; assert w < 600 or t['right'] <= t['tray'] + 1, t; assert t['most'] <= 1 or i['pages'] == 1, t; shot(kind + '-pen'); p.locator('.fold').tap(); p.wait_for_timeout(120); assert see()['right'] == g['right']
+        for _ in range(i['pages'] - 1): p.touchscreen.tap(w * .92, h * .5); p.wait_for_timeout(60); q = info(); assert see()['most'] <= 1 and (q['page'] == q['pages'] or see()['bottom'] >= h - 24), (q, see())
+        assert info()['page'] == i['pages']; shot(kind + '-last'); print(name, kind, 'rows', i['rows'], 'pages', i['pages'])
+        for _ in range(i['pages'] - 1): p.touchscreen.tap(w * .05, h * .5); p.wait_for_timeout(40)
+    assert not errors, errors; ctx.close(); print('fill', name, 'OK')
+
+
 def score(edge):
     """譜面の曲。同じ操作で、同じように動くこと"""
     origin = serve('dist').rsplit('/', 1)[0] + '/'; w, h = SIZES['land']; ctx = edge.new_context(viewport=dict(width=w, height=h), device_scale_factor=1, has_touch=True, is_mobile=True); p = ctx.new_page(); p.set_default_timeout(5000); errors = []; p.on('pageerror', lambda e: errors.append(str(e)))
     p.route(origin + 'main.mjs', lambda r: r.fulfill(content_type='text/javascript', body=(pathlib.Path('dist/main.mjs').read_text('utf8') + HOOK).replace('get:()=>({', 'get:()=>({cols:u.cols,rowsNow:u.rowsNow,tool:u.tool,hud:!!u.hud,cutting:u.cutting,texts:c.notes.map(n=>n.text??n.tool),own:u.own&&{bars:u.own.bars&&[...u.own.bars],pages:u.own.pages&&[...u.own.pages]},')))
     p.goto(origin + 'index.html'); p.wait_for_function('()=>window.K'); cdp = ctx.new_cdp_session(p); ev = p.evaluate; get = lambda: ev('()=>K.get()'); do = lambda op: (ev("op=>document.querySelector('[data-do=\"'+op+'\"]').click()", op), p.wait_for_timeout(120)); shot = lambda n: SHOTS and p.screenshot(path=f'{SHOTS}/tablet-score-{n}.png'); ss = lambda op: (p.locator(f'[data-ss="{op}"]').tap(), p.wait_for_timeout(120))
     tap = lambda x, y: (p.touchscreen.tap(w * x, h * y), p.wait_for_timeout(150)); ev('()=>K.load(48)'); do('workspace:practice'); do('stand'); g = get(); assert g['stand'] and not p.locator('.standbar').is_visible() and g['rowsNow'] and len(ev('()=>K.rows()')) == g['rowsNow'], g; shot('full')
+    # 段は画面の下端まで広がり、帯の下の段も送れば見える
+    use = lambda: ev("()=>{const f=document.querySelector('.folio'),r=[...f.querySelectorAll('.pair')].map(x=>x.getBoundingClientRect()),b=document.querySelector('.standbar').getBoundingClientRect(),t=document.querySelector('.stand-ink')?.getBoundingClientRect();return {end:r.at(-1).bottom,right:Math.max(...r.map(x=>x.right)),tall:r[0].height,foot:b.height?b.top:innerHeight,tray:t?.left??innerWidth}}")
+    a = use(); assert a['end'] <= h + 1 and h - a['end'] < a['tall'] * .5, a; tap(.5, .5); ev("()=>{const f=document.querySelector('.folio');f.scrollTop=f.scrollHeight}"); b = use(); assert b['end'] <= b['foot'] + 1, b; shot('hud-end'); tap(.5, .4); assert abs(use()['end'] - a['end']) <= 1, (a, use())
+    do('standInk'); b = use(); assert b['right'] <= b['tray'] + 1 and get()['rowsNow'] == g['rowsNow'], b; shot('pen'); do('standInk')
     tap(.95, .3); assert get()['start'] == g['rowsNow'] * g['cols'], (get(), g); tap(.05, .3); assert get()['start'] == 0; tap(.5, .5); assert p.locator('.standbar').is_visible(); shot('hud')
     do('sheetSet'); ss('rows:how:fixed'); n = len(ev('()=>K.rows()')); ss('rows:n:-1' if n > 1 else 'rows:n:1'); assert abs(len(ev('()=>K.rows()')) - n) == 1; ss('flow:scroll'); assert len(ev('()=>K.rows()')) == -(-48 // get()['cols']); shot('scroll'); ss('flow:page')
     ss('rows:how:manual'); assert get()['cutting'] == 'rows'; do('cutBar:4'); assert 4 in get()['own']['pages']; shot('cut'); p.locator('[data-cb=bars]').tap(); do('cutBar:2'); assert 2 in get()['own']['bars']; p.locator('[data-cb=done]').tap(); p.wait_for_timeout(150); assert not get()['cutting'] and get()['start'] == 0
@@ -88,5 +115,5 @@ def score(edge):
 if __name__ == '__main__':
     with sync_playwright() as pw:
         edge = pw.chromium.launch(channel='msedge')
-        for k in sys.argv[1:] or [*SIZES, 'score']: score(edge) if k == 'score' else tablet(edge, k)
+        for k in sys.argv[1:] or [*SIZES, *('fill-' + k for k in SIZES), 'score']: score(edge) if k == 'score' else fill(edge, k[5:]) if k.startswith('fill-') else tablet(edge, k)
         edge.close()

@@ -5,6 +5,7 @@ import {barOf,clock,settle} from './engine-notation.mjs';
 import {register} from './engine-library.mjs';
 import {barsKept,barsSelect,esc,keepBars,keepRows,rowsKept} from './compose-view.mjs';
 import {createSheet} from './sheet.mjs';
+import {besideOf,clearOf} from './sheet-room.mjs';
 import {planChoice} from './sheet-choice.mjs';
 import {onPenKey} from './pen.mjs';
 import {typing} from './text-box.mjs';
@@ -150,8 +151,9 @@ function settled(){if(resized.late){resized.late=false;setTimeout(()=>S&&!typing
 const kindNow=()=>S.layout==='part'?'part':'full',autoBars=()=>innerWidth>1000?6:innerWidth>680?4:2;
 const choice=planChoice({id:()=>S.row.piece+(S.layout==='part'?':'+S.part:''),kind:kindNow,sheet:()=>sheetOf.now,old:()=>S.layout==='full'?barsKept(S.row.piece):null,changed(plan){if(S.layout==='full'){if(plan.bars.how==='fixed')keepBars(S.row.piece,plan.bars.n);else keepBars(S.row.piece,null)}S.free=sheetOf.now?.info?.span?.[0]??null;if(S.free!=null&&S.free<=barOf(S.piece,S.at)&&!sheetOf.now.away(barOf(S.piece,S.at)))S.free=null;draw()},begin(){dropText(S.writing);S.writing=null;tools();noteList()}});
 const failed=e=>{fail(e);inkNow()};
+const beside=()=>S?.full&&S.writing&&!choice.cutting?besideOf($('.lwrite')):0;
 const sheetOf={now:null,clear(){this.now?.clear();this.now=null},get(){
- return this.now??=createSheet($('.lview'),{state:()=>({...S,id:S.row.piece,sel:new Set()}),plan:choice.plan,flow:choice.flow,auto:autoBars,cutting:()=>choice.cutting,cut:choice.cut,
+ return this.now??=createSheet($('.lview'),{state:()=>({...S,id:S.row.piece,sel:new Set()}),plan:choice.plan,flow:choice.flow,auto:autoBars,cutting:()=>choice.cutting,cut:choice.cut,beside,
    on:{heard:()=>true,part:()=>{},seek:pressed1,pick:(id,n)=>pressed1(n.at)},
    ink:{rev:()=>S.ink.rev,marks:()=>S.ink.marks,draft:()=>S.writing?.text,tool:()=>S?.writing?.tool,color:()=>S.writing.color,add:m=>S.ink.add(m).then(inkNow,failed),remove:id=>S.ink.remove(id).then(inkNow,failed),text:m=>writeText(root,S.writing,m,{ink:S.ink,mark:'data-l="inkPut"',now:()=>{inkNow();settled()},fail:failed})}});
 }};
@@ -164,13 +166,14 @@ function setFull(on){
 onPenKey({active:()=>!!root&&!root.hidden&&!!S&&S.face!=='print'&&!choice.cutting,writing:()=>!!S.writing,act:a=>{
  if(a==='next'||a==='prev')return turnPage(a==='next'?1:-1);if(a==='ink')return S.writing?guard(press1)('practice'):guard(press1)('ink');
  dropText(S.writing);Promise.resolve(penTool(a,S.writing,S.ink)).then(inkNow,failed)}});
+let room=null;
 function draw(){
  const P=S.piece;width=innerWidth;if(!$('.lview'))root.innerHTML='<header class="ltop"></header><div class="lnew" hidden></div><div class="lfrom" hidden></div><div class="lsheets"><main class="lview" tabindex="-1"></main><button class="lback prime" data-l="return" hidden>再生中の小節へ戻る</button><button class="lpen" data-l="pen" aria-label="全画面のまま書き込む">✎</button><small class="lpage" aria-hidden="true"></small></div><section class="lnotes" hidden></section><section class="lsheet" hidden></section><section class="lpaper" hidden aria-label="原譜の画像"></section><section class="lpick" hidden></section><section class="lmix" hidden></section><section class="lwrite" hidden></section><nav class="lsec" aria-label="区間"></nav><footer class="lplay"></footer><nav class="lmodes" aria-label="この曲の画面"><button data-l="practice">練習</button><button data-l="list" class="count"></button><button data-l="ink">書き込み</button></nav><div class="toast" role="status" hidden></div>';
- if(!$('.lview').dataset.turns){$('.lview').dataset.turns=1;pageTurns($('.lview'),{turn:turnPage,may:()=>!choice.cutting&&!typing()&&mayTurn(S?.writing),full:()=>S?.full,middle:()=>root.classList.toggle('hud')})}
+ if(!$('.lview').dataset.turns){$('.lview').dataset.turns=1;pageTurns($('.lview'),{turn:turnPage,may:()=>!choice.cutting&&!typing()&&mayTurn(S?.writing),full:()=>S?.full,middle:()=>root.classList.toggle('hud')});room=clearOf($('.lview'),{top:[$('.ltop')],bottom:['.lplay','.lmodes','.lnotes','.lsheet','.lpick','.lpaper','.lmix'].map($),on:()=>!!S?.full&&S.face!=='print'})}
  $('.ltop').innerHTML='<button data-l="close" aria-label="音楽棚へ戻る">‹</button><div class="grow lname"><b>'+esc(P.title)+'</b><small>第'+S.version+'版'+(S.older?'（前の版）':'')+'</small></div>'+(S.latest.older?'<button data-l="compare" aria-pressed="'+S.older+'">'+(S.older?'新しい版':'前の版')+'</button>':'')+(S.paper?'<button data-l="face" aria-pressed="'+(S.face==='print')+'">'+(S.face==='print'?'打ち込み':'原譜')+'</button>':S.latest.about?.pdf&&!S.older?'<button data-l="paper" aria-pressed="'+!!S.wishing+'">原譜</button>':'')+(S.face==='print'?'<button data-l="larger">拡大</button>':'<button data-l="layout">'+(S.layout==='full'?'パート譜':'スコア譜')+'</button>')+'<button data-l="full">'+(S.full?'戻す':'全画面')+'</button><button data-l="dark" aria-label="明るさを切り替える">'+(dark()?'☀':'☾')+'</button>';root.classList.toggle('full',S.full);root.classList.toggle('printed',S.face==='print');
  S.marks=marksOf(P);$('.lsec').innerHTML='<select data-l="mark" aria-label="練習番号へ移る">'+S.marks.map(m=>'<option value="'+m.bar+'">'+esc(markText(m))+'</option>').join('')+'</select>'+(S.face==='print'?'<button data-l="paper">原譜の画像</button>':S.layout==='part'?'<select data-l="part" aria-label="楽器">'+P.parts.map(p=>'<option value="'+p.id+'"'+(p.id===S.part?' selected':'')+'>'+esc(p.name)+'</option>').join('')+'</select>':'<select data-l="rows" aria-label="スコアの行"><option value="steady">行を固定</option><option value="sounding"'+(S.steady?'':' selected')+'>鳴る楽器だけ</option></select>'+spanSelect())+(S.face==='print'?'':'<button data-l="layoutset">紙面</button>')+S.marks.map(m=>'<button data-l="bar:'+m.bar+'">'+esc(markWord(m))+(m.name&&m.name!==markWord(m)?' '+esc(m.name):'')+'<small> '+m.bar+'</small></button>').join('');fromBar();
  controls();
- paint();place();playState();noteList();newer();sheet();tools();
+ paint();place();playState();noteList();newer();sheet();tools();room.now();
 }
 /** The bar under the score. It is drawn again only when what it offers changes. */
 function controls(){
@@ -193,7 +196,9 @@ function paint(){
 }
 function pageNote(){const el=$('.lpage'),i=S.face==='print'?null:sheetOf.now?.info;if(!el)return;el.hidden=!i?.span||i.pages<2;if(i?.span){el.textContent=i.page+' / '+i.pages;S.bar=i.span[0];S.span=sheetOf.now.widest}}
 /** 書き込み　the tools, and the marks as they are now. */
-function tools(){const el=$('.lwrite');if(!el)return;el.hidden=!S.writing;root.classList.toggle('inking',!!S.writing);root.classList.toggle('drawing',!!S.writing?.tool);if(S.writing){const x=el.querySelector('.ink-row')?.scrollLeft??0;el.innerHTML=(S.full?'<button class="fold" data-l="practice" aria-label="書き込みを終える">›</button>':'')+inkBar('data-l',S.writing,S.ink,S.piece,inkStatus(S.row.piece,S.ink.waiting));el.querySelector('.ink-row').scrollLeft=x}}
+function tools(){const el=$('.lwrite');if(!el)return;el.hidden=!S.writing;root.classList.toggle('inking',!!S.writing);root.classList.toggle('drawing',!!S.writing?.tool);if(S.writing){const x=el.querySelector('.ink-row')?.scrollLeft??0;el.innerHTML=(S.full?'<button class="fold" data-l="practice" aria-label="書き込みを終える">›</button>':'')+inkBar('data-l',S.writing,S.ink,S.piece,inkStatus(S.row.piece,S.ink.waiting));el.querySelector('.ink-row').scrollLeft=x}
+ // The same lines beside the tools, a little narrower.
+ if(S.face!=='print'&&sheetOf.now?.info&&sheetOf.now.beside!==beside()){paint();place()}}
 function inkNow(){if(!S||!S.leaf||!sheetOf.now)return;sheetOf.now.ink();tools()}
 // Marks from another device, or word that ours have arrived. What is being typed is left alone.
 onInk(async seen=>{const own=S;if(!own?.ink)return;if(seen.has(own.row.piece))await own.ink.reload();if(S===own)inkNow()});
