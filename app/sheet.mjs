@@ -2,9 +2,9 @@
 // Lines and pages come from sheet-plan.mjs, the staves from compose-view.mjs. This file
 // decides what is on the screen, keeps the pictures that are near, and follows the music.
 import {barOf} from './engine-notation.mjs';
-import {pageHeight,score,scoreLines} from './compose-view.mjs';
-import {byHand,pagesOf} from './sheet-plan.mjs';
-import {gapOf,openHeight,rowsIn} from './sheet-room.mjs';
+import {pageHeight,score,scoreLines,slackOf} from './compose-view.mjs';
+import {byHand,mostRows,nextSpace,pageName,pagesOf} from './sheet-plan.mjs';
+import {gapOf,openHeight,rowsIn,snugBy,snugOf} from './sheet-room.mjs';
 import {typing} from './text-box.mjs';
 import {bindInk,drawInk} from './piece-ink.mjs';
 /** host: state() → {piece,id,version,layout,part,steady,pitch,sel}, plan(), flow(), auto() bars,
@@ -26,12 +26,40 @@ export function createSheet(view,host){
      return lay;
    }
    const lines=scoreLines(P,S,W,plan,auto),widest=plan.bars.how==='auto'?auto:plan.bars.how==='fixed'?plan.bars.n:Math.max(...lines.map(l=>l.length));
-   const part=(a,b,tight,gap=0)=>({...S,page:{lines:lines.slice(a,b),widest,tight,gap}}),firm={...S,steady:S.layout==='full'},probe=(i,tight=false)=>pageHeight(P,{...firm,page:{lines:[lines[i]],widest,tight}},W);
-   const one=S.layout==='part',squeeze=one?10:8,END=20,room=i=>{const h=probe(i);return rowsIn(size.h-h.top-END,h.row,squeeze)},fits=[room(0),room(Math.min(1,lines.length-1))],leafs=pagesOf(lines,plan,fits);
-   // The rows of a page share what is left of the screen. A last page that is not full keeps the distance of the others.
-   const gaps=[];if(paged)leafs.forEach(([a,b],i)=>{const h=pageHeight(P,part(a,b,false),D),gap=gapOf(size.h-h.top-END,h.row,b-a,{squeeze,most:one?.6:1}),before=leafs[i-1];gaps.push(before&&i===leafs.length-1&&b-a<before[1]-before[0]?Math.min(gap,Math.max(0,gaps[i-1])):gap)});
-   lay={gaps,wide:D,key,look,piece:P,lines,widest,paged,cutting,leafs,part,units:paged?leafs:lines.map((_,i)=>[i,i+1])};
-   if(!paged){let y=0;const steady=S.layout==='part'||S.steady!==false,h=[pageHeight(P,part(0,1,false),D).height,lines.length>1?pageHeight(P,part(1,2,true),D).height:0];lay.tops=lines.map((_,i)=>{const t=y;y+=steady?h[Math.min(i,1)]:pageHeight(P,part(i,i+1,i>0),D).height;return t});lay.total=y}
+   const one=S.layout==='part',firm={...S,steady:S.layout==='full'},still=one||S.steady!==false,squeeze=one?10:8,END=20;
+   const slack=slackOf(P,S,D,lines,widest)??{inside:[],pairs:lines.map(()=>squeeze),ends:lines.map(()=>squeeze),sky:null};
+   const part=(a,b,tight,{gap=0,snug=null}={})=>({...S,page:{lines:lines.slice(a,b),widest,tight,gap,snug,sky:slack.sky?.slice(a,b)}}),probe=i=>pageHeight(P,{...firm,page:{lines:[lines[i]],widest}},W);
+   const own=plan.rows.how==='auto',tall=[probe(0),probe(Math.min(1,lines.length-1))],kept=new Map();
+   // Only a score that leaves silent players out has pages of different rows.
+   const high=(a,b)=>{const k=still?!a:a+'-'+b;if(!kept.has(k))kept.set(k,pageHeight(P,part(a,b,false),D));return kept.get(k)},roomOf=h=>size.h-h.top-END;
+   /** The pages with this distance between the rows. 自動: the distance says how many rows a page
+    *  takes, and what is left goes between them. Otherwise it is the distance itself. */
+   const arrange=space=>{
+     const s=space/100,closer=h=>Math.max(squeeze,h.row*(1-s));let leafs;
+     if(own&&s<1){
+       leafs=[];let a=0;while(a<lines.length){const h=high(a,a+1),room=roomOf(h);let b=a+1;while(b<lines.length&&b-a<mostRows&&(b+1-a)*h.row-snugOf(slack,a,b+1,closer(h)).sum<=room)b++;leafs.push([a,b]);a=b}
+     }else leafs=pagesOf(lines,plan,tall.map(h=>s===1?rowsIn(roomOf(h),h.row,squeeze):rowsIn(roomOf(h),h.row*s)));
+     const spaced=[],over=[];
+     leafs.forEach(([a,b],i)=>{
+       const h=high(a,b),n=b-a,room=roomOf(h),before=leafs[i-1],prior=spaced[i-1],short=before&&i===leafs.length-1&&n<before[1]-before[0],usual=own&&s===1;
+       const to=sum=>{const need=n*h.row-sum;return need>0?{gap:0,snug:snugBy(slack,a,b,need)}:{gap:-need/n,snug:null}},sumOf=x=>n*(h.row+x.gap)-(x.snug?.sum??0);
+       let x={gap:gapOf(room,h.row,n,{squeeze:usual?squeeze:0,most:Math.max(one&&s<=1?.6:1,s-.4)}),snug:null};if(!usual&&n*h.row>room){const y=to(room);if(sumOf(y)<=room+1)x=y;else if(own&&s<1)x=y}
+       // A last page that is not full keeps the distance of the others.
+       if(short)x=prior.snug?{gap:0,snug:snugOf(slack,a,b,prior.snug.q)}:{gap:Math.min(x.gap,prior.gap),snug:null};
+       else if(s!==1&&(!own||leafs.length===1&&n*h.row<=room))x=to(sumOf(x)*s);
+       spaced.push(x);over.push(sumOf(x)>room+1);
+     });
+     return {leafs,spaced,over,sums:spaced.map((x,i)=>Math.round((leafs[i][1]-leafs[i][0])*x.gap-(x.snug?.sum??0))),line:i=>s<1?{gap:0,snug:snugOf(slack,i,i+1,Math.min(slack.pairs[i]+slack.inside.reduce((p,q)=>p+q,0),tall[1].row*(1-s)))}:{gap:tall[1].row*(s-1),snug:null}};
+   };
+   const {leafs,spaced,over,line}=arrange(plan.space);
+   const heightOf=(i,at)=>pageHeight(P,part(i,i+1,i>0,at(i)),D).height;
+   const looks=space=>{const r=arrange(space);if(own&&paged&&r.leafs.length>1){
+     // It has to show on this page. The last one is often short and says nothing.
+     const k=r.leafs.findIndex(([a,b])=>lines[b-1].at(-1).to>=at),n=([a,b])=>b-a;return 'n'+(k===r.leafs.length-1||k<0?Math.max(...r.leafs.map(n)):n(r.leafs[k]));
+   }
+   return paged?JSON.stringify([r.leafs,r.sums]):''+lines.slice(0,12).reduce((y,_,i)=>y+heightOf(i,r.line),0)};
+   lay={spaced,over,line,looks,wide:D,key,look,piece:P,lines,widest,paged,cutting,leafs,part,units:paged?leafs:lines.map((_,i)=>[i,i+1])};
+   if(!paged){let y=0;const same=still&&plan.space>=100,h=[heightOf(0,line),lines.length>1?heightOf(1,line):0];lay.tops=lines.map((_,i)=>{const t=y;y+=same?h[Math.min(i,1)]:heightOf(i,line);return t});lay.total=y}
    for(const l of pages.values())drop(l);pages=new Map();stack=null;shown=null;row=null;return lay;
  }
  const unitOf=bar=>{const k=lay.units.findIndex(([a,b])=>bar>=lay.lines[a][0].from&&bar<=lay.lines[b-1].at(-1).to);return Math.max(0,k)};
@@ -40,7 +68,7 @@ export function createSheet(view,host){
    let l=pages.get(i);if(l){pages.delete(i);pages.set(i,l);return l}
    const [a,b]=lay.units[i],own=lay,box=document.createElement('div');box.className='lleaf '+(host.name??'');box.dataset.unit=i;
    Object.defineProperties(box,{clientWidth:{value:lay.wide},clientHeight:{get:()=>view.clientHeight},scrollTop:{get:()=>view.scrollTop}});
-   const r=score(box,lay.part(a,b,!lay.paged&&i>0,lay.gaps[i]),host.on),c=box.querySelector('canvas'),ask=c.onpointerdown;c.onpointerdown=null;
+   const r=score(box,lay.part(a,b,!lay.paged&&i>0,lay.paged?lay.spaced[i]:lay.line(i)),host.on),c=box.querySelector('canvas'),ask=c.onpointerdown;c.onpointerdown=null;
    // While reading a press may be the start of a swipe: act when it is let go.
    c.onclick=e=>{if(!host.ink.tool()&&own===lay)ask(e)};
    if(parseFloat(c.style.height)>size.h+1)box.classList.add('tall');
@@ -50,10 +78,10 @@ export function createSheet(view,host){
  /** Every bar can be pressed. The ones that begin a line or a page say so. */
  function cuts(box,r){
    const lines=new Set(lay.lines.map(l=>l[0].from)),sheets=new Map(lay.leafs.map(([a],k)=>[lay.lines[a][0].from,k+1])),el=document.createElement('div');el.className='scuts '+lay.cutting;
-   el.innerHTML=r.bars.map(b=>{const p=sheets.get(b.from),l=lines.has(b.from),on=lay.cutting==='rows'?!!p:l;return '<button type="button" data-cut-bar="'+b.from+'" aria-pressed="'+on+'" class="'+(on?'on':'')+'" style="left:'+b.x+'px;top:'+(b.y-4)+'px;width:'+b.w+'px;height:'+(b.h+4)+'px" aria-label="第'+b.from+'小節から新しい'+(lay.cutting==='rows'?'ページ':'行')+'">'+(p&&(lay.cutting==='rows'||p>1)?'<i class="pg">'+p+'ページ</i>':on?'<i>行</i>':'')+'</button>'}).join('');
+   el.innerHTML=r.bars.map(b=>{const p=sheets.get(b.from),l=lines.has(b.from),on=lay.cutting==='rows'?!!p:l;return '<button type="button" data-cut-bar="'+b.from+'" aria-pressed="'+on+'" class="'+(on?'on':'')+'" style="left:'+b.x+'px;top:'+(b.y-4)+'px;width:'+b.w+'px;height:'+(b.h+4)+'px" aria-label="第'+b.from+'小節から新しい'+(lay.cutting==='rows'?'ページ':'行')+'">'+(p&&(lay.cutting==='rows'||p>1)?'<i class="pg'+(lay.over[p-1]?' over':'')+'">'+pageName(p,lay.leafs[p-1][1]-lay.leafs[p-1][0],lay.over[p-1])+'</i>':on?'<i>行</i>':'')+'</button>'}).join('');
    el.onclick=e=>{const b=e.target.closest('[data-cut-bar]');if(b){e.stopPropagation();host.cut(+b.dataset.cutBar)}};box.append(el);
  }
- const inkOf=(l,force)=>{const rev=host.ink.rev();if(force||l.rev!==rev){l.rev=rev;drawInk(l.box,l.map,host.ink.marks(),host.ink.draft?.()??null)}};
+ const inkOf=(l,force)=>{const rev=host.ink.rev();if(force||l.rev!==rev){l.rev=rev;drawInk(l.box,l.map,host.ink.marks(),host.ink.draft?.()??null,host.ink.picked?.())}};
  function fill(){
    if(!stack)return;const top=view.scrollTop,h=view.clientHeight,near=new Set();
    lay.tops.forEach((t,i)=>{if((lay.tops[i+1]??lay.total)>top-h*.7&&t<top+h*1.7)near.add(i)});
@@ -98,6 +126,8 @@ export function createSheet(view,host){
    /** This bar is on another page than the one that is shown. */
    away(bar){if(!lay?.paged)return false;const [a,b]=span(page);return bar<a||bar>b},
    ink(force=true){for(const l of lay?.paged?shown?[shown]:[]:pages.values())inkOf(l,force)},
+   /** The next distance between the rows that shows, or null. */
+   space(d){layout();return nextSpace(host.plan().space,d,lay.looks)},
    byHand:(what,plan)=>{layout();return byHand(plan,what,lay.lines,lay.leafs)},
    get paged(){return !!lay?.paged},get leaf(){return shown??pages.values().next().value},get widest(){return lay?.widest},
    get info(){return lay&&{page:page+1,pages:lay.units.length,sheets:lay.leafs.length,lines:lay.lines.length,span:lay.paged?span(page):null,rows:lay.paged?lay.units[page][1]-lay.units[page][0]:null,height:shown?.height??null,room:size.h,starts:lay.lines.map(l=>l[0].from),sheetStarts:lay.leafs.map(([a])=>lay.lines[a][0].from)}},

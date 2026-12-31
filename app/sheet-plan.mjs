@@ -1,11 +1,25 @@
-// 紙面の並べ方。送り方、1ページの行数、1行の小節数を、曲と端末ごとに覚える。
+// 紙面の並べ方。送り方、1ページの行数、1行の小節数、行間を、曲と端末ごとに覚える。
 // ここは計算だけ。作曲した曲と譜面の曲の、どちらの画面からも使う。
 export const hows=['auto','fixed','manual'];
 export const mostBars=16,mostRows=12;
 const whole=(v,hi,d)=>Number.isInteger(v)&&v>=1&&v<=hi?v:d;
 const part=(v,hi,d)=>({how:hows.includes(v?.how)?v.how:'auto',n:whole(v?.n,hi,d),at:Array.isArray(v?.at)?[...new Set(v.at.filter(x=>typeof x==='string'||Number.isInteger(x)&&x>0))].slice(0,2000):[]});
+/** Distance from row to row, in percent of what the notes ask for by themselves. */
+export const spaces={least:50,most:200,step:5,usual:100};
 /** at: where lines (bars) or pages (rows) begin, used when how is manual. */
-export const planOf=v=>({bars:part(v?.bars,mostBars,4),rows:part(v?.rows,mostRows,2)});
+export const planOf=v=>({bars:part(v?.bars,mostBars,4),rows:part(v?.rows,mostRows,2),space:Number.isInteger(v?.space)&&v.space>=spaces.least&&v.space<=spaces.most?v.space:spaces.usual});
+/** The next distance that looks different. look(space) → a text that says what the screen
+ *  would show. A press that changes nothing would seem broken, so those are passed over;
+ *  null: there is no further one. */
+export function nextSpace(now,d,look){
+ const here=look(now);
+ for(let s=now+d*spaces.step;s>=spaces.least&&s<=spaces.most;s+=d*spaces.step){
+   const l=look(s);if(l!==here)return (spaces.usual-now)*d>0&&l===look(spaces.usual)?spaces.usual:s;
+ }
+ return null;
+}
+/** What the mark of a page says while pages are cut. over: more than the screen holds. */
+export const pageName=(k,rows,over)=>k+'ページ・'+rows+'行'+(over?'（送って読む）':'');
 const read=k=>{try{return JSON.parse(localStorage.getItem(k))}catch{return null}},put=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
 export const keepPlan=(id,plan)=>put('kanade-sheet:'+id,plan);
 export const planKept=id=>{const v=read('kanade-sheet:'+id);return v?planOf(v):null};

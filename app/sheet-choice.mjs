@@ -9,15 +9,16 @@ export function planChoice(host){
  const plan=()=>{const id=host.id();if(known?.id!==id){const old=host.old?.();known={id,plan:planKept(id)??planOf(old?{bars:{how:'fixed',n:old}}:null)}}return known.plan};
  const store=p=>{const id=host.id();known={id,plan:planOf(p)};keepPlan(id,known.plan)};
  const set=p=>{store(p);host.changed(known.plan)},flow=()=>flowKept(host.kind());
- function band(){cutBand(cutting?{what:()=>cutting,set:start,done(){cutting=null;cutBand(null);host.changed(plan())},again(){const p=structuredClone(plan());p[cutting]={...p[cutting],how:'auto',at:[]};store(p);host.changed(p);const now=cutting;cutting=null;host.changed(p);start(now)}}:null)}
+ function band(){cutBand(cutting?{space,what:()=>cutting,set:start,done(){cutting=null;cutBand(null);host.changed(plan())},again(){const p=structuredClone(plan());p[cutting]={...p[cutting],how:'auto',at:[]};store(p);host.changed(p);const now=cutting;cutting=null;host.changed(p);start(now)}}:null)}
  function start(what){
    // It begins with the lines or the pages that are there now.
    if(!cutting)host.begin?.();const now=cutting;cutting=null;const p=host.sheet().byHand(what,plan());cutting=now;store(p);cutting=what;band();host.changed(p);
  }
+ const space={now:()=>plan().space,next:d=>host.sheet()?.space(d)??null,set(v){set({...structuredClone(plan()),space:v})}};
  return {
    plan,flow,set,get cutting(){return cutting},
    cut(bar){set(cutAt(plan(),cutting,bar))},
-   open(){panel??={plan,flow,setPlan:set,setFlow(v){keepFlow(host.kind(),v);host.changed(plan())},cut:start,note(){const i=host.sheet()?.info;return i?i.span?'いま '+i.page+' / '+i.pages+' ページ、このページは '+i.rows+' 行。入り切らないときは、ページの中で送れます。':'全部で '+i.lines+' 行。':''}};openSheetSettings(panel)},
+   open(){panel??={plan,flow,space,full:host.full,setPlan:set,setFlow(v){keepFlow(host.kind(),v);host.changed(plan())},cut:start,note(){const i=host.sheet()?.info;return i?i.span?'いま '+i.page+' / '+i.pages+' ページ、このページは '+i.rows+' 行。入り切らないときは、ページの中で送れます。':'全部で '+i.lines+' 行。':''}};openSheetSettings(panel)},
    close(){closeSheetSettings();if(cutting){cutting=null;cutBand(null)}}
  };
 }

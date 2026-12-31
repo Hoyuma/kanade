@@ -87,8 +87,9 @@ function measureCells(P,lines,cells,sp,one){
  }
  return cells;
 }
-/** Sizes, players and heights of a page. S.page: {lines:[cells of a line…],widest,tight,gap}.
- *  gap: what each row takes in addition, to fill the screen. A score gives most of it to its staves. */
+/** Sizes, players and heights of a page. S.page: {lines:[cells of a line…],widest,tight,gap,snug,sky}.
+ *  gap: what each row takes in addition, to fill the screen. A score gives most of it to its staves.
+ *  snug: {inside: what each staff gives up, rows: what each row does}, where they move together. */
 function frame(P,S,width){
  const set=S.page,one=S.layout==='part',small=phone(),w=Math.max(330,width-2),lw=one?10:small?46:118,full=small?6:6.8,
    // Many bars on a page: everything gets smaller, the same on every page.
@@ -100,10 +101,33 @@ function frame(P,S,width){
    l.above=sp*Math.max(3.4,(hi-base[l.clef]-8)/2+(one?3.4:2.8));l.below=sp*Math.max(one?5:3.6,(base[l.clef]-lo)/2+(one?5:4));l.low=sp*Math.max(3.1,(base[l.clef]-lo)/2+2.9);const tiny=l.notes.reduce((s,n)=>Math.min(s,n.dur),Q);if(tiny<Q/28){const more=sp*(1.9+.8*Math.max(0,Math.ceil(Math.log2(Q/64/tiny))));l.low+=more;l.below+=more} // five beams and more
    l.y=sum0+l.above;sum0+=l.above+sp*4+l.below}
  const gap=set?.gap??0,wide=one||gap<=0?0:gap*.85/lines.length;if(wide){lines.forEach((l,i)=>{l.y+=wide*i;l.below+=wide});sum0+=wide*lines.length}
- return {set,one,small,w,lw,sp,first,last,me,steady,title,lines,top0,sum0,sysH:gap-wide*lines.length+sum0+(one?sp*3.4:30)};
+ const snug=set?.snug;if(snug){let up=0;lines.forEach((l,i)=>{l.y-=up;const q=snug.inside[i]??0;l.below-=q;up+=q});sum0-=up}
+ // Where each row begins, and the end of the last one.
+ const sysH=gap-wide*lines.length+sum0+(one?sp*3.4:30),tops=[top0];for(let k=0;k<(set?.lines.length??0);k++)tops.push(tops[k]+sysH-(snug?.rows[k]??0));
+ return {set,one,small,w,lw,sp,first,last,me,steady,title,lines,top0,sum0,sysH,tops,sky:snug?set.sky:null};
+}
+/** How far the rows can move together before anything of theirs meets. A row is as high as
+ *  the highest and the lowest note of the whole piece need, with room for signs; few rows use
+ *  all of it. → {inside: under each staff, pairs: after each row, ends: after a row that is the
+ *  last of a page, sky: per row what each staff leaves free above and below}, or null where
+ *  the staves change from page to page. */
+export function slackOf(P,S,width,rows,widest){
+ const f=frame(P,{...S,page:{lines:[rows[0]],widest}},width),{one,sp,lines}=f;if(!lines.length||!one&&!f.steady)return null;
+ const rowAt=[],sky=rows.map(()=>({up:[],down:[]})),last=lines.length-1;rows.forEach((r,k)=>{for(let b=r[0].from;b<=r.at(-1).to;b++)rowAt[b]=k});
+ lines.forEach((l,i)=>{
+   const [hi,lo]=reach(P,l,S.pitch),B=base[l.clef],low=x=>sp*Math.max(3.1,(B-x)/2+2.9),seen=rows.map(r=>({hi:B+8,lo:B,plain:!r.some(c=>c.to>c.from),quiet:one||!l.p.dynamics.length}));
+   for(const n of l.notes){const a=barOf(P,n.at),z=barOf(P,n.at+n.dur-1),step=pageNote(P,n,l.shift,keyFor(P,a,l.shift.semi)).step,odd=(n.layer??1)>1||n.dur%(Q/8)!==0;for(let k=rowAt[a];k<=rowAt[z];k++){const s=seen[k];s.hi=Math.max(s.hi,step);s.lo=Math.min(s.lo,step);if(odd)s.plain=false}}
+   if(one)for(const d of l.p.dynamics){const k=rowAt[barOf(P,Math.min(d.at,P.end-1))];if(seen[k])seen[k].quiet=false}
+   // One voice of simple values inside the staff needs little above it; without dynamics little below.
+   seen.forEach((s,k)=>{sky[k].up[i]=(hi-s.hi)/2*sp+(s.plain&&s.hi===B+8?sp*(one?1.3:.7):0);sky[k].down[i]=low(lo)-low(s.lo)+(s.plain&&s.quiet?sp*1.2:0)});
+ });
+ // Under the dynamics half a space stays free, above a row its number or its words.
+ const end=lines[last].below-lines[last].low-sp*.6+(one?sp*3.4:30),least=l=>Math.max(0,Math.min(...l)),words=rows.map(r=>r.some(c=>P.sections.some(s=>s.from===c.from)||P.tempos.some(t=>t.bar===c.from))?36:18);
+ const ends=sky.map(s=>Math.max(0,s.down[last]+end+12)),pairs=sky.map((s,k)=>k+1<rows.length?Math.max(0,s.down[last]+end+sky[k+1].up[0]-words[k+1]):ends[k]);
+ return {inside:lines.map((_,i)=>i===last?0:least(sky.map(s=>s.down[i]+s.up[i+1]+sp*.5))),pairs,ends,sky};
 }
 /** How tall such a page will be, without drawing it. */
-export function pageHeight(P,S,width){const f=frame(P,S,width);return {top:f.top0,row:f.sysH,height:Math.ceil(f.top0+(S.page?.lines.length??1)*f.sysH+20)}}
+export function pageHeight(P,S,width){const f=frame(P,S,width);return {top:f.top0,row:f.sysH,height:Math.ceil((S.page?f.tops.at(-1):f.top0+f.sysH)+20)}}
 /** The whole piece in lines, as the plan wants them. auto: bars on a line of a full score. */
 export function scoreLines(P,S,width,plan,auto){
  const cuts=[...plan.bars.how==='manual'?plan.bars.at:[],...plan.rows.how==='manual'?plan.rows.at:[]].sort((a,b)=>a-b);
@@ -111,7 +135,7 @@ export function scoreLines(P,S,width,plan,auto){
  const f=frame(P,{...S,page:null,bar:1,span:1},width);return linesOf(measureCells(P,f.lines,cellsOf(P,f.me,cuts),f.sp,true),plan,{room:f.w-f.lw-f.sp*9});
 }
 export function score(v,S,on){
- const P=S.piece,{set,one,small,w,lw,sp,first,last,me,steady,title,lines,top0,sum0,sysH}=frame(P,S,v.clientWidth),hits=[];
+ const P=S.piece,{set,one,small,w,lw,sp,first,last,me,steady,title,lines,top0,sum0,sysH,tops,sky}=frame(P,S,v.clientWidth),hits=[];
  let cells=[];
  if(set)cells=set.lines.flat().map(c=>({...c}));else if(!one)for(let b=first;b<=last;b++)cells.push({from:b,to:b});else cells=cellsOf(P,me);
  measureCells(P,lines,cells,sp,one);
@@ -119,17 +143,17 @@ export function score(v,S,on){
  if(set){let k=0;for(const l of set.lines)systems.push(cells.slice(k,k+=l.length))}
  else{let row=[],used=0;const room=w-lw-sp*9;for(const c of cells){if(one&&row.length&&used+c.need>room){systems.push(row);row=[];used=0}row.push(c);used+=c.need}systems.push(row)}
  const geometry=systems.map((row,k)=>{
-   const f=Math.max(...lines.map(l=>Math.abs(keyFor(P,row[0].from,l.shift.semi)))),m=meterAt(P,row[0].from),time=m.bar===row[0].from,x0=lw+sp*(4.6+f*.95+(time?2.6:0)),W=w-x0-14,sum=row.reduce((a,c)=>a+c.need,0),fill=one&&(set?row.at(-1).to===P.bars:k===systems.length-1)?Math.min(1,sum/(W*.75)):1,edge=[x0];for(const c of row)edge.push(edge.at(-1)+c.need/sum*W*fill);return {row,edge,x0,f,m,time,y:top0+k*sysH};
+   const f=Math.max(...lines.map(l=>Math.abs(keyFor(P,row[0].from,l.shift.semi)))),m=meterAt(P,row[0].from),time=m.bar===row[0].from,x0=lw+sp*(4.6+f*.95+(time?2.6:0)),W=w-x0-14,sum=row.reduce((a,c)=>a+c.need,0),fill=one&&(set?row.at(-1).to===P.bars:k===systems.length-1)?Math.min(1,sum/(W*.75)):1,edge=[x0];for(const c of row)edge.push(edge.at(-1)+c.need/sum*W*fill);return {row,edge,x0,f,m,time,y:set?tops[k]:top0+k*sysH,up:sky?.[k].up[0]??0,down:sky?.[k].down};
  });
  const find=t=>{const b=barOf(P,t);for(const s of geometry){const i=s.row.findIndex(c=>b>=c.from&&b<=c.to);if(i>=0)return [s,i]}return null};
  const bx=(s,i,t)=>{const c=s.row[i],l=s.edge[i],r=s.edge[i+1],a=P.starts[c.from],z=P.starts[c.to+1];let u=(t-a)/(z-a);if(c.marks){const k=Math.max(1,c.marks.findIndex(m=>m[0]>t)),m=c.marks[k]??c.marks.at(-1),n=c.marks[k-1];u=(n[1]+(m[1]-n[1])*(t-n[0])/(m[0]-n[0]||1))/c.sum}const room=r-l,pad=Math.min(sp*1.9,room*.2);return l+pad+u*(room-pad-Math.min(sp*.3,room*.03))};
  const families=[];lines.forEach((l,r)=>{const f=instruments[l.p.inst].family,g=families.at(-1);if(g?.f===f)g.b=r;else families.push({f,a:r,b:r})});
- const c=canvas(w,top0+systems.length*sysH+20,(g,w,h)=>{
+ const c=canvas(w,(set?tops.at(-1):top0+systems.length*sysH)+20,(g,w,h)=>{
    g.fillStyle='#fffefb';g.fillRect(0,0,w,h);const line=(a,b,c,d)=>{g.beginPath();g.moveTo(a,b);g.lineTo(c,d);g.stroke()},tie=(a,z,y,s)=>{g.lineWidth=1.1;g.beginPath();g.moveTo(a,y);g.quadraticCurveTo((a+z)/2,y+s*sp*.9,z,y);g.stroke()},put=(ch,x,y,k=4)=>{g.font=sp*k+'px Bravura';g.fillText(ch,x,y)};
    if(title){g.fillStyle='#1f1d1a';g.textAlign='center';g.font='600 '+(steady?18:small?20:26)+'px "Yu Mincho",serif';g.fillText(P.title,w/2,steady?26:36);g.textAlign='left';if(one){g.font='15px "Yu Mincho",serif';const tone=readingOf(me).pitch;g.fillText(me.name+((S.pitch??'written')==='written'&&tone.letter!=='C'?'　in '+tone.letter.replace('b','♭'):''),12,46)}}
    for(const sys of geometry){
      const {row,edge,time,m,y:Y0}=sys,end=edge.at(-1),rowTop=r=>Y0+lines[r].y;
-     let told=0,named=0;row.forEach((c,i)=>{g.fillStyle='#8a8378';g.font='12px '+FONT;const no=c.to>c.from?c.from+'–'+c.to:''+c.from;let x=edge[i]+3;if(x>=told){g.fillText(no,x,Y0-4);told=x+g.measureText(no).width+5}if(x<named)return;const s=P.sections.find(s=>s.from===c.from);if(s){g.fillStyle='#4a3cc0';g.font='600 13px '+FONT;g.fillText(s.name,x,Y0-20);x+=g.measureText(s.name).width+10}const t=P.tempos.find(t=>t.bar===c.from);if(t){g.fillStyle='#1f1d1a';put('\uE1D5',x,Y0-21,2.1);g.font='600 12px Georgia';g.fillText(' = '+t.from+(t.ramp?' → '+t.to:''),x+sp*1.2,Y0-20);x+=sp*1.2+g.measureText(' = '+t.from+(t.ramp?' → '+t.to:'')).width+8}if(s||t)named=x});
+     let told=0,named=0;const above=Y0+sys.up;row.forEach((c,i)=>{g.fillStyle='#8a8378';g.font='12px '+FONT;const no=c.to>c.from?c.from+'–'+c.to:''+c.from;let x=edge[i]+3;if(x>=told){g.fillText(no,x,above-4);told=x+g.measureText(no).width+5}if(x<named)return;const s=P.sections.find(s=>s.from===c.from);if(s){g.fillStyle='#4a3cc0';g.font='600 13px '+FONT;g.fillText(s.name,x,above-20);x+=g.measureText(s.name).width+10}const t=P.tempos.find(t=>t.bar===c.from);if(t){g.fillStyle='#1f1d1a';put('\uE1D5',x,above-21,2.1);g.font='600 12px Georgia';g.fillText(' = '+t.from+(t.ramp?' → '+t.to:''),x+sp*1.2,above-20);x+=sp*1.2+g.measureText(' = '+t.from+(t.ramp?' → '+t.to:'')).width+8}if(s||t)named=x});
      // Bar lines run through a family; brackets hold it together.
      g.strokeStyle='#8b857b';g.lineWidth=.9;for(const [k,x] of [lw,...edge.slice(1)].entries())if(k||lines.length>1)for(const q of k?families:[{a:0,b:lines.length-1}])line(x,rowTop(q.a),x,rowTop(q.b)+sp*4);
      if(!one)for(const q of families){g.fillStyle='#33302a';const a=rowTop(q.a)-2,z=rowTop(q.b)+sp*4+2;if(q.b>q.a){g.fillRect(lw-7,a,3,z-a);g.fillRect(lw-7,a,8,1.6);g.fillRect(lw-7,z-1.6,8,1.6)}}
@@ -180,14 +204,15 @@ export function score(v,S,on){
        }
        if(i===all-1){const a=P.starts[row[0].from],z=P.starts[row.at(-1).to+1],words=p.dynamics.filter(d=>d.at>=a&&d.at<z),run=p.dynamics.findLast(d=>d.at<=a),lev=dynamicsOf(p),X=t=>{const q=find(Math.min(t,z-1));return q&&q[0]===sys?bx(sys,q[1],Math.min(t,z)):end-14};
          if(!one&&run&&!words.some(d=>d.at===a)&&p.notes.some(n=>n.at<z&&n.at+n.dur>a))words.unshift({at:a,level:lev(a)});
-         const y=top+sp*4+lines[r].low;for(const [k,d] of words.entries()){if(!d.ramp&&words.slice(0,k).some(q=>!q.ramp&&q.at===d.at))continue;if(d.ramp){const e=p.dynamics.find(x=>x.at>d.at&&!x.ramp),grow=e&&e.level>=lev(d.at),x1=X(d.at)+sp*3,x2=Math.max(x1+sp*2,e&&e.at<z?X(e.at)-sp:end-6);g.lineWidth=1;g.beginPath();g.moveTo(grow?x2:x1,y-sp*1.1);g.lineTo(grow?x1:x2,y-sp*.5);g.lineTo(grow?x2:x1,y+sp*.1);g.stroke()}else{const l=d.level;g.font='italic 700 '+sp*1.75+'px Georgia';g.fillText(l>=.95?'fff':l>=.83?'ff':l>=.68?'f':l>=.53?'mf':l>=.39?'mp':l>=.25?'p':l>=.13?'pp':'ppp',X(d.at)-2,y)}}}
+         const y=top+sp*4+lines[r].low-(sys.down?.[r]??0);for(const [k,d] of words.entries()){if(!d.ramp&&words.slice(0,k).some(q=>!q.ramp&&q.at===d.at))continue;if(d.ramp){const e=p.dynamics.find(x=>x.at>d.at&&!x.ramp),grow=e&&e.level>=lev(d.at),x1=X(d.at)+sp*3,x2=Math.max(x1+sp*2,e&&e.at<z?X(e.at)-sp:end-6);g.lineWidth=1;g.beginPath();g.moveTo(grow?x2:x1,y-sp*1.1);g.lineTo(grow?x1:x2,y-sp*.5);g.lineTo(grow?x2:x1,y+sp*.1);g.stroke()}else{const l=d.level;g.font='italic 700 '+sp*1.75+'px Georgia';g.fillText(l>=.95?'fff':l>=.83?'ff':l>=.68?'f':l>=.53?'mf':l>=.39?'mp':l>=.25?'p':l>=.13?'pp':'ppp',X(d.at)-2,y)}}}
        g.globalAlpha=1;
      });
    }
  },one&&!set?me.name+'のパート譜':(one?me.name+'のパート譜':'スコア譜')+' 第'+first+'〜'+last+'小節');
+ const nearStaff=y=>{let best=[geometry[0],lines[0]],far=Infinity;for(const s of geometry)for(const l of lines){const a=s.y+l.y,d=Math.max(a-y,y-a-sp*4,0);if(d<far){far=d;best=[s,l]}}return best};
  v.append(c);const cur=cursor(0,sum0);v.append(cur);
  c.onpointerdown=e=>{
-   const r=c.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,best=hits.map(t=>({t,d:Math.hypot(t.x-x,t.y-y)})).sort((a,b)=>a.d-b.d)[0],sys=geometry.findLast(s=>y>=s.y-30)??geometry[0],row=lines[Math.max(0,lines.findLastIndex(l=>y-sys.y>=l.y-l.above))];if(!row)return;
+   const r=c.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,best=hits.map(t=>({t,d:Math.hypot(t.x-x,t.y-y)})).sort((a,b)=>a.d-b.d)[0],own=geometry.findLast(s=>y>=s.y-30)??geometry[0],[sys,row]=set?nearStaff(y):[own,lines[Math.max(0,lines.findLastIndex(l=>y-own.y>=l.y-l.above))]];if(!row)return;
    if(best?.d<(e.pointerType==='touch'?20:sp*1.4))return on.pick(best.t.p.id,best.t.n,e.shiftKey||e.ctrlKey);
    const i=Math.max(0,Math.min(sys.row.length-1,sys.edge.findLastIndex(q=>q<=x))),q=sys.row[i],a=P.starts[q.from],z=P.starts[q.to+1],t=(()=>{let lo=a,hi=z-1;for(let n=0;n<24;n++){const m=(lo+hi)/2;if(bx(sys,i,m)<x-sp*.6)lo=m;else hi=m}return lo})();
    if(S.tool==='draw'&&row.p.id===S.part&&x>sys.x0){const top=sys.y+row.y,step=base[row.clef]+Math.round((top+sp*4-y)/(sp/2)),b=barOf(P,t),at=P.starts[b]+Math.floor((t-P.starts[b])/S.step)*S.step;
@@ -196,10 +221,11 @@ export function score(v,S,on){
    if(row.p.id!==S.part)on.part(row.p.id);on.seek(t)};
  // Where a bar of a player lies on this page, and which one lies at a point.
  const cellOf=bar=>{for(const s of geometry){const i=s.row.findIndex(c=>bar>=c.from&&bar<=c.to);if(i>=0)return [s,i]}return null};
- const rect=(s,i,bar,l)=>{const c=s.row[i],n=c.to-c.from+1,w=(s.edge[i+1]-s.edge[i])/n;return {x:s.edge[i]+(bar-c.from)*w,w,y:s.y+l.y,sp}};
- const map={
+ const rect=(s,i,bar,l)=>{const c=s.row[i],n=c.to-c.from+1,w=(s.edge[i+1]-s.edge[i])/n;return {x:s.edge[i]+(bar-c.from)*w,w,y:s.y+l.y,sp,end:s.edge.at(-1)}};
+ // The staff that is nearest, however far apart the rows are.
+ const map={sp,
    place(m){const l=lines.find(l=>l.p.id===m.part&&l.i===(m.staff??0)),q=l&&cellOf(m.bar);return q?rect(...q,m.bar,l):null},
-   find(x,y){const s=geometry.findLast(s=>y>=s.y-30)??geometry[0],l=lines[Math.max(0,lines.findLastIndex(l=>y-s.y>=l.y-l.above))],i=Math.max(0,Math.min(s.row.length-1,s.edge.findLastIndex(q=>q<=x)));if(!l)return null;const c=s.row[i],n=c.to-c.from+1,bar=c.from+Math.max(0,Math.min(n-1,Math.floor((x-s.edge[i])/(s.edge[i+1]-s.edge[i])*n))),r=rect(s,i,bar,l);return {part:l.p.id,staff:l.i,bar,u:(x-r.x)/r.w,v:(y-r.y)/sp}}
+   find(x,y){const [s,l]=nearStaff(y),i=Math.max(0,Math.min(s.row.length-1,s.edge.findLastIndex(q=>q<=x)));if(!l)return null;const c=s.row[i],n=c.to-c.from+1,bar=c.from+Math.max(0,Math.min(n-1,Math.floor((x-s.edge[i])/(s.edge[i+1]-s.edge[i])*n))),r=rect(s,i,bar,l);return {part:l.p.id,staff:l.i,row:s.y,bar,u:(x-r.x)/r.w,v:(y-r.y)/sp}}
  };
  let seen=null;
  return {map,row:sysH,bars:geometry.flatMap(s=>s.row.map((c,i)=>({from:c.from,to:c.to,x:s.edge[i],w:s.edge[i+1]-s.edge[i],y:s.y,h:sum0}))),rows:lines.map(l=>[l.p.id,l.i,Math.round((top0+l.y)*10)/10]),x:(t,moving)=>{const q=find(Math.min(t,P.end-1));cur.hidden=!q;if(!q)return;const [s,i]=q;cur.style.left=bx(s,i,t)-2+'px';cur.style.top=s.y+'px';if(set)return s.y;if(one&&s!==seen){if(seen||moving){const y=s.y-40;if(moving&&(y<v.scrollTop||y+sysH+40>v.scrollTop+v.clientHeight))v.scrollTo({top:y,behavior:'smooth'})}seen=s}}};

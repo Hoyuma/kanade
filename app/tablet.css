@@ -17,6 +17,8 @@
 :is(.tab-box,.cut-band) .ss-seg button{border:0;background:none;color:var(--td);min-height:42px;padding:4px 10px}
 :is(.tab-box,.cut-band) .ss-seg [aria-pressed=true]{background:#fff;color:var(--ta);box-shadow:0 1px 4px #0003}
 .ss-step{display:flex;align-items:center;justify-content:center;gap:14px}.ss-step b{min-width:5em;text-align:center;font-size:17px}
+.ss-space{gap:6px}:is(.tab-box,.cut-band) .ss-space>button{flex:1}:is(.tab-box,.cut-band) .ss-space .ss-usual{border-color:transparent;background:none;padding:2px 6px;line-height:1.2;opacity:1}.ss-usual b,.ss-usual small{display:block;min-width:0}.tab-box .ss-usual small,.cut-band .ss-usual small{color:var(--ta);font-size:12px}
+.cb-space{display:flex;gap:6px;align-items:center}
 .tab-box .ss-cut{border-color:var(--ta);color:var(--ta)}
 .cut-band{position:fixed;z-index:60;left:50%;transform:translateX(-50%);bottom:max(12px,env(safe-area-inset-bottom));width:max-content;max-width:calc(100vw - 16px);border-radius:16px;padding:9px 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .cut-band span{flex:1 1 230px;font-size:14px}
@@ -25,13 +27,15 @@
 .scuts button.on,#listen .scuts button.on,#compose .scuts button.on{border-left:4px solid #4a3cc0;background:linear-gradient(90deg,#4a3cc01f,#4a3cc000 34px)}
 .scuts.rows button.on,#listen .scuts.rows button.on,#compose .scuts.rows button.on{border-left-color:#c2570c;background:linear-gradient(90deg,#c2570c24,#c2570c00 34px)}
 .scuts i,#listen .scuts i,#compose .scuts i{position:absolute;left:0;top:-14px;font:600 12px/1.5 system-ui;font-style:normal;background:#4a3cc0;color:#fff;border-radius:0 6px 6px 0;padding:0 7px;white-space:nowrap}
-.scuts i.pg,#listen .scuts i.pg,#compose .scuts i.pg{background:#c2570c}
+.scuts i.pg,#listen .scuts i.pg,#compose .scuts i.pg{background:#c2570c}.scuts i.over,#listen .scuts i.over,#compose .scuts i.over,.cut-pick i.over{background:#8f2d12}
 /* 文字欄。キーボードは下から出るので、上に置く */
 .text-box{position:fixed;z-index:70;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(680px,calc(100vw - 16px));border-radius:16px;padding:10px 12px;display:grid;gap:8px}
 .tb-row{display:flex;gap:8px;align-items:stretch}.text-box textarea{flex:1;min-width:0;font:600 18px/1.4 system-ui;color:var(--tt);background:#fff;border:2px solid var(--ta);border-radius:10px;padding:8px 11px;margin:0;resize:none;min-height:46px;field-sizing:content;max-height:30dvh}
 .tb-size{display:flex;gap:3px}.text-box .tb-size [aria-pressed=true]{background:#ebe8fb;border-color:var(--ta);color:var(--ta)}
 .tb-words{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}.text-box .tb-words button{flex:none;min-height:40px;font-weight:500;border-radius:99px}
 @media(max-width:520px){.tb-row{flex-wrap:wrap}.text-box textarea{flex-basis:100%}.tb-size{width:100%}.tb-size button{flex:1}}
+@media(max-width:599px){.sheet-box{max-height:52dvh}}
+.pick-band.up{bottom:auto;top:max(12px,env(safe-area-inset-top))}
 /* ペン */
 .pen-box{width:min(480px,calc(100vw - 20px));border-radius:16px;padding:14px;margin:auto}.pen-box[open]{display:grid;gap:10px}.pen-box::backdrop{background:#0005}
 .pen-box label{display:flex;gap:10px;align-items:center;border-radius:10px;padding:4px 6px}.pen-box label>span{flex:1}.pen-box label small{display:block}.pen-box label.on{background:#ebe8fb}
@@ -73,6 +77,8 @@
 #listen.drawing .lleaf,#compose.drawing .cpaper{touch-action:none}
 /* 全画面で上に重なる帯の分だけ、紙面を送れるようにする（sheet-room.mjs） */
 .clears{overflow-anchor:none}.clears:not(.fit-page)::before{content:"";display:block;height:var(--lead,0px)}.clears:not(.fit-page)::after{content:"";display:block;height:var(--tail,0px)}
-.stand .fit-page .pair{margin-bottom:var(--spread,0px)}
+:is(.stand .fit-page,.folio.spaced) .pair{margin-bottom:var(--spread,0px)}:is(.stand .fit-page,.folio.spaced) .pair:last-of-type{margin-bottom:max(0px,var(--spread,0px))}
 .studio.stand.hud .folio.fit-page{overflow:hidden auto;scrollbar-width:none}.studio.stand.hud .folio.fit-page::after{content:"";display:block;height:calc(100% + var(--tail,0px))}
 .studio .stand-ink-open{top:0;width:48px;min-width:48px;height:44px;min-height:44px;border-top:0;border-radius:0 0 0 14px}
+.pink .phome{fill:#4a3cc01c;stroke:#4a3cc0;stroke-width:1.5}.pink .pbox{fill:none;stroke:#c2570c;stroke-width:1.5;stroke-dasharray:5 4}.plasso{position:absolute;z-index:2;border:2px dashed #c2570c;background:#c2570c14;border-radius:6px;pointer-events:none}
+.stand .spaced svg.system{overflow:visible}.studio.stand:is([data-mode=pen],[data-mode=erase]) .spaced .sheet{touch-action:none}

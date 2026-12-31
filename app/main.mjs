@@ -13,8 +13,8 @@ import {printedBars,restStart} from './multirest.mjs';
 import {zoomStep,swipe,nearby} from './turn.mjs';
 import {keepStrips} from './strips.mjs';
 import {rowsFrom} from './engraving.mjs';
-import {besideOf,clearOf} from './sheet-room.mjs';
-import {cutAt,keepPlan,planKept,planOf} from './sheet-plan.mjs';
+import {besideOf,clearOf,wantOf} from './sheet-room.mjs';
+import {cutAt,keepPlan,nextSpace,pageName,planKept,planOf} from './sheet-plan.mjs';
 import {closeSheetSettings,cutBand,openSheetSettings} from './sheet-settings.mjs';
 import {onNews,startPace} from './pace.mjs';
 import {fingerMoves,lastPointer,lastSpot,onPenKey,openPen} from './pen.mjs';
@@ -72,7 +72,7 @@ import {sidePanel} from './workspace.mjs';
 import {families,familyList,durations,signButton,noteSign,loadSigns} from './palettes.mjs';
 import {scoreGestures} from './gestures.mjs';
 import {top,workspace,recent,commands,categories,shortcut,transpose,reviews,checkList,viewOpen} from './workspace.mjs';
-import {wire,inkGroups} from './ink.mjs';
+import {nearestRow,wire,inkGroups} from './ink.mjs';
 import {wirePage,bindPageInk} from './page-ink.mjs';
 import {navigatorDialog,jumpMatches} from './navigator.mjs';
 import {annotatedPdf,printPdf} from './annotated-pdf.mjs';
@@ -336,7 +336,7 @@ function swap(a,b){if(!a.length)return;b.push(snap());restore(a.pop());save();re
 // hand belong to one song. Both are only about the screen, never about the music.
 function planNow(){
  const own=planKept('score:'+c.id),hand=k=>own?.[k].how==='manual'?own[k]:null;
- return {bars:hand('bars')??{how:u.auto?'auto':'fixed',n:u.cols,at:[]},rows:hand('rows')??{how:u.rowsAuto??u.stand?'auto':'fixed',n:u.rows,at:[]}};
+ return {bars:hand('bars')??{how:u.auto?'auto':'fixed',n:u.cols,at:[]},rows:hand('rows')??{how:u.rowsAuto??u.stand?'auto':'fixed',n:u.rows,at:[]},space:own?.space??100};
 }
 function setPlan(p,quiet){
  keepPlan('score:'+c.id,planOf(p));u.whole=false;u.fit=u.fit&&!u.stand;
@@ -348,21 +348,39 @@ function setPlan(p,quiet){
 function dropCut(k){const p=planKept('score:'+c.id);if(p?.[k].how==='manual'){p[k]={...p[k],how:'fixed'};keepPlan('score:'+c.id,p)}if(k==='rows'){u.rowsAuto=false;readerPrefs()}}
 const ownCuts=p=>{const set=k=>p[k].how==='manual'?new Set(p[k].at.map(id=>c.measures.findIndex(m=>m.id===id)).filter(i=>i>=0)):null,bars=set('bars'),pages=set('rows');return bars||pages?{bars,pages}:null};
 const rowCount=()=>u.rowsNow??u.rows;
+/** How far the rows of this song can move together: the white under one and above the next, as
+ *  a part of their height. The least that was seen counts, so that all pages keep one distance. */
+const white=new Map();
+function closest(folio){
+ const pairs=[...folio.querySelectorAll('.pair')],key=[c.id,view,u.cols,innerWidth>innerHeight].join('/'),free=pairs.map(el=>{
+   const r=el.getBoundingClientRect();let a=r.bottom,b=r.top;
+   for(const x of el.querySelectorAll('svg.system :is(path,text,ellipse,circle,rect:not(.hit)),.original'))if(!x.closest('.marks')){const q=x.getBoundingClientRect();if(q.width||q.height){a=Math.min(a,q.top);b=Math.max(b,q.bottom)}}
+   return r.height?[Math.max(0,a-r.top)/r.height,Math.max(0,r.bottom-b)/r.height]:[0,0]});
+ let least=white.get(key)??.45;free.forEach(([,b],k)=>{if(free[k+1])least=Math.min(least,b+free[k+1][0])});if(white.size>40)white.clear();white.set(key,least);
+ // 8 pixels lie between two rows already; something of that stays.
+ return tall=>Math.max(0,Math.floor(tall*least)-2);
+}
 /** Where the pages begin when all of the song is laid out as it is now. */
 function sheetStarts(){
  const ids=u.printed.ids,rows=rowsFrom(ids,c.measures,0,u.cols,Infinity,u.sourceBreaks,u.own),out=[];
  rows.forEach((r,k)=>{if(u.own?.pages?!k||u.own.pages.has(r[0]):k%rowCount()===0)out.push(r[0])});return {rows,pages:out};
 }
+/** On other pages the notes may leave less room than here: then the press goes one further, so that it shows. */
+function setSpace(v){
+ const p=planNow(),was=p.space,rows=rowCount(),own=p.rows.how==='auto'&&u.flow==='page'&&!u.cutting,d=Math.sign(v-was);setPlan({...p,space:v});
+ while(own&&v!==100&&rowCount()===rows){const next=nextSpace(v,d,u.spaceLook);if(next==null||next===v){setPlan({...planNow(),space:was});u.spaceEnd=[d,was,innerWidth,innerHeight,c.id].join();break}setPlan({...planNow(),space:v=next})}
+}
 const sheetHost={
  plan:planNow,flow:()=>u.flow,setPlan,setFlow:v=>act('flow:'+v).catch(fail),cut:startCut,
  other:()=>u.layout==='page'?'「原譜どおり」では、原譜の行と小節のまま表示します。':null,reflow:()=>act('layout:reflow').catch(fail),
+ space:{now:()=>planNow().space,next:d=>u.spaceLook&&u.spaceEnd!==[d,planNow().space,innerWidth,innerHeight,c.id].join()?nextSpace(planNow().space,d,u.spaceLook):null,set:setSpace},full:()=>u.stand,
  note:()=>u.layout==='page'?'':u.flow==='scroll'?'':'全部で '+sheetStarts().pages.length+' ページ。'
 };
 function startCut(what){
  const p=planNow();if(u.layout==='page')return;
  if(p[what].how!=='manual'){const s=sheetStarts();p[what]={...p[what],how:'manual',at:(what==='bars'?s.rows.map(r=>r[0]):s.pages).map(i=>c.measures[i].id)};}
  u.cutting=what;u.pick=null;if(u.mode!=='select')u.mode='select';u.hud=false;setPlan(p);
- cutBand({what:()=>u.cutting,set:startCut,done(){u.cutting=null;cutBand(null);render(true)},again(){const q=planNow(),k=u.cutting;q[k]={...q[k],how:'auto',at:[]};u.cutting=null;setPlan(q);startCut(k)}});
+ cutBand({space:sheetHost.space,what:()=>u.cutting,set:startCut,done(){u.cutting=null;cutBand(null);render(true)},again(){const q=planNow(),k=u.cutting;q[k]={...q[k],how:'auto',at:[]};u.cutting=null;setPlan(q);startCut(k)}});
 }
 function endCut(){closeSheetSettings();if(u.cutting){u.cutting=null;cutBand(null)}}
 function desk(fresh){
@@ -380,7 +398,7 @@ function desk(fresh){
  const scroll=(u.flow==='scroll'||!!u.cutting)&&!u.whole;
  start=scroll?0:printed.heads[start]??0;
  const sheetOfBar=i=>u.own?.pages&&!scroll?Math.max(0,...[...u.own.pages].filter(k=>k<=i)):i;start=sheetOfBar(start);
- u.sheets=null;if(u.cutting){u.printed=printed;u.sheets=new Map(sheetStarts().pages.map((i,k)=>[i,k+1]))}
+ u.sheets=null;if(u.cutting){u.printed=printed;const s=sheetStarts(),of=s.pages.map(i=>s.rows.findIndex(r=>r[0]===i));u.sheets=new Map(s.pages.map((i,k)=>{const n=(of[k+1]??s.rows.length)-of[k],over=!!u.fits&&n>u.fits;return [i,{k:k+1,over,name:pageName(k+1,n,over)}]}))}
  const visible=()=>rowsFrom(printed.ids,c.measures,printed.ids.indexOf(start),u.cols,u.whole||scroll||u.own?.pages?Infinity:rowCount(),u.sourceBreaks,u.own&&{...u.own,stop:!scroll});
  const following=rows=>printed.ids[printed.ids.indexOf(rows.at(-1).at(-1))+1]??c.measures.length;
  let shown=visible();
@@ -429,8 +447,21 @@ function desk(fresh){
  folio.dataset.zoom=u.zoom;
  if(playing&&page.querySelector('.play'))page.querySelector('.play').textContent='■ 停止';
  folio.classList.toggle('scroll-flow',scroll);
+ // 行間. 自動: it says how many rows a page takes; what is left goes between them.
+ // Otherwise it is the distance itself, and a page may become longer than the screen.
+ const s=plan.space/100,own=plan.rows.how==='auto',spaced=u.layout!=='page'&&!u.fixing&&!u.whole,sheetEl=folio.querySelector('.sheet'),near=spaced&&(s<1||u.stand)?closest(folio):()=>0;
+ folio.classList.toggle('spaced',spaced);if(spaced)nearestRow(folio,()=>['pen','erase','text','stamp'].includes(u.mode)&&!u.cutting&&(!u.stand||u.standInk));
+ const heights=()=>[...folio.querySelectorAll('.pair')].map(el=>el.offsetHeight),gapTo=(tall,extra=0)=>Math.round(wantOf(tall+extra,s,{give:near(tall)+extra})-tall);
+ /** Outside a page that is fitted to the screen: the rows simply lie that far apart. */
+ const loosen=()=>{
+   if(!folio.isConnected||!folio.clientHeight)return;const all=heights(),tall=Math.max(1,...all),n=all.length,sum=all.reduce((a,b)=>a+b,0)+8*(n-1),room=folio.clientHeight-sum;
+   let extra=0;if(!scroll&&u.stand)extra=room>0?Math.min(tall*.6,room/n):n>1&&-room<=near(tall)*(n-1)?room/(n-1):0;
+   sheetEl.style.setProperty('--spread',(s===1?Math.floor(extra):gapTo(tall,extra))+'px');
+ };
+ if(spaced)loosen();
  // Pages cut by hand may be longer than the screen: those are read by scrolling in them.
- const long=u.own?.pages&&u.layout!=='page'&&folio.scrollHeight>folio.clientHeight+2;
+ const long=u.layout!=='page'&&(u.own?.pages&&folio.scrollHeight>folio.clientHeight+2||spaced&&s>1&&!own&&!scroll);
+ if(spaced&&(scroll||long)){const seen=new ResizeObserver(loosen);seen.observe(folio);folio.fitObserver=seen}
  if(!scroll&&!long&&(u.fit||u.stand)&&!(u.stand&&u.layout==='page')){
    folio.classList.add('fit-page');
    const sheet=folio.querySelector('.sheet');
@@ -439,11 +470,21 @@ function desk(fresh){
      const width=folio.clientWidth-4-(u.stand?besideOf(page.querySelector('.stand-ink')):0),height=folio.clientHeight-4;
      sheet.style.setProperty('--spread','0px');
      sheet.style.width=Math.max(width,...Array.from(sheet.querySelectorAll('.line'),el=>parseFloat(el.style.minWidth)*1.08))+'px';
+     const pairs=[...sheet.querySelectorAll('.pair')],high=Math.max(1,...pairs.map(el=>el.offsetHeight));
+     // Too high by a little: the rows move together before everything gets smaller.
+     let shut=0;if(spaced&&(s<1||u.stand)&&pairs.length>1){shut=Math.max(0,Math.min(near(high),Math.ceil((sheet.scrollHeight*Math.min(1,width/sheet.scrollWidth)-height)/(pairs.length-1))));if(shut)sheet.style.setProperty('--spread',-shut+'px')}
      const scale=Math.min(1,width/sheet.scrollWidth,height/sheet.scrollHeight);
      sheet.style.transform='scale('+scale+')';
      // The rows share what is left of the screen. A last page with fewer rows keeps their distance, and begins at the top.
-     const pairs=[...sheet.querySelectorAll('.pair')],most=u.stand&&plan.rows.how==='auto'?Math.max(pairs.length,rowCount()):pairs.length;
-     if(u.stand&&pairs.length){const tall=Math.max(...pairs.map(el=>el.offsetHeight)),left=height/scale-sheet.scrollHeight-(most-pairs.length)*tall;sheet.style.setProperty('--spread',Math.max(0,Math.min(tall*.6,Math.floor(left/most)))+'px')}
+     const most=u.stand&&plan.rows.how==='auto'?Math.max(pairs.length,rowCount()):pairs.length;
+     if(pairs.length){
+       const left=height/scale-sheet.scrollHeight-(most-pairs.length)*high;let gap=u.stand?Math.max(0,Math.min(high*Math.max(.6,s-.4),Math.floor(left/most))):0;
+       // Fixed rows, or a window: the distance that was asked for, as far as there is room.
+       if(shut)gap=-shut;if(spaced&&s!==1&&!(own&&u.stand))gap=Math.min(gapTo(high,gap),Math.max(gap,Math.floor(left/Math.max(1,pairs.length))));
+       // The last page keeps the distance of the full ones, which may be closer than the usual.
+       if(own&&s<1&&!shut&&most>pairs.length)gap=Math.min(gap,Math.floor((height/scale-most*high)/most));
+       sheet.style.setProperty('--spread',Math.max(gap,-near(high))+'px');
+     }
      sheet.style.left=(width+4-sheet.scrollWidth*scale)/2+'px';
      sheet.style.top=(most>pairs.length?2:Math.max(0,(folio.clientHeight-sheet.scrollHeight*scale)/2))+'px';
    };
@@ -452,12 +493,14 @@ function desk(fresh){
    observer.observe(folio);observer.observe(sheet);
    folio.fitObserver=observer;
  }
+ // What another distance would show, for the buttons of 紙面.
+ {const tall=Math.max(1,...heights());u.fits=Math.max(1,Math.floor((folio.clientHeight+8+near(tall))/(tall+8-near(tall))));let most=null;u.spaceLook=v=>v>=100?''+v:''+Math.round(Math.max(tall*v/100,tall-(most??=closest(folio)(tall))))}
  // 自動: as many rows as this screen holds, measured on the rows that were just drawn.
- if(plan.rows.how==='auto'&&!scroll&&!u.fixing&&!u.whole&&u.layout!=='page'&&!u.refit){
-   const own=folio.querySelector('.sheet'),spread=own.style.getPropertyValue('--spread');own.style.setProperty('--spread','0px');
-   const all=[...folio.querySelectorAll('.pair')].map(el=>el.offsetHeight),tall=Math.max(...all),rest=folio.querySelector('.sheet').scrollHeight-all.reduce((a,b)=>a+b,0),n=Math.max(1,Math.min(12,Math.floor((folio.clientHeight-Math.max(0,all.length>1?rest:0)+2)/tall)));
-   own.style.setProperty('--spread',spread||'0px');const was=rowCount();if(tall>0)u.rowsNow=n;
-   if(tall>0&&n!==was){u.refit=true;try{return render(fresh)}finally{u.refit=false}}
+ if(plan.rows.how==='auto'&&!scroll&&!u.fixing&&!u.whole&&u.layout!=='page'){
+   const el=folio.querySelector('.sheet'),spread=el.style.getPropertyValue('--spread');el.style.setProperty('--spread','0px');
+   const all=[...folio.querySelectorAll('.pair')].map(el=>el.offsetHeight),tall=Math.max(...all),rest=folio.querySelector('.sheet').scrollHeight-all.reduce((a,b)=>a+b,0),fit=k=>{const want=wantOf(tall,k,{give:closest(folio)(tall)});return Math.max(1,Math.min(12,Math.floor((folio.clientHeight-Math.max(0,all.length>1?rest-8*(all.length-1):0)+10+Math.max(0,tall-want))/(want+8))))},n=fit(s);u.spaceLook=v=>'n'+fit(v/100);
+   el.style.setProperty('--spread',spread||'0px');const was=rowCount();if(tall>0&&!u.refit)u.rowsNow=n;
+   if(tall>0&&n!==was&&!u.refit){u.refit=true;try{return render(fresh)}finally{u.refit=false}}
  }
  if(!u.stand&&u.workspace==='correct')bindDrafts({root:page,c,u,index:at,db,notice}).catch(fail);
  if(!fresh){

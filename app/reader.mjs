@@ -243,6 +243,15 @@ export function zoomAnchor(pane){
  };
 }
 
+// Chrome on Android shows its own notice on entering the whole screen, and a page can neither
+// shorten nor hide it. Who keeps the bars of the device never sees it.
+const barsKey='kanade-keep-bars';
+export const barsStay=()=>{try{return localStorage.getItem(barsKey)==='1'}catch{return false}};
+export async function keepBarsOn(on,now){
+ try{localStorage.setItem(barsKey,on?'1':'0')}catch{}
+ if(on){if(document.fullscreenElement)await document.exitFullscreen().catch(()=>{})}
+ else if(now)await document.documentElement.requestFullscreen?.().catch(()=>{});
+}
 let wake,active=0;
 export async function standPower(on,fullscreen=true){
  const id=++active;
@@ -253,7 +262,7 @@ export async function standPower(on,fullscreen=true){
    if(document.fullscreenElement)await document.exitFullscreen().catch(()=>{});
    return;
  }
- if(fullscreen)document.documentElement.requestFullscreen?.().catch(()=>{});
+ if(fullscreen&&!barsStay())document.documentElement.requestFullscreen?.().catch(()=>{});
  if(wake&&!wake.released)return true;
  try{
    const lock=await navigator.wakeLock.request('screen');
