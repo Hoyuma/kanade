@@ -38,9 +38,9 @@ with sync_playwright() as pw:
         page.select_option('.lsec [data-l=span]', str(n)); a = st(); page.wait_for_timeout(150); b = st(); assert a['on'] and b['on'] and b['time'] > a['time'], n; assert a['span'] == n and a['bar'] <= page.evaluate('async t=>{const {barOf}=await import("./engine-notation.mjs");return barOf(L.inspect().S.piece,t)}', a['now']) + 0 and (a['bar'] - 1) % n == 0, (n, a)
     l('play')
     for n in (1, 2, 4, 8, 16):
-        page.select_option('.lsec [data-l=span]', str(n)); l('prev'); page.locator('[data-l="bar:1"]').click(); page.wait_for_timeout(80); rows = {json.dumps(st()['rows'])}; bars = [st()['bar']]
-        for _ in range((BARS - 1) // n): touch([(340 - 50 * k, 200) for k in range(6)]); rows.add(json.dumps(st()['rows'])); bars.append(st()['bar'])
-        assert len(rows) == 1 and bars == list(range(1, BARS + 1, n)), (n, bars, rows); c = page.evaluate("()=>{const c=document.querySelector('.lview canvas');return [c.width,c.height]}"); assert c[0] * c[1] < 5.2e6; sizes[n] = c
+        page.select_option('.lsec [data-l=span]', str(n)); l('prev'); page.locator('[data-l="bar:1"]').click(); page.wait_for_timeout(80); rows = {json.dumps(st()['rows'])}; bars = [st()['bar']]; step = n * page.evaluate('()=>L.inspect().sheet.info.rows')   # 行数は自動。小さい譜面は1ページに2行入る
+        for _ in range((BARS - 1) // step): touch([(340 - 50 * k, 200) for k in range(6)]); rows.add(json.dumps(st()['rows'])); bars.append(st()['bar'])
+        assert len(rows) == 1 and bars == list(range(1, BARS + 1, step)), (n, bars, rows); c = page.evaluate("()=>{const c=document.querySelector('.lview canvas');return [c.width,c.height]}"); assert c[0] * c[1] < 5.2e6; sizes[n] = c
         if n in (4, 8, 16): l('return') if page.locator('.lback').is_visible() else None; page.locator('[data-l="bar:1"]').click(); page.wait_for_timeout(80); shot(f'bars{n}')
     # 音符はどの小節数でも左から時間の順に並ぶ
     # 書き込みは、小節数を変えても同じ小節の同じパートに付いてくる

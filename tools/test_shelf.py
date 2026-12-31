@@ -1,6 +1,6 @@
 """音楽棚の「作曲／譜面」と、曲を開いたときの画面の切り替え。合成の曲と一時フォルダーだけを使う。
 npm run build と npm run build:mobile の後に、python tools/test_shelf.py [pc|phone]。KANADE_SHOTS に場所を入れると画面を残す。"""
-import functools, http.server, json, os, pathlib, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.request
+import functools, http.server, json, os, pathlib, re, shutil, socket, subprocess, sys, tempfile, threading, time, urllib.request
 from playwright.sync_api import sync_playwright, expect
 from test_playback import WAV
 
@@ -45,10 +45,11 @@ def pc(pw):
         S = "async()=>JSON.stringify((await import('./compose.mjs')).inspect().piece.parts.map(p=>p.notes))"; was = page.evaluate(S); b = page.locator('#compose .cview canvas').bounding_box()
         for x in (.3, .5, .8): page.mouse.click(b['x'] + b['width'] * x, b['y'] + 130)
         page.keyboard.press('Delete'); page.keyboard.press('ArrowUp'); assert page.evaluate(S) == was
-        page.locator('#compose .cshow').select_option('sbass'); expect(page.locator('#compose .cview canvas')).to_have_attribute('aria-label', '低音のパート譜')
+        page.locator('#compose .cshow').select_option('sbass'); expect(page.locator('#compose .cview canvas')).to_have_attribute('aria-label', re.compile('低音のパート譜'))
         # ページを送っても、鳴っている所は変わらない。戻るボタンで戻れる
         page.locator('#compose .cshow').select_option(''); T = "async()=>{const S=(await import('./compose.mjs')).inspect();return [S.bar,S.at]}"; at = page.evaluate(T)
-        page.keyboard.press('ArrowRight'); assert page.evaluate(T) == [5, at[1]] and page.locator('.cback').is_visible(); c('return'); assert page.evaluate(T) == at and page.locator('.cback').is_hidden()
+        c('layoutset'); page.locator('[data-ss="rows:how:fixed"]').click(); page.locator('[data-ss="rows:n:-1"]').click(); page.locator('[data-ss=close]').click(); at = page.evaluate(T)   # 短い曲は自動だと1ページに収まる
+        page.keyboard.press('ArrowRight'); now = page.evaluate(T); assert now == [5 if at[0] == 1 else 1, at[1]] and page.locator('.cback').is_visible(), (at, now); c('return'); assert page.evaluate(T) == at and page.locator('.cback').is_hidden()
         # 行を固定。休みの楽器も同じ所に残る。鳴る楽器だけにも切り替えられ、選んだ方を覚える
         R = "async()=>(await import('./compose.mjs')).inspect().rows"; rows = page.evaluate(R); assert len(rows) == 3; page.keyboard.press('ArrowRight'); assert page.evaluate(R) == rows; c('return')
         page.locator('#compose .cshow').select_option(':sounding'); assert len(page.evaluate(R)) == 2; page.locator('#compose .cshow').select_option(''); assert page.evaluate(R) == rows

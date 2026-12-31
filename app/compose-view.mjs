@@ -2,6 +2,7 @@
 // was touched; nothing here changes the music.
 import {Q,barOf,dynamicsOf,layersOf,meterAt,segments} from './engine-notation.mjs';
 import {gridLines} from './fine-values.mjs';
+import {linesOf} from './sheet-plan.mjs';
 import {instruments} from './engine-library.mjs';
 import {strokeNames} from './engine-electro.mjs';
 import {clefBase as base,crossed,inKey as keyAcc,keyFor,midiAt,pageNote,readingOf,stavesOf,strokeLine as drumLine} from './engine-notate.mjs';
@@ -63,38 +64,67 @@ export const keepRows=on=>{try{localStorage.setItem('kanade-rows',on?'steady':'s
 // How many bars a page of the score shows, song by song, on this device.
 export const barChoices=[1,2,4,8,16];
 export const barsKept=id=>{try{const n=+localStorage.getItem('kanade-bars:'+id);return barChoices.includes(n)?n:null}catch{return null}};
-export const keepBars=(id,n)=>{try{localStorage.setItem('kanade-bars:'+id,n)}catch{}};
-export const barsSelect=(now,attr)=>'<select '+attr+' aria-label="1ページの小節数">'+[...new Set([...barChoices,now])].sort((a,b)=>a-b).map(n=>'<option value="'+n+'"'+(n===now?' selected':'')+'>'+n+'小節</option>').join('')+'</select>';
-export function score(v,S,on){
- const P=S.piece,one=S.layout==='part',small=phone(),w=Math.max(330,v.clientWidth-2),lw=one?10:small?46:118,full=small?6:6.8,
+export const keepBars=(id,n)=>{try{if(n==null)localStorage.removeItem('kanade-bars:'+id);else localStorage.setItem('kanade-bars:'+id,n)}catch{}};
+/** how: where the page has a plan of its own, whether it is auto, fixed or manual. */
+export const barsSelect=(now,attr,how)=>'<select '+attr+' aria-label="1行の小節数">'+(how?'<option value="auto"'+(how==='auto'?' selected':'')+'>'+(how==='auto'?'自動 '+now+'小節':'自動')+'</option>'+(how==='manual'?'<option value="manual" selected>行ごとに指定</option>':''):'')+[...new Set([...barChoices,now])].sort((a,b)=>a-b).map(n=>'<option value="'+n+'"'+(n===now&&(!how||how==='fixed')?' selected':'')+'>'+n+'小節</option>').join('')+'</select>';
+// The bars of a player's sheet: one by one, or a run of empty ones. cuts: bars that
+// must begin a cell of their own, because a line was made to begin there.
+const cellsKept=new WeakMap();
+function cellsOf(P,me,cuts=[]){
+ let known=cellsKept.get(P);if(!known)cellsKept.set(P,known=new Map());const key=me.id+'/'+cuts.join(),hit=known.get(key);if(hit)return hit.map(c=>({...c}));
+ const cells=[],own=new Set(cuts),full=new Set();for(const n of me.notes)for(let b=barOf(P,n.at);b<=P.bars&&P.starts[b]<n.at+n.dur;b++)full.add(b);
+ const mark=b=>own.has(b)||P.sections.some(s=>s.from===b)||P.meters.some(m=>m.bar===b)||P.keys.some(k=>k.bar===b)||P.tempos.some(t=>t.bar===b);
+ for(let b=1;b<=P.bars;b++){const c=cells.at(-1);if(c&&c.rest&&!full.has(b)&&!mark(b))c.to=b;else cells.push({from:b,to:b,rest:!full.has(b)})}
+ if(known.size>12)known.clear();known.set(key,cells);return cells.map(c=>({...c}));
+}
+// Room follows the notes, not the clock: every onset gets space, long gaps a little more.
+function measureCells(P,lines,cells,sp,one){
+ const rowsOf=lines.map(l=>layersOf({id:l.p.id,notes:l.notes}));
+ for(const c of cells){
+   if(c.to>c.from)c.marks=null;
+   else{const a=P.starts[c.from],z=P.starts[c.from+1],on=new Set([a]);for(const rows of rowsOf)for(const lane of rows)for(const s of segments(P,lane,c.from))on.add(s.at);const t=[...on].sort((p,q)=>p-q);let sum=0;c.marks=[[a,0]];t.forEach((v,i)=>{sum+=Math.max(.62,((t[i+1]??z)-v)/Q)**.6;c.marks.push([t[i+1]??z,sum])});c.sum=sum}
+   const label=(P.sections.find(s=>s.from===c.from)?.name.length??0)*14+(P.tempos.some(t=>t.bar===c.from)?92:0);c.need=one?Math.max(label+8,sp*Math.max(9,(c.sum??0)*3.6+3)):c.sum+.9;
+ }
+ return cells;
+}
+/** Sizes, players and heights of a page. S.page: {lines:[cells of a line…],widest,tight}. */
+function frame(P,S,width){
+ const set=S.page,one=S.layout==='part',small=phone(),w=Math.max(330,width-2),lw=one?10:small?46:118,full=small?6:6.8,
    // Many bars on a page: everything gets smaller, the same on every page.
-   sp=one?(small?8:10):Math.max(3.1,full*Math.min(1,(w-lw-full*10)/S.span/(full*12))),first=S.bar,last=Math.min(P.bars,first+S.span-1),me=P.parts.find(p=>p.id===S.part)??P.parts[0],steady=!one&&S.steady!==false;
+   sp=one?(small?8:10):Math.max(3.1,full*Math.min(1,(w-lw-full*10)/(set?.widest??S.span)/(full*12))),first=set?set.lines[0][0].from:S.bar,last=set?set.lines.at(-1).at(-1).to:Math.min(P.bars,first+S.span-1),me=P.parts.find(p=>p.id===S.part)??P.parts[0],steady=!one&&S.steady!==false,title=set?first===1:one||first===1;
  const shown=one?[me]:P.parts.filter(p=>steady||p.id===S.part||p.notes.some(n=>n.at<P.starts[last+1]&&n.at+n.dur>P.starts[first]));
- const lines=shown.flatMap(p=>stavesOf(p,S.pitch).map((s,i,all)=>({...s,p,i,all:all.length}))),hits=[],top0=steady?82:one||first===1?102:54;
+ const lines=shown.flatMap(p=>stavesOf(p,S.pitch).map((s,i,all)=>({...s,p,i,all:all.length}))),top0=title?steady?82:102:set?.tight?40:steady?82:54;
  // A staff takes the height its own notes need, so nothing runs into its neighbour.
- let sum0=0;for(const l of lines){let hi=base[l.clef]+8,lo=base[l.clef];if(steady)[hi,lo]=reach(P,l,S.pitch);else for(const n of l.notes){if(!one&&(n.at>=P.starts[last+1]||n.at+n.dur<=P.starts[first]))continue;const k=pageNote(P,n,l.shift,keyFor(P,first,l.shift.semi)).step;hi=Math.max(hi,k);lo=Math.min(lo,k)}
+ let sum0=0;for(const l of lines){let hi=base[l.clef]+8,lo=base[l.clef];if(steady||one&&set)[hi,lo]=reach(P,l,S.pitch);else for(const n of l.notes){if(!one&&(n.at>=P.starts[last+1]||n.at+n.dur<=P.starts[first]))continue;const k=pageNote(P,n,l.shift,keyFor(P,first,l.shift.semi)).step;hi=Math.max(hi,k);lo=Math.min(lo,k)}
    l.above=sp*Math.max(3.4,(hi-base[l.clef]-8)/2+(one?3.4:2.8));l.below=sp*Math.max(one?5:3.6,(base[l.clef]-lo)/2+(one?5:4));l.low=sp*Math.max(3.1,(base[l.clef]-lo)/2+2.9);const tiny=l.notes.reduce((s,n)=>Math.min(s,n.dur),Q);if(tiny<Q/28){const more=sp*(1.9+.8*Math.max(0,Math.ceil(Math.log2(Q/64/tiny))));l.low+=more;l.below+=more} // five beams and more
    l.y=sum0+l.above;sum0+=l.above+sp*4+l.below}
- // Cells: one bar, or a run of empty ones on a player's sheet.
- const cells=[];
- if(!one)for(let b=first;b<=last;b++)cells.push({from:b,to:b});
- else{const full=new Set();for(const n of me.notes)for(let b=barOf(P,n.at);b<=P.bars&&P.starts[b]<n.at+n.dur;b++)full.add(b);
-   const mark=b=>P.sections.some(s=>s.from===b)||P.meters.some(m=>m.bar===b)||P.keys.some(k=>k.bar===b)||P.tempos.some(t=>t.bar===b);
-   for(let b=1;b<=P.bars;b++){const c=cells.at(-1);if(c&&c.rest&&!full.has(b)&&!mark(b))c.to=b;else cells.push({from:b,to:b,rest:!full.has(b)})}}
- // Room follows the notes, not the clock: every onset gets space, long gaps a little more.
- const rowsOf=lines.map(l=>layersOf({id:l.p.id,notes:l.notes}));
- for(const c of cells){if(c.to>c.from){c.marks=null;continue}const a=P.starts[c.from],z=P.starts[c.from+1],on=new Set([a]);for(const rows of rowsOf)for(const lane of rows)for(const s of segments(P,lane,c.from))on.add(s.at);const t=[...on].sort((p,q)=>p-q);let sum=0;c.marks=[[a,0]];t.forEach((v,i)=>{sum+=Math.max(.62,((t[i+1]??z)-v)/Q)**.6;c.marks.push([t[i+1]??z,sum])});c.sum=sum}
+ return {set,one,small,w,lw,sp,first,last,me,steady,title,lines,top0,sum0,sysH:sum0+(one?sp*3.4:30)};
+}
+/** How tall such a page will be, without drawing it. */
+export function pageHeight(P,S,width){const f=frame(P,S,width);return {top:f.top0,row:f.sysH,height:Math.ceil(f.top0+(S.page?.lines.length??1)*f.sysH+20)}}
+/** The whole piece in lines, as the plan wants them. auto: bars on a line of a full score. */
+export function scoreLines(P,S,width,plan,auto){
+ const cuts=[...plan.bars.how==='manual'?plan.bars.at:[],...plan.rows.how==='manual'?plan.rows.at:[]].sort((a,b)=>a-b);
+ if(S.layout!=='part')return linesOf(Array.from({length:P.bars},(_,i)=>({from:i+1,to:i+1})),plan,{auto});
+ const f=frame(P,{...S,page:null,bar:1,span:1},width);return linesOf(measureCells(P,f.lines,cellsOf(P,f.me,cuts),f.sp,true),plan,{room:f.w-f.lw-f.sp*9});
+}
+export function score(v,S,on){
+ const P=S.piece,{set,one,small,w,lw,sp,first,last,me,steady,title,lines,top0,sum0,sysH}=frame(P,S,v.clientWidth),hits=[];
+ let cells=[];
+ if(set)cells=set.lines.flat().map(c=>({...c}));else if(!one)for(let b=first;b<=last;b++)cells.push({from:b,to:b});else cells=cellsOf(P,me);
+ measureCells(P,lines,cells,sp,one);
  const systems=[];
- {let row=[],used=0;const room=w-lw-sp*9;for(const c of cells){const label=(P.sections.find(s=>s.from===c.from)?.name.length??0)*14+(P.tempos.some(t=>t.bar===c.from)?92:0);c.need=one?Math.max(label+8,sp*Math.max(9,(c.sum??0)*3.6+3)):c.sum+.9;if(one&&row.length&&used+c.need>room){systems.push(row);row=[];used=0}row.push(c);used+=c.need}systems.push(row)}
- const sysH=sum0+(one?sp*3.4:30),geometry=systems.map((row,k)=>{
-   const f=Math.max(...lines.map(l=>Math.abs(keyFor(P,row[0].from,l.shift.semi)))),m=meterAt(P,row[0].from),time=m.bar===row[0].from,x0=lw+sp*(4.6+f*.95+(time?2.6:0)),W=w-x0-14,sum=row.reduce((a,c)=>a+c.need,0),fill=one&&k===systems.length-1?Math.min(1,sum/(W*.75)):1,edge=[x0];for(const c of row)edge.push(edge.at(-1)+c.need/sum*W*fill);return {row,edge,x0,f,m,time,y:top0+k*sysH};
+ if(set){let k=0;for(const l of set.lines)systems.push(cells.slice(k,k+=l.length))}
+ else{let row=[],used=0;const room=w-lw-sp*9;for(const c of cells){if(one&&row.length&&used+c.need>room){systems.push(row);row=[];used=0}row.push(c);used+=c.need}systems.push(row)}
+ const geometry=systems.map((row,k)=>{
+   const f=Math.max(...lines.map(l=>Math.abs(keyFor(P,row[0].from,l.shift.semi)))),m=meterAt(P,row[0].from),time=m.bar===row[0].from,x0=lw+sp*(4.6+f*.95+(time?2.6:0)),W=w-x0-14,sum=row.reduce((a,c)=>a+c.need,0),fill=one&&(set?row.at(-1).to===P.bars:k===systems.length-1)?Math.min(1,sum/(W*.75)):1,edge=[x0];for(const c of row)edge.push(edge.at(-1)+c.need/sum*W*fill);return {row,edge,x0,f,m,time,y:top0+k*sysH};
  });
  const find=t=>{const b=barOf(P,t);for(const s of geometry){const i=s.row.findIndex(c=>b>=c.from&&b<=c.to);if(i>=0)return [s,i]}return null};
  const bx=(s,i,t)=>{const c=s.row[i],l=s.edge[i],r=s.edge[i+1],a=P.starts[c.from],z=P.starts[c.to+1];let u=(t-a)/(z-a);if(c.marks){const k=Math.max(1,c.marks.findIndex(m=>m[0]>t)),m=c.marks[k]??c.marks.at(-1),n=c.marks[k-1];u=(n[1]+(m[1]-n[1])*(t-n[0])/(m[0]-n[0]||1))/c.sum}const room=r-l,pad=Math.min(sp*1.9,room*.2);return l+pad+u*(room-pad-Math.min(sp*.3,room*.03))};
  const families=[];lines.forEach((l,r)=>{const f=instruments[l.p.inst].family,g=families.at(-1);if(g?.f===f)g.b=r;else families.push({f,a:r,b:r})});
  const c=canvas(w,top0+systems.length*sysH+20,(g,w,h)=>{
    g.fillStyle='#fffefb';g.fillRect(0,0,w,h);const line=(a,b,c,d)=>{g.beginPath();g.moveTo(a,b);g.lineTo(c,d);g.stroke()},tie=(a,z,y,s)=>{g.lineWidth=1.1;g.beginPath();g.moveTo(a,y);g.quadraticCurveTo((a+z)/2,y+s*sp*.9,z,y);g.stroke()},put=(ch,x,y,k=4)=>{g.font=sp*k+'px Bravura';g.fillText(ch,x,y)};
-   if(one||first===1){g.fillStyle='#1f1d1a';g.textAlign='center';g.font='600 '+(steady?18:small?20:26)+'px "Yu Mincho",serif';g.fillText(P.title,w/2,steady?26:36);g.textAlign='left';if(one){g.font='15px "Yu Mincho",serif';const tone=readingOf(me).pitch;g.fillText(me.name+((S.pitch??'written')==='written'&&tone.letter!=='C'?'　in '+tone.letter.replace('b','♭'):''),12,46)}}
+   if(title){g.fillStyle='#1f1d1a';g.textAlign='center';g.font='600 '+(steady?18:small?20:26)+'px "Yu Mincho",serif';g.fillText(P.title,w/2,steady?26:36);g.textAlign='left';if(one){g.font='15px "Yu Mincho",serif';const tone=readingOf(me).pitch;g.fillText(me.name+((S.pitch??'written')==='written'&&tone.letter!=='C'?'　in '+tone.letter.replace('b','♭'):''),12,46)}}
    for(const sys of geometry){
      const {row,edge,time,m,y:Y0}=sys,end=edge.at(-1),rowTop=r=>Y0+lines[r].y;
      let told=0,named=0;row.forEach((c,i)=>{g.fillStyle='#8a8378';g.font='12px '+FONT;const no=c.to>c.from?c.from+'–'+c.to:''+c.from;let x=edge[i]+3;if(x>=told){g.fillText(no,x,Y0-4);told=x+g.measureText(no).width+5}if(x<named)return;const s=P.sections.find(s=>s.from===c.from);if(s){g.fillStyle='#4a3cc0';g.font='600 13px '+FONT;g.fillText(s.name,x,Y0-20);x+=g.measureText(s.name).width+10}const t=P.tempos.find(t=>t.bar===c.from);if(t){g.fillStyle='#1f1d1a';put('\uE1D5',x,Y0-21,2.1);g.font='600 12px Georgia';g.fillText(' = '+t.from+(t.ramp?' → '+t.to:''),x+sp*1.2,Y0-20);x+=sp*1.2+g.measureText(' = '+t.from+(t.ramp?' → '+t.to:'')).width+8}if(s||t)named=x});
@@ -152,7 +182,7 @@ export function score(v,S,on){
        g.globalAlpha=1;
      });
    }
- },one?me.name+'のパート譜':'スコア譜 第'+first+'〜'+last+'小節');
+ },one&&!set?me.name+'のパート譜':(one?me.name+'のパート譜':'スコア譜')+' 第'+first+'〜'+last+'小節');
  v.append(c);const cur=cursor(0,sum0);v.append(cur);
  c.onpointerdown=e=>{
    const r=c.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,best=hits.map(t=>({t,d:Math.hypot(t.x-x,t.y-y)})).sort((a,b)=>a.d-b.d)[0],sys=geometry.findLast(s=>y>=s.y-30)??geometry[0],row=lines[Math.max(0,lines.findLastIndex(l=>y-sys.y>=l.y-l.above))];if(!row)return;
@@ -170,7 +200,7 @@ export function score(v,S,on){
    find(x,y){const s=geometry.findLast(s=>y>=s.y-30)??geometry[0],l=lines[Math.max(0,lines.findLastIndex(l=>y-s.y>=l.y-l.above))],i=Math.max(0,Math.min(s.row.length-1,s.edge.findLastIndex(q=>q<=x)));if(!l)return null;const c=s.row[i],n=c.to-c.from+1,bar=c.from+Math.max(0,Math.min(n-1,Math.floor((x-s.edge[i])/(s.edge[i+1]-s.edge[i])*n))),r=rect(s,i,bar,l);return {part:l.p.id,staff:l.i,bar,u:(x-r.x)/r.w,v:(y-r.y)/sp}}
  };
  let seen=null;
- return {map,rows:lines.map(l=>[l.p.id,l.i,Math.round((top0+l.y)*10)/10]),x:(t,moving)=>{const q=find(Math.min(t,P.end-1));cur.hidden=!q;if(!q)return;const [s,i]=q;cur.style.left=bx(s,i,t)-2+'px';cur.style.top=s.y+'px';if(one&&s!==seen){if(seen||moving){const y=s.y-40;if(moving&&(y<v.scrollTop||y+sysH+40>v.scrollTop+v.clientHeight))v.scrollTo({top:y,behavior:'smooth'})}seen=s}}};
+ return {map,row:sysH,bars:geometry.flatMap(s=>s.row.map((c,i)=>({from:c.from,to:c.to,x:s.edge[i],w:s.edge[i+1]-s.edge[i],y:s.y,h:sum0}))),rows:lines.map(l=>[l.p.id,l.i,Math.round((top0+l.y)*10)/10]),x:(t,moving)=>{const q=find(Math.min(t,P.end-1));cur.hidden=!q;if(!q)return;const [s,i]=q;cur.style.left=bx(s,i,t)-2+'px';cur.style.top=s.y+'px';if(set)return s.y;if(one&&s!==seen){if(seen||moving){const y=s.y-40;if(moving&&(y<v.scrollTop||y+sysH+40>v.scrollTop+v.clientHeight))v.scrollTo({top:y,behavior:'smooth'})}seen=s}}};
 }
 // ---- Piano roll
 export function roll(v,S,on){

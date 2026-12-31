@@ -57,8 +57,8 @@ export async function post(path,body,headers={},signal){
      425:'原本の受付が完了していません。原本を再送してから再試行してください。',
      507:'PC のバックアップ先の接続・空き容量を確認し、保存を再試行してください。'
    };
-   const why=res.status===409?await res.json().catch(()=>null):null;
-   throw Object.assign(Error(messages[res.status]||(path.startsWith('/api/')&&res.status>=500?'クラウドが応答できません。時間をおいて再試行してください。':'接続先・容量を確認し、再試行してください。（'+res.status+'）')),{status:res.status,revoked,...(why?.code?{code:why.code,host:why.host}:{})});
+   const text=[409,429].includes(res.status)?await res.text().catch(()=>''):'';let why=null;try{why=JSON.parse(text)}catch{}
+   throw Object.assign(Error(messages[res.status]||(path.startsWith('/api/')&&res.status>=500?'クラウドが応答できません。時間をおいて再試行してください。':'接続先・容量を確認し、再試行してください。（'+res.status+'）')),{status:res.status,revoked,...(why?.code?{code:why.code,host:why.host,until:why.until}:{}),...(res.status===429&&/^\s*(<|error code)/i.test(text)?{plain:true}:{})});
  }
  return res;
 }
@@ -180,9 +180,13 @@ async function refresh(current){
  await current.refreshing;
  if(current!==session)throw expired();
 }
+/** Until when the cloud is left alone because the free allowance of the day is gone. */
+export const rest={until:0};
+const spent=()=>Object.assign(Error('クラウドの今日の無料枠を使い切りました。'+new Date(rest.until).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+' ごろに自動で再開します。この端末の保存は続きます。'),{status:429,quota:true});
 export async function cloud(path,body,signal){
  const current=session;
  if(!current)throw expired();
+ if(Date.now()<rest.until)throw spent();
  if(Date.now()>=current.until)await refresh(current);
  for(let attempt=0;attempt<=1;attempt++){
    if(session!==current)throw expired();
@@ -194,6 +198,8 @@ export async function cloud(path,body,signal){
    }catch(error){
      if(session!==current)throw expired();
      if(error.revoked)logout();
+     // Its own answer names the hour. One from in front of it is tried again a little later.
+     if(error.status===429&&(error.code==='QUOTA'||error.plain)){rest.until=error.until>Date.now()?Math.min(error.until,Date.now()+86400000)+60000:Date.now()+900000;throw spent()}
      if(error.status!==401||attempt)throw error;
      // Another request may have refreshed the same session in the meantime.
      if(current.idToken===token)await refresh(current);

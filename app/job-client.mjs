@@ -3,10 +3,15 @@ import {same} from './asset.mjs';
 import {index,fetchEdition,mirror} from './editions.mjs';
 import {ensure,progress,maxResult,checkHead,resultData} from './jobs.mjs';
 import {io,transferKey} from './storage.mjs';
+import {onNews,poke} from './pace.mjs';
 
+/** When this device last changed something about the requests in the cloud. */
+export let changedAt=0;
 export async function jobApi(remote,op,data={},id=''){
  const body=JSON.stringify(op==='result'?{...data,readerVersion:2}:data);
  const response=remote?await cloud('job'+op+(id?'/'+id:''),body):await post('/vault/job'+op,body);
+
+ if(remote&&!['summary','list','health','result','draftlist'].includes(op))changedAt=Date.now();
  return response.json();
 }
 const active=new Map();
@@ -62,33 +67,25 @@ export function listen(enabled,notice,db){
    }finally{busy=false}
  };
  if(windows){
-   controller=new AbortController();
-   const {signal}=controller;
+   // Asked for only when the cloud says that something about the requests changed, and
+   // steadily while one of them is being worked on here.
    timer=true;
-   (async()=>{
-     let first=true;
-     while(!signal.aborted&&generation===run&&signedIn()){
-       let rows;
-       try{
-         const turn=new AbortController();
-         wake=()=>turn.abort();
-         rows=await (await cloud('joblisten',first?'now':'wait',AbortSignal.any([signal,turn.signal]))).json();
-         first=false;
-       }catch(e){
-         if(signal.aborted||generation!==run)return;
-         if(e.name==='AbortError'){first=true;continue}
-         if([401,403].includes(e.status)){
-           listen(false);
-           receivingStatus='受信を停止しました。ログインと PC 権限を確認してください。';
-           notice(receivingStatus);return;
-         }
-         await tick(e);
-         await new Promise(resolve=>setTimeout(resolve,5000));
-         continue;
+   const off=onNews(['jobs'],async()=>{
+     if(generation!==run||!signedIn())return off();
+     let rows;
+     try{rows=await (await cloud('joblisten','now')).json()}
+     catch(e){
+       if(generation!==run)return off();
+       if([401,403].includes(e.status)){
+         off();listen(false);
+         receivingStatus='受信を停止しました。ログインと PC 権限を確認してください。';
+         notice(receivingStatus);return;
        }
-       await tick(rows);
+       await tick(e);return 60000;
      }
-   })().catch(()=>{if(generation===run){listen(false);notice('遠隔受信が停止しました。再開してください。')}});
+     await tick(rows);return active.size?15000:inbox.size?60000:undefined;
+   });
+   controller={abort:off};wake=()=>poke('jobs');poke('jobs');
    return;
  }
  wake=()=>tick();timer=setInterval(tick,10000);
@@ -109,6 +106,20 @@ export async function receiveJobs(db,generation=run,rows){
    }
  }
  if(!jobs.length)return '';
+ // While 結 works on what was taken before, only this PC is asked. The songs, the
+ // permissions and the claim are looked at again when it ends, and every five minutes.
+ if(jobs.every(r=>{const a=active.get(r.spec.id);return a?.attempt===r.attempt&&Date.now()-a.checked<300000})){
+   let still=true;
+   for(const {spec,attempt} of jobs){
+     if(generation!==run||!listening()||!signedIn())return '';
+     const task=await jobApi(false,'submit',{id:spec.id,attempt,remote:true,spec});
+     if(['done','failed','cancelled'].includes(task.state)){still=false;break}
+     inbox.set(spec.id,{song:spec.song,stage:task.stage||'結で処理中'});
+     const report={attempt,...progress(task)},mark=JSON.stringify(report),known=active.get(spec.id);
+     if(known.told!==mark){await jobApi(true,'progress',report,spec.id);known.told=mark}
+   }
+   if(still)return '';
+ }
  const assets=await cloudList();
  let done=0,waiting=0,blocked=0;
  for(const {spec,attempt} of jobs){
@@ -138,7 +149,7 @@ export async function receiveJobs(db,generation=run,rows){
      const claimed=await jobApi(true,'claim',{attempt},id);
      await permit();
      const task=await jobApi(false,'submit',{...body,spec});
-     active.set(id,{...body,head:head.id});
+     active.set(id,{...body,head:head.id,told:active.get(id)?.told,checked:Date.now()});
      inbox.set(id,{song:m.song,stage:task.stage||'結で処理中'});
      const report={attempt,...progress(task)};
      if(task.state==='done'){
@@ -157,7 +168,11 @@ export async function receiveJobs(db,generation=run,rows){
      }else if(task.state==='failed'||task.state==='cancelled'){
        await jobApi(true,'fail',report,id);
        active.delete(id);
-     }else await jobApi(true,'progress',report,id);
+     }else{
+       // Said again only when there is something new to say.
+       const mark=JSON.stringify(report),known=active.get(id);
+       if(known.told!==mark){await jobApi(true,'progress',report,id);known.told=mark}
+     }
    }catch(error){
      if(!signedIn()||run!==generation)break;
      if(error.blocked||error.status===403){

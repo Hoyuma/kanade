@@ -1,0 +1,72 @@
+/* 全画面・紙面の設定・文字欄・ペン。どの譜面の画面でも同じ見た目にする。 */
+.lleaf{position:relative;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.lstack{width:100%}
+.pink .tnow{fill:#fff8;stroke:#4a3cc0;stroke-width:1.5;stroke-dasharray:5 4}.pink .empty{opacity:.45}
+.tab-box,.text-box,.cut-band{--tb:#fffefb;--tt:#1f1d1a;--td:#6d665b;--tl:#ddd6c9;--ta:#4a3cc0;background:var(--tb);color:var(--tt);border:1px solid var(--tl);box-shadow:0 8px 30px #0004;font:15px/1.5 var(--sans,system-ui)}
+:is(.tab-box,.text-box,.cut-band) button{font:inherit;font-weight:550;color:inherit;background:#fff;border:1px solid var(--tl);border-radius:10px;min-height:44px;min-width:44px;padding:6px 13px;margin:0;width:auto;white-space:nowrap;box-shadow:none}
+:is(.tab-box,.text-box,.cut-band) button.prime{background:var(--ta);border-color:var(--ta);color:#fff}
+:is(.tab-box,.text-box,.cut-band) button:disabled{opacity:.4}
+:is(.tab-box,.text-box) .bad{color:#b23a22}
+:is(.tab-box,.text-box) small{color:var(--td);font-size:13px}
+:is(.tab-box,.text-box,.cut-band) :focus-visible{outline:3px solid #d2793a;outline-offset:1px}
+.tab-head{display:flex;gap:8px;align-items:center}.tab-head b{flex:1;font-size:16px}
+/* 紙面 */
+.sheet-box{position:fixed;z-index:60;right:14px;bottom:max(14px,env(safe-area-inset-bottom));width:min(400px,calc(100vw - 20px));max-height:calc(100dvh - 28px);overflow:auto;border-radius:16px;padding:12px 14px;display:grid;gap:12px}
+.ss-row{display:grid;gap:6px}.ss-row h3{margin:0;font-size:14px;color:var(--td)}.ss-row.off{opacity:.65}
+.ss-seg{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:3px;background:#f1ede4;border-radius:12px;padding:3px}
+:is(.tab-box,.cut-band) .ss-seg button{border:0;background:none;color:var(--td);min-height:42px;padding:4px 10px}
+:is(.tab-box,.cut-band) .ss-seg [aria-pressed=true]{background:#fff;color:var(--ta);box-shadow:0 1px 4px #0003}
+.ss-step{display:flex;align-items:center;justify-content:center;gap:14px}.ss-step b{min-width:5em;text-align:center;font-size:17px}
+.tab-box .ss-cut{border-color:var(--ta);color:var(--ta)}
+.cut-band{position:fixed;z-index:60;left:50%;transform:translateX(-50%);bottom:max(12px,env(safe-area-inset-bottom));width:max-content;max-width:calc(100vw - 16px);border-radius:16px;padding:9px 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.cut-band span{flex:1 1 230px;font-size:14px}
+.scuts{position:absolute;inset:0;pointer-events:none}
+.scuts button,#listen .scuts button,#compose .scuts button{position:absolute;pointer-events:auto;min-height:0;min-width:0;margin:0;padding:0;border:0;border-left:2px dashed #4a3cc02e;border-radius:0;background:none;box-shadow:none;cursor:pointer;display:block}
+.scuts button.on,#listen .scuts button.on,#compose .scuts button.on{border-left:4px solid #4a3cc0;background:linear-gradient(90deg,#4a3cc01f,#4a3cc000 34px)}
+.scuts.rows button.on,#listen .scuts.rows button.on,#compose .scuts.rows button.on{border-left-color:#c2570c;background:linear-gradient(90deg,#c2570c24,#c2570c00 34px)}
+.scuts i,#listen .scuts i,#compose .scuts i{position:absolute;left:0;top:-14px;font:600 12px/1.5 system-ui;font-style:normal;background:#4a3cc0;color:#fff;border-radius:0 6px 6px 0;padding:0 7px;white-space:nowrap}
+.scuts i.pg,#listen .scuts i.pg,#compose .scuts i.pg{background:#c2570c}
+/* 文字欄。キーボードは下から出るので、上に置く */
+.text-box{position:fixed;z-index:70;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(680px,calc(100vw - 16px));border-radius:16px;padding:10px 12px;display:grid;gap:8px}
+.tb-row{display:flex;gap:8px;align-items:stretch}.text-box textarea{flex:1;min-width:0;font:600 18px/1.4 system-ui;color:var(--tt);background:#fff;border:2px solid var(--ta);border-radius:10px;padding:8px 11px;margin:0;resize:none;min-height:46px;field-sizing:content;max-height:30dvh}
+.tb-size{display:flex;gap:3px}.text-box .tb-size [aria-pressed=true]{background:#ebe8fb;border-color:var(--ta);color:var(--ta)}
+.tb-words{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}.text-box .tb-words button{flex:none;min-height:40px;font-weight:500;border-radius:99px}
+@media(max-width:520px){.tb-row{flex-wrap:wrap}.text-box textarea{flex-basis:100%}.tb-size{width:100%}.tb-size button{flex:1}}
+/* ペン */
+.pen-box{width:min(480px,calc(100vw - 20px));border-radius:16px;padding:14px;margin:auto}.pen-box[open]{display:grid;gap:10px}.pen-box::backdrop{background:#0005}
+.pen-box label{display:flex;gap:10px;align-items:center;border-radius:10px;padding:4px 6px}.pen-box label>span{flex:1}.pen-box label small{display:block}.pen-box label.on{background:#ebe8fb}
+.pen-box select{font:inherit;min-height:44px;border:1px solid var(--tl);border-radius:10px;background:#fff;color:inherit;padding:4px 8px;margin:0;width:auto;max-width:56%}.pen-box input{width:24px;height:24px;margin:0}
+.pen-box p{margin:0;font-size:13.5px;color:var(--td)}.pen-try{border:2px dashed var(--tl);border-radius:12px;padding:14px;min-height:84px;display:grid;gap:3px;touch-action:none;user-select:none}.pen-try.got{border-color:var(--ta);background:#f6f4ff}
+/* 作曲した曲（スマホ・タブレット）の全画面 */
+#listen .lpage{position:absolute;right:10px;bottom:6px;z-index:2;background:#fffc;border-radius:8px;padding:0 7px;font-size:12px;pointer-events:none}#listen.dark .lpage{background:#1b1a1dcc}
+#listen .lpen,#compose .cpen{display:none;position:absolute;right:0;top:50%;transform:translateY(-50%);z-index:3;width:44px;min-width:44px;height:66px;padding:0;font-size:21px;border-radius:14px 0 0 14px;border-right:0;color:var(--a,#4a3cc0);opacity:.78}
+#listen.full:not(.inking):not(.printed) .lpen,#compose.full.practising:not(.inking):not(.printing) .cpen{display:block}
+#listen.full .lsheets{position:static}
+#listen.full.hud .lplay{bottom:54px;padding-bottom:6px}#listen.full.hud .lmodes{display:grid;position:absolute;inset:auto 0 0;z-index:4;min-height:54px}
+#listen.full :is(.lnotes,.lsheet,.lpick,.lpaper,.lmix):not([hidden]){display:grid;position:absolute;inset:auto 0 0;z-index:5;box-shadow:0 -6px 24px #0003;padding-bottom:max(9px,env(safe-area-inset-bottom))}
+#listen.full.hud :is(.lnotes,.lsheet,.lpick,.lpaper,.lmix):not([hidden]){bottom:54px}
+/* 書く道具は右端に縦に並べ、紙面を隠さない */
+#listen.full .lwrite,#compose.full .cwrite{position:absolute;right:0;left:auto;top:50%;bottom:auto;transform:translateY(-50%);z-index:3;width:70px;max-height:calc(100dvh - 16px);overflow-y:auto;scrollbar-width:none;border:1px solid var(--l,#ddd6c9);border-right:0;border-radius:14px 0 0 14px;padding:5px;box-shadow:-3px 2px 14px #0003;max-width:none}
+:is(#listen,#compose).full .ink-row{flex-direction:column;align-items:stretch;gap:4px;overflow:visible}
+:is(#listen,#compose).full .ink-row button{min-height:42px;min-width:0;padding:3px 2px;font-size:13px;width:100%;white-space:normal;line-height:1.15}:is(#listen,#compose).full .ink-row button span{margin:auto}
+:is(#listen,#compose).full :is(.ink-state,.ink-hint){display:none}
+#listen .fold,#compose .fold{width:100%;min-height:38px;padding:0;margin-bottom:4px;font-size:18px}
+#listen.full.hud .lwrite{max-height:calc(100dvh - 250px)}
+.ink-hint{display:block;padding-top:4px}
+#listen:is(.calm,.full) .lleaf{padding-bottom:0}#listen:is(.calm,.full) .lleaf.tall{padding-bottom:420px}
+@media(max-height:620px){:is(#listen,#compose).full :is(.lwrite,.cwrite){width:120px}:is(#listen,#compose).full .ink-row{display:grid;grid-template-columns:1fr 1fr}}
+/* 譜面の曲の全画面。操作は中央を押したときだけ重ねて出す */
+.studio.stand .standbar{position:absolute;inset:auto 0 0;z-index:6;display:none;flex-wrap:wrap;gap:6px;padding:6px 8px max(6px,env(safe-area-inset-bottom));border-top:1px solid var(--line);box-shadow:0 -4px 18px #0002}
+.studio.stand.hud .standbar{display:flex}.stand-tabs{display:flex;gap:3px;background:#f1ede4;border-radius:12px;padding:3px}.studio .standbar .stand-tabs button{border:0;background:none;min-height:44px}.studio .standbar .stand-tabs .on{background:#fff;color:var(--accent);box-shadow:0 1px 4px #0003}
+.stand .original{max-height:100dvh}.studio.stand.cutting .hit{pointer-events:none}.stand .folio:not(.fit-page){padding-bottom:0}
+.studio.stand.cutting .folio,.stand .folio.scroll-flow{padding-bottom:90px}
+#screen .studio .sheet .cut-pick{pointer-events:auto;cursor:pointer;box-shadow:none;border-left:2px dashed #4a3cc040}
+#screen .studio .sheet .cut-pick.cut-on{border-left:4px solid #4a3cc0;background:linear-gradient(90deg,#4a3cc01f,#4a3cc000 34px)}
+#screen .studio .sheet .cut-pick.cut-rows.cut-on{border-left-color:#c2570c;background:linear-gradient(90deg,#c2570c24,#c2570c00 34px)}
+.cut-pick i{position:absolute;left:0;top:-4px;font:600 12px/1.5 system-ui;font-style:normal;background:#4a3cc0;color:#fff;border-radius:0 6px 6px 0;padding:0 7px;white-space:nowrap}.cut-pick i.pg{background:#c2570c}
+.tb-ghost{position:fixed;z-index:65;transform:translateY(-1em);font:600 14px/1.3 system-ui;background:#fffc;border:1.5px dashed #4a3cc0;border-radius:6px;padding:1px 6px;pointer-events:none;white-space:pre;max-width:60vw;overflow:hidden}.tb-ghost.empty{opacity:.6}
+.usage{border-collapse:collapse;width:100%;font-size:13.5px}.usage :is(td,th){text-align:right;padding:3px 6px;border-bottom:1px solid var(--line,#ddd6c9)}.usage :is(td,th):first-child{text-align:left}
+#compose .ink-hint{display:none}
+/* 横に払う動きは奏が受け取る。渡すと、ブラウザーの「戻る」が働いて曲から離れてしまう */
+#listen .lview:not(.paper),#listen:not(.drawing) .lview:not(.paper) .lleaf,#compose.practising .cview{touch-action:pan-y pinch-zoom;overscroll-behavior:none}#listen .lview.paper{overscroll-behavior:none}
+#listen.drawing .lleaf,#compose.drawing .cpaper{touch-action:none}

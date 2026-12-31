@@ -8,7 +8,7 @@ from playwright.sync_api import sync_playwright
 root = Path(__file__).resolve().parents[1]
 which = [a for a in sys.argv[1:] if not a.startswith('--')] or ['pc', 'phone']
 measure = '--measure' in sys.argv
-PAGE = b'<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="compose.css"><link rel="stylesheet" href="listen.css"><body><section id="listen" hidden></section>'
+PAGE = b'<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="compose.css"><link rel="stylesheet" href="listen.css"><link rel="stylesheet" href="tablet.css"><body><section id="listen" hidden></section>'
 
 
 def serve(folder):

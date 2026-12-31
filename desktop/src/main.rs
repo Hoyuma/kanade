@@ -1,13 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use std::{
-    io::{BufRead, BufReader, Read},
+    io::{BufRead, BufReader, Read, Write},
     process::{Child, Command, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
     },
 };
-use tauri::{WebviewUrl, WebviewWindowBuilder};
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 struct Server(Child);
 impl Drop for Server {
@@ -17,8 +17,56 @@ impl Drop for Server {
     }
 }
 
+/// The composing tools ask for a start without a window by a file beside the
+/// pieces (tools/quiet.mjs). It counts once, and only while it is fresh: a start
+/// by the user must not be hidden because of an old one.
+fn asked_quiet() -> bool {
+    let home = std::env::var_os("KANADE_COMPOSE")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("USERPROFILE")
+                .map(|p| std::path::Path::new(&p).join("KanadeCompose"))
+        });
+    let Some(file) = home.map(|h| h.join("quiet-start")) else {
+        return false;
+    };
+    let fresh = std::fs::metadata(&file)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age.as_secs() < 30);
+    std::fs::remove_file(&file).is_ok() && fresh
+}
+
+/// Another 奏 of this user has the port. Ask it to come to the front, which also
+/// turns one without a window into an ordinary one.
+fn show_other(port: u16) -> bool {
+    let Ok(mut line) = std::net::TcpStream::connect(("127.0.0.1", port)) else {
+        return false;
+    };
+    let _ = line.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+    let host = format!("127.0.0.1:{port}");
+    let ask = format!(
+        "POST /vault/show HTTP/1.1\r\nHost: {host}\r\nOrigin: http://{host}\r\nX-Kanade: 1\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}}"
+    );
+    let mut reply = String::new();
+    line.write_all(ask.as_bytes()).is_ok()
+        && line.read_to_string(&mut reply).is_ok()
+        && reply.starts_with("HTTP/1.1 200")
+}
+
+fn port() -> Result<u16, std::num::ParseIntError> {
+    std::env::var("KANADE_TEST_PORT")
+        .unwrap_or_else(|_| "5179".into())
+        .parse()
+}
+
 fn main() {
-    if let Err(error) = start() {
+    let quiet = asked_quiet();
+    if let Err(error) = start(quiet) {
+        if quiet || port().is_ok_and(show_other) {
+            return;
+        }
         eprintln!("Kanade: {error}");
         #[cfg(windows)]
         if std::env::var_os("KANADE_TEST_PORT").is_none() {
@@ -41,7 +89,7 @@ fn main() {
     }
 }
 
-fn start() -> Result<(), Box<dyn std::error::Error>> {
+fn start(quiet: bool) -> Result<(), Box<dyn std::error::Error>> {
     // Only open a server we started. Other processes on the loopback port
     // may have different vaults or be unrelated to Kanade.
     #[cfg(debug_assertions)]
@@ -70,6 +118,11 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::var_os("NODE_USE_SYSTEM_CA").is_none() {
         command.env("NODE_USE_SYSTEM_CA", "1");
     }
+    if quiet {
+        command.env("KANADE_QUIET", "1");
+    } else {
+        command.env_remove("KANADE_QUIET");
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -86,9 +139,7 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             .stdout(Stdio::piped())
             .spawn()?,
     );
-    let port = std::env::var("KANADE_TEST_PORT")
-        .unwrap_or_else(|_| "5179".into())
-        .parse::<u16>()?;
+    let port = port()?;
     let origin = format!("http://127.0.0.1:{port}");
     let mut ready = vec![0u8; origin.len()];
     let mut reader = BufReader::new(server.0.stdout.take().unwrap());
@@ -98,12 +149,17 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
     }
     let busy = Arc::new(AtomicBool::new(false));
     let flag = busy.clone();
-    let url = origin.parse()?;
+    let home: tauri::Url = origin.parse()?;
+    let url = if quiet {
+        home.join("quiet.html")?
+    } else {
+        home.clone()
+    };
     tauri::Builder::default()
         .setup(move |app| {
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
                 .title("奏")
-                .visible(std::env::var_os("KANADE_TEST_PORT").is_none())
+                .visible(!quiet && std::env::var_os("KANADE_TEST_PORT").is_none())
                 .inner_size(1320., 850.)
                 .min_inner_size(390., 510.)
                 .on_navigation(move |url| url.origin().ascii_serialization() == origin)
@@ -122,6 +178,8 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
             });
             let handle = app.handle().clone();
             std::thread::spawn(move || {
+                // Without a window it is ours to end. Once the user has opened it, it is theirs.
+                let mut ours = quiet;
                 for line in reader.lines().map_while(Result::ok) {
                     match line.as_str() {
                         "processing" => flag.store(true, Ordering::Release),
@@ -129,6 +187,18 @@ fn start() -> Result<(), Box<dyn std::error::Error>> {
                         // An update is ready and its helper waits for us. The
                         // page has saved and the user was asked about work.
                         "closing" => handle.exit(0),
+                        "quiet-done" if ours => handle.exit(0),
+                        "show" => {
+                            if let Some(window) = handle.get_webview_window("main") {
+                                if ours {
+                                    ours = false;
+                                    let _ = window.navigate(home.clone());
+                                }
+                                let _ = window.show();
+                                let _ = window.unminimize();
+                                let _ = window.set_focus();
+                            }
+                        }
                         _ => {}
                     }
                 }

@@ -9,7 +9,7 @@ writeFileSync(dir+'version.json',JSON.stringify({version:JSON.parse(readFileSync
 mkdirSync(dir+'p14',{recursive:true});
 cpSync('docs/design/UX04.html',dir+'p14/index.html');
 cpSync('docs/design/UX04.js',dir+'p14/UX04.js');
-const app=readdirSync('app').filter(s=>/\.(css|mjs|html|txt|woff2)$/.test(s));
+const app=readdirSync('app').filter(s=>/\.(css|mjs|html|txt|woff2)$/.test(s)&&!s.startsWith('quiet.'));
 // Of the sound engine a phone gets only what the staves of a piece are drawn with.
 for(const list=['compose-view.mjs'],seen=new Set();list.length;){
  const file=list.pop();if(seen.has(file))continue;seen.add(file);if(file.startsWith('engine-'))app.push(file);

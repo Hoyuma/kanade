@@ -14,6 +14,7 @@ export function setupSounds(sql){
  sql.exec('CREATE TABLE IF NOT EXISTS sound_trash (object TEXT PRIMARY KEY)');
  // body is emptied as soon as the PC has it. reply is emptied with the row.
  sql.exec('CREATE TABLE IF NOT EXISTS sound_notes (id TEXT PRIMARY KEY, device TEXT NOT NULL, piece TEXT NOT NULL, rev INTEGER NOT NULL, body TEXT, state TEXT NOT NULL, answer TEXT, touched INTEGER NOT NULL)');
+ sql.exec('CREATE INDEX IF NOT EXISTS sound_notes_open ON sound_notes(piece) WHERE body IS NOT NULL');
 }
 const objectsOf=(lib,row)=>{const m=JSON.parse(row.label);return m.chunks.map((h,i)=>lib.prefix+'sound/'+row.id+'/'+i+'-'+h)};
 function release(lib,row,keep){
@@ -61,7 +62,7 @@ export async function sounds(lib,{req,pc,device,denied,op,id,num,mobiles}){
  if(op==='list'){await tidySounds(lib,mobiles);return denied()?fail(403):json(list())}
  // ---- Requests from the phone, and answers to them
  if(op==='notes'){
-   if(pc)return json(all('SELECT id,piece,rev,body,state FROM sound_notes WHERE body IS NOT NULL ORDER BY rowid').map(r=>({id:r.id,...JSON.parse(r.body)})));
+   if(pc)return json(all('SELECT id,piece,rev,body,state FROM sound_notes INDEXED BY sound_notes_open WHERE body IS NOT NULL ORDER BY rowid').map(r=>({id:r.id,...JSON.parse(r.body)})));
    return json(all('SELECT id,piece,rev,state,answer FROM sound_notes WHERE device=? ORDER BY rowid',device).map(({answer,...r})=>({...r,...(answer?JSON.parse(answer):{})})));
  }
  if(!id)return fail(404);

@@ -8,10 +8,10 @@ export const asked={ask:null,host:null,error:'',busy:false};
 let timer=null;const heard=new Set(),tell=()=>{for(const f of heard)f()};export const onAsked=f=>(heard.add(f),()=>heard.delete(f));
 const live=()=>['waiting','working','stopping'].includes(asked.ask?.state);
 async function talk(x){
- if(!signedIn()){asked.error='';return}const was=JSON.stringify([asked.ask,asked.host>90000,asked.error]);
+ if(!signedIn()){asked.error='';return}const was=JSON.stringify([asked.ask,asked.host>180000,asked.error]);
  try{const r=await say(x),before=asked.ask?.state;asked.ask=r.ask;if(r.ask?.state==='done'&&before!=='done')bring();asked.host=r.host;asked.error=''}
  catch(e){asked.error=e.status===404?'クラウドの奏がまだ新しくなっていません。しばらくして試してください':e.status===429?'頼みが多すぎます。先の頼みが終わってから試してください':'クラウドにつながりません。つながると分かります'}
- clearTimeout(timer);if(live())timer=setTimeout(()=>talk({}),document.hidden?30000:5000);if(JSON.stringify([asked.ask,asked.host>90000,asked.error])!==was)tell();
+ clearTimeout(timer);if(live())timer=setTimeout(()=>talk({}),document.hidden?30000:5000);if(JSON.stringify([asked.ask,asked.host>180000,asked.error])!==was)tell();
 }
 // The suggestions come the way covers and facts do: ask for them now, and once more in a moment.
 function bring(){for(const ms of [0,6000])setTimeout(()=>desktop()?import('./piece-sync.mjs').then(m=>m.passPieces()).catch(()=>{}):import('./about-share.mjs').then(m=>m.syncAbout(null,true)).catch(()=>{}),ms)}

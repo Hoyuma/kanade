@@ -74,13 +74,13 @@ def main():
             pc.click('#compose [data-c=phone]'); pc.wait_for_selector('#phonePanel [data-p=send]:enabled'); pc.click('#phonePanel [data-p=send]')
             pc.wait_for_selector('#phonePanel .bad', timeout=30000); relay(); relay()
             expect(pc.locator('#phonePanel')).to_contain_text('スマホの受け取り待ち', timeout=15000); shot(pc, 'pc-send')
-            sounds = pc.evaluate("async()=>(await import('./sound-send.mjs')).cloudSounds()"); assert len(sounds['sounds']) == 1 and sounds['phones'] == 1, sounds
+            sounds = pc.evaluate("async()=>(await import('./sound-send.mjs')).cloudSounds({fresh:true})"); assert len(sounds['sounds']) == 1 and sounds['phones'] == 1, sounds
             # ---- The phone fetches it. The first try breaks off, the acknowledgement is lost once.
             ph = client(True, 390, 844); ph.lose = [['/api/soundget/', 1, False], ['/api/soundgot/', 1, True]]; signin(ph)
             compose_shelf(ph); store = "(await import('./listen-store.mjs'))"
             sync = lambda: ph.evaluate("async()=>{const {openLibrary}=await import('./storage.mjs'),m=await import('./listen-store.mjs'),db=await openLibrary();await m.sync(db);await m.sync(db);db.close();return m.status.error}")
             sync(); sync(); ph.wait_for_selector('.piece [data-do^="piece:"]'); expect(ph.locator('.piece')).to_contain_text('第1版'); assert sync() == ''
-            sounds = pc.evaluate("async()=>(await import('./sound-send.mjs')).cloudSounds()"); assert sounds['sounds'][0]['state'] == 'taken' and sounds['used'] == 0, sounds; shot(ph, 'home')
+            sounds = pc.evaluate("async()=>(await import('./sound-send.mjs')).cloudSounds({fresh:true})"); assert sounds['sounds'][0]['state'] == 'taken' and sounds['used'] == 0, sounds; shot(ph, 'home')
             # ---- Out of range: listen with the score, write in two places without stopping.
             ph.context.set_offline(True); ph.click('.piece [data-do^="piece:"]'); ph.wait_for_selector('.lview canvas'); ph.click('[data-l="sound:final"]'); S = "async()=>{const {S,audio}=(await import('./listen.mjs')).inspect();return "
             d = ph.evaluate(S + 'audio.duration}'); assert abs(d - 20.5) < .6, d; ph.click('[data-l=play]'); until(ph, S + 'audio.currentTime>.6}'); shot(ph, 'score')
@@ -109,7 +109,7 @@ def main():
             relay(); sync(); ph.wait_for_selector('.lnew:not([hidden])'); expect(ph.locator('.lnote.done')).to_have_count(0) if ph.locator('.lnotes[hidden]').count() else None
             ph.click('[data-l=list]'); expect(ph.locator('.lnote.done')).to_have_count(2); expect(ph.locator('.lnotes')).to_contain_text('主旋律を2段階下げました'); expect(ph.locator('.lnotes')).to_contain_text('この端末で聴けます'); shot(ph, 'answers'); ph.locator('[data-l=list]:visible').first.click()
             ph.click('.lnew [data-l=swap]'); until(ph, S + 'S.version===2}'); ph.click('[data-l=compare]'); until(ph, S + 'S.version===1&&S.older}'); shot(ph, 'before')
-            assert pc.evaluate("async()=>(await import('./sound-send.mjs')).cloudSounds()")['used'] == 0
+            assert pc.evaluate("async()=>(await import('./sound-send.mjs')).cloudSounds({fresh:true})")['used'] == 0
             left = ph.evaluate("async()=>{const r=await (await import('./sync.mjs')).cloud('soundnotes','{}');return (await r.json()).length}"); assert left == 0, left
             # ---- 「PC で仕上げて送って」, and removing it from the phone.
             ph.on('dialog', lambda d: d.accept()); ph.click('[data-l=close]'); ph.click('[data-do^=pieceMenu]'); ph.click('[data-do^=pieceForget]'); ph.wait_for_selector('[data-do^=pieceAsk]'); sync()

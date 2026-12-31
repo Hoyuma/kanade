@@ -45,6 +45,7 @@ mix vln1 gain=1.5 wet=1.1／master target=-16 hall=2.3 は write で。群は sh
 2 compare a=前の版 b=今の版 clip:true from to で、表情なし・前・今の3つの WAV。同じ音量なので、大きい方が良く聞こえる誤りがない。
 3 同じ所の直しは3回まで。数値がほとんど変わらなくなったら止める。
 4 利用者に WAV の場所と、ねらいと、聴いてほしい所を2つまで伝える。測ったことと、耳でしか決められないことを分けて言う。
+5 よいと言われたら piece action=done。奏が閉じていれば、画面を出さずに起動して仕上げの音をスマホへ送り、終わると自動で閉じる。sending が starting・working なら action=send で done になるまで見届け、error・login ならその理由を伝える。利用者が開いている奏は閉じない。
 戻す　versions restore version=N parts=["hn"] from=9 to=16（一部だけも可）。`
 };
 export const topics={

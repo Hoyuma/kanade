@@ -17,6 +17,8 @@ export async function jobs({req,pc,device,denied,op,version,sql,bucket,prefix}){
  args('CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, version TEXT, spec TEXT, state TEXT, attempt INTEGER, owner TEXT, info TEXT, digest TEXT)');
  args('CREATE TABLE IF NOT EXISTS job_drafts (job TEXT, rev TEXT, data TEXT, PRIMARY KEY(job,rev))');
  args('CREATE TABLE IF NOT EXISTS job_times (id TEXT PRIMARY KEY, at INTEGER)');
+ // Only what is still open is asked for all day long. Without this every question reads every job there ever was.
+ args("CREATE INDEX IF NOT EXISTS jobs_open ON jobs(state) WHERE state IN ('waiting','running')");
  // Requests a PC ran by itself, copied here for the other devices. They are
  // kept apart so that no PC ever picks them up to run them again.
  args('CREATE TABLE IF NOT EXISTS job_shared (id TEXT PRIMARY KEY, version TEXT, spec TEXT, state TEXT, attempt INTEGER, info TEXT, digest TEXT, at INTEGER, device TEXT)');
@@ -50,7 +52,7 @@ export async function jobs({req,pc,device,denied,op,version,sql,bucket,prefix}){
    for(const {object} of args('SELECT object FROM job_cleanup WHERE after_ms<? LIMIT 4',Date.now()).toArray())await discard(object);
    if(denied())return fail(403);
    const rows=version?history('WHERE version=?',version):
-     args("SELECT * FROM jobs WHERE state IN ('waiting','running') AND (owner IS NULL OR owner=?) ORDER BY rowid",device);
+     args("SELECT * FROM jobs INDEXED BY jobs_open WHERE state IN ('waiting','running') AND (owner IS NULL OR owner=?) ORDER BY rowid",device);
    return json(Array.from(rows,decode));
  }
  if(!version)return fail(404);

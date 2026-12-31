@@ -1,6 +1,7 @@
 import {inRow} from './alignment.mjs';
 import {locate} from './system.mjs';
 import {esc} from './score.mjs';
+import {inkDown,strokeAs,trail} from './pen.mjs';
 export const colors=['#be3f37','#185ca1','#17694e','#303238'];
 export const inkGroups={self:'自分用',ensemble:'合奏',lesson:'レッスン'};
 export const shown=(a,u)=>!u?.solo||(a.group??'self')===u.group;
@@ -35,7 +36,7 @@ export function captureInk(svg,e){
 // so a stylus can still draw without native panning cancelling its stroke.
 export function allowPen(svg,ui,e){
  const pane=svg.closest('.folio');
- if(!e.isPrimary||e.button!==0||activeInk.has(pane))return false;
+ if(!inkDown(e)||activeInk.has(pane))return false;
  if(e.pointerType==='pen'&&!ui.stylus){
    ui.stylus=true;
    const control=document.querySelector('[data-do="stylus"]');
@@ -57,6 +58,31 @@ export function allowPen(svg,ui,e){
  svg.addEventListener('pointermove',scroll);
  svg.addEventListener('lostpointercapture',end);
  return false;
+}
+/** Words and signs are placed when the pen or the finger is let go. A click alone would
+ *  not do: a pen that slips a little makes none. fn gets what a click would have given. */
+let placed=-1e9;
+export function onPlace(svg,fn){
+ let t=null;
+ svg.addEventListener('pointerdown',e=>{t=inkDown(e)&&strokeAs(e)!=='erase'?{id:e.pointerId,x:e.clientX,y:e.clientY,at:e.timeStamp}:null});
+ svg.addEventListener('pointercancel',()=>{t=null});
+ svg.addEventListener('pointerup',e=>{const d=t;t=null;if(d?.id!==e.pointerId||Math.hypot(e.clientX-d.x,e.clientY-d.y)>24||e.timeStamp-d.at>1500)return;placed=performance.now();e.stopPropagation();fn(e)});
+}
+/** The click that follows such a press has been answered already. */
+export const answered=()=>performance.now()-placed<700;
+/** Rubbing out: every mark under the pen goes when it is lifted, as one step. marks() are the drawn ones. */
+export function rubber(svg,ui,done){
+ svg.addEventListener('pointerdown',e=>{
+   if(!inkDown(e)||strokeAs(e)!=='erase'&&!(ui.mode==='erase'&&!(e.pointerType==='touch'&&ui.stylus)))return;
+   const pane=svg.closest('.folio');if(activeInk.has(pane))return;e.stopImmediatePropagation();captureInk(svg,e);const hit=new Set();
+   const near=q=>{for(const el of pane.querySelectorAll('.marks [data-mark]')){
+     if(hit.has(el.dataset.mark))continue;const r=el.getBoundingClientRect();if(q.clientX<r.left-8||q.clientX>r.right+8||q.clientY<r.top-8||q.clientY>r.bottom+8)continue;
+     const m=el.localName==='path'&&el.getScreenCTM()?.inverse();
+     if(!m||[[0,0],[-7,0],[7,0],[0,-7],[0,7],[-5,-5],[5,5],[-5,5],[5,-5]].some(([x,y])=>el.isPointInStroke(new DOMPoint(q.clientX+x,q.clientY+y).matrixTransform(m)))){hit.add(el.dataset.mark);for(const s of pane.querySelectorAll('.marks [data-mark="'+el.dataset.mark+'"]'))s.style.opacity=.2}}};
+   const move=q=>{if(q.pointerId===e.pointerId)for(const p of trail(q))near(p)};
+   const end=q=>{if(q.pointerId!==e.pointerId)return;svg.removeEventListener('pointermove',move);svg.removeEventListener('pointerup',end);svg.removeEventListener('pointercancel',end);if(hit.size)done([...hit].map(Number))};
+   svg.addEventListener('pointermove',move);svg.addEventListener('pointerup',end);svg.addEventListener('pointercancel',end);near(e);
+ });
 }
 const xy=(svg,e)=>{
  const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(svg.getScreenCTM().inverse());
@@ -105,14 +131,16 @@ export function wire(svg,g,layer,c,ui,commit,note,input){
  if(ui.layout!=='page')target.innerHTML=drawMarks(c,g,layer,mode,ui);
  const point=e=>{const p=xy(svg,e),q=locate(g,p.x,p.y);return q};
  svg.classList.toggle('draw',mode==='pen');
+ if(ui.rubOut&&ui.layout!=='page')rubber(svg,ui,ui.rubOut);
  if(mode==='pen'&&ui.layout!=='page'){
- let draft,id,stroke;
+ let draft,id,stroke,as;
  svg.onpointerdown=e=>{
- if(id!=null||!allowPen(svg,ui,e))return;
+ if(id!=null||strokeAs(e)==='erase'||!allowPen(svg,ui,e))return;
+ as=strokeAs(e);
  const p=point(e);if(!p)return;
  captureInk(svg,e);id=e.pointerId;draft=[p];
  stroke=document.createElementNS(svg.namespaceURI,'path');
- for(const [k,v] of Object.entries({fill:'none',...strokeStyle(ui),'stroke-linecap':'round','stroke-linejoin':'round',d:trace(g,draft)}))stroke.setAttribute(k,v);
+ for(const [k,v] of Object.entries({fill:'none',...strokeStyle(as?{...ui,tool:as}:ui),'stroke-linecap':'round','stroke-linejoin':'round',d:trace(g,draft)}))stroke.setAttribute(k,v);
  target.append(stroke)
  };
  svg.onpointermove=e=>{
@@ -123,9 +151,9 @@ export function wire(svg,g,layer,c,ui,commit,note,input){
  draft.push(p);stroke.setAttribute('d',trace(g,draft));
  };
  svg.onlostpointercapture=svg.onpointercancel=e=>{if(id===e.pointerId){id=null;stroke?.remove()}};
- svg.onpointerup=e=>{if(e.pointerId!==id)return;const end=point(e);if(end)draft.push(end);id=null;commit({at:draft[0].at,j:draft[0].j,layer,points:draft,color:ui.color,thick:ui.thick})};
+ svg.onpointerup=e=>{if(e.pointerId!==id)return;const end=point(e);if(end)draft.push(end);id=null;commit({at:draft[0].at,j:draft[0].j,layer,points:draft,color:ui.color,thick:ui.thick,...as?{tool:as}:{}})};
  }
- svg.onclick=e=>{
+ const press=e=>{
  const m=e.target.closest('[data-mark]'),p=point(e);
  if(m&&mode!=='pen'){e.stopPropagation();note(p,layer,+m.dataset.mark);return}
  if(mode==='select'&&layer==='edit'&&e.target.closest('[data-do]'))return;
@@ -133,5 +161,7 @@ export function wire(svg,g,layer,c,ui,commit,note,input){
  if(!p||mode==='pen'||mode==='erase')return;
  if(mode==='text'||mode==='stamp')note(p,layer);
  else input(p,layer)
- }
+ };
+ const places=['text','stamp'].includes(mode)&&ui.layout!=='page';if(places)onPlace(svg,press);
+ svg.onclick=e=>{if(answered()){e.stopPropagation();return}press(e)};
 }

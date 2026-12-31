@@ -21,7 +21,8 @@ export function inkStatus(piece,waiting){
  return waiting?'この端末に保存済み　クラウドへ送ります':'ほかの端末と共有中';
 }
 export function startInk(library){db=library;onEdit(()=>{clearTimeout(timer);timer=setTimeout(syncInk,1500)})}
-export async function syncInk(){
+/** own: only when marks of this device still wait to be sent. */
+export async function syncInk(own=false){
  if(!db||!signedIn())return;if(busy){again=true;return}busy=true;const seen=new Set();
  try{
    linked=await shared();
@@ -32,6 +33,7 @@ export async function syncInk(){
        const f=[r.piece,id,r.marks.find(m=>m.id===id)??null,...r.rows[id]];if(!inkOk(f))continue;const n=JSON.stringify(f).length;
        if(facts.length>=300||size&&size+n>400000){left=true;break}facts.push(f);size+=n;
      }
+     if(own===true&&!facts.length)break;
      const reply=await (await cloud('ink',JSON.stringify({since,facts}))).json(),rows=[...reply.rows,...reply.now].filter(inkOk),pieces=new Set([...facts,...rows].map(f=>f[0]));
      // The marks and how far we have read are written together, or not at all.
      await io(db,(s,f,t)=>{for(const p of pieces){const q=t.get(['piece-ink',p]);q.onsuccess=()=>{const r=inkRecord(q.result??blankInk(p));settled(r,facts.filter(f=>f[0]===p));if(arrive(r,rows.filter(f=>f[0]===p)))seen.add(p);t.put(r,['piece-ink',p])}}return t.put(reply.seq,['ink-seq'])});

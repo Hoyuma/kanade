@@ -1,5 +1,6 @@
 import {onPage,pageStroke,region,notePoint,fragments} from './alignment.mjs';
-import {colors,shown,allowPen,captureInk,strokeStyle,penAttributes} from './ink.mjs';
+import {colors,shown,allowPen,captureInk,onPlace,answered,rubber,strokeStyle,penAttributes} from './ink.mjs';
+import {strokeAs} from './pen.mjs';
 import {sampleBox} from './paper.mjs';
 import {uid} from './document.mjs';
 import {esc} from './score.mjs';
@@ -127,14 +128,15 @@ export function wirePage(svg,c,page,ui,bpm,commit,note){
    const r=svg.getBoundingClientRect(),unit=n=>Math.max(0,Math.min(1,n));
    return {x:unit((e.clientX-r.left)/r.width),y:unit((e.clientY-r.top)/r.height)};
  };
+ if(ui.rubOut)rubber(svg,ui,ui.rubOut);
  if(mode==='pen'){
    svg.classList.add('draw');
-   let draft,stroke,id;
+   let draft,stroke,id,as;
    svg.onpointerdown=e=>{
-     if(id!=null||!allowPen(svg,ui,e))return;
-     captureInk(svg,e);id=e.pointerId;
+     if(id!=null||strokeAs(e)==='erase'||!allowPen(svg,ui,e))return;
+     as=strokeAs(e);captureInk(svg,e);id=e.pointerId;
      draft=[point(e)];stroke=document.createElementNS(svg.namespaceURI,'path');
-     for(const [key,value] of Object.entries({fill:'none',...strokeStyle(ui),d:path([draft])}))stroke.setAttribute(key,value);
+     for(const [key,value] of Object.entries({fill:'none',...strokeStyle(as?{...ui,tool:as}:ui),d:path([draft])}))stroke.setAttribute(key,value);
      svg.append(stroke);
    };
    svg.onpointermove=e=>{
@@ -143,12 +145,12 @@ export function wirePage(svg,c,page,ui,bpm,commit,note){
    };
    svg.onpointerup=e=>{
      if(e.pointerId!==id)return;
-     draft.push(point(e));id=null;commit(pageLine(c,page,draft,style));
+     draft.push(point(e));id=null;commit(pageLine(c,page,draft,as?{...style,tool:as}:style));
    };
    svg.onlostpointercapture=svg.onpointercancel=e=>{if(e.pointerId===id){id=null;stroke.remove()}};
- }else svg.onclick=e=>{
+ }else{const press=e=>{
    const mark=e.target.closest('[data-mark]');
    if(mark)return note(null,'source',+mark.dataset.mark);
    if(mode==='text'||mode==='stamp')note({newMark:pageNote(c,page,point(e),style)},'source');
- };
+ };if(['text','stamp'].includes(mode))onPlace(svg,press);svg.onclick=e=>{if(answered()){e.stopPropagation();return}press(e)}}
 }

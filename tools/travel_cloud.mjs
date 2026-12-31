@@ -38,7 +38,7 @@ async function real(){
 function simple(){
 globalThis.crypto.DigestStream??=class extends WritableStream{constructor(){const h=createHash('sha256');let done;const end=new Promise(ok=>done=ok);super({write(c){h.update(c)},close(){done(h.digest().buffer)}});this.digest=end}};
 const db=new DatabaseSync(':memory:'),objects=new Map();
-const sql={exec(q,...a){const s=db.prepare(q),rows=/^\s*SELECT/i.test(q)?s.all(...a):(s.run(...a),[]);return {toArray:()=>rows,[Symbol.iterator]:()=>rows[Symbol.iterator]()}}};
+const sql={exec(q,...a){const s=db.prepare(q),rows=/^\s*SELECT/i.test(q)?s.all(...a):[],rowsWritten=/^\s*(INSERT|UPDATE|DELETE)/i.test(q)?Number(s.run(...a).changes):(rows.length||/^\s*SELECT/i.test(q)||s.run(...a),0);return {rowsRead:rows.length,rowsWritten,toArray:()=>rows,[Symbol.iterator]:()=>rows[Symbol.iterator]()}}};
 const storage={sql,transactionSync(f){db.exec('BEGIN');try{f();db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}},async getAlarm(){return null},async setAlarm(){},async deleteAlarm(){}};
 const bucket={async put(k,v){objects.set(k,Buffer.from(v))},async get(k){const b=objects.get(k);return b?{size:b.length,body:new Response(b).body,arrayBuffer:async()=>Uint8Array.from(b).buffer}:null},async delete(l){for(const k of [l].flat())objects.delete(k)}};
 const env={OWNER_UID:'owner',DEVICES:JSON.stringify({[hash(pc)]:'pc',[hash(phone)]:'mobile'}),ORIGINALS:bucket},lib=new Library({id:{toString:()=>'u'},storage},env);
