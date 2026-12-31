@@ -82,3 +82,4 @@
 .studio .stand-ink-open{top:0;width:48px;min-width:48px;height:44px;min-height:44px;border-top:0;border-radius:0 0 0 14px}
 .pink .phome{fill:#4a3cc01c;stroke:#4a3cc0;stroke-width:1.5}.pink .pbox{fill:none;stroke:#c2570c;stroke-width:1.5;stroke-dasharray:5 4}.plasso{position:absolute;z-index:2;border:2px dashed #c2570c;background:#c2570c14;border-radius:6px;pointer-events:none}
 .stand .spaced svg.system{overflow:visible}.studio.stand:is([data-mode=pen],[data-mode=erase]) .spaced .sheet{touch-action:none}
+.pink .pnext{fill:#c2570c1c;stroke:#c2570c;stroke-width:1.5;stroke-dasharray:5 4}

@@ -10,7 +10,7 @@ import {player} from './compose-player.mjs';
 import {openPaper} from './compose-paper.mjs';
 import {markAt,markText,markWord,marksOf} from './marks.mjs';
 import {pageTurns} from './pages.mjs';
-import {dropText,giveHome,inkAct,inkBar,mayTurn,openInk,penTool,pickBand,writeText} from './piece-ink.mjs';
+import {dropText,fresh,giveHome,inkAct,inkBar,mayTurn,openInk,penTool,pickBand,writeText} from './piece-ink.mjs';
 import {createSheet} from './sheet.mjs';
 import {besideOf,clearOf} from './sheet-room.mjs';
 import {planChoice} from './sheet-choice.mjs';
@@ -152,7 +152,7 @@ let room=null;
 const sheetOf={now:null,clear(){this.now?.clear();this.now=null},get(){
  const failed=e=>{fail(e);inkNow()};
  return this.now??=createSheet($('.cview'),{name:'cpaper',state:()=>S,look:()=>[[...S.sel],[...S.mute],[...S.solo]],plan:choice.plan,flow:choice.flow,auto:()=>4,cutting:()=>choice.cutting,cut:choice.cut,beside,on,
-   ink:{rev:()=>S.ink.rev+':'+(S.writing?.picked??[]).join(),picked:()=>S.writing?.picked??[],pickAt:low=>{S.writing.pickUp=low},pick:l=>{S.writing.picked=l;inkNow()},home:(map,to)=>giveHome(S.writing,S.ink,map,to,S.piece).then(inkNow,failed),marks:()=>S.ink.marks,draft:()=>S.writing?.text,tool:()=>S?.writing?.tool,color:()=>S.writing.color,add:m=>S.ink.add(m).then(inkNow,failed),remove:id=>S.ink.remove(id).then(inkNow,failed),text:m=>writeText(root,S.writing,m,{ink:S.ink,mark:'data-c="inkPut"',now:()=>{inkNow();if(resized.late&&!typing()){resized.late=false;setTimeout(()=>S&&draw(),200)}},fail:failed})}});
+   ink:{rev:()=>S.ink.rev+':'+(S.writing?.picked??[]).join(),picked:()=>S.writing?.picked??[],pickAt:low=>{S.writing.pickUp=low},hold:v=>{S.writing.held=v},moved:l=>S.ink.putAll(l).then(inkNow,failed),pick:l=>{S.writing.picked=l;S.writing.settled=false;inkNow()},home:(map,to)=>giveHome(S.writing,S.ink,map,to,S.piece).then(inkNow,failed),marks:()=>S.ink.marks,draft:()=>S.writing?.text,tool:()=>S?.writing?.tool,color:()=>S.writing.color,add:m=>S.ink.add(m).then(inkNow,failed),remove:id=>S.ink.remove(id).then(inkNow,failed),text:m=>writeText(root,S.writing,m,{ink:S.ink,mark:'data-c="inkPut"',now:()=>{inkNow();if(resized.late&&!typing()){resized.late=false;setTimeout(()=>S&&draw(),200)}},fail:failed})}});
 }};
 let width=0;
 function resized(){if(!S)return;if(typing()&&innerWidth===width){resized.late=true;return}draw()}
@@ -162,7 +162,7 @@ const backKey=()=>{const k=$('.cback');if(k)k.hidden=!((S.mode==='practice'||fac
 function setFull(on){S.full=on;standPower(on);root.classList.toggle('full',on);root.classList.remove('hud');draw()}
 const modeNow=()=>S.writing?'ink':S.mode,modeKeys=()=>[['practice','練習'],['compose','作曲'],['ink','書き込み']].map(([k,t])=>'<button data-c="mode:'+k+'" class="'+(modeNow()===k?'on':'')+'" aria-pressed="'+(modeNow()===k)+'">'+t+'</button>').join('');
 /** 書き込み is 練習 with the tools out. */
-function inkNow(){const el=$('.cwrite');if(!el)return;el.hidden=!S.writing;root.classList.toggle('drawing',!!S.writing?.tool);root.classList.toggle('inking',!!S.writing);if(S.writing)el.innerHTML=(S.full?'<button class="fold" data-c="mode:practice" aria-label="書き込みを終える">›</button>':'')+inkBar('data-c',S.writing,S.ink,S.piece,inkStatus(S.id,S.ink.waiting));pickBand(S.writing,{ink:()=>S.ink,turn:turnPage,now:inkNow,fail:e=>{fail(e);inkNow()}});if(sheeting()&&sheetOf.now){if(sheetOf.now.info&&sheetOf.now.beside!==beside())return drawView();sheetOf.now.ink()}room?.now()}
+function inkNow(){const el=$('.cwrite');if(!el)return;el.hidden=!S.writing;root.classList.toggle('drawing',!!S.writing?.tool);root.classList.toggle('inking',!!S.writing);if(S.writing)fresh(el,(S.full?'<button class="fold" data-c="mode:practice" aria-label="書き込みを終える">›</button>':'')+inkBar('data-c',S.writing,S.ink,S.piece,inkStatus(S.id,S.ink.waiting)));pickBand(S.writing,{ink:()=>S.ink,turn:turnPage,now:inkNow,fail:e=>{fail(e);inkNow()}});if(sheeting()&&sheetOf.now){if(sheetOf.now.info&&sheetOf.now.beside!==beside())return drawView();sheetOf.now.ink()}room?.now()}
 // Marks from another device, or word that ours have arrived. What is being typed is left alone.
 onInk(async seen=>{const own=S;if(!own?.ink)return;if(seen.has(own.id))await own.ink.reload();if(S===own)inkNow()});
 function setMode(m){

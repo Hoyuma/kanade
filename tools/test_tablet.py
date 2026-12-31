@@ -135,6 +135,16 @@ def space(edge, name):
     # 所属を選び直す。囲んで選び、正しい小節を押す。1回で戻せる
     l('inkTool:pick'); pen(cdp, [(c['x'] + 2 + 6 * k, c['y'] - c['sp'] * 2.6 + 4 * k) for k in range(7)]); p.wait_for_timeout(120); picked = p.evaluate('()=>L.inspect().S.writing.picked'); assert picked == [marks()[-1]['id']] and p.locator('.phome').count() == 1, picked; shot('pick')
     t = bar(1); y = t['y'] + t['sp'] * 2; pen(cdp, [(t['x'] + t['w'] * .5, y), (t['x'] + t['w'] * .5 + 1, y)]); p.wait_for_timeout(200); assert marks()[-1]['bar'] == 1 or any(q['id'] == picked[0] and q['bar'] == 1 for q in marks()), marks(); shot('picked')
+    # 押した小節の中に収まり、囲みをつかんで微調整できる。どちらも1回で戻せる
+    it = lambda: next(q for q in marks() if q['id'] == picked[0]); frame = lambda: p.evaluate("()=>{const r=document.querySelector('.pbox').getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]}")
+    g = frame(); assert t['x'] <= g[0] <= t['x'] + t['w'], (g, t); was = it(); assert 'ドラッグ' in p.inner_text('.pick-band'); drop = lambda dx, dy, wait=200: (pen(cdp, [(g[0] + dx * k / 6, g[1] + dy * k / 6) for k in range(7)]), p.wait_for_timeout(wait))
+    drop(14, 8); q = frame(); assert abs(q[0] - g[0] - 14) < 2 and abs(q[1] - g[1] - 8) < 2 and it()['bar'] == 1, (g, q); shot('dragged'); p.locator('[data-pk=undo]').tap(); p.wait_for_timeout(200); assert it() == was
+    # 指でもつかめ、ページは動かない
+    page = info()['span']; x, y = frame()
+    for k in range(7): cdp.send('Input.dispatchTouchEvent', dict(type='touchMove' if k else 'touchStart', touchPoints=[dict(x=x + 10 * k, y=y)]))
+    cdp.send('Input.dispatchTouchEvent', dict(type='touchEnd', touchPoints=[])); p.wait_for_timeout(250); assert info()['span'] == page and abs(frame()[0] - x - 60) < 3, (x, frame()); p.locator('[data-pk=undo]').tap(); p.wait_for_timeout(200); assert it() == was, ('運んだ直後の押下も効く', was, it())
+    # 別の段まで運ぶと、そこの小節に付く
+    c = bar(row); drop(c['x'] + c['w'] * .5 - g[0], c['y'] - c['sp'] * 1.5 - g[1]); assert it()['bar'] == row, it(); p.locator('[data-pk=undo]').tap(); p.wait_for_timeout(200)
     p.locator('[data-pk=undo]').tap(); p.wait_for_timeout(200); assert next(q for q in marks() if q['id'] == picked[0])['bar'] == row; p.locator('[data-pk=done]').tap(); assert not p.locator('.pick-band').count()
     assert p.evaluate('()=>document.documentElement.scrollWidth<=innerWidth') and not errors, errors; ctx.close(); print('space', name, 'OK', seen)
 

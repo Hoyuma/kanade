@@ -13,7 +13,7 @@ import {standPower} from './reader.mjs';
 import {signedIn} from './sync.mjs';
 import {pageTurns} from './pages.mjs';
 import {lightLimit,lightPlayer} from './light-player.mjs';
-import {dropText,giveHome,inkAct,inkBar,mayTurn,openInk,penTool,pickBand,writeText} from './piece-ink.mjs';
+import {dropText,fresh,giveHome,inkAct,inkBar,mayTurn,openInk,penTool,pickBand,writeText} from './piece-ink.mjs';
 import {markAt,markText,markWord,marksOf} from './marks.mjs';
 import {inkStatus,onInk} from './ink-share.mjs';
 import {apartRate,apartSize,maxApart} from './sound-parcel.mjs';
@@ -155,7 +155,7 @@ const beside=()=>S?.full&&S.writing&&!choice.cutting?besideOf($('.lwrite')):0;
 const sheetOf={now:null,clear(){this.now?.clear();this.now=null},get(){
  return this.now??=createSheet($('.lview'),{state:()=>({...S,id:S.row.piece,sel:new Set()}),plan:choice.plan,flow:choice.flow,auto:autoBars,cutting:()=>choice.cutting,cut:choice.cut,beside,
    on:{heard:()=>true,part:()=>{},seek:pressed1,pick:(id,n)=>pressed1(n.at)},
-   ink:{rev:()=>S.ink.rev+':'+(S.writing?.picked??[]).join(),picked:()=>S.writing?.picked??[],pickAt:low=>{S.writing.pickUp=low},pick:l=>{S.writing.picked=l;inkNow()},home:(map,to)=>giveHome(S.writing,S.ink,map,to,S.piece).then(inkNow,failed),marks:()=>S.ink.marks,draft:()=>S.writing?.text,tool:()=>S?.writing?.tool,color:()=>S.writing.color,add:m=>S.ink.add(m).then(inkNow,failed),remove:id=>S.ink.remove(id).then(inkNow,failed),text:m=>writeText(root,S.writing,m,{ink:S.ink,mark:'data-l="inkPut"',now:()=>{inkNow();settled()},fail:failed})}});
+   ink:{rev:()=>S.ink.rev+':'+(S.writing?.picked??[]).join(),picked:()=>S.writing?.picked??[],pickAt:low=>{S.writing.pickUp=low},hold:v=>{S.writing.held=v},moved:l=>S.ink.putAll(l).then(inkNow,failed),pick:l=>{S.writing.picked=l;S.writing.settled=false;inkNow()},home:(map,to)=>giveHome(S.writing,S.ink,map,to,S.piece).then(inkNow,failed),marks:()=>S.ink.marks,draft:()=>S.writing?.text,tool:()=>S?.writing?.tool,color:()=>S.writing.color,add:m=>S.ink.add(m).then(inkNow,failed),remove:id=>S.ink.remove(id).then(inkNow,failed),text:m=>writeText(root,S.writing,m,{ink:S.ink,mark:'data-l="inkPut"',now:()=>{inkNow();settled()},fail:failed})}});
 }};
 /** A tap on the staves means: go there. */
 function pressed1(t){const b=barOf(S.piece,t);if(S.loop?.wait)return setLoop(b);if(S.sheet){S.sheet.from=S.sheet.to=b;S.sheet.section=null;keepDraft();sheet();return}seek(S.piece.starts[b])}
@@ -196,7 +196,7 @@ function paint(){
 }
 function pageNote(){const el=$('.lpage'),i=S.face==='print'?null:sheetOf.now?.info;if(!el)return;el.hidden=!i?.span||i.pages<2;if(i?.span){el.textContent=i.page+' / '+i.pages;S.bar=i.span[0];S.span=sheetOf.now.widest}}
 /** 書き込み　the tools, and the marks as they are now. */
-function tools(){const el=$('.lwrite');if(!el)return;el.hidden=!S.writing;root.classList.toggle('inking',!!S.writing);root.classList.toggle('drawing',!!S.writing?.tool);if(S.writing){const x=el.querySelector('.ink-row')?.scrollLeft??0;el.innerHTML=(S.full?'<button class="fold" data-l="practice" aria-label="書き込みを終える">›</button>':'')+inkBar('data-l',S.writing,S.ink,S.piece,inkStatus(S.row.piece,S.ink.waiting));el.querySelector('.ink-row').scrollLeft=x}
+function tools(){const el=$('.lwrite');if(!el)return;el.hidden=!S.writing;root.classList.toggle('inking',!!S.writing);root.classList.toggle('drawing',!!S.writing?.tool);if(S.writing){const x=el.querySelector('.ink-row')?.scrollLeft??0;fresh(el,(S.full?'<button class="fold" data-l="practice" aria-label="書き込みを終える">›</button>':'')+inkBar('data-l',S.writing,S.ink,S.piece,inkStatus(S.row.piece,S.ink.waiting)));el.querySelector('.ink-row').scrollLeft=x}
  pickBand(S.writing,{ink:()=>S.ink,turn:turnPage,now:inkNow,fail:e=>{fail(e);inkNow()}});
  // The same lines beside the tools, a little narrower.
  if(S.face!=='print'&&sheetOf.now?.info&&sheetOf.now.beside!==beside()){paint();place()}}
