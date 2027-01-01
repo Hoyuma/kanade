@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
+import {readFile as readText} from 'node:fs/promises';
 import {latest,checkRelease} from '../tools/updates.mjs';
+import {releaseNotes} from '../tools/release-notes.mjs';
 
 const payload='synthetic installer';
 const sum=createHash('sha256').update(payload).digest('hex');
@@ -16,6 +18,20 @@ test('Windows release selection includes published trials, not drafts, downgrade
  const fake=release('3.0.0');fake.assets[0].browser_download_url='https://example.org/';
  assert.equal(latest([fake,{...release('4.0.0'),draft:true},release('0.4.10'),release('0.4.9')],'0.4.1').v,'0.4.10');
  assert.equal(latest([release('0.4.1'),release('0.4.0')],'0.4.1'),undefined);
+});
+test('a list of 30 releases with the longest notes still finds the update, an endless one does not',async()=>{
+ const rows=Array.from({length:30},(_,i)=>({...release('0.5.'+i),body:'奏'.repeat(125000)}));
+ assert.deepEqual(await checkRelease('0.4.1','',async()=>Response.json(rows)),{available:'0.5.29'});
+ await assert.rejects(checkRelease('0.4.1','',async()=>new Response('['+' '.repeat(17*1024*1024)+']')));
+});
+test('release notes hold only the section of that version, and this version has one',async()=>{
+ const text='## 奏\r\n\r\n## 1.0.10　新\r\n\r\nあ\r\n\r\n### 細目\r\n\r\nい\r\n\r\n## 1.0.1 の変更点\r\n\r\nう\r\n';
+ const notes=releaseNotes(text,'1.0.10');
+ assert.ok(notes.startsWith('## 1.0.10　新\n\nあ\n\n### 細目\n\nい\n'));assert.ok(!notes.includes('う'));
+ assert.ok(releaseNotes(text,'1.0.1').includes('う'));
+ assert.throws(()=>releaseNotes(text,'1.0.2'));
+ const {version}=JSON.parse(await readText(new URL('../package.json',import.meta.url)));
+ assert.ok(releaseNotes(await readText(new URL('../docs/WINDOWS.md',import.meta.url),'utf8'),version).length<20000);
 });
 test('Windows requires exact version, asset size, SHA256 sidecar and release digest',async()=>{
  const v='0.4.2',row=release(v);

@@ -8,6 +8,8 @@ import {clearAside} from './update-install.mjs';
 
 const repo='Hoyuma/kanade';
 const endpoint='https://api.github.com/repos/'+repo+'/releases?per_page=30';
+// 30 releases with the longest notes GitHub takes (125,000 characters each).
+const listing=16*1024*1024;
 const version=/^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
 const sha=data=>createHash('sha256').update(data).digest('hex');
 function compare(a,b){
@@ -59,7 +61,7 @@ async function get(url,limit,request,progress){
  }finally{clearTimeout(timer)}
 }
 export async function checkRelease(current,wanted,request=fetch,progress){
- const release=latest(JSON.parse(await get(endpoint,2000000,request)),current);
+ const release=latest(JSON.parse(await get(endpoint,listing,request)),current);
  if(!wanted)return {available:release?.v||null};
  requireOk(release&&release.v===wanted);
  const {file,url,size,hash}=release;
